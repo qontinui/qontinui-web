@@ -36,6 +36,7 @@ import {
   usePageWriteGuardContext,
   useRequiredPageWriteGuard,
 } from "./PageWriteGuard";
+import { isOwnerCopy } from "../_lib/ownerCopy";
 import { projectLabel } from "../_lib/projectLabel";
 import { upstreamBadge } from "../_lib/upstreamStatus";
 import { resolveDeepLink, type DeepLink } from "../_lib/deepLink";
@@ -118,6 +119,7 @@ function formatWhen(iso: string): string {
  */
 export function PromptDocumentList({
   autoPublishRefreshKey = 0,
+  documentsRefreshKey = 0,
   publishAllState,
   deepLink = null,
 }: {
@@ -134,6 +136,8 @@ export function PromptDocumentList({
    * already reads on mount).
    */
   autoPublishRefreshKey?: number;
+  /** Bumped by the page when something outside this list changed documents. */
+  documentsRefreshKey?: number;
   /**
    * The page's own {@link usePublishAll} result, when the page owns the status
    * read so the auto-publish dial can share it (plan
@@ -151,6 +155,7 @@ export function PromptDocumentList({
   const list = publishAllState ? (
     <PromptDocumentListBody
       autoPublishRefreshKey={autoPublishRefreshKey}
+      documentsRefreshKey={documentsRefreshKey}
       publishAllState={publishAllState}
       deepLink={deepLink}
     />
@@ -201,10 +206,12 @@ function SelfReadingPromptDocumentList({
 
 function PromptDocumentListBody({
   autoPublishRefreshKey,
+  documentsRefreshKey = 0,
   publishAllState,
   deepLink,
 }: {
   autoPublishRefreshKey: number;
+  documentsRefreshKey?: number;
   publishAllState: PublishAllState;
   deepLink: DeepLink | null;
 }) {
@@ -580,7 +587,9 @@ function PromptDocumentListBody({
             // Whether a restore-to-default exists for this document — the
             // history dialog names it as the way out of a snapshot today's
             // content rules refuse, and must not name it when there is none.
-            hasDefault: editing.default_source != null,
+            hasDefault:
+              editing.default_source != null &&
+              !isOwnerCopy(editing.default_source),
           }
         : null,
     [editing]
@@ -594,6 +603,14 @@ function PromptDocumentListBody({
     seenRefreshKey.current = autoPublishRefreshKey;
     void reloadPublishAll();
   }, [autoPublishRefreshKey, reloadPublishAll]);
+
+  // The same for the documents themselves.
+  const seenDocumentsKey = useRef(documentsRefreshKey);
+  useEffect(() => {
+    if (seenDocumentsKey.current === documentsRefreshKey) return;
+    seenDocumentsKey.current = documentsRefreshKey;
+    void reload();
+  }, [documentsRefreshKey, reload]);
 
   /**
    * The auto-publish status, indexed by `kind/name` so a row is an O(1) lookup
@@ -1331,8 +1348,11 @@ function DocumentRow({
   autoPublishEnabled,
 }: DocumentRowProps) {
   // A document with a `default_source` has a shipped default the editor can
-  // restore; one without is hand-authored with nothing to fall back to.
-  const restorable = doc.default_source != null;
+  // restore; one without is hand-authored with nothing to fall back to. A copy
+  // of the owner's policy names its owner's text, which "Copy policies" above
+  // the list brings back, not the editor.
+  const restorable =
+    doc.default_source != null && !isOwnerCopy(doc.default_source);
   /**
    * A `session_briefing` row under a name the runner does not resolve.
    *

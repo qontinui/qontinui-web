@@ -21,12 +21,7 @@ import { TaskRunCard } from "./TaskRunCard";
 import type { UseDeviceStatusStreamResult } from "./useDeviceStatusStream";
 import { useSymbolClaimsStream } from "./useSymbolClaimsStream";
 import { coordDeviceHostKey } from "./coordCredentialStatus";
-import {
-  formatBytes,
-  POLL_INTERVAL_MS,
-  relativeTime,
-  volumeSeverity,
-} from "./utils";
+import { formatBytes, POLL_INTERVAL_MS, relativeTime } from "./utils";
 import { statusOnlyErrorText } from "@/lib/api/operations/base";
 import { CollapsiblePanel, INERT } from "@/components/console";
 import { cn } from "@/lib/utils";
@@ -38,12 +33,14 @@ import {
 } from "./devOpsHeadline";
 import { FAILURE_SENTENCE_WITHHELD } from "./presentedFailure";
 import {
+  anyVolumeReported,
   resolveMachineVolumes,
   tightestVolume,
   volumesReliabilityWarning,
   type VolumesFetch,
 } from "./fleetVolumes";
 import { useFleetVolumes } from "./useFleetVolumes";
+import { volumeByteSeverity } from "./volumeGrade";
 import { useSingleFlightPoll } from "./useSingleFlightPoll";
 import { isCiRunnerDevice } from "./useFleetHealth";
 import {
@@ -692,16 +689,18 @@ export function FleetOverview({
    * number that actually predicts the next "0 bytes free" incident. Never
    * renders `0 B` and never renders green without a reading behind it.
    *
-   * The two no-number cases are LABELLED DIFFERENTLY, because this badge is the
+   * The no-number cases are LABELLED DIFFERENTLY, because this badge is the
    * first thing an operator looks at and they are different facts: "not read"
    * (the fleet-volumes read did not answer — says nothing about any disk) vs
-   * "none reported" (the read answered, and no device has telemetry yet).
+   * "none reported" (the read answered, and no device has telemetry yet) vs
+   * "unknown" (rows were reported, and none is a writable disk whose space
+   * could be graded).
    * Collapsing both into "unknown" is the same conflation the parse layer was
    * fixed for.
    */
   const worstFreeVolume = useMemo(() => tightestVolume(volumes), [volumes]);
   const worstSeverity = worstFreeVolume
-    ? volumeSeverity(worstFreeVolume.free_bytes)
+    ? volumeByteSeverity(worstFreeVolume)
     : null;
   const volumesRead = volumes.state === "ok";
   /**
@@ -1043,7 +1042,9 @@ export function FleetOverview({
                     ? "not read"
                     : volumesWarning
                       ? "partial read"
-                      : "none reported"
+                      : anyVolumeReported(volumes)
+                        ? "unknown"
+                        : "none reported"
               }
               variant={
                 worstSeverity === "critical"

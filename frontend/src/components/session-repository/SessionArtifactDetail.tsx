@@ -292,7 +292,7 @@ export function SessionArtifactDetail({ artifactId }: { artifactId: string }) {
                 surfaces work on it. Two things this view is not: coord&apos;s
                 transcript stream is <strong>redacted</strong> on the way in
                 and is a different copy from the archived body above, and its
-                rows are deleted 7 days after the session closes. Prefer the
+                rows are deleted at most about 7 days after the session closes. Prefer the
                 archive for anything you need to keep.
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">

@@ -1013,7 +1013,7 @@ export class HttpClient {
     const outcome = await this.refreshService.refreshWithOutcome();
     if (outcome === "expired") {
       // The refresh service already cleared local tokens and dispatched
-      // `session-expired` — the same event `onSessionExpired` would fan out —
+      // `session-expired` (or the user signed out meanwhile) — the same event `onSessionExpired` would fan out —
       // so re-invoking the handler here would only double-fire it. Just mark
       // the expiry handled so a concurrent/subsequent poll that also 401/403s
       // doesn't re-enter the session-expired path via

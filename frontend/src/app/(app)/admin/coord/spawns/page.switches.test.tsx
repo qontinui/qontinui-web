@@ -212,7 +212,7 @@ describe("the spawn-path matrix — what coord serves", () => {
     expect(note).not.toContain("does not combine");
     expect(screen.queryByTestId("coord-spawns-paths-unclassified")).toBeNull();
     expect(screen.getByTestId("coord-spawns-paths-note").textContent).toContain(
-      "11 paths the coordination service starts on its own, 1 path a person starts from the console, 2 class switches that each govern many paths at once and 3 paths each machine starts on its own."
+      "15 paths the coordination service starts on its own, 1 path a person starts from the console, 2 class switches that each govern many paths at once and 3 paths each machine starts on its own."
     );
     const pr = pathRow("pr_fix_dispatch");
     expect(
@@ -310,8 +310,8 @@ describe("the spawn-path matrix — what coord serves", () => {
 
   it("says where a read-only switch is set, and offers no control for it", async () => {
     await renderPage();
-    await openPath("next_step_dispatch");
-    const flag = gate("flag:next_step");
+    await openPath("pr_fix_dispatch");
+    const flag = gate("flag:pr_fix");
     // Plain words on screen; the variable on demand, in the tooltip.
     const where = within(flag).getByTestId("coord-spawns-gate-where");
     expect(where.textContent).toBe(
@@ -319,7 +319,7 @@ describe("the spawn-path matrix — what coord serves", () => {
     );
     expect(flag.textContent).not.toContain("COORD_");
     expect(where.getAttribute("title")).toBe(
-      "Environment variable COORD_NEXT_STEP_AUTODISPATCH_ENABLED."
+      "Environment variable COORD_PR_FIX_AUTODISPATCH_ENABLED."
     );
     expect(
       within(flag).getByTestId("coord-spawns-gate-readonly").textContent

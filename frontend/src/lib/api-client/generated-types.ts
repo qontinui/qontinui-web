@@ -12333,6 +12333,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/coord/prompt-document-owner-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Owner Policy Copy Status
+         * @description Does this project follow its owner's policies, and which do not?
+         *
+         *     Plan ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``.
+         *     A read for any tenant member. Coord decides who is told what: a caller who
+         *     does not administer the source learns nothing about a project that does not
+         *     follow it.
+         */
+        get: operations["api_v1_operations_coord_prompt_document_owner_copy_get"];
+        put?: never;
+        /**
+         * Copy Policies From Owner
+         * @description Replace this project's policies with the owner's current ones, and
+         *     follow them from now on. Tenant-admin only.
+         *
+         *     Coord also requires the caller to administer the project the policies come
+         *     from (``source_admin_required``), refuses while people outside it can read
+         *     this project's policies (``outside_readers``), and refuses a
+         *     ``preview_token`` that no longer describes what is there
+         *     (``preview_moved``). Each passes through.
+         */
+        post: operations["api_v1_operations_coord_prompt_document_owner_copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/coord/prompt-document-proposals": {
         parameters: {
             query?: never;
@@ -19084,6 +19120,32 @@ export interface paths {
          *     ``home_tenant_id``. Switching to the new project mints codes for it.
          */
         post: operations["api_v1_operations_tenants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/tenants/policy-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tenant Policy Source
+         * @description May the caller's new project start with the owner's current policies?
+         *
+         *     Asked by the "New project" dialog before it shows the switch (plan
+         *     ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``).
+         *     Coord answers ``{eligible, source_name?, policy_count?}`` from the
+         *     caller's own roles. Like the create itself it resolves no tenant: a caller
+         *     with no project yet may ask.
+         */
+        get: operations["api_v1_operations_tenants_policy_source_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -42845,10 +42907,11 @@ export interface components {
          */
         InstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to install
+             * Project Id
+             * Format: uuid
+             * @description Project to install the package into
              */
-            package_id: number;
+            project_id: string;
             /**
              * Version Id
              * @description Specific version ID (optional, defaults to latest)
@@ -42870,8 +42933,11 @@ export interface components {
             package_name: string;
             /** Package Version */
             package_version: string;
-            /** Project Id */
-            project_id: number;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Status */
             status: string;
             /** Version Id */
@@ -46900,6 +46966,17 @@ export interface components {
              * @default 1.0
              */
             working_day_factor: number | string;
+        };
+        /**
+         * OwnerPolicyCopyIn
+         * @description Body for ``POST /coord/prompt-document-owner-copy``.
+         */
+        OwnerPolicyCopyIn: {
+            /**
+             * Preview Token
+             * @description The `preview_token` of the status the operator confirmed.
+             */
+            preview_token: string;
         };
         /**
          * PRAnchor
@@ -58603,6 +58680,11 @@ export interface components {
         TenantCreateIn: {
             /** Display Name */
             display_name: string;
+            /**
+             * Policies
+             * @description What the project starts with: `current` copies the owner's policies as they are now and follows them, `published` is the published edition. Coord honours `current` only for an administrator of the project the policies come from, and reports what it did as `policies` in its answer. Absent means `published`.
+             */
+            policies?: ("current" | "published") | null;
         };
         /**
          * TenantGithubHostPut
@@ -60300,10 +60382,11 @@ export interface components {
          */
         UninstallRequest: {
             /**
-             * Package Id
-             * @description Package ID to uninstall
+             * Project Id
+             * Format: uuid
+             * @description Project to uninstall the package from
              */
-            package_id: number;
+            project_id: string;
         };
         /** UnitRef */
         UnitRef: {
@@ -60496,6 +60579,11 @@ export interface components {
          * @description User preferences stored as JSON.
          */
         UserPreferences: {
+            /**
+             * New Project Policies
+             * @description What this user's new projects start with, where they have the choice: the owner's `current` policies or the `published` edition. Null means the default, `current`.
+             */
+            new_project_policies?: ("current" | "published") | null;
             /** Product Mode */
             product_mode?: ("ai" | "visual") | null;
             /**
@@ -60512,6 +60600,11 @@ export interface components {
          * @description Request model for updating user preferences. Merges with existing preferences.
          */
         UserPreferencesUpdate: {
+            /**
+             * New Project Policies
+             * @description The remembered choice for new projects. Omit to leave it unchanged; null returns to the default.
+             */
+            new_project_policies?: ("current" | "published") | null;
             /** Product Mode */
             product_mode?: ("ai" | "visual") | null;
             /**
@@ -75724,7 +75817,7 @@ export interface operations {
                     "application/json": components["schemas"]["PhaseResultResponse"];
                 };
             };
-            /** @description No device-token bearer, or one this backend would not accept. The body names WHICH failure it was — an expired token, a not-yet-valid one (clock drift), a token minted by a different coord, or a verification failure with no single cause worth naming. */
+            /** @description No device-token bearer, or one this backend would not accept. The body names WHICH failure it was — an expired token, a not-yet-valid one (clock drift), a token this backend's coord did not issue, or a verification failure with no single cause worth naming. */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -82529,6 +82622,59 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_coord_prompt_document_owner_copy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    api_v1_operations_coord_prompt_document_owner_copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnerPolicyCopyIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -89557,6 +89703,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_tenants_policy_source_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

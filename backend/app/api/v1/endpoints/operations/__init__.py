@@ -156,6 +156,7 @@ from app.services.plan_body_signal import (
     derive_body_provenance,
     resolve_body_knowledge,
 )
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
 # Timeout for coord proxy reads. The merge queue is a small JSON payload
@@ -184,6 +185,10 @@ _COORD_TIMEOUT = httpx.Timeout(5.0)
 # connection for coord's real latency instead of at most 5s. That page polls
 # single-flight every 45s, so this is a longer hold, not more requests.
 _COORD_PR_LIST_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+
+#: The owner policy copy writes a whole policy corpus in one transaction, and
+#: an answer that is cut off leaves the operator not knowing whether it did.
+_COORD_POLICY_COPY_TIMEOUT = httpx.Timeout(45.0, connect=5.0)
 
 # Timeout for the slowest coord read: the recently-merged ROWS
 # (``GET /pr-merge/prs?include_merged=<hours>``). coord resolves a deploy
@@ -10310,12 +10315,15 @@ async def websocket_device_status(
 
     Disconnect / failure handling:
 
+    - Login or tenant refused → 1008; could not be checked → 1013 with the
+      typed reason (`app.websockets.auth_failure`).
     - Browser drops → close upstream, exit.
     - Coord upstream drops → close browser with 1011 so the browser-
       side hook can reconnect; client-side handles exponential backoff
       (see `useDeviceStatusStream` on the frontend).
-    - Coord unreachable / mint failed → close browser with 1011 + an
-      error frame so the frontend can fall back to polling.
+    - Mint or upstream connect failed after the tenant lookup → close
+      browser with 1011 + an error frame so the frontend can fall back to
+      polling.
     """
     token, _carrier = resolve_ws_bearer(websocket)
     await accept_ws(websocket)
@@ -10331,6 +10339,11 @@ async def websocket_device_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("device_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("device_status_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -10354,16 +10367,15 @@ async def websocket_device_status(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("device_status_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("device_status_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -10606,6 +10618,11 @@ async def websocket_coord_events(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("coord_events_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("coord_events_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -10625,16 +10642,15 @@ async def websocket_coord_events(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("coord_events_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("coord_events_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -11311,6 +11327,11 @@ async def websocket_ci_status(
     try:
         user = await get_current_user_from_ws(token)
     except Exception as exc:  # noqa: BLE001 — auth diagnostics live in deps
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("ci_status_ws_auth_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
         logger.warning("ci_status_ws_auth_failed", error=str(exc))
         await safe_send_json(
             websocket, {"type": "error", "error": "Authentication failed"}
@@ -11334,16 +11355,15 @@ async def websocket_ci_status(
         )
         if tenant_id is None:
             raise HTTPException(status_code=403, detail="tenant_not_resolved")
-    except HTTPException as http_exc:
-        await safe_send_json(websocket, {"type": "error", "error": http_exc.detail})
-        await safe_close(websocket, 1008, reason=str(http_exc.detail))
-        return
     except Exception as exc:  # noqa: BLE001
-        logger.error("ci_status_ws_tenant_lookup_failed", error=str(exc))
-        await safe_send_json(
-            websocket, {"type": "error", "error": "Tenant lookup failed"}
-        )
-        await safe_close(websocket, 1011, reason="Tenant lookup failed")
+        if failure := classify_ws_auth_failure(exc):
+            logger.error("ci_status_ws_tenant_lookup_failed", **failure.log_fields)
+            await safe_send_json(websocket, {"type": "error", "error": failure.message})
+            await safe_close(websocket, failure.code, reason=failure.reason)
+            return
+        detail = getattr(exc, "detail", None)
+        await safe_send_json(websocket, {"type": "error", "error": detail})
+        await safe_close(websocket, 1008, reason=str(detail))
         return
 
     try:
@@ -12934,6 +12954,27 @@ class TenantCreateIn(BaseModel):
     """
 
     display_name: str = Field(min_length=1, max_length=120)
+    policies: Literal["current", "published"] | None = Field(
+        default=None,
+        description=(
+            "What the project starts with: `current` copies the owner's "
+            "policies as they are now and follows them, `published` is the "
+            "published edition. Coord honours `current` only for an "
+            "administrator of the project the policies come from, and reports "
+            "what it did as `policies` in its answer. Absent means "
+            "`published`."
+        ),
+    )
+
+
+class OwnerPolicyCopyIn(BaseModel):
+    """Body for ``POST /coord/prompt-document-owner-copy``."""
+
+    preview_token: str = Field(
+        min_length=1,
+        max_length=128,
+        description="The `preview_token` of the status the operator confirmed.",
+    )
 
 
 #: Coord's canonical slug shape (``slugify_user_tenant_name``'s output):
@@ -13042,8 +13083,26 @@ async def create_user_tenant(
     # ``plan_library``, ``agent_registry``) — do not "tidy" it into a Depends.
     capture_caller_bearer(request)
     return await _proxy_coord_post(
-        "/coord/tenants", body.model_dump(), forward_bearer=True
+        "/coord/tenants", body.model_dump(exclude_none=True), forward_bearer=True
     )
+
+
+@router.get("/tenants/policy-source")
+async def get_tenant_policy_source(
+    request: Request,
+    current_user: UserModel = Depends(get_current_active_user_async),
+) -> Any:
+    """May the caller's new project start with the owner's current policies?
+
+    Asked by the "New project" dialog before it shows the switch (plan
+    ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``).
+    Coord answers ``{eligible, source_name?, policy_count?}`` from the
+    caller's own roles. Like the create itself it resolves no tenant: a caller
+    with no project yet may ask.
+    """
+    # Inline for the reason ``create_user_tenant`` gives.
+    capture_caller_bearer(request)
+    return await _proxy_coord_get("/coord/tenants/policy-source", forward_bearer=True)
 
 
 # ---- Repo management proxy (canonical-repos on coord) ----------------------
@@ -14995,6 +15054,44 @@ async def publish_all_prompt_documents(
         "/coord/prompt-documents/publish-all",
         payload,
         tenant_id=tenant_id,
+    )
+
+
+@router.get("/coord/prompt-document-owner-copy")
+async def get_owner_policy_copy_status(
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> Any:
+    """Does this project follow its owner's policies, and which do not?
+
+    Plan ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``.
+    A read for any tenant member. Coord decides who is told what: a caller who
+    does not administer the source learns nothing about a project that does not
+    follow it.
+    """
+    return await _proxy_coord_get(
+        "/coord/prompt-document-owner-copy", tenant_id=tenant_id
+    )
+
+
+@router.post("/coord/prompt-document-owner-copy")
+async def copy_policies_from_owner(
+    body: OwnerPolicyCopyIn,
+    tenant_id: UUID = Depends(require_coord_tenant_admin),
+) -> Any:
+    """Replace this project's policies with the owner's current ones, and
+    follow them from now on. Tenant-admin only.
+
+    Coord also requires the caller to administer the project the policies come
+    from (``source_admin_required``), refuses while people outside it can read
+    this project's policies (``outside_readers``), and refuses a
+    ``preview_token`` that no longer describes what is there
+    (``preview_moved``). Each passes through.
+    """
+    return await _proxy_coord_post(
+        "/coord/prompt-document-owner-copy",
+        body.model_dump(),
+        tenant_id=tenant_id,
+        timeout=_COORD_POLICY_COPY_TIMEOUT,
     )
 
 

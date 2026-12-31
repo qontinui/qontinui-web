@@ -7,23 +7,32 @@ it, then exercise ``verify_token``. No live Cognito / network required.
 
 Covers the four verification gates: signature, issuer, audience
 (``aud`` for ID tokens / ``client_id`` for access tokens), and expiry,
-plus the kid-miss forced-refresh path and the process-lifetime cache.
+plus the kid-miss forced-refresh path and the age bounds of the cache.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
+from collections.abc import Awaitable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from fastapi import HTTPException
 from jwt.algorithms import ECAlgorithm, OKPAlgorithm, RSAAlgorithm
 
+from app.auth.cognito_user import (
+    CognitoAuthError,
+    verify_cognito_token_and_resolve_user,
+)
 from app.services import cognito_jwks as cognito_jwks_module
+from app.services import jwks_cache
 from app.services.cognito_jwks import (
     _MAX_KID_CHARS,
     CognitoJWKSClient,
@@ -114,6 +123,74 @@ class _FakeClient(CognitoJWKSClient):
     async def _fetch_jwks(self) -> dict[str, Any]:
         self.fetch_count += 1
         return self._baked
+
+
+class _ScriptedClient(_FakeClient):
+    """A fetch that can be held on a gate or made to fail."""
+
+    def __init__(self, jwks: dict[str, Any], **kw: Any) -> None:
+        super().__init__(jwks, **kw)
+        self.gate: asyncio.Event | None = None
+        self.failure: Exception | None = None
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        jwks = await super()._fetch_jwks()  # counts the fetch
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.failure is not None:
+            raise self.failure
+        return jwks
+
+
+def _unreachable() -> CognitoJWKSUnavailableError:
+    error = CognitoJWKSUnavailableError("Cognito JWKS fetch failed (transport): test")
+    error.__cause__ = httpx.ConnectTimeout("timed out")
+    return error
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 10_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    """The cache's clock, advanced by hand. asyncio keeps the real one."""
+    fake = _Clock()
+    monkeypatch.setattr(jwks_cache, "time", SimpleNamespace(monotonic=fake))
+    return fake
+
+
+def _record_warnings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[tuple[str, dict[str, Any]]]:
+    warnings: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        cognito_jwks_module,
+        "logger",
+        SimpleNamespace(
+            info=lambda event, **fields: None,
+            warning=lambda event, **fields: warnings.append((event, fields)),
+        ),
+    )
+    return warnings
+
+
+async def _within[T](awaitable: Awaitable[T], seconds: float = 2) -> T:
+    """An await that can meet a blocked fetch, bounded so it fails, not hangs."""
+    return await asyncio.wait_for(awaitable, seconds)
+
+
+async def _settle() -> None:
+    """Let every task that can run do so, without a timed sleep."""
+    for _ in range(20):
+        await asyncio.sleep(0)
 
 
 # ---------------------------------------------------------------------------
@@ -403,10 +480,11 @@ async def test_a_jwks_key_that_is_no_rsa_public_key_is_refused(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("keys", [None, _KID, 7, {"kid": _KID}])
 async def test_a_jwks_whose_keys_is_no_array_is_unavailable_and_never_cached(
-    keys: Any,
+    clock: _Clock, keys: Any
 ) -> None:
     """A set whose ``keys`` is no array is no JWK Set, so the fetch failed,
-    and nothing is cached: the next request fetches again. Before, a ``null``
+    and nothing is cached: once that failure is forgotten, the next request
+    fetches again. Before, a ``null``
     ``keys`` was cached for the life of the process as the fetch logged its
     size, and every later token was refused as an unavailable JWKS."""
     private, _ = _rsa_keypair()
@@ -415,6 +493,7 @@ async def test_a_jwks_whose_keys_is_no_array_is_unavailable_and_never_cached(
     for _ in range(2):
         with pytest.raises(CognitoJWKSUnavailableError, match="'keys' is not an array"):
             await client.verify_token(token)
+        clock.advance(10)
     assert client.fetch_count == 2
 
 
@@ -513,8 +592,7 @@ async def test_an_entry_too_deep_to_name_is_a_refusal_not_a_500() -> None:
 
 
 @pytest.mark.asyncio
-async def test_jwks_cached_for_process_lifetime() -> None:
-    """Multiple verifies fetch the JWKS exactly once (no TTL refetch)."""
+async def test_verifies_in_a_row_share_one_fetch() -> None:
     private, jwk = _rsa_keypair()
     client = _FakeClient({"keys": [jwk]})
 
@@ -609,9 +687,7 @@ async def test_forced_refetch_is_rate_limited() -> None:
 
     It is read from an UNVERIFIED header on an unauthenticated path, so
     without a cooldown any caller could force one outbound Cognito
-    round-trip per request — an amplification vector that also stalls
-    every concurrent verification behind the client's lock for the
-    duration of each fetch.
+    round-trip per request — an amplification vector.
 
     Matches the throttle coord's `auth_sso::FORCED_REFRESH_COOLDOWN` and
     the sibling `coord_jwks` client already apply.
@@ -726,3 +802,397 @@ async def test_a_kid_miss_just_after_boot_is_not_read_as_a_recent_refetch(
     assert client.fetch_count == 2, (
         "cold fetch + one forced refresh; a suppressed forced refresh leaves 1"
     )
+
+
+# ---------------------------------------------------------------------------
+# One shared fetch, remembered failures and the wait bounds
+# (the rules are ``app.services.jwks_cache``'s)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "client",
+    [
+        pytest.param(cognito_jwks_module.cognito_jwks_client, id="process-wide"),
+        pytest.param(CognitoJWKSClient(issuer=_ISSUER, allowed_audiences=[]), id="new"),
+    ],
+)
+def test_cognitos_client_runs_with_the_planned_bounds(
+    client: CognitoJWKSClient,
+) -> None:
+    assert client._max_age_s == 86400
+    assert client._refresh_after_s == 900
+    assert client._fetch_wait_s == 10.0
+    assert client._http_timeout_s == 10.0
+    # A waiter that gave up before the fetch could end would answer 503 for a
+    # fetch that then succeeded.
+    assert client._fetch_wait_s >= client._http_timeout_s
+    assert client._forced_cooldown_s == 30
+
+
+@pytest.mark.asyncio
+async def test_a_set_that_cannot_be_refreshed_serves_for_a_day_and_no_longer(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warnings = _record_warnings(monkeypatch)
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    token = _mint(private, _id_token_claims())
+    await _within(client.verify_token(token))
+    client.failure = _unreachable()
+
+    clock.advance(86_399)
+    assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+    await _settle()
+    event, fields = warnings[-1]
+    assert event == "cognito_jwks_refresh_failed"
+    assert (fields["jwks_age_s"], fields["usable_for_s"]) == (86_399, 1)
+
+    clock.advance(1)
+    with pytest.raises(CognitoJWKSUnavailableError):
+        await _within(client.verify_token(token))
+    # Refused from the remembered failure, not after another wait for Cognito.
+    assert client.fetch_count == 2
+
+    client.failure = None
+    clock.advance(10)
+    assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+
+
+@pytest.mark.asyncio
+async def test_a_request_past_the_bound_answers_a_retryable_503(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    token = _mint(private, _id_token_claims())
+    await _within(client.verify_token(token))
+    client.failure = _unreachable()
+    clock.advance(86_400)
+    monkeypatch.setattr(cognito_jwks_module, "cognito_jwks_client", client)
+
+    session: Any = SimpleNamespace()
+    with pytest.raises(HTTPException) as failure:
+        await _within(verify_cognito_token_and_resolve_user(token, session))
+    assert failure.value.status_code == 503
+    assert failure.value.headers == {"Retry-After": "10"}
+
+
+@pytest.mark.asyncio
+async def test_an_old_set_is_refreshed_behind_the_request_it_answers(
+    clock: _Clock,
+) -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    token = _mint(private, _id_token_claims())
+    await _within(client.verify_token(token))
+    client.gate = asyncio.Event()
+
+    clock.advance(899)
+    await _within(client.verify_token(token))
+    await _settle()
+    assert client.fetch_count == 1
+
+    clock.advance(2)
+    for _ in range(2):
+        assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+        await _settle()
+    assert client.fetch_count == 2
+    client.gate.set()
+    await _settle()
+
+
+@pytest.mark.asyncio
+async def test_a_key_cognito_withdraws_stops_verifying_without_a_restart(
+    clock: _Clock,
+) -> None:
+    withdrawn, withdrawn_jwk = _rsa_keypair(kid="withdrawn")
+    kept, kept_jwk = _rsa_keypair(kid="kept")
+    client = _ScriptedClient({"keys": [withdrawn_jwk, kept_jwk]})
+    token = _mint(withdrawn, _id_token_claims(), kid="withdrawn")
+    await _within(client.verify_token(token))
+
+    client._baked = {"keys": [kept_jwk]}
+    clock.advance(901)
+    await _within(client.verify_token(token))  # the last one the old set answers
+    await _settle()
+
+    with pytest.raises(CognitoTokenInvalidError, match="no JWK with kid"):
+        await _within(client.verify_token(token))
+    other = _mint(kept, _id_token_claims(), kid="kept")
+    assert (await _within(client.verify_token(other)))["iss"] == _ISSUER
+
+
+@pytest.mark.asyncio
+async def test_a_withdrawn_key_is_refused_at_sign_in(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    withdrawn, withdrawn_jwk = _rsa_keypair(kid="withdrawn")
+    _, kept_jwk = _rsa_keypair(kid="kept")
+    client = _ScriptedClient({"keys": [withdrawn_jwk, kept_jwk]})
+    monkeypatch.setattr(cognito_jwks_module, "cognito_jwks_client", client)
+    token = _mint(withdrawn, _id_token_claims(), kid="withdrawn")
+    await _within(client.verify_token(token))
+
+    client._baked = {"keys": [kept_jwk]}
+    clock.advance(86_400)
+    session: Any = SimpleNamespace()
+    with pytest.raises(CognitoAuthError):
+        await _within(verify_cognito_token_and_resolve_user(token, session))
+
+
+@pytest.mark.asyncio
+async def test_a_second_sign_in_right_after_a_failed_fetch_asks_nothing(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    client.failure = _unreachable()
+    monkeypatch.setattr(cognito_jwks_module, "cognito_jwks_client", client)
+    token = _mint(private, _id_token_claims())
+
+    session: Any = SimpleNamespace()
+    for _ in range(2):
+        with pytest.raises(HTTPException) as failure:
+            await _within(verify_cognito_token_and_resolve_user(token, session))
+        assert failure.value.status_code == 503
+        clock.advance(9.9)
+    assert client.fetch_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keys", [[], ["not a key"], [{}]])
+async def test_a_refresh_that_brings_no_key_keeps_the_old_set(
+    clock: _Clock, keys: list[Any]
+) -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    token = _mint(private, _id_token_claims())
+    await _within(client.verify_token(token))
+
+    client._baked = {"keys": keys}
+    clock.advance(901)
+    for _ in range(2):
+        assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+        await _settle()
+    assert client.fetch_count == 2
+
+
+@pytest.mark.asyncio
+async def test_five_cold_requests_against_a_failing_cognito_make_one_fetch() -> None:
+    """Behind the old lock each of them made its own, one after another."""
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    client.gate = asyncio.Event()
+    client.failure = _unreachable()
+    token = _mint(private, _id_token_claims())
+
+    tasks = [asyncio.create_task(client.verify_token(token)) for _ in range(5)]
+    await _settle()
+    client.gate.set()
+    results = await _within(asyncio.gather(*tasks, return_exceptions=True))
+
+    assert [type(result) for result in results] == [CognitoJWKSUnavailableError] * 5
+    assert client.fetch_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_cold_client_does_not_ask_again_right_after_a_failed_fetch(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """During an outage each request is refused at once, not after a fetch."""
+    warnings = _record_warnings(monkeypatch)
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    client.failure = _unreachable()
+    token = _mint(private, _id_token_claims())
+
+    for _ in range(2):
+        with pytest.raises(CognitoJWKSUnavailableError) as raised:
+            await _within(client.verify_token(token))
+        # The handlers log the transport class from the cause.
+        assert isinstance(raised.value.__cause__, httpx.ConnectTimeout)
+        clock.advance(9.9)
+    assert client.fetch_count == 1
+    assert [event for event, _ in warnings] == ["cognito_jwks_fetch_failed"]
+    assert warnings[0][1]["cause"] == "ConnectTimeout"
+
+    client.failure = None
+    assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+    assert client.fetch_count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_forced_fetch_in_flight_does_not_delay_a_cached_kid() -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    token = _mint(private, _id_token_claims())
+    await _within(client.verify_token(token))
+    client.gate = asyncio.Event()
+
+    unknown = asyncio.create_task(
+        client.verify_token(_mint(private, _id_token_claims(), kid="unknown"))
+    )
+    try:
+        await _settle()
+        assert client.fetch_count == 2
+        assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+        assert not unknown.done()
+    finally:
+        client.gate.set()
+    with pytest.raises(CognitoTokenInvalidError):
+        await _within(unknown)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_kid_is_unavailable_while_the_last_fetch_failed(
+    clock: _Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The set lacks the kid and Cognito could not be asked, so "no such key"
+    would be a guess. Cached kids keep verifying meanwhile."""
+    warnings: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        cognito_jwks_module,
+        "logger",
+        SimpleNamespace(
+            info=lambda event, **fields: None,
+            warning=lambda event, **fields: warnings.append((event, fields)),
+        ),
+    )
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    token = _mint(private, _id_token_claims())
+    unknown = _mint(private, _id_token_claims(), kid="unknown")
+    await _within(client.verify_token(token))
+
+    client.failure = _unreachable()
+    for seconds_later in (0, 0, 10):  # the last one past the failure memory
+        clock.advance(seconds_later)
+        with pytest.raises(CognitoJWKSUnavailableError):
+            await _within(client.verify_token(unknown))
+    assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+    assert client.fetch_count == 2
+
+    [(event, fields)] = warnings
+    assert event == "cognito_jwks_refresh_failed"
+    assert fields["jwks_age_s"] == 0
+    assert fields["cause"] == "ConnectTimeout"
+    assert "jwks_url" in fields and "issuer_setting" in fields
+
+    clock.advance(20)  # past the forced cooldown: the next miss asks again
+    client.failure = None
+    with pytest.raises(CognitoTokenInvalidError):
+        await _within(client.verify_token(unknown))
+    assert client.fetch_count == 3
+
+
+@pytest.mark.asyncio
+async def test_a_verification_stops_waiting_but_the_fetch_goes_on() -> None:
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]}, fetch_wait_s=0.2)
+    client.gate = asyncio.Event()
+    token = _mint(private, _id_token_claims())
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+
+    with pytest.raises(CognitoJWKSUnavailableError) as raised:
+        await _within(client.verify_token(token))
+    assert loop.time() - started < 1.0
+    assert isinstance(raised.value.__cause__, TimeoutError)
+
+    client.gate.set()
+    await _settle()
+    assert (await _within(client.verify_token(token)))["iss"] == _ISSUER
+    assert client.fetch_count == 1
+
+
+class _SlowThenSilentClient(_FakeClient):
+    """The first fetch answers after 0.6 of the wait bound; none after it does."""
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        self.fetch_count += 1
+        if self.fetch_count > 1:
+            await asyncio.Event().wait()
+        await asyncio.sleep(0.6 * self._fetch_wait_s)
+        return self._baked
+
+
+@pytest.mark.asyncio
+async def test_the_wait_bound_covers_both_key_reads() -> None:
+    private, jwk = _rsa_keypair()
+    client = _SlowThenSilentClient({"keys": [jwk]}, fetch_wait_s=2.0)
+    token = _mint(private, _id_token_claims(), kid="unknown")
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+
+    with pytest.raises(CognitoJWKSUnavailableError):
+        await _within(client.verify_token(token), 10)
+
+    assert loop.time() - started < 2.8
+    assert client.fetch_count == 2
+
+
+class _SilentTransport(httpx.AsyncBaseTransport):
+    """A connection that never answers, and enforces no per-phase timeout."""
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+
+@pytest.mark.asyncio
+async def test_a_cognito_that_never_answers_is_refused_by_the_total_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "app.services.cognito_jwks.httpx.AsyncClient",
+        lambda **kwargs: real_client(transport=_SilentTransport(), **kwargs),
+    )
+    client = CognitoJWKSClient(
+        issuer=_ISSUER, allowed_audiences=[_WEB_CLIENT], http_timeout_s=0.1
+    )
+    private, _ = _rsa_keypair()
+
+    with pytest.raises(CognitoJWKSUnavailableError) as raised:
+        await _within(client.verify_token(_mint(private, _id_token_claims())))
+
+    assert isinstance(raised.value.__cause__, TimeoutError)
+    message = str(raised.value)
+    assert f"{_ISSUER}/.well-known/jwks.json" in message
+    assert "error_class=TimeoutError" in message
+
+
+# ---------------------------------------------------------------------------
+# A coord device token is not Cognito's to look up
+# ---------------------------------------------------------------------------
+
+
+def _device_token() -> str:
+    """A device token as coord mints them: EdDSA, its kid in coord's family."""
+    return pyjwt.encode(
+        {"iss": "qontinui-coord", "exp": int(time.time()) + 600},
+        ed25519.Ed25519PrivateKey.generate(),
+        algorithm="EdDSA",
+        headers={"kid": "coord-ed25519-v1"},
+    )
+
+
+@pytest.mark.parametrize("warm", [False, True], ids=["cold", "warm"])
+@pytest.mark.asyncio
+async def test_a_coord_kid_is_refused_without_a_fetch(warm: bool) -> None:
+    """Routes that take either token family try Cognito first, so each device
+    token reached this door, missed, and forced a fetch. Cognito signs no
+    coord kid: the refusal comes before any fetch, so it does not depend on
+    Cognito answering either."""
+    private, jwk = _rsa_keypair()
+    client = _ScriptedClient({"keys": [jwk]})
+    if warm:
+        await _within(client.verify_token(_mint(private, _id_token_claims())))
+    client.failure = _unreachable()  # a fetch would answer "unavailable"
+    before = client.fetch_count
+
+    with pytest.raises(CognitoTokenInvalidError, match="coord"):
+        await _within(client.verify_token(_device_token()))
+
+    assert client.fetch_count == before

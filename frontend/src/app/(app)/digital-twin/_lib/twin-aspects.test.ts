@@ -982,7 +982,7 @@ describe("appTwinFidelity — every state of the runner's two reads", () => {
   const DOWN = new RunnerRelayError("runner unreachable", 503);
   const TIMED_OUT = new RunnerRelayError("the relay timed out after 8000ms");
 
-  const TWO_APPS = { ok: true, apps: [{ app_id: "a" }, { app_id: "b" }] };
+  const TWO_APPS = { ok: true, apps: [{ appId: "a" }, { appId: "b" }] };
   /** Three pages, one whose model could not be read: "2 of 3". */
   const THREE_PAGES = {
     ok: true,

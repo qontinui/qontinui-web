@@ -10,12 +10,18 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ScanIssueList } from "@/components/marketplace/ScanStatus";
+import { BackendErrorMessage } from "@/components/console/BackendErrorMessage";
+import { PublishVersionError } from "@/services/code-package-service";
 import type { PreCheckResult } from "../_hooks/usePublishPreCheck";
+import type { PublishFieldErrors } from "../types";
 
 interface PublishSidebarProps {
   code: string;
   preCheckResult: PreCheckResult;
-  isFormValid: boolean;
+  fieldErrors: PublishFieldErrors;
+  /** What the last publish failed with, or `null`. */
+  publishError: unknown;
   isPublishing: boolean;
   onPreCheck: () => void;
   onPublish: () => void;
@@ -24,11 +30,14 @@ interface PublishSidebarProps {
 export function PublishSidebar({
   code,
   preCheckResult,
-  isFormValid,
+  fieldErrors,
+  publishError,
   isPublishing,
   onPreCheck,
   onPublish,
 }: PublishSidebarProps) {
+  const unmet = Object.values(fieldErrors);
+
   return (
     <div className="space-y-6">
       <Card className="bg-muted/50 border-border">
@@ -108,7 +117,10 @@ export function PublishSidebar({
         size="lg"
         className="w-full bg-primary"
         onClick={onPublish}
-        disabled={!isFormValid || isPublishing || preCheckResult === "flagged"}
+        aria-describedby={unmet.length > 0 ? "publish-unmet" : undefined}
+        disabled={
+          unmet.length > 0 || isPublishing || preCheckResult === "flagged"
+        }
       >
         {isPublishing ? (
           <>
@@ -123,10 +135,38 @@ export function PublishSidebar({
         )}
       </Button>
 
-      {!isFormValid && (
-        <p className="text-xs text-muted-foreground text-center">
-          Please fill in all required fields (*)
-        </p>
+      {unmet.length > 0 && (
+        <div id="publish-unmet" className="text-xs text-muted-foreground">
+          <p>Before you can publish:</p>
+          <ul className="list-disc list-inside">
+            {unmet.map((rule) => (
+              <li key={rule}>{rule}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {publishError !== null && (
+        <Alert
+          variant="destructive"
+          data-ui-bridge-id="marketplace.publish-error"
+        >
+          <AlertDescription className="space-y-2">
+            <BackendErrorMessage error={publishError} />
+            {publishError instanceof PublishVersionError &&
+              publishError.issues.length > 0 && (
+                <>
+                  {/* The refusal asks for a new version number, which this
+                      form has no field for: it picks the number itself. */}
+                  <p>
+                    Correct the code and select Publish Package again. The new
+                    version number is chosen for you.
+                  </p>
+                  <ScanIssueList issues={publishError.issues} />
+                </>
+              )}
+          </AlertDescription>
+        </Alert>
       )}
     </div>
   );

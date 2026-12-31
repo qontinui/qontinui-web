@@ -2,6 +2,7 @@ import { HttpClient } from "./http-client";
 import { ApiConfig } from "./api-config";
 import type {
   CodePackage,
+  MarketplaceCategory,
   SearchFilters,
   PackageSearchResult,
   PackageInstallation,
@@ -12,18 +13,18 @@ import type {
   InstallPackageRequest,
   RatePackageRequest,
   PackageLicense,
-  PackageCategory,
   PackageVersion,
   PackageScan,
   PackageScanIssue,
   PackageScanIssueSeverity,
 } from "@/types/code-packages";
-import {
-  UNKNOWN_SCAN,
-  isServedScanStatus,
-  toPackageCategory,
-} from "@/types/code-packages";
+import { UNKNOWN_SCAN, isServedScanStatus } from "@/types/code-packages";
 import type { components } from "@/lib/api-client/generated-types";
+import {
+  BackendError,
+  backendError,
+  readErrorBody,
+} from "@/lib/errors/backend-error-message";
 
 /**
  * The one served prefix for every code-package route. The backend mounts the
@@ -65,15 +66,29 @@ interface BackendRatingWithUser extends BackendRatingRead {
 }
 
 /**
+ * A refused version publish. When the security scan refused it, `issues` are
+ * the scanner's findings; otherwise there are none.
+ */
+export class PublishVersionError extends BackendError {
+  readonly issues: PackageScanIssue[];
+
+  constructor(body: string, status: number) {
+    super(readErrorBody(body, status), status);
+    this.name = "PublishVersionError";
+    this.issues = readRefusedScanIssues(body);
+  }
+}
+
+/**
  * Service for managing code packages in the Community Code Marketplace
  */
 export class CodePackageService {
   private httpClient: HttpClient;
 
   /**
-   * The served categories (`GET /categories`), cached for the life of the
-   * service so a page of search results costs one request. Only a successful
-   * read is cached; a failed one is retried by the next caller.
+   * The served categories (`GET /categories`), kept so a page of search
+   * results costs one request. Only a successful read is kept; a failed one is
+   * retried by the next caller, and `getCategories` replaces it.
    */
   private categoriesRequest: Promise<BackendCategory[] | null> | null = null;
 
@@ -87,18 +102,7 @@ export class CodePackageService {
    */
   private async loadCategories(): Promise<BackendCategory[] | null> {
     if (!this.categoriesRequest) {
-      const request = (async () => {
-        try {
-          const response = await this.httpClient.fetch(
-            `${CODE_PACKAGES}/categories`
-          );
-          if (!response.ok) return null;
-          const body: unknown = await response.json();
-          return Array.isArray(body) ? (body as BackendCategory[]) : null;
-        } catch {
-          return null;
-        }
-      })();
+      const request = this.fetchCategories();
       this.categoriesRequest = request;
       void request.then((categories) => {
         if (categories === null && this.categoriesRequest === request) {
@@ -109,20 +113,32 @@ export class CodePackageService {
     return this.categoriesRequest;
   }
 
+  private async fetchCategories(): Promise<BackendCategory[] | null> {
+    try {
+      const response = await this.httpClient.fetch(
+        `${CODE_PACKAGES}/categories`
+      );
+      if (!response.ok) return null;
+      const body: unknown = await response.json();
+      return Array.isArray(body) ? (body as BackendCategory[]) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /**
-   * The category id a served slug names. Throws rather than writing a
-   * different category: a refused write is better than a wrong one.
+   * The served categories, read now. A successful read also replaces the
+   * list the package mappers resolve names from, so a category added while
+   * the page is open reaches both. How often it runs is the caller's
+   * (`usePackageCategories`).
    */
-  private async getCategoryId(slug: string): Promise<number> {
-    const categories = await this.loadCategories();
+  async getCategories(): Promise<MarketplaceCategory[]> {
+    const categories = await this.fetchCategories();
     if (categories === null) {
-      throw new Error("Could not load package categories");
+      throw new Error("Categories could not be loaded");
     }
-    const match = categories.find((c) => c.slug === slug);
-    if (!match) {
-      throw new Error(`Unknown package category: ${slug}`);
-    }
-    return match.id;
+    this.categoriesRequest = Promise.resolve(categories);
+    return categories.map(({ id, name }) => ({ id, name }));
   }
 
   /**
@@ -132,7 +148,8 @@ export class CodePackageService {
     const params = new URLSearchParams();
 
     if (filters?.query) params.append("query", filters.query);
-    if (filters?.category) params.append("category", filters.category);
+    if (filters?.category !== undefined)
+      params.append("category", String(filters.category));
     if (filters?.tags)
       filters.tags.forEach((tag) => params.append("tags", tag));
     if (filters?.verified_only) params.append("verified_only", "true");
@@ -173,22 +190,9 @@ export class CodePackageService {
    * Get a single package by its URL slug (the `/marketplace/[slug]` route)
    */
   async getPackage(slug: string): Promise<CodePackage> {
-    return this.fetchPackageDetail(
+    const response = await this.httpClient.fetch(
       `${CODE_PACKAGES}/packages/by-slug/${encodeURIComponent(slug)}`
     );
-  }
-
-  /**
-   * Get a single package by its numeric ID
-   */
-  private async getPackageById(id: string): Promise<CodePackage> {
-    return this.fetchPackageDetail(
-      `${CODE_PACKAGES}/packages/${encodeURIComponent(id)}`
-    );
-  }
-
-  private async fetchPackageDetail(url: string): Promise<CodePackage> {
-    const response = await this.httpClient.fetch(url);
 
     if (!response.ok) {
       throw new Error("Package not found");
@@ -274,103 +278,85 @@ export class CodePackageService {
   }
 
   /**
-   * Create a new package
+   * Create a new package. It has no version until `publishVersion`.
    */
   async createPackage(data: CreatePackageRequest): Promise<CodePackage> {
+    const body: Schemas["PackageCreate"] = {
+      name: data.name,
+      description: data.description,
+      long_description: data.readme,
+      category_id: data.category_id,
+      tags: data.tags,
+      license: data.license,
+    };
     const response = await this.httpClient.fetch(`${CODE_PACKAGES}/packages`, {
       method: "POST",
-      body: JSON.stringify({
-        name: data.name,
-        description: data.description,
-        category_id: await this.getCategoryId(data.category),
-        tags: data.tags,
-        license: data.license,
-        visibility: data.visibility,
-        repository_url: data.repository_url,
-        homepage_url: data.homepage_url,
-        documentation_url: data.documentation_url,
-      }),
+      body: JSON.stringify(body),
     });
 
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to create package");
-    }
+    if (!response.ok) throw await backendError(response);
 
     const backendData: PackageRead = await response.json();
     return this.transformPackageReadToFrontend(backendData);
   }
 
   /**
-   * Update an existing package
+   * Update an existing package. A field left `undefined` is not sent, and the
+   * server keeps its value.
    */
   async updatePackage(
     id: string,
     data: UpdatePackageRequest
   ): Promise<CodePackage> {
-    const updateData: Record<string, unknown> = {};
-
-    if (data.name !== undefined) updateData.name = data.name;
-    if (data.description !== undefined)
-      updateData.description = data.description;
-    if (data.category !== undefined)
-      updateData.category_id = await this.getCategoryId(data.category);
-    if (data.tags !== undefined) updateData.tags = data.tags;
-    if (data.license !== undefined) updateData.license = data.license;
-    if (data.visibility !== undefined) updateData.visibility = data.visibility;
-    if (data.repository_url !== undefined)
-      updateData.repository_url = data.repository_url;
-    if (data.homepage_url !== undefined)
-      updateData.homepage_url = data.homepage_url;
-    if (data.documentation_url !== undefined)
-      updateData.documentation_url = data.documentation_url;
-    if (data.deprecated !== undefined) updateData.deprecated = data.deprecated;
-    if (data.deprecated_reason !== undefined)
-      updateData.deprecated_reason = data.deprecated_reason;
-
+    const body: Schemas["PackageUpdate"] = {
+      description: data.description,
+      long_description: data.readme,
+      category_id: data.category_id,
+      tags: data.tags,
+      license: data.license,
+    };
     const response = await this.httpClient.fetch(
       `${CODE_PACKAGES}/packages/${id}`,
       {
         method: "PUT",
-        body: JSON.stringify(updateData),
+        body: JSON.stringify(body),
       }
     );
 
-    if (!response.ok) {
-      throw new Error("Failed to update package");
-    }
+    if (!response.ok) throw await backendError(response);
 
     const backendData: PackageRead = await response.json();
     return this.transformPackageReadToFrontend(backendData);
   }
 
   /**
-   * Publish a new version of a package
+   * Publish a new version of a package. The server scans it before answering:
+   * a refused scan throws a `PublishVersionError` carrying its issues.
    */
   async publishVersion(
     packageId: string,
     data: PublishVersionRequest
-  ): Promise<CodePackage> {
+  ): Promise<PackageVersion> {
+    const body: Omit<Schemas["VersionCreate"], "dependencies"> = {
+      version: data.version,
+      code_content: data.code,
+      function_name: data.function_name,
+      changelog: data.changelog,
+    };
     const response = await this.httpClient.fetch(
       `${CODE_PACKAGES}/packages/${packageId}/versions`,
       {
         method: "POST",
-        body: JSON.stringify({
-          version: data.version,
-          code_content: data.code,
-          readme: data.readme,
-          changelog: data.changelog,
-        }),
+        body: JSON.stringify(body),
       }
     );
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to publish version");
+      throw new PublishVersionError(await response.text(), response.status);
     }
 
-    // After publishing version, fetch the updated package
-    return this.getPackageById(packageId);
+    const published: VersionRead = await response.json();
+    return toPackageVersion(published);
   }
 
   /**
@@ -379,21 +365,20 @@ export class CodePackageService {
   async installPackage(
     data: InstallPackageRequest
   ): Promise<PackageInstallation> {
+    const body: Schemas["InstallRequest"] = {
+      project_id: data.project_id,
+      version_id:
+        data.version_id === undefined ? undefined : Number(data.version_id),
+    };
     const response = await this.httpClient.fetch(
       `${CODE_PACKAGES}/packages/${data.package_id}/install`,
       {
         method: "POST",
-        body: JSON.stringify({
-          package_id: data.project_id, // API expects project_id here (naming issue in backend)
-          version_id: data.version_id,
-        }),
+        body: JSON.stringify(body),
       }
     );
 
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to install package");
-    }
+    if (!response.ok) throw await backendError(response);
 
     const backendData: BackendInstallResponse = await response.json();
     return this.transformBackendInstallResponseToFrontend(backendData);
@@ -403,20 +388,16 @@ export class CodePackageService {
    * Uninstall a package from a project
    */
   async uninstallPackage(packageId: string, projectId: string): Promise<void> {
+    const body: Schemas["UninstallRequest"] = { project_id: projectId };
     const response = await this.httpClient.fetch(
       `${CODE_PACKAGES}/packages/${packageId}/uninstall`,
       {
         method: "POST",
-        body: JSON.stringify({
-          package_id: projectId, // API expects project_id here (naming issue in backend)
-        }),
+        body: JSON.stringify(body),
       }
     );
 
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to uninstall package");
-    }
+    if (!response.ok) throw await backendError(response);
   }
 
   /**
@@ -489,16 +470,16 @@ export class CodePackageService {
     pkg: BackendPackageSearchResult,
     categories: BackendCategory[] | null
   ): CodePackage {
-    // The served category slug, resolved from the served categories list. An
+    // The category's name, resolved from the served categories list. An
     // id the list does not carry (or a list that could not be read) leaves the
     // category absent rather than reading as "other".
-    const slug = categories?.find((c) => c.id === pkg.category_id)?.slug;
-    return this.buildPackage(pkg, toPackageCategory(slug));
+    const category = categories?.find((c) => c.id === pkg.category_id);
+    return this.buildPackage(pkg, category?.name);
   }
 
   private buildPackage(
     pkg: BackendPackageSearchResult,
-    category: PackageCategory | undefined
+    category: string | undefined
   ): CodePackage {
     return {
       id: pkg.id.toString(),
@@ -548,11 +529,17 @@ export class CodePackageService {
         latest_version: null,
         created_at: pkg.created_at,
       },
-      toPackageCategory(pkg.category?.slug)
+      pkg.category?.name
     );
     // `null` would read "no published version"; the payload does not say.
     delete basePackage.latest_version_number;
-    return { ...basePackage, updated_at: pkg.updated_at };
+    return {
+      ...basePackage,
+      ...(pkg.long_description
+        ? { long_description: pkg.long_description }
+        : {}),
+      updated_at: pkg.updated_at,
+    };
   }
 
   /**
@@ -579,11 +566,14 @@ export class CodePackageService {
         latest_version: latest?.version ?? null,
         created_at: pkg.created_at,
       },
-      toPackageCategory(pkg.category?.slug)
+      pkg.category?.name
     );
 
     return {
       ...basePackage,
+      ...(pkg.long_description
+        ? { long_description: pkg.long_description }
+        : {}),
       latest_version: latest ? toPackageVersion(latest) : null,
       updated_at: pkg.updated_at,
       rating_count: pkg.total_ratings,
@@ -619,7 +609,7 @@ export class CodePackageService {
       project_id: "",
       user_id: "",
       installed_at: installation.installed_at,
-      enabled: installation.status === "installed",
+      enabled: installation.status === "active",
     };
   }
 
@@ -649,10 +639,10 @@ export class CodePackageService {
       }),
       version_id: response.version_id.toString(),
       version,
-      project_id: String(response.project_id),
+      project_id: response.project_id,
       user_id: "",
       installed_at: response.installed_at,
-      enabled: response.status === "installed",
+      enabled: response.status === "active",
     };
   }
 
@@ -714,6 +704,22 @@ const ISSUE_SEVERITIES: readonly PackageScanIssueSeverity[] = [
   "critical",
 ];
 
+/**
+ * The issues of a publish the scan refused. The error envelope spreads the
+ * refusal's fields at its top level (`backend/app/middleware/error_handler.py`),
+ * so the scan is `scan_result` beside `message`.
+ */
+function readRefusedScanIssues(body: string): PackageScanIssue[] {
+  try {
+    const parsed = JSON.parse(body) as {
+      scan_result?: { issues?: unknown } | null;
+    } | null;
+    return readScanIssues(parsed?.scan_result?.issues);
+  } catch {
+    return [];
+  }
+}
+
 function readScanIssues(raw: unknown): PackageScanIssue[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -741,6 +747,7 @@ function toPackageVersion(v: VersionRead): PackageVersion {
     version: v.version,
     package_id: String(v.package_id),
     code: v.code_content,
+    function_name: v.function_name,
     dependencies: (v.dependencies ?? []).map((dep) => ({
       package_id: dep.name ?? "",
       package_name: dep.name ?? "",

@@ -12,7 +12,8 @@
  * ## Two links, never one
  *
  * - **Live / recent** — coord's warm→cold `?stream=transcript`. Authoritative
- *   while the session is open and for ~7 days after it closes.
+ *   while the session is open and until its warm rows are swept (once
+ *   archived, at most ~7 days after the close).
  * - **Permanent** — qontinui-web's own `agent.session_artifacts`, at
  *   `/sessions/repository/[id]`: digest-verified, object-store-backed,
  *   searchable. The reverse link already shipped
@@ -213,8 +214,9 @@ export function TranscriptStoresPanel({
           </div>
           <p className="text-[11px] text-muted-foreground">
             coord&apos;s warm→cold stream. Authoritative while the session is
-            open and for about 7 days after it closes, then the warm rows are
-            garbage-collected.
+            open. After it closes the warm rows are garbage-collected once they
+            are archived, at most about 7 days later, and the cold archive
+            answers.
           </p>
         </div>
 

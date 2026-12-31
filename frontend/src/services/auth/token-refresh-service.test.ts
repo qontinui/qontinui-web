@@ -65,11 +65,13 @@ function makeTokenManager(opts: {
         : opts.refreshToken,
     expiry: opts.expiry === undefined ? Date.now() + HOUR_MS : opts.expiry,
     authenticated: opts.authenticated ?? true,
+    accessToken: "bearer" as string | null,
   };
 
   const tm = {
     state,
     getRefreshToken: vi.fn(() => state.refreshToken),
+    getAccessToken: vi.fn(() => state.accessToken),
     getAccessTokenExpiry: vi.fn(() => state.expiry),
     isAuthenticated: vi.fn(() => state.authenticated),
     getTimeUntilExpiry: vi.fn(() =>
@@ -158,6 +160,13 @@ function stubRefreshRejected() {
         )
     )
   );
+}
+
+/** A `Date.now` the test moves by hand. */
+function spacedClock() {
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  return { advance: (ms: number) => (now += ms) };
 }
 
 /** Stub fetch with a TRANSIENT failure: the network never reached Cognito. */
@@ -375,6 +384,7 @@ describe("TokenRefreshService.refreshAccessToken", () => {
       // The backstop against "401ing forever with no recovery": a session that
       // can never be renewed must not stay half-alive indefinitely.
       stubNetworkFailure();
+      const now = spacedClock();
       const tm = makeTokenManager({});
       const service = new TokenRefreshService(asTokenManager(tm));
 
@@ -382,6 +392,7 @@ describe("TokenRefreshService.refreshAccessToken", () => {
         for (let i = 0; i < MAX_TRANSIENT_FAILURES - 1; i++) {
           expect(await service.refreshAccessToken()).toBe(false);
           expect(tm.clearTokens).not.toHaveBeenCalled();
+          now.advance(30_000);
         }
         expect(await service.refreshAccessToken()).toBe(false);
       });
@@ -395,8 +406,10 @@ describe("TokenRefreshService.refreshAccessToken", () => {
       const service = new TokenRefreshService(asTokenManager(tm));
 
       stubNetworkFailure();
+      const now = spacedClock();
       for (let i = 0; i < MAX_TRANSIENT_FAILURES - 1; i++) {
         await service.refreshAccessToken();
+        now.advance(30_000);
       }
       stubRefreshOk();
       expect(await service.refreshAccessToken()).toBe(true);
@@ -405,6 +418,61 @@ describe("TokenRefreshService.refreshAccessToken", () => {
       stubNetworkFailure();
       await service.refreshAccessToken();
       expect(tm.clearTokens).not.toHaveBeenCalled();
+    });
+
+    it("counts quick retries once, so they cannot end the session", async () => {
+      stubNetworkFailure();
+      const tm = makeTokenManager({});
+      const service = new TokenRefreshService(asTokenManager(tm));
+
+      for (let i = 0; i < MAX_TRANSIENT_FAILURES * 2; i++) {
+        await expect(service.refreshWithOutcome()).resolves.toBe("transient");
+      }
+      expect(tm.clearTokens).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a new sign-in while the old refresh token is being spent", () => {
+    it.each([
+      ["accepts", () => void stubRefreshOk()],
+      ["refuses", stubRefreshRejected],
+    ])("keeps the new tokens when Cognito %s the old one", async (_, stub) => {
+      stub();
+      const tm = makeTokenManager({});
+      const service = new TokenRefreshService(asTokenManager(tm));
+
+      const events = await countSessionExpired(async () => {
+        const outcome = service.refreshWithOutcome();
+        tm.state.refreshToken = "new-refresh-token";
+        await expect(outcome).resolves.toBe("refreshed");
+      });
+
+      expect(tm.setTokens).not.toHaveBeenCalled();
+      expect(tm.clearTokens).not.toHaveBeenCalled();
+      expect(events).toBe(0);
+    });
+
+    it("keeps a new sign-in that brought no refresh token", async () => {
+      stubRefreshRejected();
+      const tm = makeTokenManager({});
+      const service = new TokenRefreshService(asTokenManager(tm));
+
+      const outcome = service.refreshWithOutcome();
+      tm.state.refreshToken = null;
+      await expect(outcome).resolves.toBe("refreshed");
+      expect(tm.clearTokens).not.toHaveBeenCalled();
+    });
+
+    it("does not undo a sign-out", async () => {
+      stubRefreshOk();
+      const tm = makeTokenManager({});
+      const service = new TokenRefreshService(asTokenManager(tm));
+
+      const outcome = service.refreshWithOutcome();
+      tm.state.refreshToken = null;
+      tm.state.accessToken = null;
+      await expect(outcome).resolves.toBe("expired");
+      expect(tm.setTokens).not.toHaveBeenCalled();
     });
   });
 

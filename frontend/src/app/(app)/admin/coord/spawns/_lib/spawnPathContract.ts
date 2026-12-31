@@ -47,7 +47,6 @@ export const SPAWN_KIND_SEEDS: readonly SpawnKindSeed[] = [
   { agentName: "operator_spawn", spawnPath: "in_session_subagent" },
   { agentName: "gate_continuation", spawnPath: "standing_continuation" },
   { agentName: "unit_continuation", spawnPath: "standing_continuation" },
-  { agentName: "next_step_dispatch", spawnPath: "standing_continuation" },
   { agentName: "pr_fix_dispatch", spawnPath: "standing_continuation" },
   { agentName: "red_main_fix_dispatch", spawnPath: "standing_continuation" },
   {
@@ -61,6 +60,11 @@ export const SPAWN_KIND_SEEDS: readonly SpawnKindSeed[] = [
     agentName: "operator_page_remediation",
     spawnPath: "standing_continuation",
   },
+  { agentName: "crew_task", spawnPath: "standing_continuation" },
+  { agentName: "crew_review", spawnPath: "standing_continuation" },
+  { agentName: "crew_shepherd", spawnPath: "standing_continuation" },
+  { agentName: "crew_distill", spawnPath: "standing_continuation" },
+  { agentName: "runner_error_triage", spawnPath: "standing_continuation" },
 ];
 
 /**

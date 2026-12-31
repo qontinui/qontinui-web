@@ -265,16 +265,17 @@ export class TokenStorage {
    * sessionStorage (cleared when the tab/browser closes), but the auth markers
    * persist in localStorage (`is_authenticated`, `refresh_token_expiry`) plus
    * the `qontinui_auth` marker cookie. A reopened browser therefore has the
-   * markers but no usable token, and post-Cognito-teardown there is no local
-   * refresh path to re-mint one — so the tab renders as "authenticated" (the
+   * markers but neither a usable token nor a refresh token to renew one (that
+   * is tab-scoped too) — so the tab renders as "authenticated" (the
    * middleware soft-gate sees the cookie) until something tears it down.
    *
-   * STALE := a marker is present AND there is no usable access token.
+   * STALE := a marker is present AND there is no usable or renewable token.
    *   - marker present  = `isAuthenticated()` (the `is_authenticated` flag) OR
    *                       a persisted `refresh_token_expiry` value.
-   *   - usable token     = `getAccessToken()` is a non-empty string AND, if a
+   *   - usable/renewable = `getAccessToken()` is a non-empty string AND, if a
    *                       token-expiry timestamp exists, it is still in the
-   *                       future (> Date.now()).
+   *                       future (> Date.now()), OR a refresh token is stored,
+   *                       which can renew a spent one.
    *
    * When stale, clears EVERYTHING (clearAll + explicit marker-cookie clear) and
    * returns true. Otherwise returns false. SSR-safe and never throws.
@@ -286,8 +287,8 @@ export class TokenStorage {
    * e.g. the Spec CI crawler, which authenticates via the refresh cookie + seeded
    * markers and deliberately carries no Bearer. Only cross-origin (remote) mode makes
    * a missing Bearer unambiguously stale: the backend's auth cookies never land on the
-   * dashboard origin, so there is no cookie-refresh path and the sessionStorage Bearer
-   * is the sole session anchor.
+   * dashboard origin, so there is no cookie-refresh path and the sessionStorage
+   * tokens are the sole session anchor.
    */
   purgeStaleSession(): boolean {
     if (typeof window === "undefined") return false;
@@ -306,7 +307,9 @@ export class TokenStorage {
         token.length > 0 &&
         (expiry === null || expiry > Date.now());
 
-      if (usableToken) return false;
+      // A stored refresh token can still renew a spent bearer; only Cognito
+      // refusing it ends that session (`TokenRefreshService`).
+      if (usableToken || this.getRefreshToken()) return false;
 
       // Marker present but no usable token -> stale. Clear all auth state and
       // the marker cookie so the tab boots as cleanly logged-out.

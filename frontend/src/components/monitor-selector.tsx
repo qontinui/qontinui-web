@@ -60,21 +60,24 @@ export function MonitorSelector({
     ? [...runnerMonitors].sort((a, b) => a.x - b.x).map((m) => m.index)
     : availableMonitors;
 
+  const onAllMonitors = monitors.some((m) => m < 0);
+  const selected = monitors.filter((m) => m >= 0);
+
   const toggleMonitor = (monitorIndex: number) => {
-    if (monitors.includes(monitorIndex)) {
+    if (selected.includes(monitorIndex)) {
       // Allow unselecting provided at least one remains or empty state is allowed (prop check?)
       // Current behavior: allow empty list in UI, let parent validate
       onChange(
-        monitors.filter((m) => m !== monitorIndex).sort((a, b) => a - b)
+        selected.filter((m) => m !== monitorIndex).sort((a, b) => a - b)
       );
     } else {
-      onChange([...monitors, monitorIndex].sort((a, b) => a - b));
+      onChange([...selected, monitorIndex].sort((a, b) => a - b));
     }
   };
 
   const isAllSelected =
     availableMonitors.length > 0 &&
-    monitors.length === availableMonitors.length;
+    selected.length === availableMonitors.length;
 
   const toggleAll = () => {
     if (isAllSelected) {
@@ -124,7 +127,7 @@ export function MonitorSelector({
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {sortedMonitorIndices.map((monitorIndex) => {
-          const isSelected = monitors.includes(monitorIndex);
+          const isSelected = selected.includes(monitorIndex);
           const monitorData = runnerMonitors.find(
             (m) => m.index === monitorIndex
           );
@@ -167,6 +170,13 @@ export function MonitorSelector({
           );
         })}
       </div>
+
+      {onAllMonitors && (
+        <div className="text-xs text-text-muted font-mono text-center">
+          Uses all displays. If you select one display, set the search regions
+          again: they are then relative to that display.
+        </div>
+      )}
 
       {monitors.length === 0 && (
         <div className="text-xs text-destructive animate-pulse font-mono flex items-center gap-2 justify-center">
@@ -242,7 +252,9 @@ export function MonitorDisplay({
             >
               <Monitor className="w-2.5 h-2.5" />
               <span className="text-[10px]">
-                [{monitorIndex}] {getMonitorLabel(monitorIndex)}
+                {monitorIndex < 0
+                  ? "All displays"
+                  : `[${monitorIndex}] ${getMonitorLabel(monitorIndex)}`}
               </span>
             </Badge>
           );

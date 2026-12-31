@@ -189,6 +189,35 @@ describe("summarizeVerdict — delivery instance", () => {
   });
 });
 
+describe("summarizeVerdict — a verdict the page calls blind", () => {
+  const prose = (driftClass: string, coverage: number | null) =>
+    summarizeVerdict("config", {
+      ...deliveryVerdict(driftClass, {}),
+      instance: "config",
+      coverage,
+    }).prose;
+
+  it("does not call a sub-space in sync while a part of it was not read", () => {
+    for (const clean of ["none", "ok", "in_sync"]) {
+      expect(prose(clean, 0)).toContain(
+        "Config is unknown — the observer reports no drift, but at least one part was not read."
+      );
+      // An answer without a coverage is not one with a coverage of none.
+      for (const coverage of [0.4, null]) {
+        expect(prose(clean, coverage)).toContain(
+          "Config is in sync — declared matches actual."
+        );
+      }
+    }
+  });
+
+  it("does not put every `unknown` down to a failed read", () => {
+    expect(prose("unknown", 0.6)).toContain(
+      "Config is unknown — the observer gave no usable verdict for your tenant."
+    );
+  });
+});
+
 describe("summarizeVerdict — the status word (plan 2026-10-23-console-presentation-spaces D3.3)", () => {
   const cited = {
     all_merged: true,
@@ -368,12 +397,65 @@ describe("summarizeVerdict — a coverage of 0", () => {
     summarizeVerdict("config", { drift_class, coverage }).prose;
 
   it.each(["ok", "none", "in_sync"])("never calls %s in sync", (cls) => {
-    expect(read(cls, 0)).toContain("unknown — the reading covered none of it");
+    expect(read(cls, 0)).toContain(
+      "unknown — the observer reports no drift, but at least one part was not read"
+    );
     expect(read(cls, 0)).not.toContain("in sync");
     expect(read(cls, 0.1)).toContain("in sync");
   });
 
   it("keeps a problem that was found", () => {
     expect(read("divergent", 0)).toContain("diverged");
+  });
+});
+
+describe("summarizeVerdict — the dependency and schema sentences name what coord serves", () => {
+  // The shapes are those of `coord_query_dependency_state` and
+  // `coord_query_migration_state`, the only doors the two rows are read from.
+  const verdictOf = (
+    instance: string,
+    components: Record<string, unknown>
+  ): DriftVerdict => ({ ...deliveryVerdict("none", components), instance });
+  const read = (ecosystem: string) => ({
+    ecosystem,
+    coverage: 0.6,
+    members: [{ workspace_member: "@qontinui/ui-bridge", drift_class: "ok" }],
+  });
+  const unread = (ecosystem: string) => ({
+    ecosystem,
+    coverage: 0,
+    members: [],
+  });
+  const ecosystemProse = (ecosystems: unknown[]) =>
+    summarizeVerdict("deps", verdictOf("dependency", { ecosystems })).prose;
+
+  it("names an ecosystem once, however many roots coord read there", () => {
+    const prose = ecosystemProse([read("npm"), read("cargo"), read("cargo")]);
+    expect(prose).toContain("Ecosystems observed: npm, cargo.");
+    expect(prose).not.toContain("[object");
+  });
+
+  it("does not call an ecosystem observed that coord could not read", () => {
+    expect(ecosystemProse([unread("npm"), read("cargo")])).toContain(
+      "Ecosystems observed: cargo."
+    );
+    expect(ecosystemProse([unread("npm")])).not.toContain("Ecosystems");
+    expect(ecosystemProse([])).not.toContain("Ecosystems");
+  });
+
+  it("names the migration head the database is stamped with", () => {
+    const { prose } = summarizeVerdict(
+      "schema",
+      verdictOf("schema", { applied_head: "rev_02", chain_head: "rev_03" })
+    );
+    expect(prose).toContain("Stamped alembic head: rev_02.");
+  });
+
+  it("says nothing of the head when coord could not read it", () => {
+    const { prose } = summarizeVerdict(
+      "schema",
+      verdictOf("schema", { applied_head: null, chain_head: "rev_03" })
+    );
+    expect(prose).not.toContain("alembic head");
   });
 });

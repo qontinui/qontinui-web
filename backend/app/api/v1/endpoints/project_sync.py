@@ -42,6 +42,7 @@ from app.schemas.sync_lock import (
 )
 from app.services.permission_service import permission_service
 from app.services.sync_broadcast import sync_broadcast
+from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
 router = APIRouter()
@@ -100,6 +101,15 @@ async def websocket_sync_endpoint(
         try:
             user = await get_current_user_from_ws(auth_token)
         except Exception as e:
+            if failure := classify_ws_auth_failure(e):
+                logger.error(
+                    "ws_sync_auth_failed", project_id=project_id, **failure.log_fields
+                )
+                await safe_send_json(
+                    websocket, {"type": "ERROR", "message": failure.message}
+                )
+                await safe_close(websocket, failure.code, reason=failure.reason)
+                return
             logger.error("ws_sync_auth_failed", project_id=project_id, error=str(e))
             await safe_send_json(
                 websocket,

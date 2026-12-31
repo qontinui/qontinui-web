@@ -280,7 +280,7 @@ const VERDICT = {
   credibility: 0.9,
   staleness_seconds: 240,
   provenance: "live_rds_catalog",
-  components: { alembic_head: "head_0001" },
+  components: { applied_head: "head_0001" },
 };
 const RAW_VERDICT = {
   subspace: "schema",

@@ -3,8 +3,11 @@
 import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { sameOriginNext } from "@/lib/safe-next";
+import { SIGN_IN_UNCHECKED_MESSAGE } from "@/services/auth/user-fetch-error";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +19,7 @@ export const dynamic = "force-dynamic";
 function LoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, loading } = useAuth();
+  const { user, loading, signInUnchecked, retrySignInCheck } = useAuth();
 
   // Only a destination that stays on this origin is honoured.
   const next = sameOriginNext(searchParams?.get("next"));
@@ -45,6 +48,22 @@ function LoginPageContent() {
             Use the account we opened for you.
           </p>
         </div>
+
+        {signInUnchecked && !user && (
+          <Alert variant="warning">
+            <AlertDescription className="space-y-3">
+              <p>{SIGN_IN_UNCHECKED_MESSAGE}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => void retrySignInCheck()}
+              >
+                {loading ? "Checking..." : "Try again"}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
 
         <AuthForm next={next ?? undefined} />
 

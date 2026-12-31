@@ -136,7 +136,6 @@ export interface SpawnPathMatrix {
  * not listed sorts after the listed coord paths, before the class switches.
  */
 const ROW_ORDER: readonly string[] = [
-  "next_step_dispatch",
   "pr_fix_dispatch",
   "red_main_fix_dispatch",
   "admission_stall_fix_dispatch",
@@ -146,6 +145,11 @@ const ROW_ORDER: readonly string[] = [
   "unit_continuation",
   "condition_autodispatch",
   "operator_page_remediation",
+  "runner_error_triage",
+  "crew_task",
+  "crew_review",
+  "crew_shepherd",
+  "crew_distill",
   "onboarding_audit",
   "operator_spawn",
 ];

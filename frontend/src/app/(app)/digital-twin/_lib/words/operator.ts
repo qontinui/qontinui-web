@@ -78,8 +78,10 @@ export const operatorWords: TwinWords = {
       },
       blind: {
         label: "Blind",
+        // Three answers to the backend (`digital_twin.py` `_classify`): an
+        // unconfigured observer, a class of `unknown`, and a coverage of none.
         meaning:
-          "Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read its source.",
+          "Observer answered but could not determine the state: disabled, unconfigured, out of date, or unable to read or judge its source.",
       },
       served: {
         label: "Served",
@@ -157,8 +159,9 @@ export const operatorWords: TwinWords = {
       // `implemented` is coverage at or above the backend's full-coverage line.
       implemented:
         "found this observer answering with full coverage for this tenant",
+      // The three answers named at `words.blind`.
       blind:
-        "found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read its source",
+        "found this observer answering but unable to determine the state: disabled, unconfigured, out of date, or unable to read or judge its source",
       served:
         "was answered with coord's own report rather than a verdict — served, not graded: neither healthy nor broken",
       restricted:
@@ -166,7 +169,7 @@ export const operatorWords: TwinWords = {
     },
     partialFinding: (gradesCoverage) =>
       gradesCoverage
-        ? "found this observer answering, but with some dimensions unconfigured (coverage below 100%)"
+        ? "found this observer answering, but from an incomplete or older reading (coverage below 100%)"
         : "found this observer answering, with no coverage in its answer to grade",
     errorFinding: (token) => {
       if (token === undefined) {
@@ -513,12 +516,13 @@ export const operatorWords: TwinWords = {
         case "unavailable":
           return "unavailable — a live serving element is gone";
         case "unknown":
-          return "unknown — the observer could not read this for your tenant";
+          return "unknown — the observer gave no usable verdict for your tenant";
         default:
           return driftClass ? `classified “${driftClass}”` : "unclassified";
       }
     },
-    nothingRead: "unknown — the reading covered none of it",
+    nothingRead:
+      "unknown — the observer reports no drift, but at least one part was not read",
     headline: (name, drift) => `${name} is ${drift}.`,
     trust: ({ coverage, credibility, age, bucket, provenance }) => {
       const trust = `Coverage ${coverage ?? "—"}, credibility ${credibility ?? "—"}`;

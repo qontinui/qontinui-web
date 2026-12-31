@@ -167,9 +167,9 @@ describe("registeredAppSuggestions", () => {
       registeredAppSuggestions({
         ok: true,
         apps: [
-          { app_id: "qontinui-runner", display_name: "Qontinui Runner" },
-          { app_id: "plain", display_name: "plain" },
-          { app_id: "nameless" },
+          { appId: "qontinui-runner", displayName: "Qontinui Runner" },
+          { appId: "plain", displayName: "plain" },
+          { appId: "nameless" },
         ],
       })
     ).toEqual([
@@ -192,10 +192,10 @@ describe("registeredAppSuggestions", () => {
     expect(
       registeredAppSuggestions({
         apps: [
-          { app_id: "Bad/Id" },
-          { display_name: "no id" },
-          { app_id: "dup" },
-          { app_id: "dup" },
+          { appId: "Bad/Id" },
+          { displayName: "no id" },
+          { appId: "dup" },
+          { appId: "dup" },
         ],
       })
     ).toEqual([{ id: "dup" }]);

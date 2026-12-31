@@ -264,6 +264,38 @@ class TestCreateUserTenant:
         assert headers["Authorization"].startswith("Bearer ")
         assert headers["Authorization"] == f"Bearer {_CALLER_TOKEN}"
 
+    def test_the_policy_choice_is_forwarded_and_nothing_else_is_accepted(
+        self, client: TestClient
+    ):
+        """An absent choice stays absent (the test above): coord reads that as
+        the published edition, and a default invented here would copy text for
+        a caller who was never told about it."""
+        with _patch_httpx() as MockClient:
+            instance = MagicMock()
+            instance.post = AsyncMock(return_value=_mock_response(json_data={}))
+            _configure_mock_client(MockClient, instance)
+            sent = {"display_name": "Shop", "policies": "current"}
+            assert client.post(f"{API_PREFIX}/tenants", json=sent).status_code == 200
+            assert instance.post.call_args.kwargs["json"] == sent
+            sent["policies"] = "all"
+            assert client.post(f"{API_PREFIX}/tenants", json=sent).status_code == 422
+
+    def test_policy_source_asks_coord_as_the_caller(self, client: TestClient):
+        with _patch_httpx() as MockClient:
+            instance = MagicMock()
+            instance.get = AsyncMock(
+                return_value=_mock_response(json_data={"eligible": False})
+            )
+            _configure_mock_client(MockClient, instance)
+            resp = client.get(
+                f"{API_PREFIX}/tenants/policy-source",
+                headers={"Authorization": f"Bearer {_CALLER_TOKEN}"},
+            )
+        assert resp.json() == {"eligible": False}
+        call = instance.get.call_args
+        assert call.args[0].endswith("/coord/tenants/policy-source")
+        assert call.kwargs["headers"]["Authorization"] == f"Bearer {_CALLER_TOKEN}"
+
     def test_bearer_capture_survives_a_cookie_only_session(self, client: TestClient):
         """The browser sends the token as an `access_token` COOKIE, not a
         header — which is the shape the production 401 actually had."""

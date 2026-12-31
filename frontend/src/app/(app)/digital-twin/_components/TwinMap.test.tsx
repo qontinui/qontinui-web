@@ -1056,7 +1056,7 @@ describe("TwinMap — the UI Bridge app twin's figures are the runner's latest a
   /** The failed refetch, nine minutes after the answer it would replace. */
   const FAILED_AT = READ_AT + 9 * 60_000;
   const DOWN = new RunnerRelayError("runner unreachable", 503);
-  const APPS = { ok: true, apps: [{ app_id: "a" }, { app_id: "b" }] };
+  const APPS = { ok: true, apps: [{ appId: "a" }, { appId: "b" }] };
   const GRAPH = {
     ok: true,
     pages: [

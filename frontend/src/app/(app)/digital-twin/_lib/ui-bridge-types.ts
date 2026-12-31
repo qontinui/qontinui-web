@@ -186,14 +186,19 @@ export function snapshotHasElementTree(snap: UiBridgeSnapshot): boolean {
 
 /**
  * One row of the runner's app registry as `GET /apps` sends it (qontinui-schemas
- * `rust/src/apps.rs` `App`). The row carries more (`repo_root`,
- * `ui_bridge_url`, thresholds, …); only the two fields the App picker reads
- * are named here.
+ * `rust/src/apps.rs` `App`, `rename_all = "camelCase"`). The web's own registry
+ * (`WebAppConfig`) spells the same facts in snake_case. The row carries more
+ * (thresholds, `authRequired`, …); the fields the web reads are named here, with
+ * no index signature, so a misspelled one does not compile. The published
+ * `@qontinui/shared-types` exports no type for this row.
  */
 export interface RegisteredApp {
-  app_id?: string;
-  display_name?: string;
-  [k: string]: unknown;
+  appId?: string;
+  displayName?: string;
+  repoRoot?: string;
+  uiBridgeUrl?: string;
+  lastSeenAtMs?: number;
+  updateStrategy?: string;
 }
 
 /**
@@ -215,7 +220,7 @@ export interface AppIdSuggestion {
 
 /**
  * The App field's suggestions from the runner's own registry: one per
- * registered app, labelled with its `display_name` when that says more than
+ * registered app, labelled with its `displayName` when that says more than
  * the id. `null` when the body carries no `apps` array — that is "the
  * registry was not read", not "no apps are registered", so the caller falls
  * back to its static suggestions rather than offering nothing. An `apps: []`
@@ -230,11 +235,11 @@ export function registeredAppSuggestions(
   const out: AppIdSuggestion[] = [];
   const seen = new Set<string>();
   for (const app of resp.apps) {
-    const id = typeof app?.app_id === "string" ? app.app_id : "";
+    const id = typeof app?.appId === "string" ? app.appId : "";
     if (!isValidAppId(id) || seen.has(id)) continue;
     seen.add(id);
     const name =
-      typeof app.display_name === "string" ? app.display_name.trim() : "";
+      typeof app.displayName === "string" ? app.displayName.trim() : "";
     out.push(name && name !== id ? { id, note: name } : { id });
   }
   return out;

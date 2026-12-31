@@ -249,7 +249,7 @@ function presentationRoutes(): SpawnsRoutes {
   // A preference row: the operator-mode words would name it.
   r.effective = () => ({
     body: effectiveBody({
-      next_step_dispatch: { enabled: false, source: "user_pref" },
+      pr_fix_dispatch: { enabled: false, source: "user_pref" },
     }),
   });
   // A failed read whose own text quotes a URL.
@@ -485,20 +485,20 @@ describe("/admin/coord/spawns?present=1", () => {
   });
 
   it("reads a path's tenant default, never the presenter's own preference row", async () => {
-    // The fixture's presenter holds a preference row turning next-step OFF;
+    // The fixture's presenter holds a preference row turning the pull request fixer OFF;
     // the tenant default — what the coordination service enforces — is on.
     renderInPresentationMode(<CoordSpawnsPage />, { scope: SCOPE });
     await settle();
-    const nextStep = screen
+    const fixer = screen
       .getAllByTestId("coord-spawns-path-row")
-      .find((r) => r.getAttribute("data-path") === "next_step_dispatch")!;
-    const line = within(nextStep).getByTestId("coord-spawns-path-effective");
+      .find((r) => r.getAttribute("data-path") === "pr_fix_dispatch")!;
+    const line = within(fixer).getByTestId("coord-spawns-path-effective");
     expect(line.textContent).toBe("On");
     expect(line.getAttribute("title")).toBe(
       "Switched on for the whole project."
     );
     expect(
-      within(nextStep).queryByTestId("coord-spawns-path-preference")
+      within(fixer).queryByTestId("coord-spawns-path-preference")
     ).toBeNull();
   });
 

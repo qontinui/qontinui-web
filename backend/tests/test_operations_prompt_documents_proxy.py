@@ -994,6 +994,46 @@ class TestUpstreamDecisionsAuthSplit:
 #   for the safe default to drift out of step.
 
 
+class TestOwnerPolicyCopy:
+    """Plan ``2026-12-29-a-new-project-starts-with-the-owners-current-policies``."""
+
+    def test_status_reaches_coord(self, auth_client: TestClient):
+        with _patch_httpx() as MockClient:
+            instance = AsyncMock()
+            instance.get.return_value = _mock_response(json_data={"follows": True})
+            _configure_mock_client(MockClient, instance)
+            resp = auth_client.get(f"{API_PREFIX}/coord/prompt-document-owner-copy")
+        assert resp.json() == {"follows": True}
+        assert instance.get.call_args.args[0].endswith(
+            "/coord/prompt-document-owner-copy"
+        )
+
+    def test_copy_forwards_only_the_token(self, auth_client: TestClient):
+        url = f"{API_PREFIX}/coord/prompt-document-owner-copy"
+        with _patch_httpx() as MockClient:
+            instance = AsyncMock()
+            instance.post.return_value = _mock_response(json_data={"written": 3})
+            _configure_mock_client(MockClient, instance)
+            resp = auth_client.post(url, json={"preview_token": "t", "actor": "x"})
+            assert resp.json() == {"written": 3}
+            assert instance.post.call_args.args[0].endswith(
+                "/coord/prompt-document-owner-copy"
+            )
+            assert instance.post.call_args.kwargs["json"] == {"preview_token": "t"}
+            assert auth_client.post(url, json={}).status_code == 422
+
+    def test_copying_needs_an_admin_and_reading_does_not(self):
+        client = TestClient(TestUpstreamDecisionsAuthSplit._app_with_admin_refused())
+        url = f"{API_PREFIX}/coord/prompt-document-owner-copy"
+        with _patch_httpx() as MockClient:
+            instance = AsyncMock()
+            instance.get.return_value = _mock_response(json_data={"follows": True})
+            _configure_mock_client(MockClient, instance)
+            assert client.post(url, json={"preview_token": "t"}).status_code == 403
+            assert instance.post.call_count == 0
+            assert client.get(url).status_code == 200
+
+
 class TestPublishAllPromptDocuments:
     def test_dry_run_body_is_optional_and_reaches_the_literal_path(
         self, auth_client: TestClient

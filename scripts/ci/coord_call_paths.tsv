@@ -1,0 +1,373 @@
+# Every coord (method, path) backend/app calls. Written by scripts/ci/check_coord_call_paths.py refresh; do not hand-edit.
+# format: 1
+# coord build: 5d236c018447c9f4c418f7b6b9d4ec13682dd72f
+# kind	method	web template	coord route	mark	owner	date	reason
+dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.coord_url::self._coord_url	-	non_url	-	-	property that reports the base for error messages
+dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.get_jwks::self._jwks_url	-	non_url	-	-	label passed to JWKS validation; _fetch_jwks makes the request
+dynamic	-	backend/app/services/coord_jwks.py::CoordTokenForeignIssuerError.__init__::coord_url	-	non_url	-	-	fact carried on an exception
+dynamic	-	backend/app/services/coord_jwks.py::CoordTokenForeignIssuerError.__init__::message	-	non_url	-	-	exception message text
+dynamic	-	backend/app/services/coord_jwks.py::jwks_failure_log_fields::coord_jwks_client.coord_url	-	non_url	-	-	log field
+dynamic	GET	backend/app/api/v1/endpoints/digital_twin.py::_probe_subspace::probe['door']	-	-	-	-	the door comes from the twin catalog at run time
+pending	GET	/coord/alerts/fault-to-visibility	-	-	2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3382 closed unlanded
+pending	GET	/coord/dependency-advisories	-	-	2026-12-07-advisory-steward-store-route-successor	2026-12-29	Phase 3 re-implements the coord route; qontinui/qontinui-coord#3707 closed unlanded
+pending	GET	/coord/domain-cost	-	-	2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first	2026-12-29	coord half is qontinui/qontinui-coord#5332 (open)
+pending	GET	/coord/fleet/worktree-cap	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
+pending	GET	/coord/fleet/worktree-slots	-	-	2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland	2026-12-29	coord route was reverted; the plan re-lands it
+pending	GET	/coord/operator-action-items	-	-	2026-10-12-operator-action-items-pushed-to-the-phone	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3172 closed unlanded
+pending	GET	/coord/prompt-document-owner-copy	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
+pending	GET	/coord/spawns	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
+pending	GET	/coord/spawns/stats	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
+pending	GET	/coord/spawns/{}	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
+pending	GET	/coord/tenants/policy-source	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
+pending	GET	/coord/verification/label-sample	-	-	2026-10-11-reverify-verdicts-are-source-bound-tree-checked-and-judge-agreement-is-measured	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3851 closed unlanded
+pending	GET	/pr-merge/cross-tenant-repos	-	-	qontinui/qontinui-coord#5299	2026-12-29	coord half is that open pull request
+pending	GET	/pr-merge/plan-of-attack	-	-	2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack	2026-12-29	coord half is qontinui/qontinui-coord#5318 (open)
+pending	POST	/coord/fleet/worktree-cap	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
+pending	POST	/coord/fleet/worktree-cap/clear	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
+pending	POST	/coord/operator-action-items/resolve	-	-	2026-10-12-operator-action-items-pushed-to-the-phone	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3172 closed unlanded
+pending	POST	/coord/prompt-document-owner-copy	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
+pending	POST	/coord/sessions/{}/control	-	-	2026-09-13-drained-runner-never-reaches-idle	2026-12-29	to be re-implemented; qontinui/qontinui-coord#2493 closed unlanded
+pending	POST	/coord/verification/labels	-	-	2026-10-11-reverify-verdicts-are-source-bound-tree-checked-and-judge-agreement-is-measured	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3851 closed unlanded
+pending	PUT	/coord/fleet-policy/secrets-broker-device	-	-	2026-10-20-secrets-broker-agents-act-on-secrets-never-see-them	2026-12-29	the plan serves the designation door the web panel calls
+served	DELETE	/admin/coord/group-tenant-roles	/admin/coord/group-tenant-roles	-	-	-	-
+served	DELETE	/admin/coord/operators/{}/roles	/admin/coord/operators/:operator_id/roles	-	-	-	-
+served	DELETE	/coord/canonical-repos	/coord/canonical-repos	-	-	-	-
+served	DELETE	/coord/composition-rules/{}	/coord/composition-rules/:composition_rule_id	-	-	-	-
+served	DELETE	/coord/condition-groups/{}	/coord/condition-groups/:group_id	-	-	-	-
+served	DELETE	/coord/conditions/{}	/coord/conditions/:condition_id	-	-	-	-
+served	DELETE	/coord/devices/{}/tenant-binding	/coord/devices/:id/tenant-binding	-	-	-	-
+served	DELETE	/coord/fleet/machines/{}/ci-hosts/{}	/coord/fleet/machines/:device_id/ci-hosts/:ci_host	-	-	-	-
+served	DELETE	/coord/memory/{}	/coord/memory/:name	-	-	-	-
+served	DELETE	/coord/onboarding/repo-bindings	/coord/onboarding/repo-bindings	-	-	-	-
+served	DELETE	/coord/policies/system/{}/override	/coord/policies/system/:system_rule_id/override	-	-	-	-
+served	DELETE	/coord/policies/{}	/coord/policies/:policy_id	-	-	-	-
+served	DELETE	/coord/priority-sets/{}	/coord/priority-sets/:priority_set_id	-	-	-	-
+served	DELETE	/coord/prompt-document-kind-tiers/{}	/coord/prompt-document-kind-tiers/:kind	-	-	-	-
+served	DELETE	/coord/prompt-documents/{}/{}/clauses/{}	/coord/prompt-documents/:kind/:name/clauses/:clause_id	-	-	-	-
+served	DELETE	/coord/tenant/github-host	/coord/tenant/github-host	-	-	-	-
+served	DELETE	/coord/trees/test-targets/{}/{}	/coord/trees/test-targets/:device_id/:app_id	-	-	-	-
+served	DELETE	/coord/work-units/{}/operator-citations	/coord/work-units/:slug/operator-citations	-	-	-	-
+served	DELETE	/coord/work-units/{}/operator-phase-attestations	/coord/work-units/:slug/operator-phase-attestations	-	-	-	-
+served	DELETE	/sessions/{}	/sessions/:id	-	-	-	-
+served	GET	/admin/coord/audit/recent	/admin/coord/audit/recent	-	-	-	-
+served	GET	/admin/coord/group-tenant-roles	/admin/coord/group-tenant-roles	-	-	-	-
+served	GET	/admin/coord/group-tenant-roles/blast-radius	/admin/coord/group-tenant-roles/blast-radius	-	-	-	-
+served	GET	/admin/coord/me	/admin/coord/me	-	-	-	-
+served	GET	/admin/coord/operators	/admin/coord/operators	-	-	-	-
+served	GET	/agents/{}	/agents/:agent_id	-	-	-	-
+served	GET	/coord/agent-gates	/coord/agent-gates	-	-	-	-
+served	GET	/coord/agent-logs/by-agent/{}	/coord/agent-logs/by-agent/:agent_id	-	-	-	-
+served	GET	/coord/agent-logs/by-session/{}	/coord/agent-logs/by-session/:agent_session_id	-	-	-	-
+served	GET	/coord/agent-logs/recent	/coord/agent-logs/recent	-	-	-	-
+served	GET	/coord/agent-prompt-documents/{}/{}	/coord/agent-prompt-documents/:kind/:name	-	-	-	-
+served	GET	/coord/agent-questions/answered	/coord/agent-questions/answered	-	-	-	-
+served	GET	/coord/agent-questions/by-session/{}	/coord/agent-questions/by-session/:agent_session_id	-	-	-	-
+served	GET	/coord/agent-questions/pending	/coord/agent-questions/pending	-	-	-	-
+served	GET	/coord/agent-questions/{}	/coord/agent-questions/:question_id	-	-	-	-
+served	GET	/coord/agent-registry	/coord/agent-registry	-	-	-	-
+served	GET	/coord/agent-registry/catalog	/coord/agent-registry/catalog	-	-	-	-
+served	GET	/coord/agent-registry/effective-for	/coord/agent-registry/effective-for	-	-	-	-
+served	GET	/coord/agent-sessions	/coord/agent-sessions	-	-	-	-
+served	GET	/coord/agent-sessions/{}	/coord/agent-sessions/:id	-	-	-	-
+served	GET	/coord/agent-sessions/{}/lineage	/coord/agent-sessions/:id/lineage	-	-	-	-
+served	GET	/coord/agent-status	/coord/agent-status	-	-	-	-
+served	GET	/coord/agent-work-units	/coord/agent-work-units	-	-	-	-
+served	GET	/coord/agent-work-units/{}	/coord/agent-work-units/:slug	-	-	-	-
+served	GET	/coord/agent-work-units/{}/citations	/coord/agent-work-units/:slug/citations	-	-	-	-
+served	GET	/coord/alerts	/coord/alerts	-	-	-	-
+served	GET	/coord/auth/jwks	/coord/auth/jwks	-	-	-	-
+served	GET	/coord/build-record-products	/coord/build-record-products	-	-	-	-
+served	GET	/coord/build-records/{}	/coord/build-records/:slug	-	-	-	-
+served	GET	/coord/canonical-repos	/coord/canonical-repos	-	-	-	-
+served	GET	/coord/ci-hosting/effective	/coord/ci-hosting/effective	-	-	-	-
+served	GET	/coord/ci/overview	/coord/ci/overview	-	-	-	-
+served	GET	/coord/ci/status	/coord/ci/status	-	-	-	-
+served	GET	/coord/claims/list	/coord/claims/list	-	-	-	-
+served	GET	/coord/claims/recent-conflicts	/coord/claims/recent-conflicts	-	-	-	-
+served	GET	/coord/claims/recent-expirations	/coord/claims/recent-expirations	-	-	-	-
+served	GET	/coord/claims/steals	/coord/claims/steals	-	-	-	-
+served	GET	/coord/claude-accounts/usage	/coord/claude-accounts/usage	-	-	-	-
+served	GET	/coord/claude-accounts/usage/mine	/coord/claude-accounts/usage/mine	-	-	-	-
+served	GET	/coord/composition-rules	/coord/composition-rules	-	-	-	-
+served	GET	/coord/computers	/coord/computers	-	-	-	-
+served	GET	/coord/computers/{}	/coord/computers/:computer_id	-	-	-	-
+served	GET	/coord/condition-groups	/coord/condition-groups	-	-	-	-
+served	GET	/coord/condition-groups/{}	/coord/condition-groups/:group_id	-	-	-	-
+served	GET	/coord/condition-groups/{}/runs	/coord/condition-groups/:group_id/runs	-	-	-	-
+served	GET	/coord/condition-results	/coord/condition-results	-	-	-	-
+served	GET	/coord/condition-runs/{}	/coord/condition-runs/:run_id	-	-	-	-
+served	GET	/coord/conditions/{}/history	/coord/conditions/:condition_id/history	-	-	-	-
+served	GET	/coord/continuation-delivery-mode	/coord/continuation-delivery-mode	-	-	-	-
+served	GET	/coord/deploys	/coord/deploys	-	-	-	-
+served	GET	/coord/deploys/{}	/coord/deploys/:id	-	-	-	-
+served	GET	/coord/deploys/{}/rollback-proposal	/coord/deploys/:id/rollback-proposal	-	-	-	-
+served	GET	/coord/dev-actions/recent	/coord/dev-actions/recent	-	-	-	-
+served	GET	/coord/dev-actions/{}	/coord/dev-actions/:action_id	-	-	-	-
+served	GET	/coord/dev-overview	/coord/dev-overview	-	-	-	-
+served	GET	/coord/devices/by-user	/coord/devices/by-user	-	-	-	-
+served	GET	/coord/devices/me/memberships	/coord/devices/me/memberships	-	-	-	-
+served	GET	/coord/devices/resource-samples	/coord/devices/resource-samples	-	-	-	-
+served	GET	/coord/devices/resource-stops	/coord/devices/resource-stops	-	-	-	-
+served	GET	/coord/devices/routing/active	/coord/devices/routing/active	-	-	-	-
+served	GET	/coord/devices/{}/owned	/coord/devices/:id/owned	-	-	-	-
+served	GET	/coord/devices/{}/routing	/coord/devices/:id/routing	-	-	-	-
+served	GET	/coord/devices/{}/state	/coord/devices/:id/state	-	-	-	-
+served	GET	/coord/devices/{}/volumes	/coord/devices/:id/volumes	-	-	-	-
+served	GET	/coord/dossiers	/coord/dossiers	-	-	-	-
+served	GET	/coord/federation/reports	/coord/federation/reports	-	-	-	-
+served	GET	/coord/federation/reports/{}	/coord/federation/reports/:report_id	-	-	-	-
+served	GET	/coord/findings	/coord/findings	-	-	-	-
+served	GET	/coord/fleet-policy	/coord/fleet-policy	-	-	-	-
+served	GET	/coord/fleet/capacity/operator	/coord/fleet/capacity/operator	-	-	-	-
+served	GET	/coord/fleet/ci-runners	/coord/fleet/ci-runners	-	-	-	-
+served	GET	/coord/fleet/dispatch-roles	/coord/fleet/dispatch-roles	-	-	-	-
+served	GET	/coord/fleet/drain	/coord/fleet/drain	-	-	-	-
+served	GET	/coord/fleet/health	/coord/fleet/health	-	-	-	-
+served	GET	/coord/fleet/machines	/coord/fleet/machines	-	-	-	-
+served	GET	/coord/fleet/machines/{}/ci-hosts	/coord/fleet/machines/:device_id/ci-hosts	-	-	-	-
+served	GET	/coord/fleet/maintenance-window	/coord/fleet/maintenance-window	-	-	-	-
+served	GET	/coord/fleet/maintenance-window/{}/readiness	/coord/fleet/maintenance-window/:id/readiness	-	-	-	-
+served	GET	/coord/fleet/volumes	/coord/fleet/volumes	-	-	-	-
+served	GET	/coord/gates	/coord/gates	-	-	-	-
+served	GET	/coord/git-ops/branches	/coord/git-ops/branches	-	-	-	-
+served	GET	/coord/git-ops/by-session/{}	/coord/git-ops/by-session/:session_id	-	-	-	-
+served	GET	/coord/git-ops/list	/coord/git-ops/list	-	-	-	-
+served	GET	/coord/github/oauth/status	/coord/github/oauth/status	-	-	-	-
+served	GET	/coord/helper-tasks	/coord/helper-tasks	-	-	-	-
+served	GET	/coord/lands	/coord/lands	-	-	-	-
+served	GET	/coord/lands/precision	/coord/lands/precision	-	-	-	-
+served	GET	/coord/lands/preview	/coord/lands/preview	-	-	-	-
+served	GET	/coord/lineage/recent	/coord/lineage/recent	-	-	-	-
+served	GET	/coord/lineage/stats	/coord/lineage/stats	-	-	-	-
+served	GET	/coord/memory/list	/coord/memory/list	-	-	-	-
+served	GET	/coord/memory/{}	/coord/memory/:name	-	-	-	-
+served	GET	/coord/memory/{}/version/{}	/coord/memory/:name/version/:version	-	-	-	-
+served	GET	/coord/migrations/queue	/coord/migrations/queue	-	-	-	-
+served	GET	/coord/next-step-settings	/coord/next-step-settings	-	-	-	-
+served	GET	/coord/next-step-settings/fleet	/coord/next-step-settings/fleet	-	-	-	-
+served	GET	/coord/notifications	/coord/notifications	-	-	-	-
+served	GET	/coord/onboarding/github-accounts	/coord/onboarding/github-accounts	-	-	-	-
+served	GET	/coord/onboarding/github-app	/coord/onboarding/github-app	-	-	-	-
+served	GET	/coord/onboarding/installations/repositories	/coord/onboarding/installations/repositories	-	-	-	-
+served	GET	/coord/onboarding/pending-installations	/coord/onboarding/pending-installations	-	-	-	-
+served	GET	/coord/onboarding/repo-bindings	/coord/onboarding/repo-bindings	-	-	-	-
+served	GET	/coord/operator-touches	/coord/operator-touches	-	-	-	-
+served	GET	/coord/operator-touches/constraint-verdict	/coord/operator-touches/constraint-verdict	-	-	-	-
+served	GET	/coord/overlord/flow	/coord/overlord/flow	-	-	-	-
+served	GET	/coord/overlord/interventions	/coord/overlord/interventions	-	-	-	-
+served	GET	/coord/overlord/passes	/coord/overlord/passes	-	-	-	-
+served	GET	/coord/overlord/passes/{}	/coord/overlord/passes/:pass_id	-	-	-	-
+served	GET	/coord/policies	/coord/policies	-	-	-	-
+served	GET	/coord/policies/resolutions	/coord/policies/resolutions	-	-	-	-
+served	GET	/coord/post-merge-followup-scope	/coord/post-merge-followup-scope	-	-	-	-
+served	GET	/coord/pr/{}/{}/landed	/coord/pr/:repo/:n/landed	-	-	-	-
+served	GET	/coord/pr/{}/{}/responsible-context	/coord/pr/:owner/:name/:pr/responsible-context	-	-	-	-
+served	GET	/coord/pr/{}/{}/state	/coord/pr/:repo/:n/state	-	-	-	-
+served	GET	/coord/priority-sets	/coord/priority-sets	-	-	-	-
+served	GET	/coord/project-state	/coord/project-state	-	-	-	-
+served	GET	/coord/prompt-document-kind-tiers	/coord/prompt-document-kind-tiers	-	-	-	-
+served	GET	/coord/prompt-document-proposals	/coord/prompt-document-proposals	-	-	-	-
+served	GET	/coord/prompt-document-publications	/coord/prompt-document-publications	-	-	-	-
+served	GET	/coord/prompt-document-publications/{}/{}/{}	/coord/prompt-document-publications/:kind/:name/:version	-	-	-	-
+served	GET	/coord/prompt-documents	/coord/prompt-documents	-	-	-	-
+served	GET	/coord/prompt-documents/auto-publish/status	/coord/prompt-documents/auto-publish/status	-	-	-	-
+served	GET	/coord/prompt-documents/{}/{}	/coord/prompt-documents/:kind/:name	-	-	-	-
+served	GET	/coord/prompt-documents/{}/{}/clauses	/coord/prompt-documents/:kind/:name/clauses	-	-	-	-
+served	GET	/coord/prompt-documents/{}/{}/upstream-merge	/coord/prompt-documents/:kind/:name/upstream-merge	-	-	-	-
+served	GET	/coord/prompt-documents/{}/{}/versions	/coord/prompt-documents/:kind/:name/versions	-	-	-	-
+served	GET	/coord/prompt-documents/{}/{}/versions/{}	/coord/prompt-documents/:kind/:name/versions/:version	-	-	-	-
+served	GET	/coord/prompt-injections	/coord/prompt-injections	-	-	-	-
+served	GET	/coord/prompt-injections/{}	/coord/prompt-injections/:id	-	-	-	-
+served	GET	/coord/repos/availability	/coord/repos/availability	-	-	-	-
+served	GET	/coord/restacks/verifications	/coord/restacks/verifications	-	-	-	-
+served	GET	/coord/service/tenant-admins	/coord/service/tenant-admins	-	-	-	-
+served	GET	/coord/session-compliance/config	/coord/session-compliance/config	-	-	-	-
+served	GET	/coord/session-compliance/config/versions	/coord/session-compliance/config/versions	-	-	-	-
+served	GET	/coord/session-compliance/outstanding	/coord/session-compliance/outstanding	-	-	-	-
+served	GET	/coord/session-compliance/sessions	/coord/session-compliance/sessions	-	-	-	-
+served	GET	/coord/session-runs	/coord/session-runs	-	-	-	-
+served	GET	/coord/session-runs/concurrency	/coord/session-runs/concurrency	-	-	-	-
+served	GET	/coord/session-runs/growth	/coord/session-runs/growth	-	-	-	-
+served	GET	/coord/session-runs/stats	/coord/session-runs/stats	-	-	-	-
+served	GET	/coord/sessions/census	/coord/sessions/census	-	-	-	-
+served	GET	/coord/sessions/fleet	/coord/sessions/fleet	-	-	-	-
+served	GET	/coord/sessions/unfinished	/coord/sessions/unfinished	-	-	-	-
+served	GET	/coord/sessions/work-status	/coord/sessions/work-status	-	-	-	-
+served	GET	/coord/sessions/{}/commits	/coord/sessions/:id/commits	-	-	-	-
+served	GET	/coord/spawn-launch-settings	/coord/spawn-launch-settings	-	-	-	-
+served	GET	/coord/status	/coord/status	-	-	-	-
+served	GET	/coord/subprojects	/coord/subprojects	-	-	-	-
+served	GET	/coord/subprojects/by-sessions	/coord/subprojects/by-sessions	-	-	-	-
+served	GET	/coord/subprojects/{}	/coord/subprojects/:id	-	-	-	-
+served	GET	/coord/success-metric-checkpoint-results	/coord/success-metric-checkpoint-results	-	-	-	-
+served	GET	/coord/tenant/github-host	/coord/tenant/github-host	-	-	-	-
+served	GET	/coord/topics	/coord/topics	-	-	-	-
+served	GET	/coord/topics/{}	/coord/topics/:id	-	-	-	-
+served	GET	/coord/trees/by-device/{}	/coord/trees/by-device/:device_id	-	-	-	-
+served	GET	/coord/trees/contention	/coord/trees/contention	-	-	-	-
+served	GET	/coord/twin/catalog	/coord/twin/catalog	-	-	-	-
+served	GET	/coord/twin/delivery/verdict	/coord/twin/delivery/verdict	-	-	-	-
+served	GET	/coord/twin/release/history	/coord/twin/release/history	-	-	-	-
+served	GET	/coord/twin/release/verdict	/coord/twin/:subspace/verdict	literal_param	-	-	release is a real twin sub-space of /coord/twin/:subspace/verdict
+served	GET	/coord/twin/{}/verdict	/coord/twin/:subspace/verdict	-	-	-	-
+served	GET	/coord/verification/metrics	/coord/verification/metrics	-	-	-	-
+served	GET	/coord/work-units	/coord/work-units	-	-	-	-
+served	GET	/coord/work-units/overview	/coord/work-units/overview	-	-	-	-
+served	GET	/coord/work-units/throughput	/coord/work-units/throughput	-	-	-	-
+served	GET	/coord/work-units/{}	/coord/work-units/:slug	-	-	-	-
+served	GET	/coord/work-units/{}/attribution	/coord/work-units/:slug/attribution	-	-	-	-
+served	GET	/coord/work-units/{}/citations	/coord/work-units/:slug/citations	-	-	-	-
+served	GET	/coord/work-units/{}/history	/coord/work-units/:slug/history	-	-	-	-
+served	GET	/merge/queue	/merge/queue	-	-	-	-
+served	GET	/merge/{}	/merge/:proposal_id	-	-	-	-
+served	GET	/pr-merge/blast-radius-blocks	/pr-merge/blast-radius-blocks	-	-	-	-
+served	GET	/pr-merge/decisions/{}/{}/{}	/pr-merge/decisions/:owner/:name/:pr_number	-	-	-	-
+served	GET	/pr-merge/economics	/pr-merge/economics	-	-	-	-
+served	GET	/pr-merge/graph	/pr-merge/graph	-	-	-	-
+served	GET	/pr-merge/health	/pr-merge/health	-	-	-	-
+served	GET	/pr-merge/onboarding/audit-status	/pr-merge/onboarding/audit-status	-	-	-	-
+served	GET	/pr-merge/onboarding/doctor	/pr-merge/onboarding/doctor	-	-	-	-
+served	GET	/pr-merge/onboarding/precondition-status	/pr-merge/onboarding/precondition-status	-	-	-	-
+served	GET	/pr-merge/prs	/pr-merge/prs	-	-	-	-
+served	GET	/pr-merge/repos	/pr-merge/repos	-	-	-	-
+served	GET	/pr-merge/repos/{}/profile	/pr-merge/repos/:repo/profile	-	-	-	-
+served	GET	/pr-merge/settings	/pr-merge/settings	-	-	-	-
+served	GET	/pr-merge/slo	/pr-merge/slo	-	-	-	-
+served	GET	/pr-merge/suggestions	/pr-merge/suggestions	-	-	-	-
+served	GET	/pr-merge/verdict/{}/{}/{}	/pr-merge/verdict/:owner/:name/:pr_number	-	-	-	-
+served	GET	/pr-merge/{}/stuck-nudges	/pr-merge/:repo/stuck-nudges	-	-	-	-
+served	GET	/sessions	/sessions	-	-	-	-
+served	GET	/sessions/{}/events	/sessions/:id/events	-	-	-	-
+served	GET	/sessions/{}/output	/sessions/:id/output	-	-	-	-
+served	GET	/tenant-policy	/tenant-policy	-	-	-	-
+served	GET	/ws	/ws	-	-	-	-
+served	GET	/ws/device-status	/ws/device-status	-	-	-	-
+served	PATCH	/coord/composition-rules/{}	/coord/composition-rules/:composition_rule_id	-	-	-	-
+served	PATCH	/coord/condition-groups/{}	/coord/condition-groups/:group_id	-	-	-	-
+served	PATCH	/coord/conditions/{}	/coord/conditions/:condition_id	-	-	-	-
+served	PATCH	/coord/fleet/maintenance-window/{}	/coord/fleet/maintenance-window/:id	-	-	-	-
+served	PATCH	/coord/gates/{}/audience	/coord/gates/:gate_id/audience	-	-	-	-
+served	PATCH	/coord/policies/{}	/coord/policies/:policy_id	-	-	-	-
+served	PATCH	/coord/priority-sets/{}	/coord/priority-sets/:priority_set_id	-	-	-	-
+served	PATCH	/coord/prompt-documents/{}/{}	/coord/prompt-documents/:kind/:name	-	-	-	-
+served	PATCH	/coord/prompt-documents/{}/{}/clauses/{}	/coord/prompt-documents/:kind/:name/clauses/:clause_id	-	-	-	-
+served	PATCH	/coord/subprojects/{}	/coord/subprojects/:id	-	-	-	-
+served	PATCH	/coord/tenants/{}	/coord/tenants/:tenant_id	-	-	-	-
+served	PATCH	/pr-merge/repos/{}/profile	/pr-merge/repos/:repo/profile	-	-	-	-
+served	PATCH	/pr-merge/settings	/pr-merge/settings	-	-	-	-
+served	PATCH	/tenant-policy	/tenant-policy	-	-	-	-
+served	POST	/admin/coord/group-tenant-roles	/admin/coord/group-tenant-roles	-	-	-	-
+served	POST	/admin/coord/operators	/admin/coord/operators	-	-	-	-
+served	POST	/admin/coord/operators/{}/roles	/admin/coord/operators/:operator_id/roles	-	-	-	-
+served	POST	/agents/allocate	/agents/allocate	-	-	-	-
+served	POST	/agents/spawn	/agents/spawn	-	-	-	-
+served	POST	/coord/agent-questions/{}/policy-void/respond	/coord/agent-questions/:question_id/policy-void/respond	-	-	-	-
+served	POST	/coord/agent-questions/{}/respond	/coord/agent-questions/:question_id/respond	-	-	-	-
+served	POST	/coord/auth/service-token	/coord/auth/service-token	-	-	-	-
+served	POST	/coord/canonical-repos	/coord/canonical-repos	-	-	-	-
+served	POST	/coord/composition-rules	/coord/composition-rules	-	-	-	-
+served	POST	/coord/condition-groups	/coord/condition-groups	-	-	-	-
+served	POST	/coord/condition-groups/{}/conditions	/coord/condition-groups/:group_id/conditions	-	-	-	-
+served	POST	/coord/condition-groups/{}/reorder	/coord/condition-groups/:group_id/reorder	-	-	-	-
+served	POST	/coord/condition-groups/{}/run	/coord/condition-groups/:group_id/run	-	-	-	-
+served	POST	/coord/devices/pair-cli	/coord/devices/pair-cli	-	-	-	-
+served	POST	/coord/devices/pair-complete	/coord/devices/pair-complete	-	-	-	-
+served	POST	/coord/devices/pair-start	/coord/devices/pair-start	-	-	-	-
+served	POST	/coord/devices/resolve	/coord/devices/resolve	-	-	-	-
+served	POST	/coord/fleet/drain	/coord/fleet/drain	-	-	-	-
+served	POST	/coord/fleet/machines/{}/ci-hosts	/coord/fleet/machines/:device_id/ci-hosts	-	-	-	-
+served	POST	/coord/fleet/maintenance-window	/coord/fleet/maintenance-window	-	-	-	-
+served	POST	/coord/fleet/maintenance-window/{}/close	/coord/fleet/maintenance-window/:id/close	-	-	-	-
+served	POST	/coord/fleet/undrain	/coord/fleet/undrain	-	-	-	-
+served	POST	/coord/gates/doctor/sweep	/coord/gates/doctor/sweep	-	-	-	-
+served	POST	/coord/gates/register	/coord/gates/register	-	-	-	-
+served	POST	/coord/gates/{}/approve	/coord/gates/:gate_id/approve	-	-	-	-
+served	POST	/coord/gates/{}/continuation-cancel	/coord/gates/:gate_id/continuation-cancel	-	-	-	-
+served	POST	/coord/gates/{}/force-clear	/coord/gates/:gate_id/force-clear	-	-	-	-
+served	POST	/coord/gates/{}/mute	/coord/gates/:gate_id/mute	-	-	-	-
+served	POST	/coord/gates/{}/reject	/coord/gates/:gate_id/reject	-	-	-	-
+served	POST	/coord/gates/{}/reopen	/coord/gates/:gate_id/reopen	-	-	-	-
+served	POST	/coord/gates/{}/snooze	/coord/gates/:gate_id/snooze	-	-	-	-
+served	POST	/coord/gates/{}/unmute	/coord/gates/:gate_id/unmute	-	-	-	-
+served	POST	/coord/helper-tasks/{}/answer	/coord/helper-tasks/:id/answer	-	-	-	-
+served	POST	/coord/memory/upsert	/coord/memory/upsert	-	-	-	-
+served	POST	/coord/memory/{}/restore	/coord/memory/:name/restore	-	-	-	-
+served	POST	/coord/notifications/mark-read	/coord/notifications/mark-read	-	-	-	-
+served	POST	/coord/onboarding/connect-state	/coord/onboarding/connect-state	-	-	-	-
+served	POST	/coord/onboarding/github-accounts/claim	/coord/onboarding/github-accounts/claim	-	-	-	-
+served	POST	/coord/onboarding/installations/clone-credential	/coord/onboarding/installations/clone-credential	-	-	-	-
+served	POST	/coord/onboarding/installations/{}/enroll	/coord/onboarding/installations/:installation_id/enroll	-	-	-	-
+served	POST	/coord/onboarding/repo-bindings	/coord/onboarding/repo-bindings	-	-	-	-
+served	POST	/coord/onboarding/repos/{}/restore	/coord/onboarding/repos/:owner/:name/restore	-	-	-	-
+served	POST	/coord/operators/{}/disable	/coord/operators/:operator_id/disable	-	-	-	-
+served	POST	/coord/operators/{}/enable	/coord/operators/:operator_id/enable	-	-	-	-
+served	POST	/coord/overlord/interventions	/coord/overlord/interventions	-	-	-	-
+served	POST	/coord/policies	/coord/policies	-	-	-	-
+served	POST	/coord/policies/{}/restore-default	/coord/policies/:policy_id/restore-default	-	-	-	-
+served	POST	/coord/priority-sets	/coord/priority-sets	-	-	-	-
+served	POST	/coord/prompt-document-proposals/{}/approve	/coord/prompt-document-proposals/:id/approve	-	-	-	-
+served	POST	/coord/prompt-document-proposals/{}/reject	/coord/prompt-document-proposals/:id/reject	-	-	-	-
+served	POST	/coord/prompt-documents/audience_profile	/coord/prompt-documents/:kind	literal_param	-	-	audience_profile is a real prompt-document kind
+served	POST	/coord/prompt-documents/decision_record	/coord/prompt-documents/:kind	literal_param	-	-	decision_record is a real prompt-document kind
+served	POST	/coord/prompt-documents/domain_spec	/coord/prompt-documents/:kind	literal_param	-	-	domain_spec is a real prompt-document kind
+served	POST	/coord/prompt-documents/initiative	/coord/prompt-documents/:kind	literal_param	-	-	initiative is a real prompt-document kind
+served	POST	/coord/prompt-documents/product_intent	/coord/prompt-documents/:kind	literal_param	-	-	product_intent is a real prompt-document kind
+served	POST	/coord/prompt-documents/publish-all	/coord/prompt-documents/publish-all	-	-	-	-
+served	POST	/coord/prompt-documents/success_metric	/coord/prompt-documents/:kind	literal_param	-	-	success_metric is a real prompt-document kind
+served	POST	/coord/prompt-documents/{}	/coord/prompt-documents/:kind	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/clauses	/coord/prompt-documents/:kind/:name/clauses	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/clauses/import	/coord/prompt-documents/:kind/:name/clauses/import	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/clauses/reorder	/coord/prompt-documents/:kind/:name/clauses/reorder	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/publish	/coord/prompt-documents/:kind/:name/publish	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/restore-default	/coord/prompt-documents/:kind/:name/restore-default	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/upstream-adopt	/coord/prompt-documents/:kind/:name/upstream-adopt	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/upstream-keep	/coord/prompt-documents/:kind/:name/upstream-keep	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/upstream-merge	/coord/prompt-documents/:kind/:name/upstream-merge	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/versions/{}/restore	/coord/prompt-documents/:kind/:name/versions/:version/restore	-	-	-	-
+served	POST	/coord/prompt-documents/{}/{}/withdraw	/coord/prompt-documents/:kind/:name/withdraw	-	-	-	-
+served	POST	/coord/repos	/coord/repos	-	-	-	-
+served	POST	/coord/repos/{}/{}/enroll	/coord/repos/:owner/:repo/enroll	-	-	-	-
+served	POST	/coord/repos/{}/{}/pull-requests/{}/hold	/coord/repos/:owner/:repo/pull-requests/:number/hold	-	-	-	-
+served	POST	/coord/repos/{}/{}/push-credential	/coord/repos/:owner/:repo/push-credential	-	-	-	-
+served	POST	/coord/sessions/unfinished/{}/finish	/coord/sessions/unfinished/:claude_session_id/finish	-	-	-	-
+served	POST	/coord/spend-alerts	/coord/spend-alerts	-	-	-	-
+served	POST	/coord/subprojects/{}/members	/coord/subprojects/:id/members	-	-	-	-
+served	POST	/coord/subprojects/{}/merge	/coord/subprojects/:id/merge	-	-	-	-
+served	POST	/coord/subprojects/{}/spawn	/coord/subprojects/:id/spawn	-	-	-	-
+served	POST	/coord/tenants	/coord/tenants	-	-	-	-
+served	POST	/coord/trees/test-targets/upsert	/coord/trees/test-targets/upsert	-	-	-	-
+served	POST	/coord/work-units/{}/operator-citations	/coord/work-units/:slug/operator-citations	-	-	-	-
+served	POST	/coord/work-units/{}/operator-phase-attestations	/coord/work-units/:slug/operator-phase-attestations	-	-	-	-
+served	POST	/coord/work-units/{}/operator-schedule-metadata	/coord/work-units/:slug/operator-schedule-metadata	-	-	-	-
+served	POST	/coord/work-units/{}/operator-transition	/coord/work-units/:slug/operator-transition	-	-	-	-
+served	POST	/devenv/agent-ci-node-dispatch	/devenv/agent-ci-node-dispatch	-	-	-	-
+served	POST	/devenv/ci-node-dispatch	/devenv/ci-node-dispatch	-	-	-	-
+served	POST	/devenv/enroll-dispatch	/devenv/enroll-dispatch	-	-	-	-
+served	POST	/devenv/repos-apply-dispatch	/devenv/repos-apply-dispatch	-	-	-	-
+served	POST	/devices/{}/service-mint	/devices/:device_id/service-mint	-	-	-	-
+served	POST	/pr-merge/kill-switch	/pr-merge/kill-switch	-	-	-	-
+served	POST	/pr-merge/merge-enabled	/pr-merge/merge-enabled	-	-	-	-
+served	POST	/pr-merge/onboarding/accept	/pr-merge/onboarding/accept	-	-	-	-
+served	POST	/pr-merge/onboarding/audit	/pr-merge/onboarding/audit	-	-	-	-
+served	POST	/pr-merge/prs/{}/{}/{}/reevaluate	/pr-merge/prs/:owner/:name/:pr_number/reevaluate	-	-	-	-
+served	POST	/pr-merge/suggestions/{}/accept	/pr-merge/suggestions/:alert_id/accept	-	-	-	-
+served	POST	/pr-merge/suggestions/{}/mute	/pr-merge/suggestions/:alert_id/mute	-	-	-	-
+served	POST	/pr-merge/suggestions/{}/reject	/pr-merge/suggestions/:alert_id/reject	-	-	-	-
+served	POST	/pr-merge/tenant/proposals/{}/cancel	/pr-merge/tenant/proposals/:proposal_id/cancel	-	-	-	-
+served	POST	/sessions/{}/handoff	/sessions/:id/handoff	-	-	-	-
+served	POST	/sessions/{}/respawn	/sessions/:id/respawn	-	-	-	-
+served	POST	/sessions/{}/steal	/sessions/:id/steal	-	-	-	-
+served	PUT	/coord/agent-registry/prefs/me/{}	/coord/agent-registry/prefs/me/:agent_name	-	-	-	-
+served	PUT	/coord/agent-registry/{}	/coord/agent-registry/:agent_name	-	-	-	-
+served	PUT	/coord/agent-registry/{}/admin-switch	/coord/agent-registry/:agent_name/admin-switch	-	-	-	-
+served	PUT	/coord/build-record-products/{}	/coord/build-record-products/:slug	-	-	-	-
+served	PUT	/coord/continuation-delivery-mode	/coord/continuation-delivery-mode	-	-	-	-
+served	PUT	/coord/fleet-policy	/coord/fleet-policy	-	-	-	-
+served	PUT	/coord/fleet/dispatch-role	/coord/fleet/dispatch-role	-	-	-	-
+served	PUT	/coord/next-step-settings	/coord/next-step-settings	-	-	-	-
+served	PUT	/coord/policies/system/{}/override	/coord/policies/system/:system_rule_id/override	-	-	-	-
+served	PUT	/coord/post-merge-followup-scope	/coord/post-merge-followup-scope	-	-	-	-
+served	PUT	/coord/prompt-document-kind-tiers/{}	/coord/prompt-document-kind-tiers/:kind	-	-	-	-
+served	PUT	/coord/session-compliance/config	/coord/session-compliance/config	-	-	-	-
+served	PUT	/coord/spawn-launch-settings/{}	/coord/spawn-launch-settings/:spawn_type	-	-	-	-
+served	PUT	/coord/tenant/github-host	/coord/tenant/github-host	-	-	-	-

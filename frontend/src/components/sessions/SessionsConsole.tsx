@@ -1197,7 +1197,7 @@ function SessionConsoleRow({
           </span>
           {/* The per-row transcript indicator (Phase 2): `warm` | `cold` | `–`.
               The dash is UNKNOWN, never "no transcript" — warm rows are
-              garbage-collected 7 days after a session ends and the cold object
+              garbage-collected within 7 days of a session's end and the cold object
               is the durable copy, and a row nobody probed has not answered. */}
           <span
             className="hidden @min-[98rem]:inline shrink-0 w-20 truncate text-xs text-muted-foreground"
