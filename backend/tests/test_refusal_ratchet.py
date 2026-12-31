@@ -114,7 +114,12 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: Lowered for the REST chat routes: the "Runner is not connected" refusals of
+#: ``endpoints/runner_chat.py`` now read ``NOT_SENT_MESSAGES[sent]``, a lookup
+#: this syntactic detector does not count. That is NOT a conversion: those
+#: refusals are still free text, and moving them to ``refusal_error`` belongs in
+#: its own change.
+BASELINE = 718
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
