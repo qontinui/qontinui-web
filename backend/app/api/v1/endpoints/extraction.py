@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api import deps
+from app.middleware.error_handler import not_found_error
 from app.models.extraction import ExtractionAnnotation, ExtractionSession
 from app.models.user import User
 from app.schemas.extraction import (
@@ -496,9 +497,7 @@ async def import_to_state_structure(
         # first read must survive the import.
         project = await lock_project(db, project_id)
         if not project:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
-            )
+            raise not_found_error("Project", "project")
 
         # Get configuration as dict
         # IMPORTANT: We must make a DEEP COPY, otherwise SQLAlchemy won't detect changes

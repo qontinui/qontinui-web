@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.crud.project import get_project, lock_project
+from app.middleware.error_handler import not_found_error
 from app.models.user import User
 from app.schemas.export import ValidationResult
 from app.schemas.project import ProjectUpdate
@@ -103,9 +104,7 @@ async def import_project_configuration(
     # Read it again, locked: a merge starts from the stored configuration
     project = await lock_project(db, project_id)
     if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
-        )
+        raise not_found_error("Project", "project")
 
     # Import configuration
     service = ExportImportService()
