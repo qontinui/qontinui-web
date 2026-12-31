@@ -94,6 +94,12 @@ async def runner(server: StandInRedis) -> AsyncIterator[list[tuple[str, Any]]]:
 
 Send = Callable[[RunnerWebSocketManager], Awaitable[Any]]
 
+
+async def chat_was_sent(manager: RunnerWebSocketManager) -> bool:
+    sent = await manager._chat_relay.try_send_chat_to_runner(RUNNER, MESSAGE)
+    return sent.name == "SENT"
+
+
 SENDERS = [
     pytest.param(
         lambda m: m._relay.send_command_to_runner(RUNNER, MESSAGE),
@@ -108,7 +114,7 @@ SENDERS = [
         id="command, socket elsewhere",
     ),
     pytest.param(
-        lambda m: m._chat_relay.send_chat_to_runner(RUNNER, MESSAGE),
+        chat_was_sent,
         f"runner:chat:{RUNNER}",
         id="chat",
     ),

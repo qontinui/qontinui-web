@@ -103,7 +103,7 @@ class WebSocketConnectionRegistry:
         """The send-path gate: :meth:`is_runner_socket_live`, refusals logged.
 
         Every relay that publishes onto a runner-direction channel and reports
-        the publish as a receipt (``send_terminal``, ``send_chat``,
+        the publish as a receipt (``send_terminal``, ``try_send_chat``,
         ``send_command_to_runner``, ``dispatch_and_wait``) asks THIS question, not
         ``is_runner_connected``. A ``True`` from the registration check for a
         socket that is gone is worse than a slow send — it is a FALSE RECEIPT:
