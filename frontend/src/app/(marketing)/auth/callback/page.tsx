@@ -23,6 +23,27 @@ const logger = createLogger("AuthCallback");
 export const dynamic = "force-dynamic";
 
 /**
+ * What to tell the person when a link attempt failed. `linkIdentity`'s HTTP
+ * error message carries the whole answer body, which they should not be shown:
+ * only the body's own `message` is, and a 503 asks for a retry.
+ */
+function linkFailureReason(error: unknown): string {
+  const fallback = "The account could not be connected.";
+  if (!(error instanceof Error)) return fallback;
+  const answer = / failed: (\d{3}) - ([\s\S]*)$/.exec(error.message);
+  if (!answer) return error.message;
+  if (answer[1] === "503") {
+    return "We could not check the account right now. Try again in a few seconds.";
+  }
+  try {
+    const { message } = JSON.parse(answer[2]!) as { message?: unknown };
+    return typeof message === "string" ? message : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Cognito hosted-UI callback. Completes the Authorization Code + PKCE exchange
  * for any federated provider (Google / Microsoft / GitHub — they all land here
  * identically), establishes the session, and redirects to the post-login
@@ -140,10 +161,7 @@ function AuthCallbackContent() {
           // Surface the failure on the settings page (where the connect button
           // lives) rather than the generic sign-in error card. The canonical
           // session is intact — the user is still signed in — so send them back.
-          const reason =
-            error instanceof Error
-              ? error.message
-              : "The account could not be connected.";
+          const reason = linkFailureReason(error);
           router.replace(
             `/settings/account?connect=error&reason=${encodeURIComponent(
               reason

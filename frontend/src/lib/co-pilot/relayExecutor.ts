@@ -27,6 +27,7 @@
  */
 
 import { httpClient } from "@/services/service-factory";
+import { SIGN_IN_UNCHECKED_MESSAGE } from "@/services/auth/user-fetch-error";
 import type { PlanStep } from "./planClient";
 import { pageIdToUrl } from "./pageMap";
 
@@ -177,7 +178,7 @@ interface DirectIdInstruction {
  * Returns null for free-text instructions (those use the NL pipeline).
  */
 function parseDirectIdInstruction(
-  instruction: string,
+  instruction: string
 ): DirectIdInstruction | null {
   const trimmed = instruction.trim();
 
@@ -188,7 +189,7 @@ function parseDirectIdInstruction(
   }
 
   const typeMatch = trimmed.match(
-    /^type ['"]([^'"]+)['"] in element ([\w-]+)$/i,
+    /^type ['"]([^'"]+)['"] in element ([\w-]+)$/i
   );
   if (typeMatch) {
     return {
@@ -208,7 +209,7 @@ function parseDirectIdInstruction(
  */
 async function relayPost(
   path: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown>
 ): Promise<{ status: number; ok: boolean; envelope: RelayEnvelope | null }> {
   const response = await httpClient.fetch(`${RELAY_BASE}${path}`, {
     method: "POST",
@@ -226,7 +227,7 @@ async function relayPost(
 /** Turn a relay transport/HTTP failure into a human-readable reason. */
 function transportReason(
   status: number,
-  envelope: RelayEnvelope | null,
+  envelope: RelayEnvelope | null
 ): string {
   const code =
     envelope && typeof envelope.code === "string" ? envelope.code : null;
@@ -238,6 +239,8 @@ function transportReason(
   if (status === 401 || status === 403) {
     return "not authorized to drive this tab (sign-in may have expired)";
   }
+  // The relay's answer when the backend could not check the session token.
+  if (code === "UPSTREAM_UNAVAILABLE") return SIGN_IN_UNCHECKED_MESSAGE;
   if (code === "NO_BROWSER_CONNECTED" || status === 503) {
     return "no browser tab is connected to the relay — the co-pilot must be enabled and consented in this tab";
   }
@@ -252,7 +255,7 @@ function transportReason(
  */
 async function dispatchNavigate(
   step: PlanStep,
-  targetTabId: string | null,
+  targetTabId: string | null
 ): Promise<StepResult> {
   if (!step.target) {
     return { ok: false, reason: "navigate step is missing a target page id" };
@@ -293,7 +296,7 @@ async function dispatchNavigate(
  */
 async function dispatchAction(
   step: PlanStep,
-  targetTabId: string | null,
+  targetTabId: string | null
 ): Promise<StepResult> {
   const instruction = step.instruction;
   if (!instruction) {
@@ -312,7 +315,7 @@ async function dispatchAction(
           ...(direct.params ? { params: direct.params } : {}),
           waitOptions: { visible: true, enabled: true, timeout: 5000 },
           ...tabField,
-        },
+        }
       )
     : await relayPost("/ai/execute", { instruction, ...tabField });
 
@@ -356,7 +359,7 @@ async function dispatchAction(
  */
 export async function dispatchStep(
   step: PlanStep,
-  targetTabId: string | null,
+  targetTabId: string | null
 ): Promise<StepResult> {
   try {
     if (step.type === "navigate") {
@@ -364,7 +367,8 @@ export async function dispatchStep(
     }
     return await dispatchAction(step, targetTabId);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "unexpected dispatch error";
+    const msg =
+      err instanceof Error ? err.message : "unexpected dispatch error";
     return { ok: false, reason: msg };
   }
 }

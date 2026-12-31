@@ -6,13 +6,6 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
@@ -30,14 +23,6 @@ interface PackageSearchBarProps {
   className?: string;
 }
 
-const SORT_OPTIONS = [
-  { value: "popular", label: "Most Popular" },
-  { value: "recent", label: "Recently Updated" },
-  { value: "rating", label: "Highest Rated" },
-  { value: "downloads", label: "Most Downloads" },
-  { value: "name", label: "Name (A-Z)" },
-] as const;
-
 export function PackageSearchBar({
   onSearch,
   initialFilters,
@@ -51,9 +36,6 @@ export function PackageSearchBar({
   const categories = categoriesQuery.data ?? [];
   const [verifiedOnly, setVerifiedOnly] = useState(
     initialFilters?.verified_only || false
-  );
-  const [sortBy, setSortBy] = useState<SearchFilters["sort_by"]>(
-    initialFilters?.sort_by || "popular"
   );
   const [debouncedQuery, setDebouncedQuery] = useState(query);
 
@@ -72,10 +54,9 @@ export function PackageSearchBar({
       query: debouncedQuery || undefined,
       category: selectedCategory,
       verified_only: verifiedOnly,
-      sort_by: sortBy,
     };
     onSearch(filters);
-  }, [debouncedQuery, selectedCategory, verifiedOnly, sortBy, onSearch]);
+  }, [debouncedQuery, selectedCategory, verifiedOnly, onSearch]);
 
   const handleClearSearch = () => {
     setQuery("");
@@ -84,14 +65,12 @@ export function PackageSearchBar({
   const handleClearFilters = () => {
     setSelectedCategory(undefined);
     setVerifiedOnly(false);
-    setSortBy("popular");
     setQuery("");
   };
 
   const activeFiltersCount = [
     selectedCategory !== undefined,
     verifiedOnly,
-    sortBy !== "popular",
   ].filter(Boolean).length;
 
   return (
@@ -117,25 +96,6 @@ export function PackageSearchBar({
             </button>
           )}
         </div>
-
-        {/* Sort Dropdown */}
-        <Select
-          value={sortBy}
-          onValueChange={(value) =>
-            setSortBy(value as SearchFilters["sort_by"])
-          }
-        >
-          <SelectTrigger className="w-[180px] bg-surface-canvas/50 border-border-default">
-            <SelectValue placeholder="Sort by..." />
-          </SelectTrigger>
-          <SelectContent>
-            {SORT_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
 
         {/* Filters Dropdown */}
         <DropdownMenu>

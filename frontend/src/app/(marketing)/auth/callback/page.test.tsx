@@ -38,6 +38,7 @@ vi.mock("@/services/auth/cognito-oauth", () => ({
   verifyStateAndExtractNext,
 }));
 vi.mock("@/lib/api/identities", () => ({ linkIdentity: vi.fn() }));
+import { linkIdentity } from "@/lib/api/identities";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -133,5 +134,39 @@ describe("auth callback failures", () => {
     render(<AuthCallbackPage />);
     await vi.waitFor(() => expect(replace).toHaveBeenCalled());
     expect(captureAuthCallbackFailure).not.toHaveBeenCalled();
+  });
+
+  it("a link that met a 503 asks for a retry instead of showing the answer body", async () => {
+    query = "code=abc&state=xyz";
+    isLinkModeState.mockReturnValue(true);
+    exchangeCodeForTokens.mockResolvedValue({ id_token: "t" });
+    vi.mocked(linkIdentity).mockRejectedValueOnce(
+      new Error('POST /api/v1/auth/identities/link failed: 503 - {"x":1}')
+    );
+    render(<AuthCallbackPage />);
+    await vi.waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]![0]).toBe(
+      `/settings/account?connect=error&reason=${encodeURIComponent(
+        "We could not check the account right now. Try again in a few seconds."
+      )}`
+    );
+  });
+
+  it("a refused link shows the answer's message, not the answer", async () => {
+    query = "code=abc&state=xyz";
+    isLinkModeState.mockReturnValue(true);
+    exchangeCodeForTokens.mockResolvedValue({ id_token: "t" });
+    vi.mocked(linkIdentity).mockRejectedValueOnce(
+      new Error(
+        'POST /api/v1/auth/identities/link failed: 502 - {"message":"Could not link the identity."}'
+      )
+    );
+    render(<AuthCallbackPage />);
+    await vi.waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]![0]).toBe(
+      `/settings/account?connect=error&reason=${encodeURIComponent(
+        "Could not link the identity."
+      )}`
+    );
   });
 });

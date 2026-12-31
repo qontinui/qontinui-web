@@ -26,6 +26,10 @@ import {
   RUNNER_RELAY_FAILED,
 } from "@/lib/runner/api-client";
 import type { RunnerTarget } from "@/lib/runner/target";
+import {
+  isSignInUncheckedBody,
+  SIGN_IN_UNCHECKED_MESSAGE,
+} from "@/services/auth/user-fetch-error";
 import { buildPageCatalog } from "./pageCatalog";
 import { copilotPages } from "./pageMap";
 import { isAbortOrTimeout, timeoutAbortReason } from "@/lib/abort-reasons";
@@ -201,7 +205,7 @@ function planErrorForRunnerRefusal(err: RunnerApiError): PlanError {
 /** Best-effort extraction of a human message from a JSON or text error body. */
 async function extractErrorMessage(
   response: Response,
-  fallback: string,
+  fallback: string
 ): Promise<string> {
   try {
     const clone = response.clone();
@@ -236,7 +240,7 @@ async function extractErrorMessage(
  * failure path so the caller can render the right affordance.
  */
 export async function requestPlan(
-  input: RequestPlanInput,
+  input: RequestPlanInput
 ): Promise<PlanIntentResult> {
   const { prompt, target, explain } = input;
 
@@ -260,12 +264,14 @@ export async function requestPlan(
   // `runner-unreachable` so `run()` reaches the error phase.
   const clientAbort = new AbortController();
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<typeof PLAN_TIMEOUT_SENTINEL>((resolve) => {
-    timeoutHandle = setTimeout(() => {
-      clientAbort.abort(timeoutAbortReason());
-      resolve(PLAN_TIMEOUT_SENTINEL);
-    }, PLAN_CLIENT_TIMEOUT_MS);
-  });
+  const timeoutPromise = new Promise<typeof PLAN_TIMEOUT_SENTINEL>(
+    (resolve) => {
+      timeoutHandle = setTimeout(() => {
+        clientAbort.abort(timeoutAbortReason());
+        resolve(PLAN_TIMEOUT_SENTINEL);
+      }, PLAN_CLIENT_TIMEOUT_MS);
+    }
+  );
 
   let raced: Response | typeof PLAN_TIMEOUT_SENTINEL;
   try {
@@ -303,10 +309,13 @@ export async function requestPlan(
     if (isAbortOrTimeout(err) || /timeout/i.test(msg)) {
       throw new PlanError(
         "runner-unreachable",
-        "Planning timed out — the runner took too long. Try again or a simpler prompt.",
+        "Planning timed out — the runner took too long. Try again or a simpler prompt."
       );
     }
-    throw new PlanError("planning-failed", `Could not reach the planner: ${msg}`);
+    throw new PlanError(
+      "planning-failed",
+      `Could not reach the planner: ${msg}`
+    );
   }
 
   if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
@@ -314,13 +323,30 @@ export async function requestPlan(
   if (raced === PLAN_TIMEOUT_SENTINEL) {
     throw new PlanError(
       "runner-unreachable",
-      "Planning timed out — the runner took too long. Try again or a simpler prompt.",
+      "Planning timed out — the runner took too long. Try again or a simpler prompt."
     );
   }
 
   const response: Response = raced;
 
   if (!response.ok) {
+    // A 503 is "runner not connected" only when it is the runner's: the
+    // backend also answers 503 when it could not check the sign-in.
+    if (
+      response.status === 503 &&
+      isSignInUncheckedBody(
+        await response
+          .clone()
+          .text()
+          .catch(() => "")
+      )
+    ) {
+      throw new PlanError(
+        "planning-failed",
+        SIGN_IN_UNCHECKED_MESSAGE,
+        response.status
+      );
+    }
     const reason = reasonForStatus(response.status);
     const fallback = `Planning failed (HTTP ${response.status}).`;
     const message = await extractErrorMessage(response, fallback);
@@ -335,7 +361,7 @@ export async function requestPlan(
     throw new PlanError(
       "malformed-plan",
       "The planner returned a response that could not be parsed as JSON.",
-      response.status,
+      response.status
     );
   }
 
@@ -351,7 +377,7 @@ export async function requestPlan(
     throw new PlanError(
       "malformed-plan",
       "The planner returned a plan in an unexpected shape.",
-      response.status,
+      response.status
     );
   }
 

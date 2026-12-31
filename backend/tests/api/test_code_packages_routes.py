@@ -470,6 +470,37 @@ async def test_an_install_that_lost_the_race_updates_the_winners_row(
     assert reads == 2
 
 
+@pytest.mark.asyncio
+async def test_a_rating_that_lost_the_race_updates_the_winners_row(
+    user_client: httpx.AsyncClient,
+    seeded_package: CodePackage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two first ratings: the second meets `uq_package_user_rating`."""
+    from app.services.package_rating_service import PackageRatingService
+
+    url = f"{PREFIX}/packages/{seeded_package.id}/ratings"
+    winner = await user_client.post(url, json={"rating": 2})
+    assert winner.status_code == 200, winner.text
+
+    real = PackageRatingService._get_user_rating
+    reads = 0
+
+    async def _first_read_misses(self, *args):  # type: ignore[no-untyped-def]
+        nonlocal reads
+        reads += 1
+        return None if reads == 1 else await real(self, *args)
+
+    monkeypatch.setattr(PackageRatingService, "_get_user_rating", _first_read_misses)
+
+    loser = await user_client.post(url, json={"rating": 5})
+
+    assert loser.status_code == 200, loser.text
+    assert loser.json()["id"] == winner.json()["id"]
+    assert loser.json()["rating"] == 5
+    assert reads == 2
+
+
 # =============================================================================
 # DB-free: the REAL app's route table
 # =============================================================================

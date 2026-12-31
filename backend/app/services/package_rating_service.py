@@ -10,6 +10,7 @@ from uuid import UUID
 
 import structlog
 from sqlalchemy import and_, desc, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -64,9 +65,17 @@ class PackageRatingService:
         if existing:
             result = await self._update_rating(db, existing, rating, review_text)
         else:
-            result = await self._create_rating(
-                db, user_id, package_id, rating, review_text
-            )
+            try:
+                result = await self._create_rating(
+                    db, user_id, package_id, rating, review_text
+                )
+            except IntegrityError:
+                # `uq_package_user_rating`: a concurrent rating landed after
+                # the read.
+                existing = await self._get_user_rating(db, user_id, package_id)
+                if existing is None:
+                    raise
+                result = await self._update_rating(db, existing, rating, review_text)
 
         # Recalculate average rating
         await self._update_average_rating(db, package_id)
@@ -232,7 +241,9 @@ class PackageRatingService:
             rating=rating,
             review_text=review_text,
         )
-        db.add(new_rating)
+        # A savepoint, so a refused insert leaves the session usable.
+        async with db.begin_nested():
+            db.add(new_rating)
         await db.commit()
         await db.refresh(new_rating)
 

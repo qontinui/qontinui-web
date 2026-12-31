@@ -192,3 +192,31 @@ describe("requestPlan transport", () => {
     expect(err.message).toBe("runner not connected");
   });
 });
+
+describe("requestPlan on a 503", () => {
+  const plan = () =>
+    requestPlan({
+      prompt: "go home",
+      target: target("not_local"),
+      explain: false,
+    });
+
+  it("an unchecked sign-in is not reported as a runner that is not connected", async () => {
+    relayFetch.mockResolvedValue(
+      jsonResponse({ discriminator: "cognito_sign_in_unavailable" }, 503)
+    );
+
+    await expect(plan()).rejects.toMatchObject({
+      reason: "planning-failed",
+      message: "We could not check your sign-in. Try again in a few seconds.",
+    });
+  });
+
+  it("any other 503 still is", async () => {
+    relayFetch.mockResolvedValue(jsonResponse({ detail: "no runner" }, 503));
+
+    await expect(plan()).rejects.toMatchObject({
+      reason: "runner-not-connected",
+    });
+  });
+});

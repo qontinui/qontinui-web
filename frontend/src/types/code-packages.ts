@@ -312,7 +312,6 @@ export interface SearchFilters {
   verified_only?: boolean;
   min_rating?: number;
   license?: PackageLicense;
-  sort_by?: "popular" | "recent" | "rating" | "name" | "downloads" | "updated";
   sort_order?: "asc" | "desc";
   page?: number;
   limit?: number;
