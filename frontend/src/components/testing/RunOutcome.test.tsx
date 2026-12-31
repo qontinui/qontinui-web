@@ -1,7 +1,8 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { followSizeObservers } from "@/test/sizeObservers";
 import { textIsWiderThanItsPlace } from "@/test/textWidth";
 import type {
   TestRunOverview,
@@ -323,27 +324,88 @@ describe("a reason in a row of a list", () => {
     expect(row.querySelector("p")).toHaveClass("line-clamp-2");
   });
 
-  it("can be opened as soon as its place becomes too narrow", () => {
-    let measure = () => {};
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(callback: () => void) {
-          measure = callback;
-        }
-        observe() {}
-        disconnect() {}
-      }
-    );
+  it("can be opened when only the sentence before it is cut", () => {
+    textIsWiderThanItsPlace({ lines: false, sentence: true });
     showRow();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-
-    textIsWiderThanItsPlace();
-    act(() => measure());
 
     expect(
       screen.getByRole("button", { name: "Show more" })
     ).toBeInTheDocument();
-    vi.unstubAllGlobals();
+  });
+
+  describe("when its place gets another width", () => {
+    let sizes: ReturnType<typeof followSizeObservers>;
+    beforeEach(() => {
+      sizes = followSizeObservers();
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+    const lines = (row: HTMLElement) => row.querySelector("p")!;
+    const more = () => screen.queryByRole("button", { name: "Show more" });
+    const less = () => screen.queryByRole("button", { name: "Show less" });
+
+    it("can be opened as soon as that is too narrow", () => {
+      const row = showRow();
+      expect(more()).not.toBeInTheDocument();
+
+      const isCut = textIsWiderThanItsPlace();
+      sizes.hasNewSize(lines(row));
+      expect(more()).toBeInTheDocument();
+
+      isCut.lines = false;
+      sizes.hasNewSize(lines(row));
+      expect(more()).not.toBeInTheDocument();
+
+      isCut.sentence = true;
+      sizes.hasNewSize(screen.getByText(TEXT));
+      expect(more()).toBeInTheDocument();
+    });
+
+    it("can still be closed, though all of it is there", async () => {
+      textIsWiderThanItsPlace();
+      const row = showRow();
+      await userEvent.click(more()!);
+
+      sizes.hasNewSize(lines(row));
+
+      expect(less()).toBeInTheDocument();
+    });
+
+    it("keeps the focus when it closes and has room for all of it", async () => {
+      const isCut = textIsWiderThanItsPlace();
+      const row = showRow();
+      await userEvent.click(more()!);
+      isCut.lines = false;
+
+      await userEvent.click(less()!);
+
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(lines(row)).toHaveFocus();
+    });
+
+    it("takes no focus that was not on its button", async () => {
+      const isCut = textIsWiderThanItsPlace();
+      const row = showRow();
+      isCut.lines = false;
+
+      sizes.hasNewSize(lines(row));
+      await act(async () => {});
+
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(document.body).toHaveFocus();
+    });
+
+    it("is not watched any more once it has gone", () => {
+      const { container, unmount } = render(
+        <Explanation inRow text={TEXT} reason={REASON} />
+      );
+      const element = lines(container);
+      expect(sizes.isObserved(element)).toBe(true);
+
+      unmount();
+
+      expect(sizes.isObserved(element)).toBe(false);
+    });
   });
 });

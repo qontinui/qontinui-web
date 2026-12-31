@@ -1,11 +1,11 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useFocusWhenGone } from "@/hooks/use-focus-when-gone";
 import type { QueryRead } from "@/hooks/use-query-read";
-import { passFocusOn } from "@/lib/pass-focus-on";
 import { cn } from "@/lib/utils";
 
 import { LoadFailure } from "./LoadFailure";
@@ -85,18 +85,7 @@ function RetryButton({
   focusAfterwards,
 }: Pick<QueryRead<unknown>, "isRetrying" | "retry"> &
   Pick<LoadFailureWithRetryProps, "focusAfterwards">) {
-  const buttonRef = useRef<HTMLButtonElement>(null);
-
-  // The cleanup runs just before the button leaves the page.
-  useLayoutEffect(() => {
-    const button = buttonRef.current;
-    return () => {
-      if (button !== null && document.activeElement === button)
-        passFocusOn(() =>
-          button.isConnected ? null : focusAfterwards.current
-        );
-    };
-  }, [focusAfterwards]);
+  const buttonRef = useFocusWhenGone(focusAfterwards);
 
   return (
     <Button

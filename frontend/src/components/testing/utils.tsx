@@ -132,26 +132,30 @@ export function formatStepCount(steps: {
     : `${steps.failed} failed of ${steps.total}`;
 }
 
+type Clock = "HH:mm" | "HH:mm:ss";
+
 /** "28 Dec 22:10", with the year when it is another one. */
 export function formatRunTime(
   time: string | number | Date,
-  now: number = Date.now()
+  now: number = Date.now(),
+  clock: Clock = "HH:mm"
 ): string {
   const date = new Date(time);
   return format(
     date,
-    isSameYear(date, now) ? "d MMM HH:mm" : "d MMM yyyy HH:mm"
+    isSameYear(date, now) ? `d MMM ${clock}` : `d MMM yyyy ${clock}`
   );
 }
 
 /** "09:12", with the date when it is another day. */
 export function formatSince(
   time: string | number | Date,
-  now: number = Date.now()
+  now: number = Date.now(),
+  clock: Clock = "HH:mm"
 ): string {
   return isSameDay(new Date(time), now)
-    ? format(new Date(time), "HH:mm")
-    : formatRunTime(time, now);
+    ? format(new Date(time), clock)
+    : formatRunTime(time, now, clock);
 }
 
 const HOUR = 3_600_000;

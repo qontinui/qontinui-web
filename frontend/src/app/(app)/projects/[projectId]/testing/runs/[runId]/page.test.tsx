@@ -490,6 +490,26 @@ describe("the list of steps", () => {
   });
 });
 
+it("marks a state in red only when a visit to it failed", async () => {
+  record({}, [
+    { from_state: "Login", to_state: "Home" },
+    { from_state: "Home", to_state: "Cart", status: "failed" },
+  ]);
+  openPage();
+  await openTab(/^States$/);
+
+  const list = await screen.findByRole("list", { name: "States" });
+  expect(
+    within(list)
+      .getAllByText(/^Failed: /)
+      .map((text) => [text.textContent, /text-red/.test(text.className)])
+      .sort()
+  ).toEqual([
+    ["Failed: 0", false],
+    ["Failed: 1", true],
+  ]);
+});
+
 describe("the coverage of a run", () => {
   const recorded = (covered: number, total: number) => ({
     coverage_percentage: total ? (100 * covered) / total : 0,

@@ -17,6 +17,7 @@ import {
   STATE_LIST_EXPLANATION,
 } from "@/components/testing/utils";
 import type { QueryRead } from "@/hooks/use-query-read";
+import { cn } from "@/lib/utils";
 import type { TestRunOverview, TestRunSteps } from "@/services/testing-service";
 import { LoadedList } from "./LoadedList";
 
@@ -81,7 +82,11 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
                             <span className="text-green-500">
                               Success: {state.successful_visits}
                             </span>
-                            <span className="text-red-400">
+                            <span
+                              className={cn(
+                                state.failed_visits > 0 && "text-red-400"
+                              )}
+                            >
                               Failed: {state.failed_visits}
                             </span>
                             {state.average_duration_ms !== null && (

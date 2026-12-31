@@ -277,9 +277,10 @@ describe("the coverage of a run", () => {
     await screen.findByText("Order a book");
     await openTab("States");
 
-    await waitFor(() => expect(rows()[0]).toHaveTextContent("Cart"));
-    const [state] = rows();
-    expect(/Avg.*ms/.exec(state?.textContent ?? "")?.[0] ?? null).toBe(average);
+    // The arrows of the graph are a list, too.
+    const states = await screen.findByRole("list", { name: "States" });
+    const state = within(states).getByRole("listitem");
+    expect(/Avg.*ms/.exec(state.textContent ?? "")?.[0] ?? null).toBe(average);
   });
 
   it("stands also when the steps cannot be read, if the run recorded it", async () => {

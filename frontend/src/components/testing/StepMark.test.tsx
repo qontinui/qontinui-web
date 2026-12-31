@@ -47,6 +47,8 @@ describe("the mark of a step", () => {
     render(<StepMark step={recorded} />);
 
     expect(screen.getByText(words)).not.toHaveClass("sr-only");
+    // Small text: `muted-foreground` has 4.1:1 on a row under the mouse.
+    expect(screen.getByText(words)).toHaveClass("text-text-secondary");
   });
 
   it.each([

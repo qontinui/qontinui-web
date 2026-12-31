@@ -58,6 +58,13 @@ export function describeRunDetails(open: () => void) {
     expect(within(missing!).getByText("Resolved")).toBeInTheDocument();
   });
 
+  it("says when it started as the lists do, without seconds", async () => {
+    api.record({ started_at: "2025-11-03T08:05:40" });
+    open();
+
+    expect(await screen.findByText(/3 Nov 2025 08:05(?!:)/)).toBeVisible();
+  });
+
   it("names the kind of a step in words", async () => {
     api.record({}, [{ action_type: "go_to_state" }, { action_type: "custom" }]);
     open();

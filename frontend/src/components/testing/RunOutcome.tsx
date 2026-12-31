@@ -1,8 +1,9 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useFocusWhenGone } from "@/hooks/use-focus-when-gone";
 import { cn } from "@/lib/utils";
 import { formatStepKind, plural } from "./utils";
 import { countStepOutcomes, firstFailedStep } from "@/services/test-run-steps";
@@ -116,6 +117,7 @@ export function Explanation({ inRow, ...reason }: ExplanationProps) {
 
 function PageReason({ text, reason }: Reason) {
   const [isOpen, setIsOpen] = useState(false);
+  const textRef = useRef<HTMLParagraphElement>(null);
   const beginning = reason
     .split("\n")
     .slice(0, FIRST_LINES)
@@ -125,14 +127,18 @@ function PageReason({ text, reason }: Reason) {
 
   return (
     <div>
-      <p>
+      <p ref={textRef}>
         {text}{" "}
         <span className="whitespace-pre-wrap break-words">
           {isLong && !isOpen ? `${beginning.trimEnd()}…` : reason}
         </span>
       </p>
       {isLong && (
-        <MoreButton isOpen={isOpen} onClick={() => setIsOpen(!isOpen)} />
+        <MoreButton
+          isOpen={isOpen}
+          onClick={() => setIsOpen(!isOpen)}
+          textRef={textRef}
+        />
       )}
     </div>
   );
@@ -189,6 +195,7 @@ function RowReason({ text, reason }: Reason) {
         <MoreButton
           isOpen={isOpen}
           onClick={() => setIsOpen(!isOpen)}
+          textRef={linesRef}
           className="h-6 shrink-0"
         />
       )}
@@ -199,14 +206,19 @@ function RowReason({ text, reason }: Reason) {
 function MoreButton({
   isOpen,
   onClick,
+  textRef,
   className,
 }: {
   isOpen: boolean;
   onClick: () => void;
+  /** What it opens. It gets the focus when the button is not needed any more. */
+  textRef: RefObject<HTMLElement | null>;
   className?: string;
 }) {
+  const buttonRef = useFocusWhenGone(textRef);
   return (
     <Button
+      ref={buttonRef}
       variant="link"
       size="sm"
       className={cn("px-0", className)}

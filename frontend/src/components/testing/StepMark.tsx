@@ -22,7 +22,8 @@ interface Mark {
 const GREY: Mark = {
   Icon: MinusCircle,
   colour: "text-muted-foreground",
-  wordClass: "text-xs text-muted-foreground",
+  // Small text on a row that gets lighter under the mouse: 4.5:1 there, too.
+  wordClass: "text-xs text-text-secondary",
 };
 
 const MARKS: Record<StepOutcome, Mark & { word: string }> = {

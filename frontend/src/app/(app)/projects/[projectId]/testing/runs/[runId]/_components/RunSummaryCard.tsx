@@ -12,14 +12,17 @@ import { Clock } from "lucide-react";
 import { RunOutcome } from "@/components/testing/RunOutcome";
 import { RunStatusBadge } from "@/components/testing/RunStatusBadge";
 import { StillGoing } from "@/components/testing/StillGoing";
-import { formatRunDuration, runVerdict } from "@/components/testing/utils";
+import {
+  formatRunDuration,
+  formatRunTime,
+  runVerdict,
+} from "@/components/testing/utils";
 import { cn } from "@/lib/utils";
 import { countStepOutcomes } from "@/services/test-run-steps";
 import type {
   TestRunOverview,
   TransitionResult,
 } from "@/services/testing-service";
-import { format } from "date-fns";
 
 interface RunSummaryCardProps {
   run: TestRunOverview;
@@ -45,8 +48,7 @@ export function RunSummaryCard({
               {run.workflow_name}
             </CardTitle>
             <CardDescription className="text-muted-foreground">
-              Run ID: {run.id} &bull; Started{" "}
-              {format(new Date(run.start_time), "MMM dd, yyyy HH:mm:ss")}
+              Run ID: {run.id} &bull; Started {formatRunTime(run.start_time)}
             </CardDescription>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">

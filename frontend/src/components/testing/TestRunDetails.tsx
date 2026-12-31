@@ -33,6 +33,7 @@ import { StillGoing } from "./StillGoing";
 import {
   formatCoverage,
   formatRunDuration,
+  formatRunTime,
   formatStepKind,
   NO_STATE,
   runVerdict,
@@ -151,8 +152,7 @@ function RunSummary({
               {run.workflow_name}
             </CardTitle>
             <div className="text-sm text-text-muted">
-              Run ID: {run.id} • Started{" "}
-              {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
+              Run ID: {run.id} • Started {formatRunTime(run.start_time)}
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
