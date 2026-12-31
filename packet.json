@@ -1,0 +1,72 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "ace9bf2c2bf4ce47cc886978bf0594768f806710",
+ "head": "954f8ff99bb455d66445e18abda048a72aa25b2a",
+ "released_head": "738c50f23b2bb96105e9c2c3fe0d13345b49470f",
+ "commits": [
+  {
+   "released": "5f2b9f62c5cbc8c8a144519bafc9bcd5216b9daa",
+   "stem": "2026-12-27-followup-qontinui-web-task-run-sync",
+   "resolved": "287ce57989e80d0021d8b82a79a388cc9297478c"
+  },
+  {
+   "released": "c5893b639d17b204b2e7c177be290aa9e5d6fcac",
+   "stem": "2026-12-22-deploy-healthy-gates-cannot-clear-since-the-nilan-cutover",
+   "resolved": "64165096dfdf5d25f2e38b393aaefa6c7ea7ac55"
+  },
+  {
+   "released": "25a52b83ac6bcfcea35d9691cc5676a77ef61b24",
+   "stem": "2026-12-29-followup-qontinui-web-query-timing-doc-lines",
+   "resolved": "3377ae4fa4bbd4e99d4c385ba4c846d7f1346dba"
+  },
+  {
+   "released": "738c50f23b2bb96105e9c2c3fe0d13345b49470f",
+   "stem": "2026-12-23-web-models-realigned-with-the-migrated-schema",
+   "resolved": "954f8ff99bb455d66445e18abda048a72aa25b2a"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "8926a673f84f2a5b",
+   "kind": "conflict",
+   "stem": "2026-12-23-web-models-realigned-with-the-migrated-schema",
+   "path": "backend/app/models/unified_workflow.py",
+   "released_commit": "738c50f23b2bb96105e9c2c3fe0d13345b49470f",
+   "resolved_commit": "954f8ff99bb455d66445e18abda048a72aa25b2a",
+   "line": 18,
+   "above": "from typing import Any\nfrom uuid import UUID, uuid4\n\n",
+   "below": "from sqlalchemy.dialects.postgresql import JSONB\nfrom sqlalchemy.dialects.postgresql import UUID as PGUUID\nfrom sqlalchemy.orm import Mapped, mapped_column\n",
+   "before": "import structlog\nfrom sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text\n",
+   "landed": "from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, Text, text\n",
+   "lane": "import structlog\nfrom sqlalchemy import BigInteger, Boolean, DateTime, Dialect, ForeignKey, Text, text\n",
+   "resolved": "from sqlalchemy import BigInteger, Boolean, DateTime, Dialect, ForeignKey, Text, text\n",
+   "other_side": [
+    {
+     "commit": "ace9bf2c2bf4ce47cc886978bf0594768f806710",
+     "subject": "fix: the workflow model logs through the standard library, so the migrator image builds",
+     "pull_request": null,
+     "plans": [],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
