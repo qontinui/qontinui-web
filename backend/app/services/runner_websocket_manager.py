@@ -5,13 +5,12 @@ Replaces the old ``RunnerConnectionManager`` keyed by integer
 ``connection_id``. The unified runner architecture (see
 ``unified-runner-architecture.md``) keys everything by ``runner_id`` —
 the canonical UUID of a row in the ``runners`` table — and the manager
-fans messages to/from per-consumer (frontend / mobile) WebSockets.
+fans messages to/from per-consumer chat and terminal WebSockets.
 
 Architecture:
 - Runners connect to ``WS /api/v1/runners/ws`` and register with their
   ``runner_id`` (a UUID stringified to a string here).
-- Frontend connects to ``WS /api/v1/runners/{runner_id}/command`` to send
-  commands.
+- HTTP handlers send commands with ``CommandRelayService.dispatch_and_wait``.
 - Mobile connects to ``WS /api/v1/runners/{runner_id}/chat`` /
   ``/{runner_id}/terminal`` for chat/terminal relay.
 - Commands and responses fan out via Redis pub/sub on
@@ -656,42 +655,12 @@ class RunnerWebSocketManager:
                 "timestamp": utc_now().isoformat(),
             },
         )
-        if _replaced():
-            return
-        await self._relay.notify_frontends(
-            rid,
-            {"type": "runner_disconnected", "timestamp": utc_now().isoformat()},
-        )
 
         logger.info("runner_ws_unregistered", runner_id=rid)
 
     # ========================================================================
-    # Frontend / Mobile registration helpers
+    # Mobile registration helpers
     # ========================================================================
-
-    async def connect_frontend(
-        self, runner_id: UUID | str, websocket: WebSocket, user_id: UUID
-    ) -> bool:
-        """Register a frontend WebSocket against a connected runner."""
-        rid = _rid(runner_id)
-        if not self._registry.is_runner_connected(rid):
-            logger.warning(
-                "frontend_connect_runner_not_found",
-                runner_id=rid,
-                user_id=str(user_id),
-            )
-            return False
-        self._registry.register_frontend(rid, websocket)
-        await self._relay.start_frontend_listener(rid, websocket)
-        return True
-
-    async def disconnect_frontend(
-        self, runner_id: UUID | str, websocket: WebSocket
-    ) -> None:
-        """Unregister a frontend WebSocket from a runner."""
-        rid = _rid(runner_id)
-        self._registry.unregister_frontend(rid, websocket)
-        await self._relay.stop_frontend_listener(rid, websocket)
 
     async def connect_mobile_chat(
         self, runner_id: UUID | str, websocket: WebSocket, user_id: UUID
@@ -805,13 +774,6 @@ class RunnerWebSocketManager:
             rid, msg, require_local_connection=require_local_connection
         )
 
-    async def send_command(
-        self, runner_id: UUID | str, command: dict[str, Any]
-    ) -> bool:
-        """Send a generic command from frontend to runner."""
-        rid = _rid(runner_id)
-        return await self._relay.send_command_to_runner(rid, command)
-
     async def send_chat(self, runner_id: UUID | str, message: dict[str, Any]) -> bool:
         """Send a chat message from mobile to runner."""
         rid = _rid(runner_id)
@@ -831,11 +793,11 @@ class RunnerWebSocketManager:
         rid = _rid(runner_id)
         return await self._terminal_relay.send_terminal_to_runner(rid, message)
 
-    async def send_response_to_frontends(
+    async def publish_command_response(
         self, runner_id: UUID | str, response: dict[str, Any]
     ) -> None:
         rid = _rid(runner_id)
-        await self._relay.send_response_to_frontends(rid, response)
+        await self._relay.publish_command_response(rid, response)
 
     async def send_chat_response_to_mobiles(
         self, runner_id: UUID | str, response: dict[str, Any]

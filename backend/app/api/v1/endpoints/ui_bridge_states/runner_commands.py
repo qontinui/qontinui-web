@@ -52,7 +52,7 @@ async def discover_and_save_states(
     Discover states from render logs and save to database.
 
     This endpoint dispatches the discovery work to the user's currently-
-    connected qontinui-runner over the existing ``runner_command_ws``
+    connected qontinui-runner over the existing ``devices_ws``
     WebSocket relay (command ``state_machine.ui_bridge.discover``). The
     runner runs ``qontinui.discovery.state_discovery.StateDiscoveryService``
     against the supplied render-log entries and returns the discovered
@@ -111,7 +111,7 @@ async def pathfind(
     """Find path between states using multistate pathfinding.
 
     This dispatches pathfinding work to the user's currently-connected
-    qontinui-runner over the existing ``runner_command_ws`` WebSocket
+    qontinui-runner over the existing ``devices_ws`` WebSocket
     relay (command ``state_machine.ui_bridge.pathfind``). The runner
     reconstructs a ``UIBridgeRuntime`` from the serialised config
     (states + transitions) carried in the request and invokes

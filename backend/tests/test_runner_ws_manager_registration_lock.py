@@ -35,7 +35,6 @@ def _manager() -> RunnerWebSocketManager:
     mgr._stop_inbound_listener = AsyncMock()  # type: ignore[method-assign]
     mgr._chat_relay = MagicMock(notify_mobiles=AsyncMock())
     mgr._terminal_relay = MagicMock(notify_mobiles=AsyncMock())
-    mgr._relay = MagicMock(notify_frontends=AsyncMock())
     return mgr
 
 
@@ -231,20 +230,21 @@ async def test_a_primary_registering_during_a_secondary_claim_wins() -> None:
     assert mgr.get_websocket(rid) is primary
 
 
-async def test_frontend_notifications_run_outside_the_registration_lock() -> None:
+async def test_disconnect_notices_run_outside_the_registration_lock() -> None:
     """L-B: a slow browser must not hold the device's registration lock."""
     mgr = _manager()
     rid, user = uuid4(), uuid4()
     sock = object()
     await mgr.register(runner_id=rid, websocket=sock, user_id=user)  # type: ignore[arg-type]
-    seen: dict[str, bool] = {}
+    locked: list[bool] = []
 
     async def _notify(runner_id: str, message: dict[str, Any]) -> None:
-        seen["locked"] = mgr._registration_lock(runner_id).locked()
+        locked.append(mgr._registration_lock(runner_id).locked())
 
-    mgr._relay = MagicMock(notify_frontends=AsyncMock(side_effect=_notify))
+    mgr._chat_relay = MagicMock(notify_mobiles=AsyncMock(side_effect=_notify))
+    mgr._terminal_relay = MagicMock(notify_mobiles=AsyncMock(side_effect=_notify))
     assert await mgr.unregister_if_current(rid, sock, user) is True  # type: ignore[arg-type]
-    assert seen == {"locked": False}
+    assert locked == [False, False]
 
 
 # ---------------------------------------------------------------------------
@@ -267,12 +267,10 @@ async def test_no_late_disconnect_notice_after_a_reconnect() -> None:
         notify_mobiles=AsyncMock(side_effect=_first_notice_then_reconnect)
     )
     mgr._terminal_relay = MagicMock(notify_mobiles=AsyncMock())
-    mgr._relay = MagicMock(notify_frontends=AsyncMock())
 
     assert await mgr.unregister_if_current(rid, old, user) is True  # type: ignore[arg-type]
 
     mgr._terminal_relay.notify_mobiles.assert_not_awaited()
-    mgr._relay.notify_frontends.assert_not_awaited()
 
 
 async def test_no_disconnect_notice_when_already_replaced_before_notifying() -> None:
@@ -289,7 +287,7 @@ async def test_no_disconnect_notice_when_already_replaced_before_notifying() -> 
     mgr._unregister_unlocked = _then_reconnect  # type: ignore[method-assign]
     assert await mgr.unregister_if_current(rid, old, user) is True  # type: ignore[arg-type]
     mgr._chat_relay.notify_mobiles.assert_not_awaited()  # type: ignore[attr-defined]
-    mgr._relay.notify_frontends.assert_not_awaited()  # type: ignore[attr-defined]
+    mgr._terminal_relay.notify_mobiles.assert_not_awaited()  # type: ignore[attr-defined]
 
 
 async def test_in_process_teardown_survives_a_redis_timeout() -> None:

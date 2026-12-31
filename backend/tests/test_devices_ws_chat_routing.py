@@ -54,7 +54,7 @@ class _Manager:
 
     def __init__(self, relay_socket: Any = None) -> None:
         self.send_terminal_response_to_mobiles = AsyncMock()
-        self.send_response_to_frontends = AsyncMock()
+        self.publish_command_response = AsyncMock()
         self.send_chat_response_to_mobiles = AsyncMock()
         self.get_websocket = lambda _id: relay_socket
         self.refresh_ttl = AsyncMock()
@@ -203,7 +203,7 @@ async def test_runner_chat_frames_reach_the_devices_chat_sockets(
     await devices_ws._route_device_message(frame, "dev-1", "user-1", manager)
 
     manager.send_chat_response_to_mobiles.assert_awaited_once_with("dev-1", expected)
-    manager.send_response_to_frontends.assert_not_called()
+    manager.publish_command_response.assert_not_called()
     manager.send_terminal_response_to_mobiles.assert_not_called()
 
 
