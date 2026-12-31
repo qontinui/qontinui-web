@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 from structlog.testing import capture_logs
 
+import app.main
 from app.services.runner import terminal_subscription
 from app.services.runner.runner_send import RunnerSend
 from app.services.runner.terminal_subscription import TerminalSubscription
@@ -251,3 +252,12 @@ async def test_the_follow_up_starts_when_counted_and_ends_on_leaving() -> None:
         await started.wait()
         await viewer.stop()
         await ended.wait()
+
+
+async def test_the_application_ends_the_retries_when_it_shuts_down() -> None:
+    await subscription(Runners(*[AWAY] * 1000)).start()
+    assert terminal_subscription._tasks
+
+    await app.main.shutdown_event()
+
+    assert not terminal_subscription._tasks
