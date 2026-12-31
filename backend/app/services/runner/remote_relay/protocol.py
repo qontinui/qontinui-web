@@ -202,7 +202,8 @@ TARGET_ERROR_CODES = frozenset(
         "device_drained",
         "drain_unreadable",
         # The same deferral when the target's coord DISPATCH ROLE (``ci_node``
-        # / ``bench``) closes its agent lane with the drain itself clear
+        # / ``testbed``, formerly ``bench``) closes its agent lane with the drain
+        # itself clear
         # (``DeferClass::RoleClosed``; qontinui-runner#2289).
         "role_closes_agent_lane",
     }

@@ -2561,7 +2561,7 @@
         "type": "object"
       },
       "AllCapableRoleClosedOutcome": {
-        "description": "Every capable device (online, or offline but seen recently) is closed by\nits DISPATCH ROLE (bench / ci_node) \u2014 only a role change helps.",
+        "description": "Every capable device (online, or offline but seen recently) is closed by\nits DISPATCH ROLE (testbed / bench / ci_node) \u2014 only a role change helps.",
         "properties": {
           "outcome": {
             "const": "all_capable_role_closed",

@@ -29472,7 +29472,7 @@ export interface components {
         /**
          * AllCapableRoleClosedOutcome
          * @description Every capable device (online, or offline but seen recently) is closed by
-         *     its DISPATCH ROLE (bench / ci_node) — only a role change helps.
+         *     its DISPATCH ROLE (testbed / bench / ci_node) — only a role change helps.
          */
         AllCapableRoleClosedOutcome: {
             /**

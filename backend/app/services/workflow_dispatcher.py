@@ -168,7 +168,7 @@ def _refusal_for(outcome: DeviceResolveResult) -> AutoPickRefusal:
         return AutoPickRefusal(
             code="all_capable_runners_role_closed",
             message=(
-                "Every runner able to run this has a role (bench / CI node) "
+                "Every runner able to run this has a role (testbed, formerly bench, or CI node) "
                 "that does not accept this work. Change a runner's role to "
                 "workhorse to run it there."
             ),

@@ -41,7 +41,8 @@ PinIneligibility = Literal[
     "at_capacity",
 ]
 """Coord's ``PinIneligibility`` codes. ``role_closes_agent_lane`` — the
-machine's dispatch role (bench / ci_node) takes no runner work from coord;
+machine's dispatch role (testbed, formerly bench, or ci_node) takes no runner
+work from coord;
 ``at_capacity`` — at its ``max_concurrent_agents`` cap (coord's resolve door
 does not produce it today, but the code is part of its wire enum)."""
 
@@ -136,7 +137,7 @@ class AllCapableDrainedOutcome(BaseModel):
 
 class AllCapableRoleClosedOutcome(BaseModel):
     """Every capable device (online, or offline but seen recently) is closed by
-    its DISPATCH ROLE (bench / ci_node) — only a role change helps."""
+    its DISPATCH ROLE (testbed / bench / ci_node) — only a role change helps."""
 
     outcome: Literal["all_capable_role_closed"] = "all_capable_role_closed"
     pin_released_reason: PinReason | None = None
