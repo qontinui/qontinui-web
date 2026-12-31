@@ -316,7 +316,6 @@
     "index ix_project_discoveries_user_id btree (user_id): only in the model"
   ],
   "project.domain_knowledge": [
-    "index ix_domain_knowledge_content_embedding ivfflat (content_embedding vector_cosine_ops) WITH (lists='10'): only in the migrations",
     "index ix_domain_knowledge_project_id btree (project_id): only in the migrations",
     "index ix_project_domain_knowledge_project_id btree (project_id): only in the model"
   ],
@@ -366,7 +365,6 @@
   "project.execution_issues": [
     "index ix_execution_issues_action_execution_id btree (action_execution_id): only in the migrations",
     "index ix_execution_issues_assigned_to_user_id btree (assigned_to_user_id): only in the migrations",
-    "index ix_execution_issues_description_embedding ivfflat (description_embedding vector_cosine_ops) WITH (lists='10'): only in the migrations",
     "index ix_execution_issues_issue_type btree (issue_type): only in the migrations",
     "index ix_execution_issues_run_id btree (run_id): only in the migrations",
     "index ix_execution_issues_run_severity btree (run_id, severity): only in the migrations",
@@ -376,7 +374,6 @@
     "index ix_execution_issues_source btree (source): only in the migrations",
     "index ix_execution_issues_state_name btree (state_name): only in the migrations",
     "index ix_execution_issues_status btree (status): only in the migrations",
-    "index ix_execution_issues_title_embedding ivfflat (title_embedding vector_cosine_ops) WITH (lists='10'): only in the migrations",
     "index ix_project_execution_issues_action_execution_id btree (action_execution_id): only in the model",
     "index ix_project_execution_issues_assigned_to_user_id btree (assigned_to_user_id): only in the model",
     "index ix_project_execution_issues_issue_type btree (issue_type): only in the model",

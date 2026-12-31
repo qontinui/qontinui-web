@@ -82,18 +82,6 @@ _ACCEPTED = {
         "foreign key (tenant_id) -> coord.tenants.tenant_id ON DELETE RESTRICT: only "
         "in the migrations",
     ),
-    # Nothing reads or writes these since semantic search was removed (#2838). The
-    # model stops mapping them first, so the deployed code never selects a column
-    # that is gone. The migration that drops them deletes these entries.
-    *(
-        (table, f"column {column} vector(384): only in the migrations")
-        for table, column in (
-            ("project.domain_knowledge", "content_embedding"),
-            ("project.execution_issues", "description_embedding"),
-            ("project.execution_issues", "resolution_embedding"),
-            ("project.execution_issues", "title_embedding"),
-        )
-    ),
 }
 _DECLARES_A_TABLE = re.compile(
     r"^\s+(def )?__table(name)?__\s*[:=(]|^\w.*=\s*(\w+\.)?Table\(", re.MULTILINE
