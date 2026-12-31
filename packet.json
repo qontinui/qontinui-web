@@ -1,0 +1,320 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "9703f2e757dbf662d7514ca1182f397e8d0dc533",
+ "head": "a9598c60c144a7b7f8c22748f6d73a1ec4f99435",
+ "released_head": "b3ef5f8be43b759da058f2e9294edbe70b513e40",
+ "commits": [
+  {
+   "released": "391f303fed280492715ae42dd270b393e629cc83",
+   "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
+   "resolved": "6b973c4750688504d9d47e423942d1ee5b751f99"
+  },
+  {
+   "released": "b21b9e4fe0ee6db6396e08f1b175787b17cc4603",
+   "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
+   "resolved": "0c39cbf6f2640d98ebe181bae87eea85dabea8db"
+  },
+  {
+   "released": "56812cb1432940a481dee32dbc49b6edb9ee90eb",
+   "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
+   "resolved": "16cf7ca2f0590ff1854238013d2864ae98ad9c96"
+  },
+  {
+   "released": "aa50d60eb4e451a2ffe23aa86c678ecbf259eb14",
+   "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
+   "resolved": "1acb155d67072ccff7ed49b96bdbd21056a84848"
+  },
+  {
+   "released": "4c2a3fa7a802db1ac831afb6d76c321b8d4fc618",
+   "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
+   "resolved": "4355dd6c14e96c130594fbb2c0947583d2cceb4a"
+  },
+  {
+   "released": "5a82c6a5195a5123815f512387af52c87fbd6f24",
+   "stem": "2026-12-25-the-merge-pages-show-the-queue-before-main",
+   "resolved": "b441e96aca2bdff4fc227c16d94c042f5f09d6b8"
+  },
+  {
+   "released": "248d28c2b2f243d04d79a345a179461718579004",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "resolved": "e7fa100bda1ccedacf2e08b62b295e81bbdfa7b1"
+  },
+  {
+   "released": "695b2b23606d48afc4f110c1fa6251639d88ce1d",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "resolved": "3f7216cd0e9373582fb941182d6f63404a61320c"
+  },
+  {
+   "released": "dfe9c7f52051ad2116fd2b53a34ca07e44738c31",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "resolved": "8856e9e512ccf26d65cd097e4ccf6fb8aaa4115b"
+  },
+  {
+   "released": "7300dc1df843a43174fa3a74f46fbfadbac8d09b",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "resolved": "da18e896db149eb5704246132e8a3373438c0996"
+  },
+  {
+   "released": "4991e5ec8a7b63395dd20e703212ce5dc7a54cf6",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "resolved": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679"
+  },
+  {
+   "released": "5c437e07c3a57dfbb23bcd3df0fe1c79cf703502",
+   "stem": "2026-12-26-migration-test-harness-follow-ups",
+   "resolved": "6fd49f61b519c02720b82661e1e21b1d2ef444cc"
+  },
+  {
+   "released": "334d21709fe4dc2811f6b09eb9661dd6b34926c5",
+   "stem": "2026-12-26-migration-test-harness-follow-ups",
+   "resolved": "ff4d02db1519a902bef27e52fb5a24f7fbf269b3"
+  },
+  {
+   "released": "71dace905b64b45947eb3c009895375ab3cc5e31",
+   "stem": "2026-12-08-plan-library-list-route-loads-a-head-body-per-row-to-serve-a-body-free-page",
+   "resolved": "f202ec6bde8b1dc4c189e20067a2c53adde4aebd"
+  },
+  {
+   "released": "80627595a79bbad88015f3114adec22f207a9b2d",
+   "stem": "2026-12-26-migration-test-harness-follow-ups",
+   "resolved": "50b2b87898e68ac999690832705af58421292133"
+  },
+  {
+   "released": "75a265aec570d62ca94bcca83dccede67fb71998",
+   "stem": "2026-12-27-twin-map-row-for-real-user-observation",
+   "resolved": "0d8ea8f59565ec41ffc1373a7a1f6d4522b3ce68"
+  },
+  {
+   "released": "ca57ebbad0a2192ed43d5f1a04bfba39f31d4fb6",
+   "stem": "2026-12-27-followup-qontinui-web-written-claims-twin-map-row",
+   "resolved": "6249d802641ab86862f67b44603eeb4f89974ac6"
+  },
+  {
+   "released": "8ee597403dd0720cc02648a66249096333f7b0cd",
+   "stem": "2026-12-27-twin-map-row-for-pre-merge-coordination",
+   "resolved": "07f26e794aed7372053d3d69ab3185d18402b3cc"
+  },
+  {
+   "released": "d0ebf9f82ae2459c1abb10eaacc15ac271530ba0",
+   "stem": "2026-12-27-followup-qontinui-web-leaked-port-needle",
+   "resolved": "ff78cd0760f9b094f93774349d22327308421aeb"
+  },
+  {
+   "released": "2a3714a03c4978c9c1c6cbb6f6d0895548ef9be9",
+   "stem": "2026-12-27-twin-map-row-for-published-parity",
+   "resolved": "7fdc5c4907a923305768743a8d3d11db18b53756"
+  },
+  {
+   "released": "e98aa291e156b480fdd4ddfb30def791ffd288e3",
+   "stem": "2026-12-27-followup-qontinui-web-vitest-local-worker-cap",
+   "resolved": "9b68870d3a5429f11b02c21639f2664730948b4e"
+  },
+  {
+   "released": "9374f3ab63886b214ce3aa659a03c9b4272b254d",
+   "stem": "2026-12-27-twin-map-row-for-process-ownership",
+   "resolved": "7e653adfc66deeffef1abe8e72f52fc70520fa6f"
+  },
+  {
+   "released": "f197aea58f6e7dfa181b84d6c9521b6399209c88",
+   "stem": "2026-12-27-twin-map-row-for-machine-load",
+   "resolved": "e5f49f03563aa9892d8ec1d3987e6dc0ab69de84"
+  },
+  {
+   "released": "73dd4e25856118917c756fadb892e430d67e1547",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "012035d3748479f408123285ca640f2331048b64"
+  },
+  {
+   "released": "1e8aace7f44a6d736aa3eb4486faec7e03da61be",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "0b220aa8d4e997d3c5a6d124d8385bf9bcb1c682"
+  },
+  {
+   "released": "d679f13a6922f99610dc36394181c685d4b8d22d",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "2746aa70a956edae1ad537783fb247f2005479db"
+  },
+  {
+   "released": "ebb447099c415d6f9bf5a61f657370e5eedf7ec5",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "687fd0dfbc039566585012bdaf598ed78527101d"
+  },
+  {
+   "released": "15825807348e80267d8c2d2e2cf743c1a1317d96",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "6ef5770101455ed0eb06598fe32ec5e89b53073f"
+  },
+  {
+   "released": "37a1754b9de3ebb6e05b6a09aac83c789517173a",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "562b12b424a694f26a6e12b96fd978141dfca96c"
+  },
+  {
+   "released": "8cb9efc9e1c98ad0179f5faf91d5ec540bf38665",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "9872eea458254d426d1900fb55ff1467da755594"
+  },
+  {
+   "released": "a59b18d183b42e9f36681ad1e60e29161b070d66",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "72208917f978f5795446f07ef44e93d726d7716d"
+  },
+  {
+   "released": "d6f57f697275d0ee5fdaf95b53352a17f7ff0e86",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "f89bc92531513eedb6d1f8dd749c72519172f3de"
+  },
+  {
+   "released": "594af9732f98f40e670928870e226a2972af8b31",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "c396333a7d9fe74d2164ba3d3aa52e1a5896767f"
+  },
+  {
+   "released": "6a0a503ce2db53b5dccabd94ef0a23d3e85d6f8d",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "03e0541caf7007135161e8926abf428c36d5e70b"
+  },
+  {
+   "released": "694a7097751c9a39beb8e18b6a44d7b7ac902546",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "7a33d86c7b531936f97acf6c65fa025ceeeddee6"
+  },
+  {
+   "released": "d346e68d67feaa77e7599987405e6a9b37f75c81",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "84694d68d32f26f9bbbdadfd30b4492fece18b0b"
+  },
+  {
+   "released": "d4f8278cfa369078f0e6eb7d1a3b3b298bfec56a",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "c808688e151064e4c4228d7ecbafbd1798a2fd2a"
+  },
+  {
+   "released": "a8ed8d1de9a0b6bf5731e95fdf8758ff7686cfb8",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "ecd253aaada915b5ccb56ed1dcee96446a85d421"
+  },
+  {
+   "released": "0dcd75fad1070b0ec70a383d5501a4d4d4581db2",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "68b760e9911bc05bd2ce26c61a0c2e2d453c8a8a"
+  },
+  {
+   "released": "07463afada3fb64c667a0af929fabe6ea7f801a6",
+   "stem": "2026-12-27-small-faults-between-the-twins-models-and-the-product",
+   "resolved": "819bc3e884661210f1bb0dbd7ea037293870ff5c"
+  },
+  {
+   "released": "82de8552f6c9dc1b634c44f446ac4eda2cc8932c",
+   "stem": "2026-09-25-fleet-worktree-slots-hang-mechanism-and-safe-reland",
+   "resolved": "7d62112c1205667013650767031cca4ab4b1db88"
+  },
+  {
+   "released": "b3ef5f8be43b759da058f2e9294edbe70b513e40",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "resolved": "a9598c60c144a7b7f8c22748f6d73a1ec4f99435"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "707f046fd9a9a737",
+   "kind": "conflict",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/app/api/v1/endpoints/device_bridge_ws.py",
+   "released_commit": "4991e5ec8a7b63395dd20e703212ce5dc7a54cf6",
+   "resolved_commit": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679",
+   "line": 137,
+   "above": "from app.services.runner_relay import (\n    is_browser_provenance_header as _is_browser_provenance_header,\n)\n",
+   "below": "from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject, safe_close\n\nrouter = APIRouter()\n",
+   "before": "from app.services.runner_relay import relay_request_id, validate_proxy_path\n",
+   "landed": "from app.services.runner_relay import relay_request_id, validate_proxy_path\nfrom app.websockets.auth_failure import classify_ws_auth_failure\n",
+   "lane": "",
+   "resolved": "from app.websockets.auth_failure import classify_ws_auth_failure\n",
+   "other_side": [
+    {
+     "commit": "9c19f2ac646721593a26aa7bfaf8e62fba478066",
+     "subject": "fix: close a socket as a temporary failure when login cannot be checked",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "725b5f9b9facd357",
+   "kind": "conflict",
+   "stem": "2026-12-24-web-pages-name-the-real-cause",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "4991e5ec8a7b63395dd20e703212ce5dc7a54cf6",
+   "resolved_commit": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679",
+   "line": 107,
+   "above": "#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n",
+   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
+   "before": "BASELINE = 725\n",
+   "landed": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 723\n",
+   "lane": "#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers\n#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad\n#: port or path, a timeout, an undecodable or oversized reply, an unreachable\n#: co-located runner) now carry a ``refusal``. A conversion.\nBASELINE = 719\n",
+   "resolved": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers\n#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad\n#: port or path, a timeout, an undecodable or oversized reply, an unreachable\n#: co-located runner) now carry a ``refusal``. A conversion.\nBASELINE = 717\n",
+   "other_side": [
+    {
+     "commit": "6d47db76fb7f323a2766f45ee5a9b26124a8126c",
+     "subject": "chore: lane regen refusal ratchet",
+     "pull_request": null,
+     "plans": [
+      "2026-12-28-web-key-cache-survives-coord-outage"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
+     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "original",
+    "line": "BASELINE = 719",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "BASELINE = 723",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "successor",
+    "line": "BASELINE = 717",
+    "why": "glue: a line neither side wrote"
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
