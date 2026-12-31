@@ -83,6 +83,33 @@ describe("PublishSidebar", () => {
     expect(screen.queryByText(/chosen for you/)).not.toBeInTheDocument();
   });
 
+  it("says who picks the number when the version is already published", () => {
+    const sentence = "Version 1.0.1 already exists";
+    renderSidebar({
+      publishError: new PublishVersionError(
+        JSON.stringify({
+          error: "CONFLICT",
+          message: sentence,
+          refusal: {
+            code: "conflict",
+            discriminator: "package_version_exists",
+            next_action: { kind: "fix_request", target: "version" },
+            glossary_terms: [],
+            detail: sentence,
+            source: "web_backend",
+            observed_at: "2026-12-29T16:00:00+00:00",
+          },
+        }),
+        409
+      ),
+    });
+
+    expect(
+      screen.getByText(/new version number is chosen for you/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Correct the code/)).not.toBeInTheDocument();
+  });
+
   it("names each unmet rule as the reason publishing is off", () => {
     const publish = renderSidebar({
       fieldErrors: { name: "Name is too short", code: "Code is too short" },

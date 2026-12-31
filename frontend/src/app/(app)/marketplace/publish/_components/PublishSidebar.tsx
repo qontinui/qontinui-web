@@ -12,9 +12,19 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ScanIssueList } from "@/components/marketplace/ScanStatus";
 import { BackendErrorMessage } from "@/components/console/BackendErrorMessage";
+import { BackendError } from "@/lib/errors/backend-error-message";
 import { PublishVersionError } from "@/services/code-package-service";
 import type { PreCheckResult } from "../_hooks/usePublishPreCheck";
 import type { PublishFieldErrors } from "../types";
+
+/** Whether the refusal says the version number is already published. */
+function isTakenVersion(error: unknown): boolean {
+  return (
+    error instanceof BackendError &&
+    error.reading.kind === "refusal" &&
+    error.reading.refusal.discriminator === "package_version_exists"
+  );
+}
 
 interface PublishSidebarProps {
   code: string;
@@ -165,6 +175,13 @@ export function PublishSidebar({
                   <ScanIssueList issues={publishError.issues} />
                 </>
               )}
+            {/* The same missing field, with nothing wrong in the code. */}
+            {isTakenVersion(publishError) && (
+              <p>
+                Select Publish Package again. The new version number is chosen
+                for you.
+              </p>
+            )}
           </AlertDescription>
         </Alert>
       )}
