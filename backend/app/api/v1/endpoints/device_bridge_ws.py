@@ -42,18 +42,24 @@ Consequences worth stating outright
 * ``/available-mobile-devices`` lists **phones, not runners**. It is NOT a
   relay diagnostic: a runner can be perfectly registered while that list is
   empty, and vice versa.
-* A ``503`` from ``/runner-proxy/*`` means ``coord.devices.ws_session_id IS
-  NULL`` — the *runner* never registered with *this* backend. Redis, the
-  phone bridge, and this file's WebSocket code are all uninvolved. Check the
-  runner's ``GET http://127.0.0.1:9876/web-integration/status``, not the
-  phone. See ``knowledge-base/qontinui-specific/mobile-app.md``. Every such
-  503 emits a ``runner_proxy_relay_not_connected`` structured log carrying
+* A ``503`` from ``/runner-proxy/*`` has two causes. Usually
+  ``coord.devices.ws_session_id IS NULL`` — the *runner* never registered with
+  *this* backend. Redis, the phone bridge, and this file's WebSocket code are
+  all uninvolved. Check the runner's
+  ``GET http://127.0.0.1:9876/web-integration/status``, not the phone. See
+  ``knowledge-base/qontinui-specific/mobile-app.md``. Every such 503 emits a
+  ``runner_proxy_relay_not_connected`` structured log carrying
   ``device_id``/``user_id``/``path``/``request_id``/``ws_connected_at``/
   ``last_seen_at``, and the same ``request_id`` is echoed in the response
   body — grep the log for the id the client shows. That id is the one
   ``RequestIDMiddleware`` bound for the whole request (and returned in the
   ``X-Request-ID`` header), so the grep also finds every other line the
   request emitted, not just this one.
+* The other ``503`` carries the refusal ``runner_request_not_delivered`` and
+  logs ``runner_proxy_relay_not_delivered``. The runner is registered, but no
+  process was listening for it when the request was sent, as happens for some
+  seconds after a Redis restart. The request did not reach the runner, so
+  sending it again is safe.
 * The neighbouring **404** ("device not found or not owned by caller") logs
   ``runner_proxy_relay_device_not_owned`` and carries the same
   ``request_id``, so the relay has no silent arm left.
@@ -68,7 +74,7 @@ Consequences worth stating outright
   ``runner_proxy_relay_liveness_lookup_failed`` line names why.
 * A coord-side fault is **not** a 503 from here: ``coord_device`` maps a
   coord 5xx to ``502 upstream_error`` precisely so the two cannot be
-  confused (503 is reserved for ``ws_session_id IS NULL``).
+  confused (503 means that the runner cannot be reached).
 """
 
 import asyncio
