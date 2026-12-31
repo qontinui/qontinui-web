@@ -21,10 +21,13 @@ export class AutomationOverviewService {
     );
   }
 
-  /** The steps that failed in the last ten ended runs of their automation. */
-  getFailingSteps(projectId: string): Promise<FailingStep[]> {
+  /**
+   * The steps that failed in the last ten ended runs of their automation, at
+   * most `limit`: those that failed in the last run, then the most frequent.
+   */
+  getFailingSteps(projectId: string, limit: number): Promise<FailingStep[]> {
     return this.httpClient.get(
-      `/api/v1/execution/analytics/reliability?${new URLSearchParams({ project_id: projectId })}`
+      `/api/v1/execution/analytics/reliability?${new URLSearchParams({ project_id: projectId, limit: String(limit) })}`
     );
   }
 }

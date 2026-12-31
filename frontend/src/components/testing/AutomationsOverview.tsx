@@ -18,6 +18,7 @@ import {
   formatSince,
   isLate,
   isUnused,
+  plural,
   RUN_STATUS_WORDS,
   runVerdict,
   usualPause,
@@ -58,10 +59,11 @@ function judge(
   name: string,
   now: number
 ): JudgedAutomation {
-  const { workflow_id, last_ended_run, active_run, last_run_at } = automation;
+  const { workflow_id, last_ended_run, active_run, last_run_at, long_pauses } =
+    automation;
   const starts = startsOf(automation);
   // One that is running is neither late nor given up.
-  const late = active_run === null && isLate(starts, now);
+  const late = active_run === null && isLate(starts, now, long_pauses);
   return {
     key: workflow_id ? `id:${workflow_id}` : `name:${name}`,
     name,
@@ -78,7 +80,8 @@ function judge(
             : "fine",
     isLate: late,
     isUnused:
-      active_run === null && isUnused(Date.parse(last_run_at), starts, now),
+      active_run === null &&
+      isUnused(Date.parse(last_run_at), starts, now, long_pauses),
   };
 }
 
@@ -90,14 +93,21 @@ function summarize(used: JudgedAutomation[], unused: number): string[] {
   const late = used.filter((one) => one.isLate).length;
   const unfinished = count("unfinished");
   const ended = used.length - unfinished - count("trial");
-  const has = (n: number) => `${n} ${n === 1 ? "has" : "have"}`;
 
   const sentences: string[] = [];
+  /** "2 have", after a sentence that says of what. */
+  const has = (n: number) =>
+    [
+      sentences.length === 0 ? plural(n, "automation") : n,
+      n === 1 ? "has" : "have",
+    ].join(" ");
   if (needing > 0) {
     sentences.push(
-      ended === 1
+      used.length === 1
         ? "Your automation needs you."
-        : `${needing} of ${ended} automations ${needing === 1 ? "needs" : "need"} you.`
+        : ended === 1
+          ? "1 of your automations needs you."
+          : `${needing} of ${ended} automations ${needing === 1 ? "needs" : "need"} you.`
     );
   } else if (ended > 0 && late === 0) {
     sentences.push(
@@ -209,7 +219,7 @@ function Automations({
           <p key={sentence}>{sentence}</p>
         ))}
         <p className="text-sm text-muted-foreground">
-          Last read at {format(now, "HH:mm")}.
+          Last read at {formatSince(now)}.
         </p>
       </div>
 
@@ -269,8 +279,12 @@ function UnnamedRuns({
 }
 
 /** "Last ran Monday 22:10, usually every day." */
-function describeSilence(starts: number[], now: number): string | null {
-  const pause = usualPause(starts);
+function describeSilence(
+  automation: AutomationSummary,
+  now: number
+): string | null {
+  const starts = startsOf(automation);
+  const pause = usualPause(starts, automation.long_pauses);
   const [last] = starts;
   if (pause === null || last === undefined) return null;
   const isThisWeek = now - last < 6 * 24 * 3_600_000;
@@ -297,8 +311,7 @@ function AutomationRow({
   const { last_ended_run: last, active_run, recent_runs } = automation;
   const before = recent_runs[1];
   const reason = last && group === "needs_you" ? listedReason(last) : null;
-  const silence =
-    late && !unused ? describeSilence(startsOf(automation), now) : null;
+  const silence = late && !unused ? describeSilence(automation, now) : null;
 
   return (
     <li data-automation={name} className="space-y-1 px-4 py-2">

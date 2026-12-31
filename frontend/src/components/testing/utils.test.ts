@@ -9,6 +9,7 @@ import {
   isLate,
   isUnused,
   runVerdict,
+  usualPause,
 } from "./utils";
 
 describe("the coverage of a run", () => {
@@ -172,6 +173,35 @@ describe("an automation that has not run for longer than usual", () => {
 
     it("is late on Tuesday morning when Monday night was missed", () => {
       expect(isLate(workdays, at(22, 8))).toBe(true);
+    });
+  });
+
+  describe("that runs twice from Monday to Friday", () => {
+    // Its last ten runs reach back to Monday, and to no weekend.
+    const workdays = [18, 17, 16, 15, 14, 11, 10, 9, 8, 7, 4];
+    const starts = workdays.flatMap((day) => [at(day, 17), at(day, 9)]);
+    const pauses = starts.slice(1).flatMap((start, index) => {
+      const seconds = (starts[index]! - start) / 1000;
+      return seconds > 12 * 3600
+        ? [{ began_at: new Date(start).toISOString(), seconds }]
+        : [];
+    });
+    const tenLast = starts.slice(0, 10);
+
+    it.each([
+      ["Saturday", at(19, 23)],
+      ["Sunday", at(20, 12)],
+      ["Monday morning", at(21, 8)],
+    ])("is not late on %s", (_day, now) => {
+      expect(isLate(tenLast, now, pauses)).toBe(false);
+    });
+
+    it("is late on Tuesday morning when Monday was missed", () => {
+      expect(isLate(tenLast, at(22, 8), pauses)).toBe(true);
+    });
+
+    it("rests for one night after a Thursday", () => {
+      expect(usualPause(tenLast.slice(2), pauses)).toBe(16 * HOUR);
     });
   });
 

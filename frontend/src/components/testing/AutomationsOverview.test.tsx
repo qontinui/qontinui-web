@@ -41,6 +41,7 @@ interface Told {
   /** The night of the newest one. */
   daysAgo?: number;
   last?: Partial<LastRun>;
+  long_pauses?: AutomationSummary["long_pauses"];
   active_run?: AutomationSummary["active_run"];
   run_count?: number;
 }
@@ -48,7 +49,15 @@ interface Told {
 /** An automation that runs every night. */
 function automation(
   name: string | null,
-  { id, ends = [], daysAgo = 1, last, active_run = null, run_count }: Told = {}
+  {
+    id,
+    ends = [],
+    daysAgo = 1,
+    last,
+    long_pauses = [],
+    active_run = null,
+    run_count,
+  }: Told = {}
 ): AutomationSummary {
   const recent_runs = ends.map(
     (end, index): Ended => ({
@@ -94,7 +103,7 @@ function automation(
         }
       : null,
     recent_runs,
-    long_pauses: [],
+    long_pauses,
     active_run,
   };
 }
@@ -256,7 +265,9 @@ describe("seven automations of which two need someone", () => {
         .getAttribute("href")!,
       "https://web.test"
     );
-    expect(Object.fromEntries(compare.searchParams)).toMatchObject({
+    expect(Object.fromEntries(compare.searchParams)).toEqual({
+      project: "project-1",
+      automation: "Order import",
       run1: "Order import-1",
       run2: "Order import-0",
     });
@@ -284,7 +295,7 @@ describe("the sentence", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "1 has not run for longer than usual.",
+        name: "1 automation has not run for longer than usual.",
       })
     ).toBeInTheDocument();
     expect(screen.queryByText(/^All \d/)).not.toBeInTheDocument();
@@ -334,6 +345,51 @@ describe("the sentence", () => {
     );
     expect(screen.getByText("1 has not finished a run yet.")).toBeVisible();
     expect(row("New").getByText("running since 09:12")).toBeInTheDocument();
+  });
+
+  it("does not say so of one that always rests this long after that weekday", async () => {
+    show([
+      didItsJob("Two", {
+        daysAgo: 2,
+        // From Monday to Thursday, a week before.
+        long_pauses: [{ began_at: night(9), seconds: 3 * 24 * 3600 }],
+      }),
+    ]);
+
+    expect(
+      await says(
+        "The automation that has finished a run did its job the last time."
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/longer than usual/)).not.toBeInTheDocument();
+  });
+
+  it("says which one needs someone when others have finished no run", async () => {
+    show([failedAt("Broken", null), automation("Trial", { run_count: 2 })]);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "1 of your automations needs you.",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("is whole when it begins with those that have not finished a run", async () => {
+    const active_run = {
+      id: "going",
+      status: "running",
+      started_at: new Date(2026, 11, 30, 9, 12).toISOString(),
+    } as const;
+    show([
+      automation("New", { active_run, run_count: 1 }),
+      automation("Newer", { active_run, run_count: 1 }),
+    ]);
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "2 automations have not finished a run yet.",
+      })
+    ).toBeInTheDocument();
   });
 
   it("says that nothing has run", async () => {
@@ -540,6 +596,19 @@ describe("the page left open", () => {
   });
 });
 
+it("says the day of the last read when it was another one", async () => {
+  vi.useRealTimers();
+  vi.useFakeTimers({ now: NOW });
+  show([didItsJob("One")]);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  api.failsWith = (path) => (path === AUTOMATIONS ? 500 : undefined);
+
+  vi.setSystemTime(new Date(2026, 11, 31, 7));
+  await act(() => vi.advanceTimersByTimeAsync(310_000));
+
+  expect(screen.getByText("Last read at 30 Dec 09:14.")).toBeInTheDocument();
+});
+
 describe("the ways on", () => {
   it("lead to all runs, and to the open deficiencies when there are any", async () => {
     api.record({}, [], [{}, {}, {}, { status: "resolved" }]);
@@ -611,6 +680,53 @@ describe("the steps that fail", () => {
     ).toHaveAttribute("href", "/testing/runs/run-7");
     expect(logIn).toHaveTextContent(/in every run/);
   });
+
+  it.each([
+    [{ runs_looked_at: 10, runs_tried: 10, runs_failed: 10 }, "in every run"],
+    [{ runs_looked_at: 1, runs_tried: 1, runs_failed: 1 }, "in the only run"],
+    [
+      { runs_looked_at: 10, runs_tried: 1, runs_failed: 1 },
+      "in the only run that reached it",
+    ],
+    [
+      { runs_looked_at: 10, runs_tried: 2, runs_failed: 2 },
+      "in both runs that reached it",
+    ],
+    [
+      { runs_looked_at: 10, runs_tried: 3, runs_failed: 3 },
+      "in all 3 runs that reached it",
+    ],
+    [
+      { runs_looked_at: 10, runs_tried: 3, runs_failed: 1 },
+      "in 1 of the 3 runs that reached it",
+    ],
+  ])("say of %o %s", async (counts, text) => {
+    api.failingSteps = [step(counts)];
+    show([didItsJob("One")]);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
+    [50, false],
+    [51, true],
+  ])(
+    "are 50 at most: of %i it says that there are more: %s",
+    async (n, more) => {
+      api.failingSteps = Array.from({ length: n }, (_, index) =>
+        step({ action_name: `Step ${index + 1}` })
+      );
+      show([didItsJob("One")]);
+
+      const list = await screen.findByRole("list", { name: "Steps that fail" });
+      expect(within(list).getAllByText(/^Step \d+ \(click\)$/)).toHaveLength(
+        50
+      );
+      expect(screen.queryAllByText(/There are more\./)).toHaveLength(
+        more ? 1 : 0
+      );
+    }
+  );
 
   it("are not there when no step failed", async () => {
     show([didItsJob("One")]);

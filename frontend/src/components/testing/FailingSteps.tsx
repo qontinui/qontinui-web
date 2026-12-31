@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 
 import { LoadFailureWithRetry } from "@/components/overview/LoadFailureWithRetry";
-import { useFailingSteps } from "@/hooks/useTesting";
+import { FAILING_STEPS_SHOWN, useFailingSteps } from "@/hooks/useTesting";
 import type { FailingStep } from "@/services/automation-overview";
 
 import { Explanation } from "./RunOutcome";
@@ -53,7 +53,7 @@ export function FailingSteps({
           aria-label="Steps that fail"
           className="divide-y divide-border rounded-lg border border-border"
         >
-          {steps.map((step) => (
+          {steps.slice(0, FAILING_STEPS_SHOWN).map((step) => (
             <StepRow
               key={JSON.stringify([
                 step.workflow_id,
@@ -67,8 +67,35 @@ export function FailingSteps({
           ))}
         </ul>
       )}
+      {steps.length > FAILING_STEPS_SHOWN && (
+        <p className="text-sm text-muted-foreground">
+          These are {FAILING_STEPS_SHOWN}: first those that failed in the last
+          run, then those that fail most often. There are more.
+        </p>
+      )}
     </section>
   );
+}
+
+/** "in 4 of 10 runs". Not every run has to reach a step. */
+function describeFrequency({
+  runs_looked_at: all,
+  runs_tried: tried,
+  runs_failed: failed,
+}: FailingStep): string {
+  if (tried === all) {
+    if (failed < tried) return `in ${failed} of ${tried} runs`;
+    return tried === 1 ? "in the only run" : "in every run";
+  }
+  const which =
+    failed < tried
+      ? `${failed} of the ${tried} runs`
+      : tried === 1
+        ? "the only run"
+        : tried === 2
+          ? "both runs"
+          : `all ${tried} runs`;
+  return `in ${which} that reached it`;
 }
 
 function StepRow({
@@ -89,11 +116,7 @@ function StepRow({
           </span>{" "}
           <span className="text-muted-foreground">{step.workflow_name}</span>
         </span>
-        <span>
-          {step.runs_failed === step.runs_tried
-            ? "in every run"
-            : `in ${step.runs_failed} of ${step.runs_tried} runs`}
-        </span>
+        <span>{describeFrequency(step)}</span>
         <span>
           last in the run of{" "}
           <Link

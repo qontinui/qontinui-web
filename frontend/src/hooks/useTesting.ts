@@ -146,12 +146,22 @@ export function useAutomations(projectId: string, isLive = false) {
   );
 }
 
-/** Hook to read the steps that failed in the last runs of their automation */
+/** The most steps that fail which a page shows. */
+export const FAILING_STEPS_SHOWN = 50;
+
+/**
+ * Hook to read the steps that failed in the last runs of their automation. It
+ * reads one more than is shown, which says whether there are more.
+ */
 export function useFailingSteps(projectId: string, interval: number) {
   return useRunRead(
     "useFailingSteps",
     testingKeys.failingSteps(projectId),
-    () => automationOverviewService.getFailingSteps(projectId),
+    () =>
+      automationOverviewService.getFailingSteps(
+        projectId,
+        FAILING_STEPS_SHOWN + 1
+      ),
     true,
     () => interval
   );
@@ -223,8 +233,16 @@ export function useTestRunDeficiencies(id: string) {
  * Reads a list of a run again when the run says something else than before:
  * its status, or one of its counts. A read that is on its way may have begun
  * before that, so it is waited for and does not count.
+ *
+ * It does so once, too, for a list that is older than the first answer that
+ * shows the run ended: such a list may come from before the end, and nothing
+ * else would read it again.
  */
-function useListOfChangingRun(listKey: QueryKey, run?: TestRunOverview) {
+function useListOfChangingRun(
+  listKey: QueryKey,
+  { data: run, readAt: runReadAt }: QueryRead<TestRunOverview>,
+  { readAt: listReadAt }: QueryRead<unknown>
+) {
   const queryClient = useQueryClient();
   const isReading = useIsFetching({ queryKey: listKey, exact: true }) > 0;
   const list = hashKey(listKey);
@@ -235,18 +253,36 @@ function useListOfChangingRun(listKey: QueryKey, run?: TestRunOverview) {
     run.deficiencies_found,
   ];
   const now = says?.join();
-  const readFor = useRef<{ list: string; run: string } | null>(null);
+  const hasEnded = run !== undefined && !isGoing(run.status);
+  const readFor = useRef<{
+    list: string;
+    run: string;
+    /** When the first answer came that shows the run ended. */
+    endSeenAt: number | null;
+    /** The list was read again after that. */
+    isFinal: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (now === undefined) return;
     // The first read of a list begins together with that of its run.
-    if (readFor.current?.list !== list) readFor.current = { list, run: now };
-    if (readFor.current.run === now || isReading) return;
-    readFor.current = { list, run: now };
+    if (readFor.current?.list !== list)
+      readFor.current = { list, run: now, endSeenAt: null, isFinal: false };
+    const seen = readFor.current;
+    if (hasEnded) seen.endSeenAt ??= runReadAt;
+    if (isReading) return;
+    const isTooOld =
+      !seen.isFinal &&
+      seen.endSeenAt !== null &&
+      listReadAt !== null &&
+      listReadAt < seen.endSeenAt;
+    if (seen.run === now && !isTooOld) return;
+    seen.run = now;
+    seen.isFinal = hasEnded;
     void queryClient.refetchQueries({
       predicate: ({ queryHash }) => queryHash === list,
     });
-  }, [queryClient, list, now, isReading]);
+  }, [queryClient, list, now, hasEnded, runReadAt, listReadAt, isReading]);
 }
 
 /**
@@ -258,8 +294,8 @@ export function useTestRun(id: string) {
   const run = useTestRunOverview(id, true);
   const steps = useTestRunSteps(id);
   const deficiencies = useTestRunDeficiencies(id);
-  useListOfChangingRun(testingKeys.runSteps(id), run.data);
-  useListOfChangingRun(testingKeys.runDeficiencies(id), run.data);
+  useListOfChangingRun(testingKeys.runSteps(id), run, steps);
+  useListOfChangingRun(testingKeys.runDeficiencies(id), run, deficiencies);
 
   // What keeps the run from being read mostly keeps its lists as well, so one
   // press reads again whatever is missing.

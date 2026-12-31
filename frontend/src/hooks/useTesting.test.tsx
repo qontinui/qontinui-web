@@ -38,9 +38,9 @@ import {
   useTestRunSteps,
 } from "./useTesting";
 
-function wrapper() {
+function wrapper(retry: number | false = false) {
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry }, mutations: { retry: false } },
   });
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -244,10 +244,10 @@ describe("following a run", () => {
   });
   const wait = (seconds: number) =>
     act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
-  const follow = async (id = "a") => {
+  const follow = async (id = "a", retry?: number) => {
     const hook = renderHook((runId: string) => useTestRun(runId), {
       initialProps: id,
-      wrapper: wrapper(),
+      wrapper: wrapper(retry),
     });
     await wait(1);
     return hook;
@@ -348,7 +348,7 @@ describe("following a run", () => {
 
   it("asks again for every part that failed, and for no other", async () => {
     service.getTestRunOverview.mockRejectedValueOnce(down);
-    service.getTestRunOverview.mockResolvedValue(run("completed"));
+    service.getTestRunOverview.mockResolvedValue(run("running"));
     service.getTestRunSteps.mockRejectedValueOnce(down);
     const { result } = await follow();
 
@@ -356,6 +356,53 @@ describe("following a run", () => {
     await wait(1);
 
     expect(times()).toEqual([2, 2, 1]);
+  });
+
+  it("reads lists again that are older than the first answer after its end", async () => {
+    // The steps were read while it was going, and it could not be read itself.
+    service.getTestRunOverview.mockRejectedValueOnce(down);
+    service.getTestRunOverview.mockResolvedValue(run("completed", 40));
+    service.getTestRunSteps
+      .mockResolvedValueOnce("10 steps")
+      .mockResolvedValue("40 steps");
+    const { result } = await follow();
+    expect(result.current.steps.data).toBe("10 steps");
+
+    act(() => result.current.run.retry());
+    await wait(60);
+
+    expect(result.current.steps.data).toBe("40 steps");
+    expect(times()).toEqual([2, 2, 2]);
+  });
+
+  it("does so as well when it is tried again without a press", async () => {
+    service.getTestRunOverview.mockRejectedValueOnce(down);
+    service.getTestRunOverview.mockRejectedValueOnce(down);
+    service.getTestRunOverview.mockResolvedValue(run("completed", 40));
+    service.getTestRunSteps
+      .mockResolvedValueOnce("10 steps")
+      .mockResolvedValue("40 steps");
+    const { result } = await follow("a", 3);
+
+    await wait(60);
+
+    expect(result.current.steps.data).toBe("40 steps");
+    expect(times()).toEqual([3, 2, 2]);
+  });
+
+  it("asks once for a list that cannot be read after the end", async () => {
+    service.getTestRunOverview.mockRejectedValueOnce(down);
+    service.getTestRunOverview.mockResolvedValue(run("completed", 40));
+    service.getTestRunSteps
+      .mockResolvedValueOnce("10 steps")
+      .mockRejectedValue(down);
+    const { result } = await follow();
+
+    act(() => result.current.run.retry());
+    await wait(60);
+
+    expect(result.current.steps.failure).toBe(down);
+    expect(times()).toEqual([2, 2, 2]);
   });
 });
 

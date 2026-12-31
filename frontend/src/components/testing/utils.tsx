@@ -155,13 +155,21 @@ const DAY = 24 * HOUR;
 /** With fewer runs nobody can say what is usual. */
 const FEWEST_RUNS = 5;
 
+/** A long pause of the last two weeks, in the API's words. */
+export type LongPause = components["schemas"]["Pause"];
+
 /**
  * The usual pause between the starts of an automation's last runs (newest
  * first): their median. A longer one that began on the weekday of the last run
  * takes its place, so an automation that rests at the weekend is not missed on
- * Sunday. Null when there are too few runs to tell.
+ * Sunday. The last runs of one that runs several times a day reach back to no
+ * weekend, so `longPauses` count for this, too. Null when there are too few
+ * runs to tell.
  */
-export function usualPause(starts: number[]): number | null {
+export function usualPause(
+  starts: number[],
+  longPauses: LongPause[] = []
+): number | null {
   const [last] = starts;
   if (last === undefined || starts.length < FEWEST_RUNS) return null;
   const pauses = starts
@@ -175,15 +183,24 @@ export function usualPause(starts: number[]): number | null {
   const weekday = new Date(last).getDay();
   return Math.max(
     median,
-    ...pauses
+    ...longPauses
+      .map(({ began_at, seconds }) => ({
+        start: Date.parse(began_at),
+        length: seconds * 1000,
+      }))
+      .concat(pauses)
       .filter(({ start }) => new Date(start).getDay() === weekday)
       .map(({ length }) => length)
   );
 }
 
 /** Whether an automation has not run for longer than usual. */
-export function isLate(starts: number[], now: number): boolean {
-  const usual = usualPause(starts);
+export function isLate(
+  starts: number[],
+  now: number,
+  longPauses?: LongPause[]
+): boolean {
+  const usual = usualPause(starts, longPauses);
   if (usual === null) return false;
   const silence = now - starts[0]!;
   return silence > DAY && silence > usual * 1.1 && silence >= usual + 2 * HOUR;
@@ -193,10 +210,13 @@ export function isLate(starts: number[], now: number): boolean {
 export function isUnused(
   lastRunAt: number,
   starts: number[],
-  now: number
+  now: number,
+  longPauses?: LongPause[]
 ): boolean {
   const silence = now - lastRunAt;
-  return silence > 30 * DAY && silence > 3 * (usualPause(starts) ?? 0);
+  return (
+    silence > 30 * DAY && silence > 3 * (usualPause(starts, longPauses) ?? 0)
+  );
 }
 
 /** "every day", "every 5 hours" */
