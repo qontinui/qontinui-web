@@ -16,13 +16,9 @@ lookup so ownership/connection state is controllable. They assert:
   forwarded;
 * the response translation (status, decoded body, hop-by-hop header
   filtering);
-* error mapping (504 on ``RunnerCommandTimeoutError``). NOTE: the relay's
-  ONLY 503 is the ``ws_session_id IS NULL`` branch below. A former test here
-  forced ``dispatch_and_wait`` to raise ``RunnerNotConnectedError`` and
-  asserted a 503 — an outcome unreachable in production, because the dispatch
-  passes ``require_local_connection=False`` and that is the flag the raise is
-  gated on. Both the dead handler arm and that test are deleted (W3 of
-  ``plans/2026-08-27-mobile-cloud-relay-unreachable-remediation.md``);
+* error mapping: 504 on ``RunnerCommandTimeoutError``, and a 503 for each of
+  two causes, told apart by their discriminator: ``ws_session_id IS NULL``, and
+  a request that no process holding the runner's socket received;
 * the 413 oversize-body guard;
 * the 404 when the device is not owned by the caller.
 """
@@ -37,7 +33,7 @@ import pytest
 
 from app.api.v1.endpoints import device_bridge_ws
 from app.services import runner_relay
-from app.services.runner import RunnerCommandTimeoutError
+from app.services.runner import RunnerCommandTimeoutError, RunnerNotConnectedError
 
 DEVICE_ID = "11111111-1111-1111-1111-111111111111"
 USER_ID = "22222222-2222-2222-2222-222222222222"
@@ -297,6 +293,39 @@ async def test_relay_timeout_maps_504(monkeypatch):
         request, "health", user=SimpleNamespace(id=USER_ID)
     )
     assert response.status_code == 504
+
+
+@pytest.mark.asyncio
+async def test_relay_request_nobody_received_maps_503(monkeypatch):
+    """Not the "not connected" 503: the runner holds a relay session."""
+    _install_device_lookup(
+        monkeypatch, {"device_id": DEVICE_ID, "ws_session_id": 12345}
+    )
+    dispatch = AsyncMock(side_effect=RunnerNotConnectedError(DEVICE_ID))
+    _install_manager(monkeypatch, dispatch=dispatch)
+    rec = _RecordingLogger()
+    monkeypatch.setattr(device_bridge_ws, "logger", rec, raising=True)
+
+    response = await device_bridge_ws.runner_proxy(
+        _FakeRequest(
+            method="POST",
+            headers={"X-Qontinui-Device-Id": DEVICE_ID},
+            request_id="req-http",
+        ),
+        "settings/general",
+        user=SimpleNamespace(id=USER_ID),
+    )
+
+    assert response.status_code == 503
+    body = _body(response)
+    assert body["detail"] == "the request did not reach the runner; try it again"
+    assert body["device_id"] == DEVICE_ID
+    assert body["request_id"] == "req-http"
+    assert body["refusal"]["code"] == "device_not_connected"
+    assert body["refusal"]["discriminator"] == "runner_request_not_delivered"
+    assert body["refusal"]["next_action"] == {"kind": "retry_later"}
+    logged = rec.kw_for("runner_proxy_relay_not_delivered")
+    assert (logged["request_id"], logged["method"]) == ("req-http", "POST")
 
 
 @pytest.mark.asyncio
