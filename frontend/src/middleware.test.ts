@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { PassThrough, Readable } from "node:stream";
 import { NextRequest } from "next/server";
+import { getCloneableBody } from "next/dist/server/body-streams";
 import { canonicalRunnerCallback } from "@/app/(app)/connect-runner/callback-redirect";
 import { FORMATS } from "@/lib/image-slots/manifest";
-import { PROXY_MAX_BODY_BYTES } from "../config/proxy-body-limit.mjs";
+import {
+  PROXY_BODY_COPY_BYTES,
+  PROXY_MAX_BODY_BYTES,
+} from "../config/proxy-body-limit.mjs";
 import { config, middleware } from "./middleware";
 
 /** An anonymous request, as a link-preview crawler sends it: no cookies. */
@@ -90,26 +95,28 @@ describe("middleware — the size of a proxied request", () => {
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
-  /** A chunked upload: no Content-Length, and `bytes` streamed in 1 MB parts. */
-  function chunkedUpload(bytes: number) {
-    const part = new Uint8Array(1024 * 1024);
-    let left = bytes;
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        if (left === 0) return controller.close();
-        const size = Math.min(left, part.byteLength);
-        left -= size;
-        // The same memory each time: only its length is read.
-        controller.enqueue(part.subarray(0, size));
-      },
-    });
+  /** A request that declares no length, as a chunked one does. */
+  function chunked(body: ReadableStream<Uint8Array>, signal?: AbortSignal) {
     return middleware(
       new NextRequest("https://qontinui.io/api/v1/recordings/upload", {
         method: "POST",
         body,
+        signal,
         duplex: "half",
       })
     );
+  }
+
+  /** `bytes` in 1 MB parts, all the same memory: only its length is read. */
+  function* parts(bytes: number) {
+    const part = Buffer.alloc(1024 * 1024);
+    for (let left = bytes; left > 0; left -= part.byteLength) {
+      yield part.subarray(0, left);
+    }
+  }
+
+  function chunkedUpload(bytes: number) {
+    return chunked(ReadableStream.from(parts(bytes)));
   }
 
   it("refuses a chunked body longer than the limit, which declares no length", async () => {
@@ -122,6 +129,34 @@ describe("middleware — the size of a proxied request", () => {
     const res = await chunkedUpload(PROXY_MAX_BODY_BYTES);
 
     expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  // The middleware never sees the whole of a longer body, only the copy
+  // Next.js cut, so this runs Next.js's own cutting.
+  it("refuses the copy Next.js cuts from a longer chunked body", async () => {
+    const source = new PassThrough();
+    const copy = getCloneableBody(
+      source as never,
+      PROXY_BODY_COPY_BYTES
+    ).cloneBodyStream();
+    Readable.from(parts(PROXY_BODY_COPY_BYTES + 2 * 1024 * 1024)).pipe(source);
+
+    // Iterated, as Next.js reads it: the copy's writable side never finishes.
+    const res = await chunked(ReadableStream.from(copy));
+
+    expect(res.status).toBe(413);
+  });
+
+  // Next.js leaves its copy open when the client disconnects mid-upload.
+  it("stops reading a chunked body when the request is aborted", async () => {
+    const client = new AbortController();
+    const unending = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new Uint8Array(1)),
+    });
+    const pending = chunked(unending, client.signal);
+    client.abort();
+
+    await expect(pending).resolves.toBeDefined();
   });
 });
 
