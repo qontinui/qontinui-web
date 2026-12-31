@@ -84,9 +84,9 @@ export async function prepareRelayConsent(
 }
 
 /**
- * Did a page answer this snapshot request just now? With no live answer the
- * relay serves its last cached snapshot, still `success: true`, and says so in
- * `_meta`.
+ * Did the tab answer this snapshot request just now? The request names the tab,
+ * so without its answer the relay reports a failure. A fallback to the relay's
+ * cache is still `success: true`, says so in `_meta`, and does not count.
  */
 export function isLiveAnswer(ok: boolean, body: unknown): boolean {
   const answer = body as {
@@ -106,7 +106,7 @@ export function isLiveAnswer(ok: boolean, body: unknown): boolean {
 export interface RelayReading {
   /** This tab's own id, or null when the bridge has not set one. */
   tabId: string | null;
-  /** The id of the tab the relay sends commands to, or null when it has none. */
+  /** The id of the relay's primary tab, or null when it lists none. */
   primaryTabId: string | null;
   /** The relay's answer to a snapshot request, or null when none was sent. */
   snapshot: { ok: boolean; body: unknown } | null;
@@ -163,9 +163,11 @@ export async function readRelayInPage(): Promise<RelayReading> {
   if (primaryTabId === null || primaryTabId !== tabId) {
     return { tabId, primaryTabId, snapshot: null };
   }
-  const snapshot = await fetch("/api/ui-bridge/control/snapshot", {
-    credentials: "include",
-  });
+  // Unnamed, the relay could answer for another tab, or from its cache.
+  const snapshot = await fetch(
+    `/api/ui-bridge/control/snapshot?tabId=${encodeURIComponent(tabId)}`,
+    { credentials: "include" }
+  );
   const { success, _meta, data } = await snapshot.json();
   return {
     tabId,
