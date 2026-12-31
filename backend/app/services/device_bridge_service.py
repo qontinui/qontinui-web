@@ -14,8 +14,11 @@ from redis import asyncio as aioredis
 
 logger = structlog.get_logger(__name__)
 
-# Redis TTL for device/tunnel registrations (1 hour, refreshed on heartbeat)
+# Redis TTL for device/tunnel registrations (1 hour)
 _DEVICE_TTL_SECONDS = 3600
+# How often a connected device is registered again: a failed refresh is followed
+# by another one before the key expires.
+DEVICE_REFRESH_SECONDS = _DEVICE_TTL_SECONDS // 3
 _TUNNEL_TTL_SECONDS = 3600
 
 
@@ -49,20 +52,21 @@ class DeviceBridgeService:
 
     async def register_device(self, user_id: str, device_id: str, info: dict) -> str:
         """
-        Register a device connection in Redis.
+        Register a device connection in Redis, or renew its registration.
 
         Args:
             user_id: Authenticated user ID (string).
             device_id: Unique identifier for the device (from device_register message).
             info: Dict with keys: display_name, platform, app_id, ui_bridge_version, ws_id.
+                A renewal also passes the connection's session_id and connected_at.
 
         Returns:
             session_id (UUID string) assigned to this connection.
         """
-        session_id = str(uuid.uuid4())
+        session_id: str = info.get("session_id") or str(uuid.uuid4())
         record = {
             "session_id": session_id,
-            "connected_at": datetime.now(UTC).isoformat(),
+            "connected_at": info.get("connected_at") or datetime.now(UTC).isoformat(),
             "device_id": device_id,
             "display_name": info.get("display_name", ""),
             "platform": info.get("platform", ""),

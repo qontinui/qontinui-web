@@ -99,7 +99,7 @@ from app.api.deps import (
 )
 from app.config.redis_config import RedisConfig, get_redis
 from app.core.config import settings
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.core.refusal import (
     REFUSAL_KEY,
     GlossaryTerm,
@@ -111,7 +111,10 @@ from app.core.refusal import (
 from app.middleware.upstream_refusal import upstream_refusal_headers
 from app.models.user import User
 from app.services import coord_device, runner_relay
-from app.services.device_bridge_service import DeviceBridgeService
+from app.services.device_bridge_service import (
+    DEVICE_REFRESH_SECONDS,
+    DeviceBridgeService,
+)
 
 # Shared with the relay arm, which lives in ``app/services/runner_relay.py``:
 # the co-located hop drops the same ambient credentials and browser
@@ -320,6 +323,7 @@ async def device_bridge_device_endpoint(
     service: DeviceBridgeService | None = None
     pubsub = None
     listen_task: asyncio.Task | None = None
+    refresh_task: asyncio.Task | None = None
 
     try:
         # --- Auth ---
@@ -368,17 +372,18 @@ async def device_bridge_device_endpoint(
             return
 
         # --- Register in Redis ---
-        session_id = await service.register_device(
-            user_id,
-            device_id,
-            {
-                "display_name": reg_data.get("display_name", ""),
-                "platform": reg_data.get("platform", ""),
-                "app_id": reg_data.get("app_id", ""),
-                "ui_bridge_version": reg_data.get("ui_bridge_version", ""),
-                "ws_id": ws_id,
-            },
-        )
+        # Kept in memory, because Redis can lose the key while the socket stays
+        # open and the phone sends these details only once.
+        registration = {
+            "session_id": str(uuid.uuid4()),
+            "connected_at": datetime.now(UTC).isoformat(),
+            "display_name": reg_data.get("display_name", ""),
+            "platform": reg_data.get("platform", ""),
+            "app_id": reg_data.get("app_id", ""),
+            "ui_bridge_version": reg_data.get("ui_bridge_version", ""),
+            "ws_id": ws_id,
+        }
+        session_id = await service.register_device(user_id, device_id, registration)
 
         await websocket.send_json(
             {
@@ -403,10 +408,53 @@ async def device_bridge_device_endpoint(
         device_ch = service.device_channel(user_id, device_id)
         await subscribe(pubsub, device_ch)
 
+        # Background task: neither phone client sends a heartbeat, so nothing
+        # else renews the registration before it expires.
+        async def _refresh_registration() -> None:
+            while True:
+                await asyncio.sleep(DEVICE_REFRESH_SECONDS)
+                try:
+                    await service.register_device(user_id, device_id, registration)
+                except Exception as e:
+                    logger.warning(
+                        "device_bridge_device_refresh_failed",
+                        user_id=user_id,
+                        device_id=device_id,
+                        error=str(e),
+                    )
+
+        refresh_task = asyncio.create_task(_refresh_registration())
+
         # Background task: forward Redis messages to the device WebSocket
         async def _forward_to_device() -> None:
+            watch = ReconnectWatch()
             try:
                 async for msg in listen(pubsub):
+                    if watch.reconnected(msg):
+                        # Redis may have restarted without its keys.
+                        logger.warning(
+                            "device_bridge_device_redis_reconnected",
+                            user_id=user_id,
+                            device_id=device_id,
+                        )
+                        try:
+                            await service.register_device(
+                                user_id, device_id, registration
+                            )
+                        except Exception as e:
+                            logger.error(
+                                "device_bridge_device_reregister_failed",
+                                user_id=user_id,
+                                device_id=device_id,
+                                error=str(e),
+                            )
+                            # The phone reconnects and registers itself.
+                            await safe_close(
+                                websocket,
+                                status.WS_1012_SERVICE_RESTART,
+                                reason="Redis reconnected",
+                            )
+                            break
                     if msg["type"] != "message":
                         continue
                     try:
@@ -453,12 +501,7 @@ async def device_bridge_device_endpoint(
 
                 elif msg_type == "heartbeat":
                     # Refresh TTL and ack
-                    if service and device_id:
-                        device_info = await service.get_device(user_id, device_id)
-                        if device_info:
-                            await service.register_device(
-                                user_id, device_id, device_info
-                            )
+                    await service.register_device(user_id, device_id, registration)
                     await websocket.send_json(
                         {"type": "heartbeat_ack", "timestamp": _now_iso()}
                     )
@@ -502,13 +545,15 @@ async def device_bridge_device_endpoint(
         )
 
     finally:
-        # Cancel the pub/sub listener task
-        if listen_task and not listen_task.done():
-            listen_task.cancel()
-            try:
-                await listen_task
-            except asyncio.CancelledError:
-                pass
+        # Cancel both tasks before the device is unregistered below, or one of
+        # them could register it again.
+        for task in (refresh_task, listen_task):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
         # Give the pub/sub connection back to the pool
         if pubsub:
@@ -641,8 +686,19 @@ async def device_bridge_tunnel_endpoint(
 
         # Background task: forward device responses to the runner WebSocket
         async def _forward_to_runner() -> None:
+            watch = ReconnectWatch()
             try:
                 async for msg in listen(pubsub):
+                    if watch.reconnected(msg):
+                        # Do not close: the runner's tunnel client never
+                        # reconnects, so that would end the tunnel for good. A
+                        # response lost here only times out its own request.
+                        logger.warning(
+                            "device_bridge_tunnel_redis_reconnected",
+                            user_id=user_id,
+                            device_id=device_id,
+                            tunnel_id=tunnel_id,
+                        )
                     if msg["type"] != "message":
                         continue
                     try:
