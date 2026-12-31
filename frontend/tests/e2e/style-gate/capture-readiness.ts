@@ -61,14 +61,34 @@ export class Deadline {
 }
 
 /**
+ * `work`'s result, or `null` when it takes longer than `ms`. A page whose main
+ * thread is blocked never answers a `page.evaluate`, which has no timeout.
+ */
+export async function within<T>(
+  work: Promise<T>,
+  ms: number
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([work, expiry]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Read until `countOf` has returned the same non-zero count for `quietMs`, then
- * return the last reading. `countOf` returns `null` while the page is not in a
- * state worth counting. On expiry, throws `describe(lastReading)`.
+ * return the last reading. `read` returns `null` when the page could not be
+ * read, and `countOf` when it is not in a state worth counting. On expiry,
+ * throws `describe(lastReading)`; a read still unanswered then counts as `null`.
  */
 export async function waitForQuietCount<T>(options: {
-  read: () => Promise<T>;
+  read: () => Promise<T | null>;
   countOf: (reading: T) => number | null;
-  describe: (reading: T) => string;
+  describe: (reading: T | null) => string;
   deadline: Deadline;
   quietMs?: number;
   clock?: Clock;
@@ -80,12 +100,12 @@ export async function waitForQuietCount<T>(options: {
   let stableCount = 0;
   let stableSince = 0;
   for (;;) {
-    const reading = await read();
-    const count = countOf(reading) ?? 0;
+    const reading = await within(read(), deadline.remaining());
+    const count = (reading !== null ? countOf(reading) : null) ?? 0;
     if (count === 0 || count !== stableCount) {
       stableCount = count;
       stableSince = clock.now();
-    } else if (clock.now() - stableSince >= quietMs) {
+    } else if (reading !== null && clock.now() - stableSince >= quietMs) {
       return reading;
     }
     if (deadline.expired()) throw new Error(describe(reading));
@@ -113,8 +133,14 @@ export function pageRegistryCount(reading: RegistryReading): number | null {
 
 export function describePageRegistryTimeout(
   routeId: string,
-  reading: RegistryReading
+  reading: RegistryReading | null
 ): string {
+  if (reading === null) {
+    return (
+      `[style-gate] CAPTURE-UNAVAILABLE — route "${routeId}": the page could ` +
+      `not be read when the time ran out.`
+    );
+  }
   const owner = reading.pageRegistryIsGlobal
     ? "the page's own registry was global"
     : "the page's own registry never became global";

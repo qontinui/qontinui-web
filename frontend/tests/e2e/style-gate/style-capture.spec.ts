@@ -101,6 +101,7 @@ import {
   pageRegistryCount,
   READINESS_BUDGET_MS,
   waitForQuietCount,
+  within,
   type RegistryReading,
 } from "./capture-readiness";
 import {
@@ -334,6 +335,9 @@ async function enableCoPilotPreference(
   }
 }
 
+/** Bound on the diagnostic's own request. */
+const DIAGNOSTIC_REQUEST_TIMEOUT_MS = 5_000;
+
 /**
  * Auth/routing diagnostic — records, per route, whether the rendered page is
  * the intended authed surface or a redirect to the login page, plus the page's
@@ -350,17 +354,21 @@ async function recordAuthDiagnostics(
     const finalUrl = page.url();
     // Status only — never persist the response BODY (user PII) or cookies/token
     // (the access_token JWT) into a committed artifact.
-    const usersMeStatus = await page.evaluate(async () => {
+    // -1: no answer. Bounded, because the readiness budget is already running.
+    const status = page.evaluate(async (timeoutMs) => {
       try {
         const res = await fetch("/api/v1/users/me", {
           headers: { Accept: "application/json" },
           credentials: "include",
+          signal: AbortSignal.timeout(timeoutMs),
         });
         return res.status;
       } catch {
         return -1;
       }
-    });
+    }, DIAGNOSTIC_REQUEST_TIMEOUT_MS);
+    const usersMeStatus =
+      (await within(status, DIAGNOSTIC_REQUEST_TIMEOUT_MS + 500)) ?? -1;
     const looksLikeLogin =
       /\/(login|sign-?in)\b/i.test(finalUrl) ||
       usersMeStatus === 401 ||
@@ -531,28 +539,39 @@ async function readRelay(page: Page): Promise<RelayReading> {
 async function captureSnapshot(
   page: Page,
   route: Pick<StyleGateRoute, "id" | "path">,
-  budgetMs = READINESS_BUDGET_MS
+  deadline: Deadline
 ): Promise<SnapshotResponse> {
   const ready = await waitForQuietCount({
     read: () => readRelay(page),
     countOf: ({ attached, sidebar, body }) =>
       attached && sidebar ? countElements(body) : null,
-    describe: ({ attached, sidebar, body, status }) =>
+    describe: (reading) =>
       `[style-gate] CAPTURE-UNAVAILABLE — route "${route.id}" ` +
-      `(${route.path}) was not ready within ${budgetMs}ms, on ` +
-      `${new URL(page.url()).pathname}: ` +
-      (attached
-        ? `the relay answered with ${countElements(body)} element(s), ` +
-          `${sidebar ? "but the count never settled above 0" : "but the app sidebar never mounted"}`
-        : `the UI Bridge relay never attached (status ${status}, ` +
-          `code ${body.code ?? "none"})`) +
+      `(${route.path}) was not ready in time, on ` +
+      `${new URL(page.url()).pathname}: ${relayFault(reading)}` +
       `.\nThe CommandRelayListener mounts only when the env gate (dev OR ` +
       `NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=1 at build time), the per-user ` +
       `co-pilot preference and the per-session consent are all on. See ` +
       `tests/e2e/style-gate/README.md.`,
-    deadline: new Deadline(budgetMs),
+    deadline,
   });
   return ready.body;
+}
+
+/** What the last relay reading lacked. */
+function relayFault(reading: RelayReading | null): string {
+  if (reading === null) return "the page did not answer";
+  const { attached, sidebar, body, status } = reading;
+  if (!attached) {
+    return (
+      `the UI Bridge relay never attached (status ${status}, ` +
+      `code ${body.code ?? "none"})`
+    );
+  }
+  const answered = `the relay answered with ${countElements(body)} element(s)`;
+  return sidebar
+    ? `${answered}, but the count never settled above 0`
+    : `${answered}, but the app sidebar never mounted`;
 }
 
 /**
@@ -611,12 +630,16 @@ function beginRoute(route: StyleGateRoute): void {
   }
 }
 
-// Record why a route has no capture, for the job summary.
+// A failed test leaves no snapshot and no frame, only the reason, which the job
+// summary prints.
 test.afterEach(({}, testInfo) => {
   const id = testInfo.annotations.find(
     (a) => a.type === ROUTE_ANNOTATION
   )?.description;
   if (!id || testInfo.status === testInfo.expectedStatus) return;
+  for (const file of [snapshotFile, frameFile]) {
+    rmSync(file(id), { force: true });
+  }
   const message = testInfo.error?.message ?? `the test ${testInfo.status}`;
   mkdirSync(DIAG_DIR, { recursive: true });
   writeFileSync(
@@ -641,7 +664,7 @@ test.beforeAll(async ({ request, browser }) => {
   // Everything in this hook exists to serve the RELAY lane (gate 2 + the
   // cold-start warmup). With no relay-lane routes there is nothing to enable
   // and nothing to warm, and the injected lane must not be gated on a backend
-  // PUT it never uses. Inert today (the manifest has 3 relay routes), so the
+  // PUT it never uses. Inert today (the manifest has relay routes), so the
   // relay lane's behaviour is unchanged; it keeps a public-only manifest from
   // failing the whole file in `enableCoPilotPreference`.
   if (AUTHED_ROUTES.length === 0) return;
@@ -665,7 +688,7 @@ test.beforeAll(async ({ request, browser }) => {
     const page = await context.newPage();
     await seedAuthAndConsentInitScript(page);
     await page.goto(WARMUP_ROUTE.path, { waitUntil: "domcontentloaded" });
-    await captureSnapshot(page, WARMUP_ROUTE, 60_000);
+    await captureSnapshot(page, WARMUP_ROUTE, new Deadline(60_000));
     console.warn(`[style-gate] warmup: ${WARMUP_ROUTE.path} is ready.`);
   } catch (err) {
     console.warn(`[style-gate] warmup failed: ${String(err)}`);
@@ -733,12 +756,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 // One test per authed route. (Gate 1, the env gate, is the CI environment's
-// responsibility — the dev webServer satisfies it.)
+// responsibility: style-gate.yml builds with the relay flag set.)
 for (const route of AUTHED_ROUTES) {
   test(`capture ${route.id} (${route.path})`, async ({ page }) => {
     beginRoute(route);
     await page.setViewportSize(VIEWPORT);
     await page.goto(route.path, { waitUntil: "domcontentloaded" });
+    const deadline = new Deadline(READINESS_BUDGET_MS);
 
     // Auth/routing diagnostic BEFORE the snapshot — records whether the page
     // landed on the authed surface or bounced to login (to an uploaded
@@ -751,7 +775,7 @@ for (const route of AUTHED_ROUTES) {
     // diagnostic so the diagnostic artifact still records the bounce.
     await assertNotLoginSurface(page, route);
 
-    const body = await captureSnapshot(page, route);
+    const body = await captureSnapshot(page, route, deadline);
     assertOnRoute(route, page.url(), "at the snapshot");
     await writeCapture(page, route, body);
   });
@@ -978,21 +1002,24 @@ async function waitForPageRegistry(
   deadline: Deadline
 ): Promise<RegistryReading> {
   return waitForQuietCount({
+    // A navigation tears the page down mid-read; the next read sees the new page.
     read: () =>
-      page.evaluate<RegistryReading>(() => {
-        type Registry = { getAllElements(): unknown[] };
-        const global = (
-          globalThis as unknown as Record<symbol, Registry | undefined>
-        )[Symbol.for("@qontinui/ui-bridge/globalRegistry")];
-        const provider = (
-          window as unknown as { __UI_BRIDGE__?: { registry?: Registry } }
-        ).__UI_BRIDGE__?.registry;
-        return {
-          pageRegistryIsGlobal: !!global && global === provider,
-          globalCount: global?.getAllElements().length ?? 0,
-          injectedCount: window.__uiBridgeInjected?.elementCount ?? 0,
-        };
-      }),
+      page
+        .evaluate<RegistryReading>(() => {
+          type Registry = { getAllElements(): unknown[] };
+          const global = (
+            globalThis as unknown as Record<symbol, Registry | undefined>
+          )[Symbol.for("@qontinui/ui-bridge/globalRegistry")];
+          const provider = (
+            window as unknown as { __UI_BRIDGE__?: { registry?: Registry } }
+          ).__UI_BRIDGE__?.registry;
+          return {
+            pageRegistryIsGlobal: !!global && global === provider,
+            globalCount: global?.getAllElements().length ?? 0,
+            injectedCount: window.__uiBridgeInjected?.elementCount ?? 0,
+          };
+        })
+        .catch(() => null),
     countOf: pageRegistryCount,
     describe: (reading) => describePageRegistryTimeout(route.id, reading),
     deadline,

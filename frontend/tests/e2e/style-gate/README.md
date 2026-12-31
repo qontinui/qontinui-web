@@ -277,8 +277,8 @@ Rollout is two-stage (mirrors the alembic-fork gate — a check goes blocking
   serves both stages.
 
 An analyzer INFRA error FAILS the job in **both** modes — a broken gate must
-always be visible. A missing snapshot/frame is INFRA for **both** passes of that
-route (the capture hiccupped); a missing spec is INFRA for the **assert** pass
+always be visible. A missing snapshot or frame is CAPTURE-UNAVAILABLE: green in
+shadow, a failure with enforce on. A missing spec is INFRA for the **assert** pass
 only — the `analyze` pass still runs (it needs no spec) and is reported
 normally.
 

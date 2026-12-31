@@ -340,8 +340,8 @@ export default defineConfig({
     //
     //   public: true -> INJECTED lane (relay-independent). Does NOT use the
     //     `page` fixture at all: the test builds its own
-    //     browser.newContext({ viewport }) with NO storageState -- a genuinely
-    //     signed-out tab -- and reads the snapshot IN-PAGE from UI Bridge's
+    //     browser.newContext() with an EMPTY storageState -- a signed-out tab;
+    //     leaving it out would inherit the signed-in one below -- and reads the snapshot IN-PAGE from UI Bridge's
     //     shipped injected runtime (the @qontinui/ui-bridge
     //     injected/bundle.global.js IIFE as a pre-first-paint init script, then
     //     window.__uiBridgeInjected.execute('getControlSnapshot', {})). No

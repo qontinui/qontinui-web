@@ -903,9 +903,9 @@ jobs:
             --url http://127.0.0.1:8770/.well-known/jwks.json --deadline-s 30 \
             --label "local JWKS" --log "$RUNNER_TEMP"/idp.log
 
-      # The gate audits the bundle users get. Under `next dev` each route compiled
-      # on its first hit, and on a loaded host that outlasted the capture's limits
-      # (plan 2026-12-29-style-gate-captures-every-route-on-a-loaded-runner).
+      # The gate audits the bundle users get. Under `next dev`, runs on a loaded
+      # host captured nothing: the server was not ready within its 120 s limit,
+      # most likely because it was still compiling its first route (plan 2026-12-29-style-gate-captures-every-route-on-a-loaded-runner).
       # Same build as e2e-playwright-stack.yml, whose comments explain BACKEND_URL
       # and the heap size; without NEXT_PUBLIC_DEV_RESET, which only its suite
       # needs. No `.next/cache`: saving it on the pool is not measured.
@@ -932,11 +932,13 @@ jobs:
       #
       # continue-on-error: a capture hiccup must still let the assert step run +
       # report (the per-route assert step itself flags a missing snapshot/frame
-      # as INFRA-ERROR).
+      # as CAPTURE-UNAVAILABLE). The time limit keeps a capture whose every route
+      # times out a soft failure, not a cancelled job.
       - name: Capture style snapshots + frames
         id: capture
         if: steps.build.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 12
         working-directory: ./frontend
         env:
           CI: "true"
@@ -1124,10 +1126,11 @@ jobs:
             echo ""
             node "$SG/captured-routes.mjs" \
               || echo "**Captured routes: UNKNOWN** — captured-routes.mjs did not run."
-            if [ "${{ steps.build.outcome }}" != "success" ]; then
-              echo ""
-              echo "**Nothing captured: build failed** (step outcome \`${{ steps.build.outcome }}\`)."
-            fi
+            case "${{ steps.build.outcome }}" in
+              success) ;;
+              failure) echo ""; echo "**Nothing captured: build failed.**" ;;
+              *) echo ""; echo "**Nothing captured: the build did not run** (an earlier step failed)." ;;
+            esac
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
           # Surface the capture step's own outcome (it is continue-on-error).
