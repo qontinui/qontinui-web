@@ -2,7 +2,8 @@
 
 ``project.apps`` is the RUNNER's table. When this backend and a runner use the
 same database it has two independent writers: this backend (direct SQLAlchemy,
-``app/models/app_registry.py``) and the runner's own ``PATCH /apps/:app_id``. The value they must keep OUT of it is a blank command.
+``app/models/app_registry.py``) and the runner's own ``PATCH /apps/:app_id``.
+The value they must keep OUT of it is a blank command.
 
 Why a blank must never be stored: the runner's auto-fresh engine runs a stored
 command via ``sh -c`` / ``cmd /C`` and checks only the exit status
