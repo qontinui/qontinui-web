@@ -14,13 +14,16 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import select, text
+from fastapi import HTTPException
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_object_session
 
 from app.api.v1.endpoints import extraction
 from app.models.extraction import ExtractionSession
+from app.models.project import Project
 from app.models.sync_lock import SyncLock
+from app.services import sync_lock_service
 from app.services.sync_broadcast import sync_broadcast
 from tests._project_api import ProjectApi, project_api
 
@@ -232,3 +235,59 @@ async def test_a_failed_import_releases_its_lock_and_saves_nothing(
 @pytest.mark.asyncio
 async def test_a_release_of_an_unknown_lock_answers_404(api: ProjectApi) -> None:
     assert (await _release(api, str(uuid4()))).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_a_release_that_cannot_be_announced_is_not_committed(
+    api: ProjectApi,
+    events: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lock_id = UUID((await _acquire(api)).json()["lock_id"])
+
+    async def fail(*_: Any, **__: Any) -> Any:
+        raise TimeoutError
+
+    async with api.sessions() as db:
+        monkeypatch.setattr(db, "scalar", fail)
+        with pytest.raises(TimeoutError):
+            await sync_lock_service.release_sync_lock(
+                db, project_id=api.project_id, lock_id=lock_id
+            )
+
+    (lock,) = await _locks(api)
+    assert lock.released_at is None
+    # So the holder can try again, and the editors are told then.
+    assert (await _release(api, str(lock_id))).status_code == 200
+    assert [e["type"] for e in events] == ["LOCK_ACQUIRED", "LOCK_RELEASED"]
+
+
+@pytest.mark.asyncio
+async def test_an_acquire_during_a_project_delete_does_not_deadlock(
+    api: ProjectApi,
+) -> None:
+    await _expired_lock(api)
+    async with api.sessions() as db:
+        # What the delete holds before it reaches the project's locks.
+        await db.execute(
+            select(Project.id).where(Project.id == api.project_id).with_for_update()
+        )
+        acquire = asyncio.create_task(_acquire_directly(api))
+        await asyncio.sleep(0.5)
+        assert not acquire.done()
+        await db.execute(delete(Project).where(Project.id == api.project_id))
+        await db.commit()
+    with pytest.raises(HTTPException) as gone:
+        await asyncio.wait_for(acquire, timeout=5)
+    assert gone.value.status_code == 404
+
+
+async def _acquire_directly(api: ProjectApi) -> SyncLock:
+    async with api.sessions() as db:
+        return await sync_lock_service.acquire_sync_lock(
+            db,
+            project_id=api.project_id,
+            user_id=api.user.id,  # type: ignore[arg-type]
+            operation="bulk_update",
+            ttl_seconds=60,
+        )

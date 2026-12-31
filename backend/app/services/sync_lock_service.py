@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.middleware.error_handler import not_found_error
 from app.models.project import Project
 from app.models.sync_lock import SyncLock
 from app.services.sync_broadcast import sync_broadcast
@@ -71,7 +72,17 @@ async def acquire_sync_lock(
 
     Raises:
         SyncLockHeldError: If the project already has an active lock.
+        HTTPException: 404, if the project was deleted in the meantime.
     """
+    # The project row first, as a delete of the project does: the other order
+    # deadlocks with it. FOR KEY SHARE blocks a delete, but no save.
+    project = await db.scalar(
+        select(Project.id)
+        .where(Project.id == project_id)
+        .with_for_update(read=True, key_share=True)
+    )
+    if project is None:
+        raise not_found_error("Project", "project")
     now = datetime.now(UTC)
     await db.execute(
         update(SyncLock)
@@ -144,11 +155,12 @@ async def release_sync_lock(
         .execution_options(synchronize_session=False)
     )
     was_held = released.scalar_one_or_none() is not None
-    await db.commit()
-
-    # The column, not the loaded project: that one can be older than this commit.
+    # Before the commit: nothing may fail between it and the broadcast, or the
+    # editors wait for a lock that is gone. The column, not the loaded project,
+    # which can be older.
     version = await db.scalar(select(Project.version).where(Project.id == project_id))
     new_version = cast(int, version or 0)
+    await db.commit()
 
     logger.info(
         "sync_lock_released",
