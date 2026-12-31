@@ -67,6 +67,7 @@ from app.services.runner.remote_relay import end as relay_end
 from app.services.runner.remote_relay import registry as relay_registry
 from app.services.runner.remote_relay import target_frames as relay_target_frames
 from app.services.runner.remote_terminal_relay import RemoteTerminalRelay
+from app.services.runner.runner_send import RunnerSend
 from app.services.runner.terminal_relay import TerminalRelayService
 
 pytestmark = pytest.mark.asyncio
@@ -233,7 +234,9 @@ class _FakeWS:
 def _manager(*, target_connected: bool = True) -> Any:
     return SimpleNamespace(
         send_terminal=AsyncMock(return_value=target_connected),
-        relay=SimpleNamespace(send_command_to_runner=AsyncMock(return_value=True)),
+        relay=SimpleNamespace(
+            try_send_command_to_runner=AsyncMock(return_value=RunnerSend.SENT)
+        ),
         send_terminal_response_to_mobiles=AsyncMock(),
         send_response_to_frontends=AsyncMock(),
         send_chat_response_to_mobiles=AsyncMock(),
@@ -428,7 +431,7 @@ async def test_attach_refused_with_typed_code_and_nothing_forwarded(
     assert errors[0]["code"] == expected_code
     assert errors[0]["request_id"] == "req-attach-1"
     manager.send_terminal.assert_not_called()
-    manager.relay.send_command_to_runner.assert_not_called()
+    manager.relay.try_send_command_to_runner.assert_not_called()
     assert redis.empty()
     assert redis.pubsubs == []
 
@@ -498,8 +501,10 @@ async def test_valid_attach_registers_and_forwards_terminal_attach(
         f"runner:terminal_response:{TARGET_DEVICE}",
         f"runner:remote_terminal_response:{TARGET_DEVICE}",
     }
-    manager.relay.send_command_to_runner.assert_awaited_once_with(
-        TARGET_DEVICE, {"type": "terminal_subscribe", "runner_id": TARGET_DEVICE}
+    manager.relay.try_send_command_to_runner.assert_awaited_once_with(
+        TARGET_DEVICE,
+        {"type": "terminal_subscribe", "runner_id": TARGET_DEVICE},
+        require_local_connection=True,
     )
 
     await relay.release_source(ws)
@@ -1005,7 +1010,7 @@ async def test_expired_unanswered_attach_is_reaped_on_the_next_unrelated_frame(
     assert TARGET_DEVICE in session.listeners
     pubsub = redis.pubsubs[0]
     manager.send_terminal.reset_mock()
-    manager.relay.send_command_to_runner.reset_mock()
+    manager.relay.try_send_command_to_runner.reset_mock()
 
     att.exp = int(time.time()) - 1
     # An unrelated source frame — a different (unknown) grant.
@@ -1021,7 +1026,7 @@ async def test_expired_unanswered_attach_is_reaped_on_the_next_unrelated_frame(
     assert session.listeners == {}
     assert redis.empty()
     assert pubsub.close_count == 1
-    manager.relay.send_command_to_runner.assert_awaited_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -1148,7 +1153,7 @@ async def test_terminal_exit_routes_then_drops_the_attachment(
     assert redis.empty()
     # Last attachment to that target went away, so its listener did too.
     assert session.listeners == {}
-    manager.relay.send_command_to_runner.assert_awaited_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2122,7 +2127,7 @@ async def test_release_source_detaches_and_reclaims_everything(
     assert id(ws) not in relay._sessions
     assert pubsub.closed is True
     assert pubsub.close_count == 1
-    manager.relay.send_command_to_runner.assert_awaited_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2178,7 +2183,7 @@ async def test_dying_listener_closes_its_pubsub_and_unregisters(
     pubsub = redis.pubsubs[0]
     (_, task) = session.listeners[TARGET_DEVICE]
     manager.send_terminal.reset_mock()
-    manager.relay.send_command_to_runner.reset_mock()
+    manager.relay.try_send_command_to_runner.reset_mock()
 
     pubsub.push(ConnectionError("pubsub connection lost"))
     await _settle(task.done)
@@ -2204,7 +2209,7 @@ async def test_dying_listener_closes_its_pubsub_and_unregisters(
     detach = manager.send_terminal.await_args.args[1]
     assert detach["type"] == "terminal_detach"
     assert detach["remote"]["grant_jti"] == claims["jti"]
-    manager.relay.send_command_to_runner.assert_awaited_once_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2236,7 +2241,7 @@ async def test_listener_stopped_from_inside_itself_closes_once(
     assert task.done() and task.cancelled()
     assert session.listeners == {}
     assert pubsub.close_count == 1
-    manager.relay.send_command_to_runner.assert_awaited_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2441,11 +2446,11 @@ async def test_failed_pubsub_subscribe_closes_it_and_is_a_typed_refusal(
     assert pubsub.closed is True
     session = relay._sessions[id(ws)]
     assert session.listeners == {}
-    assert session.subscribed == set()
+    assert session.subscriptions == {}
     assert session.grants == {}
     assert redis.empty()
     manager.send_terminal.assert_not_called()
-    manager.relay.send_command_to_runner.assert_not_called()
+    manager.relay.try_send_command_to_runner.assert_not_called()
 
 
 async def test_failed_terminal_subscribe_leaves_the_attach_standing_unsubscribed(
@@ -2454,7 +2459,7 @@ async def test_failed_terminal_subscribe_leaves_the_attach_standing_unsubscribed
     """The runner-side subscribe is best effort; a failed one is never matched."""
     ws = _FakeWS()
     manager = _manager()
-    manager.relay.send_command_to_runner = AsyncMock(
+    manager.relay.try_send_command_to_runner = AsyncMock(
         side_effect=ConnectionError("runner channel down")
     )
     claims = _claims()
@@ -2465,12 +2470,12 @@ async def test_failed_terminal_subscribe_leaves_the_attach_standing_unsubscribed
     assert _forwarded_attach(manager)["remote"]["grant_jti"] == claims["jti"]
     session = relay._sessions[id(ws)]
     assert TARGET_DEVICE in session.listeners
-    assert session.subscribed == set()
+    assert session.subscriptions[TARGET_DEVICE].counted is False
     await relay.release_source(ws)
     # Only the failed subscribe: no unsubscribe for a count never raised.
-    manager.relay.send_command_to_runner.assert_awaited_once()
+    manager.relay.try_send_command_to_runner.assert_awaited_once()
     assert (
-        manager.relay.send_command_to_runner.await_args.args[1]["type"]
+        manager.relay.try_send_command_to_runner.await_args.args[1]["type"]
         == "terminal_subscribe"
     )
 
@@ -2495,7 +2500,7 @@ async def test_pubsub_teardown_failures_are_swallowed(
     aclose.assert_awaited()
     # The runner-side unsubscribe still went out after the failed close.
     assert (
-        manager.relay.send_command_to_runner.await_args.args[1]["type"]
+        manager.relay.try_send_command_to_runner.await_args.args[1]["type"]
         == "terminal_unsubscribe"
     )
     assert redis.empty()
@@ -2508,20 +2513,20 @@ async def test_failed_terminal_unsubscribe_is_swallowed(
     manager = _manager()
     sent: list[str] = []
 
-    async def _publish(target: str, cmd: dict[str, Any], **_: Any) -> bool:
+    async def _publish(target: str, cmd: dict[str, Any], **_: Any) -> RunnerSend:
         sent.append(cmd["type"])
         if cmd["type"] == "terminal_unsubscribe":
             raise ConnectionError("runner channel down")
-        return True
+        return RunnerSend.SENT
 
-    manager.relay.send_command_to_runner = AsyncMock(side_effect=_publish)
+    manager.relay.try_send_command_to_runner = AsyncMock(side_effect=_publish)
     await _attached(relay, ws, manager, terminal_id="t1")
     session = relay._sessions[id(ws)]
 
     await relay.release_source(ws)
 
     assert sent == ["terminal_subscribe", "terminal_unsubscribe"]
-    assert session.subscribed == set()
+    assert session.subscriptions == {}
     assert session.listeners == {}
     assert redis.empty()
 
@@ -2681,7 +2686,8 @@ async def test_attach_to_a_registration_that_outlived_its_socket_is_refused(
     # never ran, and every failed attach left the target's device-wide output
     # firehose switched on for good.
     assert [
-        c.args[1]["type"] for c in manager.relay.send_command_to_runner.await_args_list
+        c.args[1]["type"]
+        for c in manager.relay.try_send_command_to_runner.await_args_list
     ] == ["terminal_subscribe", "terminal_unsubscribe"]
 
 
@@ -2729,10 +2735,12 @@ async def test_runner_disconnected_settles_the_pending_attach_and_unsubscribes(
     # Forwarded and unanswered: exactly the state the incident left behind.
     assert session.grants[claims["jti"]].attached is False
     assert session.pending_attach != {}
-    manager.relay.send_command_to_runner.assert_awaited_once_with(
-        TARGET_DEVICE, {"type": "terminal_subscribe", "runner_id": TARGET_DEVICE}
+    manager.relay.try_send_command_to_runner.assert_awaited_once_with(
+        TARGET_DEVICE,
+        {"type": "terminal_subscribe", "runner_id": TARGET_DEVICE},
+        require_local_connection=True,
     )
-    manager.relay.send_command_to_runner.reset_mock()
+    manager.relay.try_send_command_to_runner.reset_mock()
     manager.send_terminal.reset_mock()
 
     pubsub.push(
@@ -2759,7 +2767,7 @@ async def test_runner_disconnected_settles_the_pending_attach_and_unsubscribes(
     assert session.listeners == {}
     assert redis.empty()
     # The ratchet: one subscribe in, one unsubscribe out.
-    manager.relay.send_command_to_runner.assert_awaited_once_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2786,10 +2794,12 @@ async def test_unsubscribe_is_published_cross_replica_on_every_teardown_path(
     ws = _FakeWS()
     manager = _manager()
     claims = await _attached(relay, ws, manager)
-    manager.relay.send_command_to_runner.assert_awaited_once_with(
-        TARGET_DEVICE, {"type": "terminal_subscribe", "runner_id": TARGET_DEVICE}
+    manager.relay.try_send_command_to_runner.assert_awaited_once_with(
+        TARGET_DEVICE,
+        {"type": "terminal_subscribe", "runner_id": TARGET_DEVICE},
+        require_local_connection=True,
     )
-    manager.relay.send_command_to_runner.reset_mock()
+    manager.relay.try_send_command_to_runner.reset_mock()
     await _send(
         relay,
         ws,
@@ -2803,8 +2813,8 @@ async def test_unsubscribe_is_published_cross_replica_on_every_teardown_path(
     await _settle(lambda: not relay._background)
     assert ws.of_type("remote_terminal_error") == [], ws.sent
     assert relay._sessions[id(ws)].listeners == {}
-    assert relay._sessions[id(ws)].subscribed == set()
-    manager.relay.send_command_to_runner.assert_awaited_once_with(
+    assert relay._sessions[id(ws)].subscriptions == {}
+    manager.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2817,12 +2827,12 @@ async def test_unsubscribe_is_published_cross_replica_on_every_teardown_path(
     await _attached(relay, ws2, manager2)
     session = relay._sessions[id(ws2)]
     pubsub, task = session.listeners[TARGET_DEVICE]
-    manager2.relay.send_command_to_runner.reset_mock()
+    manager2.relay.try_send_command_to_runner.reset_mock()
     pubsub.push(RuntimeError("pubsub connection lost"))
     await _settle(lambda: task.done() and not relay._background)
     assert session.listeners == {}
-    assert session.subscribed == set()
-    manager2.relay.send_command_to_runner.assert_awaited_once_with(
+    assert session.subscriptions == {}
+    manager2.relay.try_send_command_to_runner.assert_awaited_once_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
@@ -2837,8 +2847,8 @@ async def test_no_unsubscribe_without_a_published_subscribe(
 
     The subscribe rides the local gate and the unsubscribe does not, and the
     runner's counter is shared by every subscriber. So a socket whose
-    subscribe was dropped (target not local: ``send_command_to_runner``
-    returned ``False``) must send NO unsubscribe on teardown — published
+    subscribe was dropped (target not local: ``try_send_command_to_runner``
+    answered NOT_CONNECTED) must send NO unsubscribe on teardown — published
     cross-replica, that frame would decrement a count a PEER subscriber on
     the replica holding the socket is relying on, and switch that peer's
     output off. Drives two of the teardown routes: the attach refused for a
@@ -2851,34 +2861,37 @@ async def test_no_unsubscribe_without_a_published_subscribe(
     # Route 1: the subscribe is dropped and the attach is refused.
     ws = _FakeWS()
     manager = _manager(target_connected=False)
-    manager.relay.send_command_to_runner.return_value = False
+    manager.relay.try_send_command_to_runner.return_value = RunnerSend.NOT_CONNECTED
     await _attach(relay, ws, manager, _claims())
     await _settle(lambda: not relay._background)
     assert [f["code"] for f in ws.of_type("error")] == ["target_not_connected"]
     session = relay._sessions[id(ws)]
     assert session.grants == {} and session.listeners == {}
-    assert session.subscribed == set()
+    assert session.subscriptions == {}
     assert [
-        c.args[1]["type"] for c in manager.relay.send_command_to_runner.await_args_list
+        c.args[1]["type"]
+        for c in manager.relay.try_send_command_to_runner.await_args_list
     ] == ["terminal_subscribe"]
     await relay.release_source(ws)
     assert [
-        c.args[1]["type"] for c in manager.relay.send_command_to_runner.await_args_list
+        c.args[1]["type"]
+        for c in manager.relay.try_send_command_to_runner.await_args_list
     ] == ["terminal_subscribe"]
 
     # Route 2: the subscribe is dropped but the attach goes through (the two
     # gates differ: a registered-but-dead socket can pass one and not the
-    # other, and a publish failure also reads back False). Release must still
+    # other, and the target's subscription can come back in between). Release must still
     # send nothing.
     ws2 = _FakeWS()
     manager2 = _manager()
-    manager2.relay.send_command_to_runner.return_value = False
+    manager2.relay.try_send_command_to_runner.return_value = RunnerSend.NOT_CONNECTED
     await _attached(relay, ws2, manager2)
-    assert relay._sessions[id(ws2)].subscribed == set()
+    assert relay._sessions[id(ws2)].subscriptions[TARGET_DEVICE].counted is False
     await relay.release_source(ws2)
     await _settle(lambda: not relay._background)
     assert [
-        c.args[1]["type"] for c in manager2.relay.send_command_to_runner.await_args_list
+        c.args[1]["type"]
+        for c in manager2.relay.try_send_command_to_runner.await_args_list
     ] == ["terminal_subscribe"]
 
 
@@ -2898,23 +2911,23 @@ async def test_subscribe_landing_after_its_listener_is_gone_is_matched_at_once(
     manager = _manager()
     sent: list[str] = []
 
-    async def _publish(target: str, cmd: dict[str, Any], **_: Any) -> bool:
+    async def _publish(target: str, cmd: dict[str, Any], **_: Any) -> RunnerSend:
         sent.append(cmd["type"])
         if cmd["type"] == "terminal_subscribe":
             # Tear the listener down while the subscribe is in flight.
             session = relay._sessions[id(ws)]
             await relay.listeners._stop_listener(session, target)
-        return True
+        return RunnerSend.SENT
 
-    manager.relay.send_command_to_runner = AsyncMock(side_effect=_publish)
+    manager.relay.try_send_command_to_runner = AsyncMock(side_effect=_publish)
     await _attach(relay, ws, manager, _claims())
     await _settle(lambda: not relay._background)
 
     session = relay._sessions[id(ws)]
     assert session.listeners == {}
-    assert session.subscribed == set()
+    assert session.subscriptions == {}
     assert sent == ["terminal_subscribe", "terminal_unsubscribe"]
-    assert manager.relay.send_command_to_runner.await_args_list[-1].kwargs == {
+    assert manager.relay.try_send_command_to_runner.await_args_list[-1].kwargs == {
         "require_local_connection": False
     }
     await relay.release_source(ws)
@@ -6451,7 +6464,7 @@ async def test_open_tab_end_reply_after_terminal_exit_still_reaches_the_source(
     assert minted in session.pending_end
     # The return route stays up for the reply the end still owes.
     assert TARGET_DEVICE in session.listeners
-    manager.relay.send_command_to_runner.reset_mock()
+    manager.relay.try_send_command_to_runner.reset_mock()
 
     routed = await relay.route_target_frame(
         session,
@@ -6481,7 +6494,7 @@ async def test_open_tab_end_reply_after_terminal_exit_still_reaches_the_source(
     # Settled: now nothing needs the route, so it goes, unsubscribe matched.
     await _settle(lambda: TARGET_DEVICE not in session.listeners)
     assert session.listeners == {}
-    manager.relay.send_command_to_runner.assert_awaited_with(
+    manager.relay.try_send_command_to_runner.assert_awaited_with(
         TARGET_DEVICE,
         {"type": "terminal_unsubscribe", "runner_id": TARGET_DEVICE},
         require_local_connection=False,
