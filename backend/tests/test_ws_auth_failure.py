@@ -9,7 +9,7 @@ and texts are literals: they are what clients see.
 from __future__ import annotations
 
 import ast
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -34,7 +34,7 @@ from app.api.v1.endpoints import (
     runner_status_ws,
     runner_terminal_ws,
 )
-from app.config.redis_config import get_redis
+from app.config.redis_config import RedisConfig
 from app.core.config import settings
 from app.models.user import User
 from app.services.cognito_jwks import (
@@ -259,16 +259,20 @@ ROUTES = {
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     monkeypatch.setattr(settings, "REDIS_ENABLED", True)
     monkeypatch.setattr(
         RateLimiter, "check_connection_rate_limit", classmethod(lambda *a, **k: True)
     )
     app = FastAPI()
-    app.dependency_overrides[get_redis] = lambda: MagicMock()
+    app.dependency_overrides[RedisConfig.get_subscriber_client] = lambda: MagicMock()
     for module in {r.module for r in ROUTES.values()} - {base} | {collaboration_ws}:
         app.include_router(module.router)
-    return TestClient(app)
+    # The client is process-wide: start from none, so that every test that makes
+    # the real one is reported, not only the first.
+    monkeypatch.setattr(RedisConfig, "_subscriber_client", None)
+    yield TestClient(app)
+    assert RedisConfig._subscriber_client is None, "a route made the real Redis client"
 
 
 def _raising(exc: Exception) -> Callable[..., Awaitable[Any]]:
