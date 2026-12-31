@@ -1,7 +1,14 @@
 "use client";
 
 import React from "react";
-import { Star, Download, Check, ShieldCheck, ExternalLink } from "lucide-react";
+import {
+  Star,
+  Download,
+  Check,
+  ShieldCheck,
+  ExternalLink,
+  Trash2,
+} from "lucide-react";
 import {
   Card,
   CardContent,
@@ -23,6 +30,8 @@ interface PackageCardProps {
   package: CodePackage;
   onInstall?: (pkg: CodePackage) => void;
   onViewDetails?: (pkg: CodePackage) => void;
+  /** When given, an installed package offers Uninstall. */
+  onUninstall?: (pkg: CodePackage) => void;
   isInstalled?: boolean;
   isInstalling?: boolean;
   compact?: boolean;
@@ -33,6 +42,7 @@ export function PackageCard({
   package: pkg,
   onInstall,
   onViewDetails,
+  onUninstall,
   isInstalled = false,
   isInstalling = false,
   compact = false,
@@ -190,34 +200,49 @@ export function PackageCard({
           <ExternalLink className="w-4 h-4 mr-2" />
           Details
         </Button>
-        <Button
-          size={compact ? "sm" : "default"}
-          className={cn(
-            "flex-1",
-            isInstalled
-              ? "bg-green-600 hover:bg-green-700"
-              : "bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-600 hover:to-purple-600"
-          )}
-          onClick={handleInstallClick}
-          disabled={isInstalled || isInstalling || pkg.deprecated}
-        >
-          {isInstalling ? (
-            <>
-              <div className="w-4 h-4 mr-2 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              Installing...
-            </>
-          ) : isInstalled ? (
-            <>
-              <Check className="w-4 h-4 mr-2" />
-              Installed
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4 mr-2" />
-              Install
-            </>
-          )}
-        </Button>
+        {isInstalled && onUninstall ? (
+          <Button
+            variant="destructive"
+            size={compact ? "sm" : "default"}
+            className="flex-1"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUninstall(pkg);
+            }}
+          >
+            <Trash2 className="w-4 h-4 mr-2" />
+            Uninstall
+          </Button>
+        ) : (
+          <Button
+            size={compact ? "sm" : "default"}
+            className={cn(
+              "flex-1",
+              isInstalled
+                ? "bg-green-600 hover:bg-green-700"
+                : "bg-gradient-to-r from-cyan-500 to-purple-500 hover:from-cyan-600 hover:to-purple-600"
+            )}
+            onClick={handleInstallClick}
+            disabled={isInstalled || isInstalling || pkg.deprecated}
+          >
+            {isInstalling ? (
+              <>
+                <div className="w-4 h-4 mr-2 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                Installing...
+              </>
+            ) : isInstalled ? (
+              <>
+                <Check className="w-4 h-4 mr-2" />
+                Installed
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 mr-2" />
+                Install
+              </>
+            )}
+          </Button>
+        )}
       </CardFooter>
     </Card>
   );
