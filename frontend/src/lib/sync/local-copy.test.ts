@@ -10,42 +10,45 @@ const theirs = { workflows: [{ id: "theirs" }] };
 const server = { version: 5, configuration: theirs };
 
 describe("which content an opened project shows", () => {
+  const work = { unowned: false, configuration: mine };
+
   it.each([
-    ["no copy", null, "server", 5, false, false],
-    ["same base, clean", [5, false], "copy", 5, false, false],
-    ["same base, dirty", [5, true], "copy", 5, true, false],
-    ["older and clean", [4, false], "server", 5, false, false],
-    ["older and dirty", [4, true], "copy", 4, true, true],
-    ["base unknown, different", [null, true], "copy", null, true, true],
-  ] as const)("%s", (_name, copy, source, baseVersion, dirty, conflict) => {
-    expect(
-      decideOpen(
-        server,
-        copy && { baseVersion: copy[0], dirty: copy[1], configuration: mine }
-      )
-    ).toEqual({ source, baseVersion, dirty, conflict });
+    ["no unsaved work", null, "server", 5, false, false],
+    ["built on the server's version", 5, "copy", 5, true, false],
+    ["built on an older version", 4, "copy", 4, true, true],
+  ] as const)("%s", (_name, base, source, baseVersion, dirty, conflict) => {
+    expect(decideOpen(server, base && { ...work, baseVersion: base })).toEqual({
+      source,
+      baseVersion,
+      dirty,
+      conflict,
+    });
   });
 
-  it("base unknown and the server's empty: the copy, to be saved", () => {
+  it("work that names no project: saved only for its one possible owner", () => {
+    const unowned = { ...work, unowned: true, baseVersion: null };
     for (const configuration of [null, {}, { workflows: [], states: [] }]) {
-      expect(
-        decideOpen(
-          { version: 1, configuration },
-          { baseVersion: null, dirty: true, configuration: mine }
-        )
-      ).toEqual({
+      const empty = { version: 1, configuration };
+      expect(decideOpen(empty, { ...unowned, onlyOwner: true })).toEqual({
         source: "copy",
         baseVersion: 1,
         dirty: true,
         conflict: false,
       });
+      expect(decideOpen(empty, unowned).conflict).toBe(true);
     }
+    expect(decideOpen(server, { ...unowned, onlyOwner: true })).toEqual({
+      source: "copy",
+      baseVersion: null,
+      dirty: true,
+      conflict: true,
+    });
   });
 
   it("the same content is no conflict, whatever the base", () => {
     for (const baseVersion of [4, null]) {
       expect(
-        decideOpen(server, { baseVersion, dirty: true, configuration: theirs })
+        decideOpen(server, { ...work, baseVersion, configuration: theirs })
       ).toMatchObject({ source: "server", dirty: false, conflict: false });
     }
   });
@@ -65,11 +68,17 @@ describe("comparing configurations", () => {
     ).toBe(true);
   });
 
-  it("sees an order that means something, except in legacy rows", () => {
+  it("sees an order that means something, except in browse rows", () => {
     const a = { workflows: [{ id: "1" }, { id: "2" }] };
     const b = { workflows: [{ id: "2", projectName: "P" }, { id: "1" }] };
     expect(sameConfiguration(a, b)).toBe(false);
-    expect(sameConfiguration(a, b, { legacy: true })).toBe(true);
+    expect(sameConfiguration(a, b, { asRows: true })).toBe(true);
+  });
+
+  it("sees fields the editor does not know", () => {
+    const rag = { ...mine, rag_config: { indexed: 3 } };
+    expect(sameConfiguration(mine, rag)).toBe(false);
+    expect(sameConfiguration(rag, { ...rag, version: "2.0.0" })).toBe(true);
   });
 
   it("knows an empty configuration", () => {

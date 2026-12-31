@@ -17,7 +17,8 @@
  *   none open nothing is tracked, saved or copied.
  * - One save at a time. An edit made during a save is saved by the next one.
  * - A failed save is tried again: after growing waits, on the next edit, when
- *   the connection returns, and when the user asks.
+ *   the connection returns, and when the user asks. One the server refuses for
+ *   what it is waits for an edit or the user.
  * - A newer version on the server is loaded when nothing here is unsaved.
  *   Otherwise it is a conflict: saving stops until the user chooses, and the
  *   version not chosen is kept on this computer.
@@ -50,10 +51,13 @@ import {
 } from "./sync-websocket";
 import { readDroppedVersion, writeDroppedVersion } from "./dropped-versions";
 import {
+  deleteProjectCopy,
   sameConfiguration,
   writeProjectCopy,
   type Configuration,
+  type ProjectCopy,
 } from "./local-copy";
+import { announceTab, TAB_ID } from "./tabs";
 import {
   fetchActiveLock,
   fetchServerProject,
@@ -85,6 +89,11 @@ export interface SyncStatus {
   updatedElsewhereAt: Date | null;
   /** Whether a newer version exists that could not be loaded */
   reloadFailed: boolean;
+  /**
+   * Whether the choice in a conflict is about work that names no project, and
+   * not about a version made elsewhere
+   */
+  unownedWork: boolean;
   /** The version the user did not choose last, which can be restored */
   dropped: DroppedVersion | null;
   /** WebSocket connection state */
@@ -113,6 +122,12 @@ export interface SyncedEditor {
   /** The project the editor holds now. */
   getProjectId: () => string | null;
   getConfiguration: () => Configuration;
+  /** Take the fields that only the server knows from its configuration. */
+  takeOtherFields: (configuration: Configuration) => void;
+  /** The work that names no project is not the open one's. Keep it for others. */
+  setAsideUnownedWork: () => Promise<void>;
+  /** The work that names no project is the open one's. */
+  claimUnownedWork: () => Promise<void>;
   /** Replace the whole content. It is not tracked as an edit. */
   replaceConfiguration: (configuration: Configuration) => Promise<void>;
   /**
@@ -134,6 +149,12 @@ export interface OpenedProject {
   conflict: boolean;
   /** When the server last stored the project. */
   savedAt: Date | null;
+  /** Whether the content is work that names no project. */
+  unowned?: boolean;
+  /** The copy the content came from, when it is another tab's. */
+  adopted?: Pick<ProjectCopy, "projectId" | "tabId"> | null;
+  /** Whether more unsaved work of this project waits; unknown if absent. */
+  moreCopies?: boolean;
 }
 
 /** Waits between tries of a failed save; the last one repeats. */
@@ -184,6 +205,10 @@ class SyncCoordinatorImpl {
   private takingVersion = false;
   private reloadFailed = false;
   private updatedElsewhereAt: Date | null = null;
+  private unowned = false;
+  /** Copies whose content this tab holds: gone once its own is written. */
+  private adopted: Pick<ProjectCopy, "projectId" | "tabId">[] = [];
+  private moreCopies = false;
   private dropped: DroppedVersion | null = null;
   private lockTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -239,6 +264,9 @@ class SyncCoordinatorImpl {
     this.reloading = false;
     this.reloadFailed = false;
     if (switched) this.forgetProject();
+    this.unowned = project.unowned ?? false;
+    if (project.adopted) this.adopted.push(project.adopted);
+    this.moreCopies = project.moreCopies ?? this.moreCopies;
     this.failure = null;
     this.failedTries = 0;
     this.unanswered = [];
@@ -347,8 +375,12 @@ class SyncCoordinatorImpl {
     if (this.opened !== opened || !this.isInConflict()) return "failed";
     if (!dropped && !withoutCopy) return "not-kept";
 
+    const unowned = this.unowned;
+    this.unowned = false;
     this.dropped = dropped;
     this.failure = null;
+    // The user never sees these fields, so the choice is not about them.
+    this.editor?.takeOtherFields(server.configuration ?? {});
     this.updatedElsewhereAt = null;
     // Based on the version that was kept. One made since is a new conflict.
     this.versionTracker.rebase(server.version);
@@ -357,7 +389,14 @@ class SyncCoordinatorImpl {
       resolution: "local",
       version: server.version,
     });
-    void this.keepLocally();
+    const kept = this.keepLocally();
+    if (unowned && (await kept) && this.opened === opened) {
+      this.editor?.claimUnownedWork().catch((error: unknown) => {
+        projectLogger.warn("SyncCoordinator", "Unowned work not claimed", {
+          error: error instanceof Error ? error.message : "Unknown error",
+        });
+      });
+    }
     await this.saveNow();
     return this.isInConflict() ? "failed" : "done";
   }
@@ -375,8 +414,15 @@ class SyncCoordinatorImpl {
       baseVersion,
       this.editor.getConfiguration()
     );
+    let setAside = true;
+    if (this.unowned) {
+      setAside = await this.editor.setAsideUnownedWork().then(
+        () => true,
+        () => false
+      );
+    }
     if (this.opened !== opened || !this.isInConflict()) return "failed";
-    if (!dropped && !withoutCopy) return "not-kept";
+    if ((!dropped || !setAside) && !withoutCopy) return "not-kept";
 
     const loaded = await this.editor.reload({ discardEditsUpTo: localVersion });
     if (
@@ -389,6 +435,7 @@ class SyncCoordinatorImpl {
     this.dropped = dropped;
     this.updatedElsewhereAt = null;
     this.notifyListeners();
+    this.offerNextCopy();
     return "done";
   }
 
@@ -493,7 +540,8 @@ class SyncCoordinatorImpl {
   }
 
   /**
-   * Write the local copy now. True when it holds every edit made so far.
+   * Bring the local copy up to date now: the unsaved edits, or none. True when
+   * every edit made so far is in it, or on the server.
    */
   async keepLocally(): Promise<boolean> {
     if (this.copyTimer) clearTimeout(this.copyTimer);
@@ -502,15 +550,22 @@ class SyncCoordinatorImpl {
     if (!opened || !this.editor || !this.editorHoldsOpened()) return false;
     const { localVersion, baseVersion, dirty } = this.versionTracker.getState();
     const configuration = this.editor.getConfiguration();
+    const { unowned } = this;
+    const adopted = this.adopted.filter(
+      ({ projectId }) => projectId === opened.projectId
+    );
     // One after the other, so an older copy never replaces a newer one.
     const writing = this.lastCopy.then(() =>
-      writeProjectCopy({
-        projectId: opened.projectId,
-        baseVersion,
-        dirty,
-        configuration,
-        writtenAt: Date.now(),
-      })
+      dirty
+        ? writeProjectCopy({
+            projectId: opened.projectId,
+            tabId: TAB_ID,
+            baseVersion,
+            unowned,
+            configuration,
+            writtenAt: Date.now(),
+          })
+        : deleteProjectCopy({ projectId: opened.projectId, tabId: TAB_ID })
     );
     this.lastCopy = writing.catch(() => undefined);
     try {
@@ -521,6 +576,13 @@ class SyncCoordinatorImpl {
         error: error instanceof Error ? error.message : "Unknown error",
       });
       return false;
+    }
+    // Their edits are in this tab's copy now, or on the server.
+    for (const copy of adopted) {
+      this.adopted = this.adopted.filter((other) => other !== copy);
+      deleteProjectCopy(copy).catch(() => {
+        // Offered once more on the next open, where it can be declined.
+      });
     }
     if (this.opened !== opened) return false;
     this.copiedRevision = localVersion;
@@ -577,6 +639,7 @@ class SyncCoordinatorImpl {
           : null,
       updatedElsewhereAt: this.updatedElsewhereAt,
       reloadFailed: this.reloadFailed,
+      unownedWork: this.unowned,
       dropped: this.dropped,
       connectionState: this.wsClient.getConnectionState(),
     };
@@ -588,6 +651,7 @@ class SyncCoordinatorImpl {
   private start(): void {
     if (this.started) return;
     this.started = true;
+    announceTab();
     this.changeTracker.start();
     if (typeof window === "undefined") return;
     // `pagehide` and not `beforeunload`: the page may still stay after the
@@ -615,6 +679,15 @@ class SyncCoordinatorImpl {
     this.reloadFailed = false;
     this.updatedElsewhereAt = null;
     this.dropped = null;
+    this.unowned = false;
+    this.moreCopies = false;
+  }
+
+  /** Nothing is unsaved here now, so the next copy can be looked at. */
+  private offerNextCopy(): void {
+    if (this.moreCopies && !this.versionTracker.isDirty()) {
+      void this.editor?.reload({});
+    }
   }
 
   private stopTimers(): void {
@@ -916,6 +989,10 @@ class SyncCoordinatorImpl {
         }
         this.failure = failure;
         this.stateMachine.send({ type: "ERROR", error: failure.reason });
+        projectLogger.error("SyncCoordinator", "Save failed", { ...failure });
+        // What the server refuses once it refuses again. The next edit, or the
+        // user, tries again.
+        if (failure.kind === "refused") return false;
         const wait =
           failure.kind === "locked"
             ? RETRY_LOCKED_MS
@@ -923,10 +1000,6 @@ class SyncCoordinatorImpl {
                 Math.min(this.failedTries++, RETRY_WAITS_MS.length - 1)
               ];
         this.retryTimer = setTimeout(() => void this.saveNow(), wait);
-        projectLogger.error("SyncCoordinator", "Save failed", {
-          ...failure,
-          nextTryInMs: wait,
-        });
         return false;
       }
     }
@@ -945,6 +1018,7 @@ class SyncCoordinatorImpl {
       pendingChanges: this.versionTracker.isDirty(),
     });
     void this.keepLocally();
+    this.offerNextCopy();
     projectLogger.debug("SyncCoordinator", "Save completed", { version });
   }
 

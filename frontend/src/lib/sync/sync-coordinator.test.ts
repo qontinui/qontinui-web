@@ -34,6 +34,7 @@ vi.mock("@/services/service-factory", () => ({
 vi.mock("./local-copy", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./local-copy")>()),
   writeProjectCopy: async () => undefined,
+  deleteProjectCopy: async () => undefined,
 }));
 vi.mock("./dropped-versions", () => ({
   writeDroppedVersion: async (dropped: Omit<DroppedRecord, "id">) => {
@@ -203,6 +204,9 @@ beforeEach(async () => {
   sync.setEditor({
     getProjectId: () => editor.projectId,
     getConfiguration: () => editor.configuration,
+    takeOtherFields: () => undefined,
+    setAsideUnownedWork: async () => undefined,
+    claimUnownedWork: async () => undefined,
     replaceConfiguration: async (configuration) => {
       editor.configuration = configuration;
     },

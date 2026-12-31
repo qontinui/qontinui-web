@@ -6,7 +6,8 @@
  * this store: from the local copy a dropped version would come back by itself.
  */
 
-import { getDroppedVersionsDBConnection, withRetry } from "@/lib/db";
+import { getDroppedVersionsDBConnection } from "@/lib/db";
+import { inStore } from "./browser-store";
 import type { Configuration } from "./local-copy";
 
 const STORE = "dropped-versions";
@@ -30,27 +31,23 @@ export async function writeDroppedVersion(
 ): Promise<string> {
   const { projectId, droppedAt, version } = dropped;
   const id = `${projectId}:${droppedAt}:${version ?? "unknown"}`;
-  await withRetry(
-    async () => {
-      const db = await getDroppedVersionsDBConnection();
-      return new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction(STORE, "readwrite");
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-        const store = transaction.objectStore(STORE);
-        store.put({ ...dropped, id });
-        const ids = store.getAllKeys(
-          IDBKeyRange.bound(`${projectId}:`, `${projectId}:\uffff`)
-        );
-        ids.onsuccess = () => {
-          for (const old of ids.result.slice(0, -KEPT_PER_PROJECT)) {
-            store.delete(old);
-          }
-        };
-      });
-    },
-    { operationName: "writeDroppedVersion", storeName: STORE }
+  await inStore(
+    getDroppedVersionsDBConnection,
+    STORE,
+    "readwrite",
+    "writeDroppedVersion",
+    (store) => {
+      const written = store.put({ ...dropped, id });
+      const ids = store.getAllKeys(
+        IDBKeyRange.bound(`${projectId}:`, `${projectId}:\uffff`)
+      );
+      ids.onsuccess = () => {
+        for (const old of ids.result.slice(0, -KEPT_PER_PROJECT)) {
+          store.delete(old);
+        }
+      };
+      return written;
+    }
   );
   return id;
 }
@@ -59,19 +56,12 @@ export async function writeDroppedVersion(
 export async function readDroppedVersion(
   id: string
 ): Promise<DroppedRecord | null> {
-  return withRetry(
-    async () => {
-      const db = await getDroppedVersionsDBConnection();
-      return new Promise<DroppedRecord | null>((resolve, reject) => {
-        const request = db
-          .transaction(STORE, "readonly")
-          .objectStore(STORE)
-          .get(id);
-        request.onsuccess = () =>
-          resolve((request.result as DroppedRecord | undefined) ?? null);
-        request.onerror = () => reject(request.error);
-      });
-    },
-    { operationName: "readDroppedVersion", storeName: STORE }
+  const record = await inStore(
+    getDroppedVersionsDBConnection,
+    STORE,
+    "readonly",
+    "readDroppedVersion",
+    (store) => store.get(id) as IDBRequest<DroppedRecord | undefined>
   );
+  return record ?? null;
 }

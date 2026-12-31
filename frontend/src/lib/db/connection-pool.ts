@@ -7,7 +7,7 @@
  * DATABASES:
  * - qontinui-project-db: Workflows, states, transitions, images
  * - qontinui-screenshots-db: Screenshot cache
- * - qontinui-project-copies-db: The local copy of each opened project
+ * - qontinui-local-copies-db: Edits that are not on the server yet
  * - qontinui-dropped-versions-db: The versions not chosen in a conflict
  * - qontinui-page-state-db: Page UI state
  */
@@ -130,12 +130,15 @@ export const DATABASE_CONFIGS = {
       },
     ],
   },
-  PROJECT_COPIES: {
+  LOCAL_COPIES: {
     // Its own database: adding a store to PROJECT would raise that database's
     // version, and an upgrade waits for every tab that still has it open.
-    name: "qontinui-project-copies-db",
+    name: "qontinui-local-copies-db",
     version: 1,
-    stores: [{ name: "project-copies", keyPath: "projectId", indexes: [] }],
+    stores: [
+      { name: "unsaved-copies", keyPath: "id", indexes: [] },
+      { name: "unowned-work", keyPath: "projectName", indexes: [] },
+    ],
   },
   DROPPED_VERSIONS: {
     // Its own database, for the reason given above.
@@ -559,8 +562,8 @@ export async function getScreenshotsDBConnection(): Promise<IDBDatabase> {
   return connectionPool.getConnection(DATABASE_CONFIGS.SCREENSHOTS);
 }
 
-export async function getProjectCopiesDBConnection(): Promise<IDBDatabase> {
-  return connectionPool.getConnection(DATABASE_CONFIGS.PROJECT_COPIES);
+export async function getLocalCopiesDBConnection(): Promise<IDBDatabase> {
+  return connectionPool.getConnection(DATABASE_CONFIGS.LOCAL_COPIES);
 }
 
 export async function getDroppedVersionsDBConnection(): Promise<IDBDatabase> {

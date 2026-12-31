@@ -2,7 +2,7 @@
  * Project Loader Service
  *
  * Opens a project: it saves the one that is open, fetches the other, decides
- * between the server's content and the copy on this computer
+ * between the server's content and the unsaved work on this computer
  * (`decideOpen`), and hands the result to the store and to the sync.
  *
  * The store's project, the loaded project and the sync's project are set here,
@@ -16,17 +16,24 @@ import {
   resetStore,
   useAutomationStore,
 } from "@/stores/automation";
-import { hydrateFromIndexedDB } from "@/stores/automation/middleware/persistence";
+import { otherConfigurationFields } from "@/stores/automation/configuration";
 import { syncCoordinator } from "@/lib/sync";
 import { startAutomationEditTracking } from "@/lib/sync/automation-edit-tracking";
 import {
   decideOpen,
-  readProjectCopy,
+  deleteProjectCopy,
+  isEmptyConfiguration,
+  readProjectCopies,
   sameConfiguration,
   type Configuration,
-  type OpenDecision,
   type ProjectCopy,
 } from "@/lib/sync/local-copy";
+import { openTabs, TAB_ID } from "@/lib/sync/tabs";
+import {
+  forgetUnownedWork,
+  readUnownedWork,
+  setAsideUnownedWork,
+} from "@/lib/sync/unowned-work";
 import { projectLogger } from "@/lib/project-logger";
 import {
   createLoadingStateMachine,
@@ -76,10 +83,19 @@ export interface LoadOptions {
 /** `reason` is a sentence to show. */
 export type SwitchResult = { ok: true } | { ok: false; reason: string };
 
-type LocalContent = Pick<
-  ProjectCopy,
-  "baseVersion" | "dirty" | "configuration"
-> & { legacy?: boolean };
+/** Unsaved work this computer holds of a project. */
+interface LocalWork {
+  content: (Parameters<typeof decideOpen>[1] & object) | null;
+  /** The copy it is from, when that is another tab's. */
+  adopted: ProjectCopy | null;
+  /** Whether there is more of it. */
+  more: boolean;
+}
+
+const NO_WORK: LocalWork = { content: null, adopted: null, more: false };
+
+const copyKey = ({ projectId, tabId }: ProjectCopy): string =>
+  `${projectId}:${tabId}`;
 
 const NOT_LOADED = "The project could not be loaded.";
 
@@ -90,6 +106,8 @@ class ProjectLoaderService {
   private stateMachine: LoadingStateMachine;
   private config: ProjectLoaderConfig;
   private loadedProjectId: string | null = null;
+  /** When the copies were written that this page has already offered. */
+  private offered = new Map<string, number>();
   /** The load that is running. One at a time; the next one waits. */
   private running: { key: string; result: Promise<SwitchResult> } | null = null;
 
@@ -99,10 +117,29 @@ class ProjectLoaderService {
     syncCoordinator.setEditor({
       getProjectId: () => useAutomationStore.getState().projectId,
       getConfiguration: () => useAutomationStore.getState().getConfiguration(),
-      replaceConfiguration: (configuration) => {
-        const { projectName, loadConfiguration } =
+      takeOtherFields: (configuration) =>
+        useAutomationStore.setState({
+          otherFields: otherConfigurationFields(configuration),
+        }),
+      setAsideUnownedWork: async () => {
+        const { projectId, projectName } = useAutomationStore.getState();
+        if (projectId === null) return;
+        if (await this.isOnlyProjectNamed(projectName, projectId)) {
+          await forgetUnownedWork(projectName);
+        } else {
+          await setAsideUnownedWork(projectName, projectId);
+        }
+      },
+      claimUnownedWork: async () => {
+        await persistProjectRows();
+        await forgetUnownedWork(useAutomationStore.getState().projectName);
+      },
+      replaceConfiguration: async (configuration) => {
+        const { projectName, otherFields, loadConfiguration } =
           useAutomationStore.getState();
-        return loadConfiguration({ ...configuration, name: projectName });
+        await loadConfiguration({ ...configuration, name: projectName });
+        // Not what the user chose between, so the latest known stay.
+        useAutomationStore.setState({ otherFields });
       },
       reload: ({ discardEditsUpTo }) =>
         this.reload({ force: true, discardEditsUpTo }),
@@ -246,10 +283,14 @@ class ProjectLoaderService {
     this.stateMachine.send({ type: "CURRENT_SAVED" });
 
     let server: ProjectData;
-    let local: LocalContent | null = null;
+    let local = NO_WORK;
     try {
       server = await this.fetchProject(projectId);
-      if (!reloading) local = await this.readLocal(server);
+      // Unsaved edits in the editor come first, and so does the user's choice.
+      const busy =
+        reloading &&
+        (discardEditsUpTo !== undefined || syncCoordinator.hasUnsavedEdits());
+      if (!busy) local = await this.readLocal(server, reloading);
     } catch (error) {
       projectLogger.error("ProjectLoader", "Project load failed", {
         projectId,
@@ -280,12 +321,9 @@ class ProjectLoaderService {
     }
     if (!(await canLeave())) return stay(this.whyNotSaved());
 
-    if (force && local?.baseVersion && !local.dirty) {
-      local = null;
-    }
     this.stateMachine.send({ type: "FETCHED" });
     try {
-      await this.hydrate(server, local, decideOpen(server, local));
+      await this.hydrate(server, local, discardEditsUpTo === undefined);
     } catch (error) {
       projectLogger.error("ProjectLoader", "Project not readable", {
         projectId,
@@ -304,18 +342,23 @@ class ProjectLoaderService {
    */
   private async hydrate(
     server: ProjectData,
-    local: LocalContent | null,
-    decision: OpenDecision
+    { content, adopted, more }: LocalWork,
+    readAll: boolean
   ): Promise<void> {
     if (this.loadedProjectId !== server.id) syncCoordinator.closeProject();
-    const configuration =
-      decision.source === "copy" ? local!.configuration : server.configuration;
+    const decision = decideOpen(server, content);
+    const fromCopy = decision.source === "copy";
+    const unowned = fromCopy && content!.unowned && decision.conflict;
 
     const store = useAutomationStore.getState();
-    await store.loadConfiguration({ ...configuration, name: server.name });
+    await store.loadConfiguration({
+      ...(fromCopy ? content!.configuration : server.configuration),
+      name: server.name,
+    });
     store.setProjectName(server.name);
     store.setProjectId(server.id);
     this.loadedProjectId = server.id;
+    if (adopted) this.offered.set(copyKey(adopted), adopted.writtenAt);
     syncCoordinator.openProject({
       projectId: server.id,
       baseVersion: decision.baseVersion,
@@ -323,19 +366,40 @@ class ProjectLoaderService {
       dirty: decision.dirty,
       conflict: decision.conflict,
       savedAt: server.updatedAt,
+      unowned,
+      adopted,
+      ...(readAll && { moreCopies: more }),
     });
 
-    persistProjectRows().catch((error: unknown) => {
-      projectLogger.warn("ProjectLoader", "Browse rows not written", {
-        projectId: server.id,
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
-    });
+    // Rows that may be another project's stay until the user has chosen. The
+    // store's subscriptions leave them too until the first rewrite here.
+    if (!unowned) {
+      this.mirrorRows(server, content?.unowned ?? false).catch(
+        (error: unknown) => {
+          projectLogger.warn("ProjectLoader", "Browse rows not written", {
+            projectId: server.id,
+            error: error instanceof Error ? error.message : "Unknown error",
+          });
+        }
+      );
+    }
     projectLogger.projectLoader("Store hydrated", {
       projectId: server.id,
       version: server.version,
       ...decision,
     });
+  }
+
+  /** Rewrite the browse rows, which can hold the only copy of `claimed` work. */
+  private async mirrorRows(
+    { id, name }: ProjectData,
+    claimed: boolean
+  ): Promise<void> {
+    if (!claimed) return persistProjectRows();
+    if (!(await syncCoordinator.keepLocally())) return;
+    if (this.loadedProjectId !== id) return;
+    await persistProjectRows();
+    await forgetUnownedWork(name);
   }
 
   /** No project is loaded now, and the store holds nothing of one. */
@@ -392,41 +456,68 @@ class ProjectLoaderService {
   }
 
   /**
-   * What this computer holds of the project. Without a copy record, the browse
-   * rows can still hold edits from before copies had a version.
+   * The unsaved work this computer holds of the project. It throws when that
+   * cannot be read: opening the project without it could lose it.
    */
-  private async readLocal(server: ProjectData): Promise<LocalContent | null> {
-    try {
-      const copy = await readProjectCopy(server.id);
-      if (copy) return copy;
-
-      const rows = await hydrateFromIndexedDB(server.name);
-      const ofThisProject = <T extends object>(items: T[] | undefined): T[] =>
-        (items ?? []).flatMap((item) => {
-          const { projectId: owner, ...content } = item as T & {
-            projectId?: string | null;
-          };
-          return owner == null || owner === server.id ? [content as T] : [];
-        });
-      const kept = {
-        workflows: ofThisProject(rows.workflows),
-        states: ofThisProject(rows.states),
-        transitions: ofThisProject(rows.transitions),
-        images: ofThisProject(rows.images),
-      };
-      if (Object.values(kept).every((items) => items.length === 0)) return null;
-      const serverScreenshots = server.configuration?.screenshots;
-      const configuration = { ...server.configuration, ...kept };
-      if (!Array.isArray(serverScreenshots) || serverScreenshots.length === 0) {
-        Object.assign(configuration, { screenshots: rows.screenshots ?? [] });
+  private async readLocal(
+    server: ProjectData,
+    reloading: boolean
+  ): Promise<LocalWork> {
+    const tabs = await openTabs();
+    const waiting: ProjectCopy[] = [];
+    for (const copy of await readProjectCopies(server.id)) {
+      const own = copy.tabId === TAB_ID;
+      const offer = own
+        ? // While the project is open the store is newer.
+          !reloading
+        : !tabs?.has(copy.tabId) &&
+          this.offered.get(copyKey(copy)) !== copy.writtenAt;
+      if (!offer) continue;
+      if (!sameConfiguration(copy.configuration, server.configuration)) {
+        waiting.push(copy);
+      } else if (own || tabs) {
+        // The server has it all. Where the browser cannot tell which tabs are
+        // open it stays, for its tab may still be at work.
+        await deleteProjectCopy(copy);
       }
-      return { baseVersion: null, dirty: true, configuration, legacy: true };
-    } catch (error) {
-      projectLogger.warn("ProjectLoader", "Local copy not readable", {
-        projectId: server.id,
-        error: error instanceof Error ? error.message : "Unknown error",
-      });
-      return null;
+    }
+    const [copy, ...others] = waiting;
+    if (copy) {
+      return {
+        content: copy,
+        adopted: copy.tabId === TAB_ID ? null : copy,
+        more: others.length > 0,
+      };
+    }
+
+    const work = await readUnownedWork(server.name, server.id);
+    if (!work) return NO_WORK;
+    const configuration = { ...server.configuration, ...work };
+    const { screenshots } = server.configuration ?? {};
+    if (Array.isArray(screenshots) && screenshots.length > 0) {
+      Object.assign(configuration, { screenshots });
+    }
+    return {
+      content: {
+        baseVersion: null,
+        unowned: true,
+        configuration,
+        onlyOwner:
+          isEmptyConfiguration(server.configuration) &&
+          (await this.isOnlyProjectNamed(server.name, server.id)),
+      },
+      adopted: null,
+      more: false,
+    };
+  }
+
+  /** False too when the projects cannot be listed. */
+  private async isOnlyProjectNamed(name: string, id: string): Promise<boolean> {
+    try {
+      const projects = await projectService.getProjects();
+      return projects.every((other) => other.id === id || other.name !== name);
+    } catch {
+      return false;
     }
   }
 }

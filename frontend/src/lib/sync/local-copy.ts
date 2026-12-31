@@ -1,70 +1,81 @@
 /**
  * The local copy of a project
  *
- * One record per project, by project id: the whole configuration, the server
- * version it is built on, and whether it holds edits the server does not have.
- * It is what keeps unsaved edits when the tab closes.
+ * The edits of a project that the server does not have yet, whole, with the
+ * server version they are built on. It is what keeps them when the tab closes.
+ * Once the server has them the copy is deleted: what remains is unsaved work.
  *
- * The per-entity repositories (`@/lib/repositories`) are not this copy. They
- * are keyed by project name and carry no version, so what they hold is a copy
- * with an UNKNOWN base (`legacy`), read only when a project has no record here.
+ * One record per project and tab (`tabs.ts`), so two tabs on one project do not
+ * replace each other's edits. The record of a tab that is gone is offered to
+ * whoever opens the project next.
  */
 
-import { getProjectCopiesDBConnection, withRetry } from "@/lib/db";
+import { getLocalCopiesDBConnection } from "@/lib/db";
 import {
   CONFIGURATION_FIELDS,
   defaultConfigurationFields,
+  otherConfigurationFields,
 } from "@/stores/automation/configuration";
+import { inStore } from "./browser-store";
 
-const STORE = "project-copies";
+const STORE = "unsaved-copies";
 
 export type Configuration = Record<string, unknown>;
 
 export interface ProjectCopy {
   projectId: string;
+  /** The tab that made the edits. */
+  tabId: string;
   /** The server version the configuration is built on; null when unknown. */
   baseVersion: number | null;
-  /** Whether it holds edits the server has not confirmed. */
-  dirty: boolean;
+  /** Whether it began as work that names no project (`unowned-work.ts`). */
+  unowned: boolean;
   configuration: Configuration;
-  /** When it was written (ms), for diagnosis only. */
   writtenAt: number;
 }
 
-export async function readProjectCopy(
+const idOf = ({
+  projectId,
+  tabId,
+}: Pick<ProjectCopy, "projectId" | "tabId">): string => `${projectId}:${tabId}`;
+
+/** Every tab's copy of the project, the latest first. */
+export async function readProjectCopies(
   projectId: string
-): Promise<ProjectCopy | null> {
-  return withRetry(
-    async () => {
-      const db = await getProjectCopiesDBConnection();
-      return new Promise<ProjectCopy | null>((resolve, reject) => {
-        const request = db
-          .transaction(STORE, "readonly")
-          .objectStore(STORE)
-          .get(projectId);
-        request.onsuccess = () =>
-          resolve((request.result as ProjectCopy | undefined) ?? null);
-        request.onerror = () => reject(request.error);
-      });
-    },
-    { operationName: "readProjectCopy", storeName: STORE }
+): Promise<ProjectCopy[]> {
+  const copies = await inStore(
+    getLocalCopiesDBConnection,
+    STORE,
+    "readonly",
+    "readProjectCopies",
+    (store) =>
+      store.getAll(
+        IDBKeyRange.bound(`${projectId}:`, `${projectId}:\uffff`)
+      ) as IDBRequest<ProjectCopy[]>
+  );
+  return copies.sort((a, b) => b.writtenAt - a.writtenAt);
+}
+
+/** Resolves once the copy is committed. */
+export async function writeProjectCopy(copy: ProjectCopy): Promise<void> {
+  await inStore(
+    getLocalCopiesDBConnection,
+    STORE,
+    "readwrite",
+    "writeProjectCopy",
+    (store) => store.put({ ...copy, id: idOf(copy) })
   );
 }
 
-/** Resolves once the copy is committed, not merely requested. */
-export async function writeProjectCopy(copy: ProjectCopy): Promise<void> {
-  return withRetry(
-    async () => {
-      const db = await getProjectCopiesDBConnection();
-      return new Promise<void>((resolve, reject) => {
-        const transaction = db.transaction(STORE, "readwrite");
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error);
-        transaction.objectStore(STORE).put(copy);
-      });
-    },
-    { operationName: "writeProjectCopy", storeName: STORE }
+export async function deleteProjectCopy(
+  copy: Pick<ProjectCopy, "projectId" | "tabId">
+): Promise<void> {
+  await inStore(
+    getLocalCopiesDBConnection,
+    STORE,
+    "readwrite",
+    "deleteProjectCopy",
+    (store) => store.delete(idOf(copy))
   );
 }
 
@@ -107,13 +118,14 @@ function withoutRowStamps(value: unknown): unknown {
 
 /**
  * Whether two configurations hold the same content, as JSON carries it: key
- * order does not matter, and an absent field equals its default. `legacy`
- * also ignores what the per-entity stores change (row order, owner stamps).
+ * order does not matter, and an absent field equals its default. Fields the
+ * editor does not know count too. `asRows` also ignores what the browse rows
+ * change (order, owner stamps).
  */
 export function sameConfiguration(
   a: Configuration | null,
   b: Configuration | null,
-  { legacy = false }: { legacy?: boolean } = {}
+  { asRows = false }: { asRows?: boolean } = {}
 ): boolean {
   const defaults = defaultConfigurationFields();
   const text = (configuration: Configuration | null, field: string) => {
@@ -121,10 +133,17 @@ export function sameConfiguration(
       configuration?.[field] ?? defaults[field as keyof typeof defaults];
     // Through JSON first, so a Date equals the string the server returns.
     const plain: unknown = JSON.parse(JSON.stringify(value));
-    return JSON.stringify(sortKeys(legacy ? withoutRowStamps(plain) : plain));
+    return JSON.stringify(sortKeys(asRows ? withoutRowStamps(plain) : plain));
   };
-  return CONFIGURATION_FIELDS.every(
-    (field) => text(a, field) === text(b, field)
+  const others = (configuration: Configuration | null) =>
+    JSON.stringify(
+      sortKeys(
+        JSON.parse(JSON.stringify(otherConfigurationFields(configuration)))
+      )
+    );
+  return (
+    CONFIGURATION_FIELDS.every((field) => text(a, field) === text(b, field)) &&
+    others(a) === others(b)
   );
 }
 
@@ -143,59 +162,43 @@ export interface OpenDecision {
  * Which content an opened project shows. Nothing the user made is dropped
  * without a choice, and nothing newer on the server is hidden.
  *
- * | Copy                                  | Result                          |
- * | ------------------------------------- | ------------------------------- |
- * | none                                  | the server's                    |
- * | same base                             | the copy, dirty if it was       |
- * | other base, clean                     | the server's                    |
- * | other base, dirty, or base unknown:   |                                 |
- * |   the same content as the server      | the server's                    |
- * |   base unknown, server holds nothing  | the copy, to be saved           |
- * |   otherwise                           | the copy, and the user chooses  |
+ * | Unsaved work on this computer            | Result                         |
+ * | ---------------------------------------- | ------------------------------ |
+ * | none, or the same content as the server  | the server's                   |
+ * | built on the server's version            | the work, to be saved          |
+ * | names no project, but only this one can  |                                |
+ * |   own it, and the server holds nothing   | the work, to be saved          |
+ * | otherwise                                | the work, and the user chooses |
  */
 export function decideOpen(
   server: { version: number; configuration: Configuration | null },
-  copy:
-    | (Pick<ProjectCopy, "baseVersion" | "dirty" | "configuration"> & {
-        legacy?: boolean;
+  work:
+    | (Pick<ProjectCopy, "baseVersion" | "unowned" | "configuration"> & {
+        /** It names no project, and no other project can own it. */
+        onlyOwner?: boolean;
       })
     | null
 ): OpenDecision {
-  const useServer: OpenDecision = {
-    source: "server",
-    baseVersion: server.version,
-    dirty: false,
-    conflict: false,
-  };
-  if (copy === null) return useServer;
-  if (copy.baseVersion === server.version) {
-    return {
-      source: "copy",
-      baseVersion: server.version,
-      dirty: copy.dirty,
-      conflict: false,
-    };
-  }
-  if (copy.baseVersion !== null && !copy.dirty) return useServer;
   if (
-    sameConfiguration(copy.configuration, server.configuration, {
-      legacy: copy.legacy,
+    work === null ||
+    sameConfiguration(work.configuration, server.configuration, {
+      asRows: work.unowned,
     })
   ) {
-    return useServer;
-  }
-  if (copy.baseVersion === null && isEmptyConfiguration(server.configuration)) {
     return {
-      source: "copy",
+      source: "server",
       baseVersion: server.version,
-      dirty: true,
+      dirty: false,
       conflict: false,
     };
   }
+  const fits =
+    work.baseVersion === server.version ||
+    (work.onlyOwner === true && isEmptyConfiguration(server.configuration));
   return {
     source: "copy",
-    baseVersion: copy.baseVersion,
+    baseVersion: fits ? server.version : work.baseVersion,
     dirty: true,
-    conflict: true,
+    conflict: !fits,
   };
 }

@@ -250,37 +250,30 @@ class ScreenshotDB {
     }
   }
 
+  /** Rejects when the rows cannot be read: that is not the same as none. */
   async getByProject(projectName: string): Promise<StoredScreenshot[]> {
-    try {
-      const db = await this.getDB();
-      return new Promise((resolve, reject) => {
-        const transaction = db.transaction(STORE_NAME, "readonly");
-        const store = transaction.objectStore(STORE_NAME);
-        const index = store.index("projectName");
-        const request = index.getAll(projectName);
+    const db = await this.getDB();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, "readonly");
+      const store = transaction.objectStore(STORE_NAME);
+      const index = store.index("projectName");
+      const request = index.getAll(projectName);
 
-        request.onsuccess = () => {
-          const screenshots = request.result.map((s: unknown) => {
-            const screenshot = s as StoredScreenshot & {
-              uploadedAt: string | Date;
-            };
-            return {
-              ...screenshot,
-              url: normalizeUrl(screenshot.url),
-              uploadedAt: new Date(screenshot.uploadedAt),
-            };
-          });
-          resolve(screenshots);
-        };
-        request.onerror = () => reject(request.error);
-      });
-    } catch (error) {
-      console.error(
-        `Error getting screenshots for project ${projectName} from IndexedDB:`,
-        error
-      );
-      return [];
-    }
+      request.onsuccess = () => {
+        const screenshots = request.result.map((s: unknown) => {
+          const screenshot = s as StoredScreenshot & {
+            uploadedAt: string | Date;
+          };
+          return {
+            ...screenshot,
+            url: normalizeUrl(screenshot.url),
+            uploadedAt: new Date(screenshot.uploadedAt),
+          };
+        });
+        resolve(screenshots);
+      };
+      request.onerror = () => reject(request.error);
+    });
   }
 
   async get(id: string): Promise<StoredScreenshot | null> {

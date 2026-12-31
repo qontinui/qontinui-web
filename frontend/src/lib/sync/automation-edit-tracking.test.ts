@@ -5,6 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeDisk } from "./fake-browser-store";
 import { FakeWebSocket } from "./fake-web-socket";
 import type { Configuration, ProjectCopy } from "./local-copy";
 // Loaded with the file, so that the first test does not wait for the whole graph
@@ -15,44 +16,50 @@ import "@/services/service-factory";
 const PROJECT_A = "11111111-1111-4111-8111-111111111111";
 const PROJECT_B = "22222222-2222-4222-8222-222222222222";
 
-const disk = vi.hoisted(() => ({
-  copies: new Map<string, unknown>(),
-  rows: {} as Record<string, unknown[]>,
-  dropped: new Map<string, unknown>(),
-  writable: true,
+type Row = Record<string, unknown>;
+/** The browse rows, which are found by project name. */
+const h = vi.hoisted(() => ({
+  disk: null as unknown as ReturnType<typeof createFakeDisk>,
+  rows: {} as Record<string, Record<string, unknown>[]>,
+  tabs: null as Set<string> | null,
+  page: 0,
 }));
 
-vi.mock("./local-copy", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./local-copy")>()),
-  readProjectCopy: async (id: string) =>
-    structuredClone(disk.copies.get(id) ?? null),
-  writeProjectCopy: async (copy: ProjectCopy) => {
-    if (!disk.writable) throw new Error("quota exceeded");
-    disk.copies.set(copy.projectId, structuredClone(copy));
+vi.mock("./browser-store", async () => {
+  const fake = await vi.importActual<typeof import("./fake-browser-store")>(
+    "./fake-browser-store"
+  );
+  return { inStore: fake.fakeInStore(() => h.disk) };
+});
+vi.mock("./tabs", () => ({
+  get TAB_ID() {
+    return `tab-${h.page}`;
   },
-}));
-vi.mock("./dropped-versions", () => ({
-  writeDroppedVersion: async (dropped: { projectId: string }) => {
-    const id = `${dropped.projectId}:${disk.dropped.size}`;
-    disk.dropped.set(id, structuredClone({ ...dropped, id }));
-    return id;
-  },
-  readDroppedVersion: async (id: string) =>
-    structuredClone(disk.dropped.get(id) ?? null),
+  announceTab: () => undefined,
+  openTabs: async () => h.tabs,
 }));
 vi.mock("@/stores/automation/middleware/persistence", () => ({
-  hydrateFromIndexedDB: async () => structuredClone(disk.rows),
+  hydrateFromIndexedDB: async () => {
+    if (!h.disk.readable) throw new Error("storage unavailable");
+    return structuredClone(h.rows);
+  },
 }));
 vi.mock("@/lib/repositories", () => {
-  const repository = {
-    add: async () => undefined,
-    deleteByProject: async () => undefined,
-  };
+  const repository = (field: string) => ({
+    add: async (row: Row) => {
+      (h.rows[field] ??= []).push(structuredClone(row));
+    },
+    deleteByProject: async (projectName: string) => {
+      h.rows[field] = (h.rows[field] ?? []).filter(
+        (row) => (row.projectName ?? projectName) !== projectName
+      );
+    },
+  });
   return {
-    workflowRepository: repository,
-    stateRepository: repository,
-    transitionRepository: repository,
-    imageRepository: repository,
+    workflowRepository: repository("workflows"),
+    stateRepository: repository("states"),
+    transitionRepository: repository("transitions"),
+    imageRepository: repository("images"),
   };
 });
 vi.mock("@/lib/screenshot-db", () => ({
@@ -82,6 +89,7 @@ const server = {
   /** Answers for the next PUTs, before the server looks at them. */
   nextPuts: [] as (() => Response | Promise<Response | void>)[],
   getStatus: 200,
+  listStatus: 200,
 };
 
 const json = (status: number, body: unknown) =>
@@ -106,7 +114,14 @@ async function answer(url: string, init: RequestInit = {}): Promise<Response> {
       total: 1,
     });
   }
-  const id = pathname.split("/projects/")[1]!;
+  const id = pathname.split("/projects/")[1];
+  if (!id) {
+    if (server.listStatus !== 200) return json(server.listStatus, {});
+    return json(
+      200,
+      [...server.projects].map(([id, project]) => ({ id, ...project }))
+    );
+  }
   const project = server.projects.get(id);
   const stored = () => ({
     id,
@@ -149,6 +164,7 @@ const ids = (configuration: Configuration | undefined, field = "workflows") =>
 /** The modules hold one coordinator per page, so each test is a new page. */
 async function newPage() {
   vi.resetModules();
+  h.page++;
   const { useAutomationStore, resetStore } =
     await import("@/stores/automation");
   const { syncCoordinator } = await import("./sync-coordinator");
@@ -178,13 +194,13 @@ const configurationSent = (index: number) =>
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
-  disk.copies.clear();
-  disk.rows = {};
-  disk.dropped.clear();
-  disk.writable = true;
+  h.disk = createFakeDisk();
+  h.rows = {};
+  h.tabs = null;
   server.puts = [];
   server.nextPuts = [];
   server.getStatus = 200;
+  server.listStatus = 200;
   server.projects = new Map([
     [
       PROJECT_A,
@@ -339,7 +355,7 @@ describe("what is not an edit sends nothing", () => {
       "shot-1"
     );
     const { hydrateStore } = await import("@/stores/automation");
-    disk.rows = { workflows: [workflow("row")] };
+    h.rows = { workflows: [workflow("row")] };
     await hydrateStore("A");
     await settle(120_000);
     page.resetStore();
@@ -414,7 +430,7 @@ describe("the right project", () => {
     page.edit("into the void");
     await settle(120_000);
     expect(server.puts).toEqual([]);
-    expect(disk.copies.size).toBe(0);
+    expect(h.disk.copies()).toEqual([]);
 
     server.getStatus = 200;
     expect(await page.load(PROJECT_A)).toBe(true);
@@ -603,10 +619,7 @@ describe("a 409", () => {
     page.edit("later");
     await settle(120_000);
     expect(server.puts).toHaveLength(1);
-    expect(disk.copies.get(PROJECT_A)).toMatchObject({
-      baseVersion: 4,
-      dirty: true,
-    });
+    expect(h.disk.copies()).toMatchObject([{ baseVersion: 4 }]);
   });
 
   it("keep mine: saves over the server's version", async () => {
@@ -767,7 +780,7 @@ describe("closing the page", () => {
     await settle(0);
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0]!.expected).toBe("4");
-    expect(disk.copies.get(PROJECT_A)).toMatchObject({ dirty: true });
+    expect(h.disk.copies()).toMatchObject([{ projectId: PROJECT_A }]);
 
     // The page stayed after all: its own save is no conflict.
     await settle();
@@ -778,39 +791,38 @@ describe("closing the page", () => {
   });
 });
 
-describe("the local copy", () => {
-  const copyOfA = (copy: Partial<ProjectCopy>) =>
-    disk.copies.set(PROJECT_A, {
-      projectId: PROJECT_A,
-      baseVersion: 4,
-      dirty: false,
-      configuration: { workflows: [workflow("copy")] },
-      writtenAt: 0,
-      ...copy,
-    });
+/** What a tab left on the disk. */
+const leaveCopy = (copy: Partial<ProjectCopy> = {}) => {
+  const written: ProjectCopy = {
+    projectId: PROJECT_A,
+    tabId: "gone",
+    baseVersion: 4,
+    unowned: false,
+    configuration: { workflows: [workflow("copy")] },
+    writtenAt: 1,
+    ...copy,
+  };
+  const id = `${written.projectId}:${written.tabId}`;
+  h.disk.stores["unsaved-copies"]!.set(id, { ...written, id });
+};
 
-  it("is written after an edit, and is clean once the server has it", async () => {
+describe("the local copy", () => {
+  it("is written after an edit, and is gone once the server has it", async () => {
     const page = await newPage();
     await page.load(PROJECT_A);
     page.edit("new");
     expect(page.sync.getStatus().keptLocally).toBe(false);
     await settle(600);
     expect(page.sync.getStatus().keptLocally).toBe(true);
-    expect(disk.copies.get(PROJECT_A)).toMatchObject({
-      baseVersion: 4,
-      dirty: true,
-    });
+    expect(h.disk.copies()).toMatchObject([{ baseVersion: 4 }]);
     await settle();
-    expect(disk.copies.get(PROJECT_A)).toMatchObject({
-      baseVersion: 5,
-      dirty: false,
-    });
+    expect(h.disk.copies()).toEqual([]);
   });
 
   it("is not claimed when it cannot be written", async () => {
     const page = await newPage();
     await page.load(PROJECT_A);
-    disk.writable = false;
+    h.disk.writable = false;
     server.nextPuts = [() => json(500, {})];
     page.edit("new");
     await settle();
@@ -820,8 +832,8 @@ describe("the local copy", () => {
     });
   });
 
-  it("same base and dirty: opened, and saved", async () => {
-    copyOfA({ dirty: true });
+  it("same base: opened, and saved", async () => {
+    leaveCopy();
     const page = await newPage();
     await page.load(PROJECT_A);
     expect(server.puts).toHaveLength(1);
@@ -830,16 +842,8 @@ describe("the local copy", () => {
     expect(page.sync.getStatus().hasUnsavedEdits).toBe(false);
   });
 
-  it("older and clean: the server's is opened", async () => {
-    copyOfA({ baseVersion: 3 });
-    const page = await newPage();
-    await page.load(PROJECT_A);
-    expect(ids(page.store.getState() as never)).toEqual(["a1"]);
-    expect(server.puts).toEqual([]);
-  });
-
-  it("older and dirty: the user chooses", async () => {
-    copyOfA({ baseVersion: 3, dirty: true });
+  it("older: the user chooses", async () => {
+    leaveCopy({ baseVersion: 3 });
     const page = await newPage();
     await page.load(PROJECT_A);
     expect(page.sync.getStatus().state).toBe("conflict");
@@ -849,29 +853,253 @@ describe("the local copy", () => {
     expect(server.puts[0]!.expected).toBe("4");
   });
 
-  it("rows of unknown base, and the server's differs: the user chooses", async () => {
-    disk.rows = { workflows: [workflow("row")] };
+  it("that cannot be read ends the load, and nothing is written over it", async () => {
+    leaveCopy();
+    h.rows = { workflows: [workflow("row")] };
+    const before = structuredClone([h.rows, h.disk.copies()]);
+    h.disk.readable = false;
+    const page = await newPage();
+    expect(await page.load(PROJECT_A)).toBe(false);
+    expect(page.loader.getContext()).toMatchObject({
+      state: "error",
+      error: "The project could not be loaded.",
+    });
+    page.edit("into the void");
+    await settle(120_000);
+    expect(server.puts).toEqual([]);
+    expect([h.rows, h.disk.copies()]).toEqual(before);
+
+    // "Load again"
+    h.disk.readable = true;
+    expect(await page.load(PROJECT_A)).toBe(true);
+    expect(ids(page.store.getState() as never)).toEqual(["copy"]);
+  });
+});
+
+describe("two tabs on one project", () => {
+  it("do not replace each other's copy", async () => {
+    const refuse = () => json(422, {});
+    server.nextPuts = [refuse, refuse];
+    for (const name of ["first", "second"]) {
+      const page = await newPage();
+      h.tabs = new Set(h.disk.copies().map(({ tabId }) => tabId as string));
+      await page.load(PROJECT_A);
+      page.edit(name);
+      await settle(1_000);
+    }
+    expect(
+      h.disk
+        .copies()
+        .map(({ configuration }) => ids(configuration as Configuration))
+    ).toEqual([
+      ["a1", "first"],
+      ["a1", "second"],
+    ]);
+  });
+
+  it("the copy of an open tab is left alone", async () => {
+    leaveCopy({ tabId: "open" });
+    h.tabs = new Set(["open"]);
     const page = await newPage();
     await page.load(PROJECT_A);
-    expect(page.sync.getStatus().state).toBe("conflict");
+    expect(ids(page.store.getState() as never)).toEqual(["a1"]);
+    expect(h.disk.copies()).toHaveLength(1);
     expect(server.puts).toEqual([]);
   });
 
-  it("rows of unknown base, and the server's is empty: kept and saved", async () => {
-    disk.rows = { workflows: [workflow("row")] };
+  it("the copies of tabs that are gone are offered one after the other", async () => {
+    leaveCopy({ tabId: "older", writtenAt: 1 });
+    leaveCopy({
+      tabId: "newer",
+      writtenAt: 2,
+      configuration: { workflows: [workflow("newer")] },
+    });
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    await settle();
+    expect(ids(configurationSent(0))).toEqual(["newer"]);
+    expect(page.sync.getStatus().state).toBe("conflict");
+    expect(ids(page.store.getState() as never)).toEqual(["copy"]);
+
+    const loading = page.sync.loadServerVersion();
+    await settle();
+    expect(await loading).toBe("done");
+    expect(ids(page.store.getState() as never)).toEqual(["newer"]);
+    expect(h.disk.copies()).toEqual([]);
+    expect(page.sync.getStatus().dropped).toMatchObject({ whose: "mine" });
+    expect(server.puts).toHaveLength(1);
+  });
+
+  it("a copy stays until its edits are kept again", async () => {
+    leaveCopy();
+    h.disk.writable = false;
+    server.nextPuts = [() => json(500, {})];
+    const page = await newPage();
+    const loading = page.loader.load(PROJECT_A);
+    await settle(1_000);
+    await loading;
+    expect(page.sync.getStatus().hasUnsavedEdits).toBe(true);
+    expect(h.disk.copies()).toHaveLength(1);
+  });
+});
+
+describe("rows that name no project", () => {
+  const rows = () => ids(h.rows as Configuration);
+  beforeEach(() => {
+    h.rows = { workflows: [workflow("row")] };
+  });
+  /** Another project of this user is called B too. */
+  const shareTheName = () =>
+    server.projects.set("33333333-3333-4333-8333-333333333333", {
+      name: "B",
+      version: 1,
+      configuration: {},
+    });
+
+  it("are saved without asking when only this project can own them", async () => {
     const page = await newPage();
     await page.load(PROJECT_B);
     expect(server.puts).toHaveLength(1);
     expect(server.puts[0]!.expected).toBe("1");
     expect(ids(configurationSent(0))).toEqual(["row"]);
     expect(page.sync.getStatus().hasUnsavedEdits).toBe(false);
+    expect(h.rows.workflows).toMatchObject([
+      { id: "row", projectId: PROJECT_B },
+    ]);
   });
 
-  it("rows of another project with the same name are not this one's", async () => {
-    disk.rows = { workflows: [{ ...workflow("row"), projectId: PROJECT_B }] };
+  it("stay when neither the copy nor the save of them lands", async () => {
+    h.disk.writable = false;
+    server.nextPuts = [() => json(500, {})];
+    const page = await newPage();
+    const loading = page.loader.load(PROJECT_B);
+    await settle(1_000);
+    await loading;
+    expect(h.rows.workflows).toEqual([workflow("row")]);
+  });
+
+  it.each([
+    ["the server has other content", PROJECT_A, () => undefined],
+    ["another project has the name", PROJECT_B, shareTheName],
+    [
+      "the projects cannot be listed",
+      PROJECT_B,
+      () => void (server.listStatus = 500),
+    ],
+  ])("are asked about when %s", async (_case, project, arrange) => {
+    arrange();
+    const page = await newPage();
+    await page.load(project);
+    expect(page.sync.getStatus()).toMatchObject({
+      state: "conflict",
+      unownedWork: true,
+    });
+    expect(ids(page.store.getState() as never)).toEqual(["row"]);
+    page.edit("later");
+    await settle(120_000);
+    expect(server.puts).toEqual([]);
+    expect(h.rows.workflows).toEqual([workflow("row")]);
+  });
+
+  it("use it: saves them, and the rows are this project's", async () => {
+    shareTheName();
+    const page = await newPage();
+    await page.load(PROJECT_B);
+    expect(await page.sync.keepLocalEdits()).toBe("done");
+    await settle();
+    expect(ids(server.projects.get(PROJECT_B)!.configuration)).toEqual(["row"]);
+    expect(h.rows.workflows).toMatchObject([
+      { id: "row", projectId: PROJECT_B },
+    ]);
+    expect(page.sync.getStatus().unownedWork).toBe(false);
+  });
+
+  it("keep the server's: they wait for the other project of that name", async () => {
+    shareTheName();
+    server.projects.get(PROJECT_B)!.configuration = {
+      workflows: [workflow("b1")],
+    };
+    const page = await newPage();
+    await page.load(PROJECT_B);
+    const loading = page.sync.loadServerVersion();
+    await settle();
+    expect(await loading).toBe("done");
+    await settle();
+    expect(rows()).toEqual(["b1"]);
+    expect(page.sync.getStatus()).toMatchObject({
+      state: "idle",
+      unownedWork: false,
+      dropped: { whose: "mine" },
+    });
+
+    // It is not asked again here, and it is in the other project.
+    const again = await newPage();
+    await again.load(PROJECT_B);
+    expect(again.sync.getStatus().state).toBe("idle");
+    const other = await newPage();
+    await other.load("33333333-3333-4333-8333-333333333333");
+    expect(ids(other.store.getState() as never)).toEqual(["row"]);
+    expect(other.sync.getStatus().unownedWork).toBe(true);
+  });
+
+  it("with the id of a project they are only its mirror", async () => {
+    h.rows = { workflows: [{ ...workflow("row"), projectId: PROJECT_B }] };
     const page = await newPage();
     await page.load(PROJECT_A);
     expect(page.sync.getStatus().state).toBe("idle");
     expect(ids(page.store.getState() as never)).toEqual(["a1"]);
+  });
+});
+
+describe("fields the editor does not know", () => {
+  const rag = { indexed: 3 };
+  beforeEach(() => {
+    server.projects.get(PROJECT_A)!.configuration.rag_config = rag;
+  });
+
+  it("are sent back with a save, and not to another project", async () => {
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    page.edit("new");
+    await settle();
+    expect(configurationSent(0)!.rag_config).toEqual(rag);
+    await page.load(PROJECT_B);
+    page.edit("b1");
+    await settle();
+    expect(configurationSent(1)).not.toHaveProperty("rag_config");
+  });
+
+  it("keep mine: the server's latest are kept", async () => {
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    page.edit("mine");
+    Object.assign(server.projects.get(PROJECT_A)!, {
+      version: 7,
+      configuration: { workflows: [], rag_config: { indexed: 4 } },
+    });
+    await settle();
+    expect(await page.sync.keepLocalEdits()).toBe("done");
+    expect(server.projects.get(PROJECT_A)!.configuration).toMatchObject({
+      rag_config: { indexed: 4 },
+    });
+  });
+});
+
+describe("a save the server refuses", () => {
+  it.each([404, 422])("%s is not sent again by itself", async (status) => {
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    server.nextPuts = [() => json(status, { detail: "No." })];
+    page.edit("refused");
+    await settle(600_000);
+    expect(server.puts).toHaveLength(1);
+    expect(page.sync.getStatus()).toMatchObject({
+      state: "error",
+      hasUnsavedEdits: true,
+      failure: { kind: "refused" },
+    });
+    // "Try again"
+    expect(await page.sync.saveNow()).toBe(true);
+    expect(server.puts).toHaveLength(2);
   });
 });

@@ -45,3 +45,19 @@ export function defaultConfigurationFields(): Pick<
     contexts: [],
   };
 }
+
+/**
+ * The other top-level fields of a configuration. The server keeps data there
+ * that this editor does not show, such as `rag_config`. A save replaces the
+ * whole configuration, so it has to send them back.
+ */
+export function otherConfigurationFields(
+  configuration: Record<string, unknown> | null
+): Record<string, unknown> {
+  const own: readonly string[] = [...CONFIGURATION_FIELDS, "name", "version"];
+  return Object.fromEntries(
+    Object.entries(configuration ?? {}).filter(
+      ([field]) => !own.includes(field)
+    )
+  );
+}

@@ -66,30 +66,23 @@ export abstract class BaseRepository<
     }
   }
 
+  /** Rejects when the rows cannot be read: that is not the same as none. */
   async getByProject(projectName: string): Promise<T[]> {
-    try {
-      return await withRetry<T[]>(
-        async () => {
-          const db = await this.getDB();
-          return new Promise((resolve, reject) => {
-            const transaction = db.transaction(this.storeName, "readonly");
-            const store = transaction.objectStore(this.storeName);
-            const index = store.index("projectName");
-            const request = index.getAll(projectName);
+    return withRetry<T[]>(
+      async () => {
+        const db = await this.getDB();
+        return new Promise((resolve, reject) => {
+          const transaction = db.transaction(this.storeName, "readonly");
+          const store = transaction.objectStore(this.storeName);
+          const index = store.index("projectName");
+          const request = index.getAll(projectName);
 
-            request.onsuccess = () => resolve(request.result as T[]);
-            request.onerror = () => reject(request.error);
-          });
-        },
-        { operationName: "getByProject", storeName: this.storeName }
-      );
-    } catch (error) {
-      console.error(
-        `Error getting ${this.storeName} for project ${projectName}:`,
-        error
-      );
-      return [];
-    }
+          request.onsuccess = () => resolve(request.result as T[]);
+          request.onerror = () => reject(request.error);
+        });
+      },
+      { operationName: "getByProject", storeName: this.storeName }
+    );
   }
 
   async getById(id: string): Promise<T | null> {

@@ -277,8 +277,6 @@ export function useAnnotationOperations(
     if (targetStateId) {
       await syncRegionsToState(targetStateId, updatedScreenshot.regions);
     }
-
-    // Trigger auto-save
   };
 
   const handleLocationCreate = async (location: ScreenshotLocation) => {
@@ -309,8 +307,6 @@ export function useAnnotationOperations(
     if (location.stateId) {
       await syncLocationsToState(location.stateId, updatedScreenshot.locations);
     }
-
-    // Trigger auto-save
   };
 
   const handleRegionUpdate = async (updatedRegion: ScreenshotRegion) => {
@@ -347,8 +343,6 @@ export function useAnnotationOperations(
     if (targetStateId) {
       await syncRegionsToState(targetStateId, updatedScreenshot.regions);
     }
-
-    // Trigger auto-save
   };
 
   const handleRegionDelete = async (regionId: string) => {
@@ -430,8 +424,6 @@ export function useAnnotationOperations(
         }
       }
     }
-
-    // Trigger auto-save
   };
 
   const handleLocationUpdate = async (updatedLocation: ScreenshotLocation) => {
@@ -465,8 +457,6 @@ export function useAnnotationOperations(
         updatedScreenshot.locations
       );
     }
-
-    // Trigger auto-save
   };
 
   const handleLocationDelete = async (locationId: string) => {
@@ -511,8 +501,6 @@ export function useAnnotationOperations(
         updatedScreenshot.locations
       );
     }
-
-    // Trigger auto-save
   };
 
   const handleStateAssociation = async (stateIds: string[]) => {
@@ -530,8 +518,6 @@ export function useAnnotationOperations(
 
     // Persist to context
     await persistScreenshotToContext(updatedScreenshot);
-
-    // Trigger auto-save
   };
 
   return {

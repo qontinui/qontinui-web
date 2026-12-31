@@ -54,7 +54,6 @@ export function useStateMachineState() {
   const pendingIdChangeRef = useRef<{ oldId: string; newId: string } | null>(
     null
   );
-  const prevCountsRef = useRef({ stateCount: 0, transitionCount: 0 });
   const isDraggingRef = useRef(false);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
@@ -112,7 +111,6 @@ export function useStateMachineState() {
     preselectedOriginState,
     setPreselectedOriginState,
     pendingIdChangeRef,
-    prevCountsRef,
     isDraggingRef,
     nodes,
     setNodes,

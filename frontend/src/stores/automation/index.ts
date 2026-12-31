@@ -42,6 +42,7 @@ import { withoutTracking } from "@/lib/sync/tracking-suppression";
 import {
   DEFAULT_PROJECT_NAME,
   defaultConfigurationFields,
+  otherConfigurationFields,
 } from "./configuration";
 import type { Workflow } from "@/lib/action-schema/action-types";
 
@@ -341,10 +342,13 @@ export const useAutomationStore = create<AutomationStore>()(
       // Cross-entity operations
       ...createCrossEntitySlice(set, get, api),
 
+      otherFields: {},
+
       // Configuration operations
       getConfiguration: () => {
         const state = get();
         return {
+          ...state.otherFields,
           name: state.projectName,
           version: "2.0.0",
           workflows: state.workflows,
@@ -429,6 +433,7 @@ export const useAutomationStore = create<AutomationStore>()(
             set((state) => {
               state.projectName =
                 (config.name as string | undefined) || DEFAULT_PROJECT_NAME;
+              state.otherFields = otherConfigurationFields(config);
               state.workflows = workflows ?? defaults.workflows;
               state.states = states ?? defaults.states;
               state.transitions = transitions ?? defaults.transitions;
@@ -725,6 +730,7 @@ export function resetStore(): void {
   withoutTracking(() =>
     useAutomationStore.setState((state) => {
       Object.assign(state, defaultConfigurationFields());
+      state.otherFields = {};
       state.projectName = DEFAULT_PROJECT_NAME;
       state.projectId = null;
       state.isLoadingFromBackend = false;

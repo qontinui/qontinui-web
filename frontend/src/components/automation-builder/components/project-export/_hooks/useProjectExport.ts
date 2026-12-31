@@ -16,7 +16,6 @@ import {
   cleanAllReferences,
   type CleanupResult,
 } from "@/services/project-optimization/reference-cleaner";
-import { workflowRepository, transitionRepository } from "@/lib/repositories";
 import type { Screenshot } from "@/types/Screenshot";
 import type {
   RagStatus,
@@ -341,7 +340,6 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
             JSON.stringify(workflow.connections)
         ) {
           await updateWorkflow(workflow);
-          await workflowRepository.update({ ...workflow, projectName });
         }
       }
 
@@ -355,7 +353,6 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
             JSON.stringify(transition.workflows)
         ) {
           await updateTransition(transition);
-          await transitionRepository.update({ ...transition, projectName });
         }
       }
 
@@ -369,7 +366,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
     } finally {
       setIsFixing(false);
     }
-  }, [workflows, transitions, updateWorkflow, updateTransition, projectName]);
+  }, [workflows, transitions, updateWorkflow, updateTransition]);
 
   const handleExport = useCallback(
     async (loadToRunner: boolean = true) => {

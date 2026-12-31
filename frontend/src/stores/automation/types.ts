@@ -263,6 +263,9 @@ export type AutomationStore = ProjectSlice &
   ScheduleSlice &
   SettingsSlice &
   ContextsSlice & {
+    /** Fields of the loaded configuration that only the server knows. */
+    otherFields: Record<string, unknown>;
+
     // Configuration operations
     getConfiguration: () => Record<string, unknown>;
     loadConfiguration: (config: Record<string, unknown>) => Promise<void>;

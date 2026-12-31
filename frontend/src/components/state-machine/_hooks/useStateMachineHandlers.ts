@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useRef } from "react";
 import type { Node, Edge, NodeChange, Connection } from "@xyflow/react";
 import type { State, Transition, OutgoingTransition } from "@/hooks/automation";
 import { StateUpdateCoordinator } from "@/contexts/automation-context/state-update-coordinator";
@@ -15,10 +15,6 @@ interface UseStateMachineHandlersParams {
   edges: Edge[];
   selectedNode: string | null;
   isDraggingRef: React.MutableRefObject<boolean>;
-  prevCountsRef: React.MutableRefObject<{
-    stateCount: number;
-    transitionCount: number;
-  }>;
   onNodesChange: (changes: NodeChange[]) => void;
   setSelectedNode: (id: string | null) => void;
   setPreselectedOriginState: (id: string | null) => void;
@@ -37,7 +33,6 @@ export function useStateMachineHandlers({
   edges,
   selectedNode,
   isDraggingRef,
-  prevCountsRef,
   onNodesChange,
   setSelectedNode,
   setPreselectedOriginState,
@@ -48,6 +43,9 @@ export function useStateMachineHandlers({
   addTransition,
   updateTransition,
 }: UseStateMachineHandlersParams) {
+  /** The user added a state that has not been laid out yet. */
+  const stateAddedRef = useRef(false);
+
   const findEmptyPosition = useCallback(() => {
     const nodeWidth = 200;
     const nodeHeight = 100;
@@ -158,6 +156,7 @@ export function useStateMachineHandlers({
       position
     );
     logger.info("[StateStructure] handleAddState - newState:", newState);
+    stateAddedRef.current = true;
     addState(newState);
   }, [findEmptyPosition, states, addState]);
 
@@ -225,21 +224,13 @@ export function useStateMachineHandlers({
   }, [nodes, edges, states, transitions, updateState, updateTransition]);
 
   React.useEffect(() => {
-    const currentCounts = {
-      stateCount: states.length,
-      transitionCount: transitions.length,
-    };
-
-    if (currentCounts.stateCount > prevCountsRef.current.stateCount) {
-      setTimeout(() => {
-        applyAutoLayout();
-      }, 150);
-    }
-
-    prevCountsRef.current = currentCounts;
-    // prevCountsRef is a ref — stable identity, safe to exclude
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [states.length, transitions.length, applyAutoLayout]);
+    // Not for states that a load brought: looking at a project is no edit.
+    if (!stateAddedRef.current) return;
+    stateAddedRef.current = false;
+    setTimeout(() => {
+      applyAutoLayout();
+    }, 150);
+  }, [states.length, applyAutoLayout]);
 
   const onConnect = useCallback(
     async (params: Connection) => {

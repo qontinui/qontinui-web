@@ -9,6 +9,7 @@
 
 import React from "react";
 import { useReactFlow } from "@xyflow/react";
+import { withoutTracking } from "@/lib/sync/tracking-suppression";
 import type { State, OutgoingTransition, Transition } from "@/hooks/automation";
 
 interface TransitionPositionManagerProps {
@@ -25,7 +26,7 @@ export function TransitionPositionManager({
   const { getNodes } = useReactFlow();
 
   React.useEffect(() => {
-    // Find transitions that need positions to be saved
+    // Find transitions without a position
     const transitionsNeedingPositions = transitions.filter(
       (t) =>
         !t.position &&
@@ -102,14 +103,17 @@ export function TransitionPositionManager({
         ? { x: sourceState.position.x + 150, y: sourceState.position.y + 50 }
         : proposedPosition;
 
-      // Save the position
-      updateTransition({
-        ...transition,
-        position: {
-          x: Math.round(finalPosition.x),
-          y: Math.round(finalPosition.y),
-        },
-      });
+      // Looking at a project is not an edit: the position reaches the server
+      // with the next change the user makes.
+      withoutTracking(() =>
+        updateTransition({
+          ...transition,
+          position: {
+            x: Math.round(finalPosition.x),
+            y: Math.round(finalPosition.y),
+          },
+        })
+      );
     });
   }, [transitions, states, updateTransition, getNodes]);
 
