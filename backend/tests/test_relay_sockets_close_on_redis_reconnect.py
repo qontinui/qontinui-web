@@ -350,21 +350,45 @@ async def test_an_end_that_was_refused_is_reported_before_the_close(
     manager: RunnerWebSocketManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Nobody received the end: the socket hears that, and only then closes."""
+    from app.services.runner.runner_send import RunnerSend
+
     waited: list[asyncio.Task[None]] = []
 
-    async def refuse(*_: Any) -> bool:
+    async def refuse(*_: Any) -> RunnerSend:
         waited.append(
             asyncio.create_task(user_session_end.wait_until_settled(waiting_for[0]))
         )
-        return False
+        return RunnerSend.NOT_CONNECTED
 
     waiting_for: list[Client] = []
-    monkeypatch.setattr(manager, "send_terminal", refuse)
+    monkeypatch.setattr(manager, "try_send_terminal", refuse)
     async with opened_terminal() as (client, _):
         waiting_for.append(client)
         client.frames.put_nowait(dict(END))
         await until(lambda: bool(waited) and waited[0].done(), "settled")
         assert client.sent[-1]["message"] == "Runner is not connected."
+
+
+async def test_an_end_that_may_have_been_sent_waits_for_its_answer(
+    redis: StandInRedis, manager: RunnerWebSocketManager
+) -> None:
+    await runner_connects(redis, manager, runner_socket())
+    manager._terminal_relay._redis = MagicMock(
+        publish=AsyncMock(side_effect=ConnectionError("cut off"))
+    )
+    async with opened_terminal() as (client, _):
+        client.frames.put_nowait(dict(END))
+        client.frames.put_nowait({"type": "ping"})
+        await until(lambda: "pong" in client.types(), "the end was dealt with")
+        assert "error" not in client.types()
+
+        await devices_ws._route_device_message(
+            {"type": "terminal_ended", "request_id": "e", "outcome": "ended"},
+            RUNNER,
+            USER.id,
+            MagicMock(refresh_ttl=AsyncMock(), get_websocket=lambda _: None),
+        )
+        assert client.types()[-1] == "terminal_ended"
 
 
 # ---------------------------------------------------------------------------
