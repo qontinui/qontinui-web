@@ -12,7 +12,6 @@ export const gettingStartedTutorial: Tutorial = {
   title: "Getting Started with Qontinui",
   description:
     "Learn the basics of creating and managing visual automation projects. This tutorial will guide you through the interface and help you create your first automation.",
-  duration: "5 minutes",
   estimatedTime: 5,
   difficulty: "beginner",
   mode: "contextual",
@@ -179,7 +178,6 @@ export const quickTourTutorial: Tutorial = {
   id: "quick-tour",
   title: "Quick Tour",
   description: "A quick refresher on the Qontinui interface.",
-  duration: "2 minutes",
   estimatedTime: 2,
   difficulty: "beginner",
   mode: "contextual",
