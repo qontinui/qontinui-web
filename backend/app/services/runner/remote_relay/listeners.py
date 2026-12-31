@@ -17,7 +17,7 @@ from typing import Any
 
 import structlog
 
-from app.core.redis_pubsub import listen, release_pubsub, subscribe
+from app.core.redis_pubsub import ReconnectWatch, listen, release_pubsub, subscribe
 from app.services.runner.remote_relay.core import RelayCore
 from app.services.runner.remote_relay.end import EndCoordinator
 from app.services.runner.remote_relay.protocol import CODE_LISTENER_LOST
@@ -147,20 +147,18 @@ class ListenerPool:
     async def _run_listener(
         self, session: _SourceSession, target_device_id: str, pubsub: Any
     ) -> None:
-        confirmed: set[str] = set()
+        watch = ReconnectWatch()
         try:
             async for message in listen(pubsub):
-                if message.get("type") == "subscribe":
-                    if message["channel"] in confirmed:
-                        # Redis reconnected, and terminal output may have been
-                        # missed. Ending here tells the source its route is lost.
-                        logger.warning(
-                            "remote_terminal_listener_reconnected",
-                            source_device_id=session.device_id,
-                            target_device_id=target_device_id,
-                        )
-                        break
-                    confirmed.add(message["channel"])
+                if watch.reconnected(message):
+                    # Terminal output may have been missed. Ending here tells the
+                    # source its route is lost.
+                    logger.warning(
+                        "remote_terminal_listener_reconnected",
+                        source_device_id=session.device_id,
+                        target_device_id=target_device_id,
+                    )
+                    break
                 if message.get("type") != "message":
                     continue
                 try:
