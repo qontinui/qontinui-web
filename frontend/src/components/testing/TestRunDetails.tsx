@@ -329,7 +329,9 @@ function StateList({ states }: { states: StateCoverage[] }) {
               <div className="flex items-center gap-4 text-sm text-text-muted">
                 <span>Visited: {state.times_visited}</span>
                 <span>Success: {state.successful_visits}</span>
-                <span>Failed: {state.failed_visits}</span>
+                <span className={cn(state.failed_visits > 0 && "text-red-400")}>
+                  Failed: {state.failed_visits}
+                </span>
                 {state.average_duration_ms !== null && (
                   <span>Avg: {state.average_duration_ms}ms</span>
                 )}

@@ -41,7 +41,7 @@ export function TimelineTab({ steps }: TimelineTabProps) {
         <LoadedList what="the steps" read={steps} titleRef={titleRef}>
           {({ transitions }) =>
             transitions.length === 0 ? (
-              <p className="text-center py-12 text-muted-foreground">
+              <p className="text-center py-12 text-text-secondary">
                 No step was recorded.
               </p>
             ) : (
@@ -157,7 +157,7 @@ function StepRow({ step, number }: StepRowProps) {
 
           {step.error_message && (
             <div className="bg-red-500/10 border border-red-500/30 rounded p-3">
-              <div className="text-xs text-red-400 mb-1 font-semibold">
+              <div className="text-xs text-red-300 mb-1 font-semibold">
                 Error
               </div>
               <pre className="text-xs text-red-300 font-mono whitespace-pre-wrap">

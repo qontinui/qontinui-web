@@ -480,6 +480,8 @@ describe("the list of steps", () => {
     expect(opened).toHaveTextContent("From StateHome");
     expect(opened).toHaveTextContent("To Statenot recorded");
     expect(opened?.querySelector("pre")).toHaveTextContent(lines.join(" "));
+    // red-400 has 4.3:1 on this ground, and 4.5:1 is the least.
+    expect(within(opened!).getByText("Error")).toHaveClass("text-red-300");
   });
 
   it("says when no step was recorded", async () => {
@@ -490,24 +492,32 @@ describe("the list of steps", () => {
   });
 });
 
-it("marks a state in red only when a visit to it failed", async () => {
-  record({}, [
-    { from_state: "Login", to_state: "Home" },
-    { from_state: "Home", to_state: "Cart", status: "failed" },
-  ]);
+it("has no small grey text on its lighter cards", async () => {
+  // `muted-foreground` has 4.0:1 on `bg-muted`, and 4.5:1 is the least.
+  record({ coverage: null });
   openPage();
-  await openTab(/^States$/);
+  const greys = () =>
+    [
+      ...document.body.querySelectorAll('[class*="text-muted-foreground"]'),
+    ].filter(
+      (element) =>
+        element.closest("[data-slot=card].bg-muted") !== null &&
+        element.tagName !== "svg"
+    );
 
-  const list = await screen.findByRole("list", { name: "States" });
-  expect(
-    within(list)
-      .getAllByText(/^Failed: /)
-      .map((text) => [text.textContent, /text-red/.test(text.className)])
-      .sort()
-  ).toEqual([
-    ["Failed: 0", false],
-    ["Failed: 1", true],
-  ]);
+  await screen.findByRole("list", { name: "Steps" });
+  expect(greys()).toEqual([]);
+  await openTab(/^States$/);
+  await screen.findByRole("list", { name: "States" });
+  expect(greys()).toEqual([]);
+  await openTab(/^Deficiencies/);
+  const list = await screen.findByRole("list", { name: "Deficiencies" });
+  expect(greys()).toEqual([]);
+  // The component's own colour is the same grey.
+  expect(screen.getByText("Deficiencies found in this run")).toHaveClass(
+    "text-text-secondary"
+  );
+  expect(list).toBeInTheDocument();
 });
 
 describe("the coverage of a run", () => {

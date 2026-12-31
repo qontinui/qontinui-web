@@ -23,7 +23,7 @@ export function LoadedList<T>({
   return (
     <div className="space-y-4">
       {read.isLoading && (
-        <p role="status" className="py-12 text-center text-muted-foreground">
+        <p role="status" className="py-12 text-center text-text-secondary">
           Loading…
         </p>
       )}

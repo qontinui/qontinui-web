@@ -343,6 +343,11 @@ describe("the box of the graph", () => {
       stops.push(at.getAttribute("aria-label") ?? at.textContent!);
     }
 
+    // Else a screen reader says them twice.
+    const arrows = [...container.querySelectorAll(".react-flow__edge")];
+    expect(arrows).toHaveLength(5);
+    for (const arrow of arrows)
+      expect(arrow).toHaveAttribute("aria-hidden", "true");
     expect(stops).toEqual([
       "Zoom In",
       "Zoom Out",

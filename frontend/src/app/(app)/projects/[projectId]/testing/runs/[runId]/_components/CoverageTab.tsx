@@ -49,14 +49,18 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
             <span>{coverage.states}</span>
           </p>
         )}
-        <CardDescription>{STATE_EXPLANATION}</CardDescription>
+        <CardDescription className="text-text-secondary">
+          {STATE_EXPLANATION}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <LoadedList what="the steps" read={steps} titleRef={titleRef}>
           {({ transitions, state_coverage }) => (
             <>
               <StateGraphVisualization steps={transitions} />
-              <CardDescription>{STATE_LIST_EXPLANATION}</CardDescription>
+              <CardDescription className="text-text-secondary">
+                {STATE_LIST_EXPLANATION}
+              </CardDescription>
               <ScrollArea className="h-[600px] pr-4">
                 <ul aria-label="States" className="space-y-3">
                   {state_coverage.map((state) => {
@@ -77,7 +81,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
                           <div className="font-medium mb-2">
                             {state.state_name}
                           </div>
-                          <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                          <div className="flex items-center gap-4 text-sm text-text-secondary">
                             <span>Visited: {state.times_visited}</span>
                             <span className="text-green-500">
                               Success: {state.successful_visits}
@@ -112,7 +116,7 @@ export function CoverageTab({ run, steps }: CoverageTabProps) {
                   })}
                 </ul>
                 {state_coverage.length === 0 && (
-                  <div className="text-center py-12 text-muted-foreground">
+                  <div className="text-center py-12 text-text-secondary">
                     {NO_STATE}
                   </div>
                 )}

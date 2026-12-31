@@ -65,6 +65,26 @@ export function describeRunDetails(open: () => void) {
     expect(await screen.findByText(/3 Nov 2025 08:05(?!:)/)).toBeVisible();
   });
 
+  it("marks a state in red only when a visit to it failed", async () => {
+    api.record({}, [
+      { from_state: "Login", to_state: "Home" },
+      { from_state: "Home", to_state: "Cart", status: "failed" },
+    ]);
+    open();
+    await openTab(/^States$/);
+
+    const list = await screen.findByRole("list", { name: "States" });
+    expect(
+      within(list)
+        .getAllByText(/^Failed: /)
+        .map((text) => [text.textContent, /text-red/.test(text.className)])
+        .sort()
+    ).toEqual([
+      ["Failed: 0", false],
+      ["Failed: 1", true],
+    ]);
+  });
+
   it("names the kind of a step in words", async () => {
     api.record({}, [{ action_type: "go_to_state" }, { action_type: "custom" }]);
     open();

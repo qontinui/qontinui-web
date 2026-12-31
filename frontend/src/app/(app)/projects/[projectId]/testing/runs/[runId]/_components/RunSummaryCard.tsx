@@ -47,7 +47,7 @@ export function RunSummaryCard({
             <CardTitle ref={nameRef} className="text-2xl mb-2">
               {run.workflow_name}
             </CardTitle>
-            <CardDescription className="text-muted-foreground">
+            <CardDescription className="text-text-secondary">
               Run ID: {run.id} &bull; Started {formatRunTime(run.start_time)}
             </CardDescription>
           </div>
@@ -66,7 +66,7 @@ export function RunSummaryCard({
         <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_auto_auto]">
           <RunOutcome run={run} steps={steps} />
           <div className="space-y-2">
-            <div className="text-sm text-muted-foreground flex items-center gap-2">
+            <div className="text-sm text-text-secondary flex items-center gap-2">
               <Clock className="w-4 h-4" />
               Duration
             </div>
@@ -75,7 +75,7 @@ export function RunSummaryCard({
             </div>
           </div>
           <div className="space-y-2">
-            <div className="text-sm text-muted-foreground">Deficiencies</div>
+            <div className="text-sm text-text-secondary">Deficiencies</div>
             <div
               className={cn(
                 "text-2xl font-bold",

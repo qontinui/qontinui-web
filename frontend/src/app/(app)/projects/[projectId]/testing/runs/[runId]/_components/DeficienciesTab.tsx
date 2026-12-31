@@ -25,7 +25,9 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
     <Card className="bg-muted border-border">
       <CardHeader>
         <CardTitle ref={titleRef}>Deficiencies Found</CardTitle>
-        <CardDescription>Deficiencies found in this run</CardDescription>
+        <CardDescription className="text-text-secondary">
+          Deficiencies found in this run
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <LoadedList
@@ -36,7 +38,7 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
           {(found) => (
             <ScrollArea className="h-[600px] pr-4">
               {found.length === 0 ? (
-                <div className="text-center py-12 text-muted-foreground">
+                <div className="text-center py-12 text-text-secondary">
                   <CheckCircle2 className="w-12 h-12 mx-auto mb-3 text-green-500" />
                   No deficiencies found in this test run
                 </div>
@@ -56,10 +58,10 @@ export function DeficienciesTab({ deficiencies }: DeficienciesTabProps) {
                         </div>
                         <DeficiencyBadges deficiency={deficiency} />
                       </div>
-                      <p className="text-sm text-muted-foreground mb-3">
+                      <p className="text-sm text-text-secondary mb-3">
                         {deficiency.description}
                       </p>
-                      <div className="text-xs text-muted-foreground space-y-1">
+                      <div className="text-xs text-text-secondary space-y-1">
                         {deficiency.state_name && (
                           <div>State: {deficiency.state_name}</div>
                         )}
