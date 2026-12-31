@@ -17,29 +17,6 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 
-class ActionExecutionType(StrEnum):
-    """Action execution type enumeration."""
-
-    # Vision actions
-    FIND = "find"
-    CLICK = "click"
-    DOUBLE_CLICK = "double_click"
-    RIGHT_CLICK = "right_click"
-    TYPE = "type"
-    KEY_PRESS = "key_press"
-    SCROLL = "scroll"
-    DRAG = "drag"
-    HOVER = "hover"
-    SCREENSHOT = "screenshot"
-    WAIT = "wait"
-    # State actions
-    GO_TO_STATE = "go_to_state"
-    ASSERT_STATE = "assert_state"
-    ASSERT_ELEMENT = "assert_element"
-    # Custom
-    CUSTOM = "custom"
-
-
 class ActionExecutionStatus(StrEnum):
     """Action execution status enumeration."""
 
@@ -122,12 +99,7 @@ class ActionExecution(Base):
     )
 
     action_type: Mapped[str] = mapped_column(
-        Enum(
-            ActionExecutionType,
-            name="action_execution_type",
-            create_type=False,
-            values_callable=lambda x: [e.value for e in x],
-        ),
+        String(50),
         nullable=False,
         index=True,
     )

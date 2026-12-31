@@ -12,11 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.models.action_execution import (
-    ActionExecution,
-    ActionExecutionStatus,
-    ActionExecutionType,
-)
+from app.models.action_execution import ActionExecution, ActionExecutionStatus
 
 logger = structlog.get_logger(__name__)
 
@@ -28,7 +24,7 @@ class ActionExecutionRepository:
     async def list_for_run(
         db: AsyncSession,
         run_id: UUID,
-        action_type: ActionExecutionType | None = None,
+        action_type: str | None = None,
         status: ActionExecutionStatus | None = None,
         offset: int = 0,
         limit: int = 100,
@@ -125,74 +121,6 @@ class ActionExecutionRepository:
         return actions
 
     @staticmethod
-    async def batch_create(
-        db: AsyncSession,
-        run_id: UUID,
-        actions_data: list[dict],
-    ) -> list[UUID]:
-        """
-        Create multiple action executions efficiently.
-
-        Args:
-            db: Database session
-            run_id: ID of the execution run
-            actions_data: List of dictionaries with action data.
-                Each dict should contain:
-                - sequence_number: int
-                - action_type: ActionExecutionType
-                - action_name: str
-                - status: ActionExecutionStatus
-                - started_at: datetime
-                - completed_at: datetime | None
-                - duration_ms: int | None
-                - from_state: str | None
-                - to_state: str | None
-                - actual_state: str | None
-                - input_data: dict
-                - output_data: dict
-                - error_message: str | None
-                - error_type: str | None
-                - extra_metadata: dict
-
-        Returns:
-            List of created action IDs
-        """
-        action_ids: list[UUID] = []
-
-        for action_data in actions_data:
-            action = ActionExecution(
-                run_id=run_id,
-                sequence_number=action_data["sequence_number"],
-                action_type=action_data["action_type"],
-                action_name=action_data["action_name"],
-                status=action_data["status"],
-                started_at=action_data["started_at"],
-                completed_at=action_data.get("completed_at"),
-                duration_ms=action_data.get("duration_ms"),
-                from_state=action_data.get("from_state"),
-                to_state=action_data.get("to_state"),
-                actual_state=action_data.get("actual_state"),
-                input_data=action_data.get("input_data", {}),
-                output_data=action_data.get("output_data", {}),
-                error_message=action_data.get("error_message"),
-                error_type=action_data.get("error_type"),
-                extra_metadata=action_data.get("extra_metadata", {}),
-            )
-            db.add(action)
-            await db.flush()  # Get the ID
-            action_ids.append(action.id)
-
-        await db.commit()
-
-        logger.info(
-            "batch_create_executed",
-            run_id=str(run_id),
-            action_count=len(action_ids),
-        )
-
-        return action_ids
-
-    @staticmethod
     async def get_by_id(
         db: AsyncSession,
         action_id: UUID,
@@ -234,30 +162,3 @@ class ActionExecutionRepository:
         )
         result = await db.execute(query)
         return result.scalar_one_or_none()
-
-    @staticmethod
-    async def count_by_status(
-        db: AsyncSession,
-        run_id: UUID,
-    ) -> dict[str, int]:
-        """
-        Count actions by status for a run.
-
-        Args:
-            db: Database session
-            run_id: ID of the execution run
-
-        Returns:
-            Dictionary mapping status values to counts
-        """
-        query = select(ActionExecution).where(ActionExecution.run_id == run_id)
-        result = await db.execute(query)
-        actions = result.scalars().all()
-
-        status_counts: dict[str, int] = {}
-        for status_enum in ActionExecutionStatus:
-            status_counts[status_enum.value] = sum(
-                1 for a in actions if a.status == status_enum
-            )
-
-        return status_counts

@@ -11,6 +11,7 @@ from uuid import UUID
 import structlog
 
 # Import schemas from qontinui-schemas
+from qontinui_schemas.api.execution import ActionType
 from qontinui_schemas.events import DisplayNode as SchemaDisplayNode
 from qontinui_schemas.events import (
     ExecutionTreeResponse,
@@ -364,12 +365,7 @@ class ExecutionTreeService:
         for action in actions:
             # Convert action to display node
             node_type = SchemaNodeType.ACTION
-            action_type_str = (
-                action.action_type.value
-                if hasattr(action.action_type, "value")
-                else str(action.action_type)
-            )
-            if "transition" in action_type_str.lower():
+            if action.action_type == ActionType.TRANSITION:
                 node_type = SchemaNodeType.TRANSITION
 
             # Map action status to node status
@@ -389,7 +385,7 @@ class ExecutionTreeService:
 
             # Build metadata
             metadata = SchemaNodeMetadata(
-                config={"action_type": action_type_str},
+                config={"action_type": action.action_type},
                 state_context=StateContext(
                     active_before=[action.from_state] if action.from_state else [],
                     active_after=[action.to_state] if action.to_state else [],

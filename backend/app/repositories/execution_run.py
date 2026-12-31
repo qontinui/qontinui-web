@@ -409,14 +409,10 @@ class ExecutionRunRepository:
                 ]
             ]
 
-            action_type_value = stats["action_type"]
-            if hasattr(action_type_value, "value"):
-                action_type_value = action_type_value.value
-
             result_list.append(
                 {
                     "action_name": stats["action_name"],
-                    "action_type": action_type_value,
+                    "action_type": stats["action_type"],
                     "total_executions": stats["total"],
                     "successful_executions": stats["successful"],
                     "failed_executions": stats["failed"],

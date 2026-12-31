@@ -7,14 +7,11 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from qontinui_schemas.api.execution import ActionType
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
 from app.main import app
-from app.models.action_execution import ActionExecutionType
-from app.services.execution_run_service import _map_action_type_to_model
 from app.services.unified_workflow_service import UnifiedWorkflowService
 
 _SERVICE = UnifiedWorkflowService()
@@ -173,7 +170,3 @@ async def test_a_new_workflow_keeps_one_spelling_of_a_field(
     )
     assert (created["maxIterations"], created["strictCwd"]) == (5, True)
     assert not {"max_iterations", "strict_cwd"} & created.keys()
-
-
-def test_a_wait_action_is_stored_as_wait() -> None:
-    assert _map_action_type_to_model(ActionType.WAIT) is ActionExecutionType.WAIT

@@ -47,7 +47,6 @@ from app.config.redis_config import get_redis
 from app.models.action_execution import (
     ActionExecution,
     ActionExecutionStatus,
-    ActionExecutionType,
 )
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.repositories.action_execution import ActionExecutionRepository
@@ -86,24 +85,6 @@ def _map_run_status_to_model(run_status: RunStatus) -> ExecutionRunStatus:
         RunStatus.PAUSED: ExecutionRunStatus.PAUSED,
     }
     return mapping.get(run_status, ExecutionRunStatus.RUNNING)
-
-
-def _map_action_type_to_model(action_type: ActionType) -> ActionExecutionType:
-    """Map schema ActionType to model ActionExecutionType."""
-    mapping = {
-        ActionType.FIND: ActionExecutionType.FIND,
-        ActionType.CLICK: ActionExecutionType.CLICK,
-        ActionType.DOUBLE_CLICK: ActionExecutionType.DOUBLE_CLICK,
-        ActionType.RIGHT_CLICK: ActionExecutionType.RIGHT_CLICK,
-        ActionType.TYPE: ActionExecutionType.TYPE,
-        ActionType.KEY_PRESS: ActionExecutionType.KEY_PRESS,
-        ActionType.SCROLL: ActionExecutionType.SCROLL,
-        ActionType.DRAG: ActionExecutionType.DRAG,
-        ActionType.WAIT: ActionExecutionType.WAIT,
-        ActionType.GO_TO_STATE: ActionExecutionType.GO_TO_STATE,
-        ActionType.CUSTOM: ActionExecutionType.CUSTOM,
-    }
-    return mapping.get(action_type, ActionExecutionType.CUSTOM)
 
 
 def _map_action_status_to_model(action_status: ActionStatus) -> ActionExecutionStatus:
@@ -165,11 +146,7 @@ def model_to_action_response(action: ActionExecution) -> ActionExecutionResponse
         id=action.id,
         run_id=action.run_id,
         sequence_number=action.sequence_number,
-        action_type=ActionType(
-            action.action_type.value
-            if hasattr(action.action_type, "value")
-            else action.action_type
-        ),
+        action_type=ActionType(action.action_type),
         action_name=action.action_name,
         status=ActionStatus(
             action.status.value if hasattr(action.status, "value") else action.status
@@ -592,7 +569,7 @@ class ExecutionRunService:
             action = ActionExecution(
                 run_id=run_id,
                 sequence_number=action_data.sequence_number,
-                action_type=_map_action_type_to_model(action_data.action_type),
+                action_type=action_data.action_type.value,
                 action_name=action_data.action_name,
                 status=_map_action_status_to_model(action_data.status),
                 started_at=action_data.started_at,
@@ -651,9 +628,7 @@ class ExecutionRunService:
         actions, total = await self.action_repo.list_for_run(
             db,
             run_id=run_id,
-            action_type=(
-                _map_action_type_to_model(action_type) if action_type else None
-            ),
+            action_type=action_type.value if action_type else None,
             status=(
                 _map_action_status_to_model(status_filter) if status_filter else None
             ),

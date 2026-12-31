@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import pytest_asyncio
-from qontinui_schemas.api.execution import IssueType
+from qontinui_schemas.api.execution import ActionType, IssueType
 from sqlalchemy import event, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -75,6 +75,9 @@ STORED_TYPES = {
     "accessibility": "other",
     "other": "other",
 }
+
+#: Every kind of step that the API can be told.
+KINDS = [kind.value for kind in ActionType]
 
 STEP_ORDER = "project.action_executions.sequence_number, project.action_executions.id"
 ISSUE_ORDER = "project.execution_issues.created_at DESC, project.execution_issues.id"
@@ -234,14 +237,20 @@ async def test_every_stored_issue_type_has_an_api_type(
 
 
 async def report_steps(
-    client: httpx.AsyncClient, run_id: str, statuses: list[str]
+    client: httpx.AsyncClient,
+    run_id: str,
+    statuses: list[str],
+    kinds: Sequence[str] = ("click",),
 ) -> None:
-    """Report one step for each status, at most 100 in one request."""
+    """Report one step for each status, at most 100 in one request.
+
+    The steps take the kinds in turn.
+    """
     now = datetime.now(UTC).isoformat()
     steps = [
         {
             "sequence_number": number,
-            "action_type": "click",
+            "action_type": kinds[(number - 1) % len(kinds)],
             "action_name": f"step {number}",
             "status": status,
             "started_at": now,
@@ -542,3 +551,75 @@ async def test_the_runs_of_one_workflow_are_found_by_its_id(
     assert await found(workflow_id="w-1") == ([ids["w-1"]], 1)
     assert await found(workflow_id="w-2", workflow_name="checkout") == ([ids["w-2"]], 1)
     assert await found(workflow_id="w-2", workflow_name="other") == ([], 0)
+
+
+@pytest.mark.asyncio
+async def test_a_step_of_every_kind_reads_back_as_it_was_reported(
+    client: httpx.AsyncClient, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"] * len(KINDS), KINDS)
+
+    read = await client.get(f"/api/v1/execution/runs/{run_id}/actions")
+
+    assert read.status_code == 200, read.text
+    assert [step["action_type"] for step in read.json()["actions"]] == KINDS
+
+
+@pytest.mark.asyncio
+async def test_the_filter_by_kind_returns_the_steps_of_that_kind_only(
+    client: httpx.AsyncClient, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"] * len(KINDS), KINDS)
+
+    found = {}
+    for kind in KINDS:
+        read = await client.get(
+            f"/api/v1/execution/runs/{run_id}/actions?action_type={kind}"
+        )
+        assert read.status_code == 200, read.text
+        page = read.json()
+        names = [step["action_name"] for step in page["actions"]]
+        found[kind] = (names, page["pagination"]["total"])
+
+    assert found == {
+        kind: ([f"step {number}"], 1) for number, kind in enumerate(KINDS, start=1)
+    }
+
+
+@pytest.mark.asyncio
+async def test_every_kind_in_a_run_is_counted(
+    client: httpx.AsyncClient, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"] * len(KINDS), KINDS)
+
+    read = await client.get(f"/api/v1/execution/runs/{run_id}")
+
+    assert read.status_code == 200, read.text
+    assert read.json()["stats"]["unique_actions_executed"] == len(KINDS)
+
+
+@pytest.mark.asyncio
+async def test_a_transition_is_a_transition_in_the_tree(
+    client: httpx.AsyncClient, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"] * 2, ["transition", "shell"])
+
+    read = await client.get(f"/api/v1/execution/runs/{run_id}/tree")
+
+    assert read.status_code == 200, read.text
+    kinds = [node["node_type"] for node in read.json()["root_nodes"]]
+    assert kinds == ["transition", "action"]
+
+
+@pytest.mark.asyncio
+async def test_the_reliability_of_a_step_names_its_kind(
+    client: httpx.AsyncClient, project: Project, run_id: str
+) -> None:
+    await report_steps(client, run_id, ["success"], ["shell"])
+
+    read = await client.get(
+        f"/api/v1/execution/analytics/reliability?project_id={project.id}"
+    )
+
+    assert read.status_code == 200, read.text
+    assert [step["action_type"] for step in read.json()] == ["shell"]

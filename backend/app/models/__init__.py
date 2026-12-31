@@ -7,7 +7,6 @@ This package contains all SQLAlchemy models for the application.
 from app.models.action_execution import (
     ActionExecution,
     ActionExecutionStatus,
-    ActionExecutionType,
 )
 from app.models.agent_text_unit import AgentTextUnit, AgentTextUnitVersion
 from app.models.ai_prompt import AIPromptTemplate, PromptSequence
@@ -367,7 +366,6 @@ __all__ = [
     "ExecutionRunType",
     "ExecutionRunStatus",
     "ActionExecution",
-    "ActionExecutionType",
     "ActionExecutionStatus",
     "ExecutionScreenshot",
     "ExecutionScreenshotType",
