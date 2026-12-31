@@ -105,7 +105,7 @@ This guide covers:
 - Upload: `src/components/ScreenshotTab/ScreenshotUploadTab.tsx`
 - Annotations: `src/components/screenshot-annotation/ScreenshotAnnotationTab.tsx`
 - Storage: `src/lib/screenshot-db.ts`
-- WebSocket: `src/lib/runner-websocket.ts`
+- WebSocket: `src/components/runner/RunnerMonitor.tsx`
 - Backend: `backend/app/api/v1/endpoints/images.py`
 
 **Key Pages:**

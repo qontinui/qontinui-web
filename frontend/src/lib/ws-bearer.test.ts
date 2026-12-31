@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "@/lib/api-client";
-import { RunnerWebSocket } from "@/lib/runner-websocket";
 import { createSyncWebSocketClient } from "@/lib/sync/sync-websocket";
 import { WebSocketCollaborationService } from "@/services/collaboration/websocket-collaboration-service";
 import { ExecutionWebSocket } from "@/services/execution-websocket";
@@ -74,10 +73,6 @@ describe("openBearerWebSocket", () => {
 
 describe("every client opens with the subprotocol bearer and a token-free URL", () => {
   const clients: [string, () => unknown][] = [
-    [
-      "RunnerWebSocket",
-      () => new RunnerWebSocket({ url: "wss://h/r", token: TOKEN }).connect(),
-    ],
     [
       "ExecutionWebSocket",
       () =>
