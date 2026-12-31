@@ -1,0 +1,187 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer subagent of session 53a71143-6be6-42e2-a964-c2357c8a03f7",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "17509195bbd5ba591860fc6735feec986f1df64b",
+ "head": "ddafdabed53d472f545f5eb05238e8e87ea0cad1",
+ "released_head": "4e8e1c7d10f966ced1cbe4b717921adeeb9cfd9d",
+ "commits": [
+  {
+   "released": "a25b09367f2e135464c313f0a2a5e4c663acd0e0",
+   "stem": "2026-12-26-a-failed-personal-organization-insert-rolls-back-the-new-cognito-user-but-returns-it",
+   "resolved": "ace94e522abebebe26ac2936e9e1423284586be6"
+  },
+  {
+   "released": "9a1bb9f15f3a7ac4901cdbd7afbcc3bc9a8f0a35",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "4262185e7cf0cc9b98e6e2e7ec4ef211949cc5e6"
+  },
+  {
+   "released": "020c265e79062479aedcd01eb769fa9d58928cf1",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "b5ccdfe8afeb46bf3493fe4f8ca2f08f34d293e7"
+  },
+  {
+   "released": "4614b23c17099572844844407e6aab16c82378e8",
+   "stem": "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env",
+   "resolved": "6fc80453daf1a1d05317237ea2806d279c466add"
+  },
+  {
+   "released": "ddfa6f0b2da29016721a1395b348e05bd7bd9bdc",
+   "stem": "2026-12-26-followup-qontinui-web-late-cancel-animation-frame",
+   "resolved": "ed5616430f099930793c28ed264968400fb8596e"
+  },
+  {
+   "released": "85af743f9fe1d5d873e3023bcc77806e0e4cb01d",
+   "stem": "2026-12-27-configured-search-regions-name-the-right-monitor-and-carry-an-id",
+   "resolved": "a6021dfc4405fafa1e4fa9c443ecc9e54e975660"
+  },
+  {
+   "released": "cd3d1aaeed670598645021fbde3aa87aa8359080",
+   "stem": "2026-12-27-presentation-mode-withholds-titles-that-name-an-open-advisory",
+   "resolved": "2df453264e1bd0f753bd54e3d37459bad2ee4dfc"
+  },
+  {
+   "released": "40ee59cc130a73b16833db5e5e49460523c0c3c5",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "d372b16bf6ada91d28983df3169371d2348c08a2"
+  },
+  {
+   "released": "4a6ce9cd4a188acefe7e3e7e99f3799547c0d8f8",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "3eb562c0ff804c0e664a05e8ff2ac7d7750ee505"
+  },
+  {
+   "released": "11816b495e7c6f9736d6eab0dc29d11be5c9bf70",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "7cc4bb16ad585258103770e1e2575fc6759eab9f"
+  },
+  {
+   "released": "376623e7150d22ceef742013b2f62a91ed216536",
+   "stem": "2026-12-27-twin-map-row-for-advisory-exposure",
+   "resolved": "c7453b66fa553cbbcc6b3f37da90cc9af724bbc4"
+  },
+  {
+   "released": "1a5fa0e26a6466ecdee2e736156a8fca2354c0e0",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "f581d388425d13d2326a3e0c22dda2ee4896f489"
+  },
+  {
+   "released": "4d4ca6ba467244a1d0e1f1258215b508782c4454",
+   "stem": "2026-11-07-the-marketplace-install-and-publish-requests-match-the-api-contract",
+   "resolved": "b31d3006bd1f13ecd150383b9e4eb16cb2353dde"
+  },
+  {
+   "released": "8b7e153e1757354288ddf97b7dafa2719fed445e",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "556371f4ee20f0d88e20f4bc6d73c43326bf00d3"
+  },
+  {
+   "released": "2820c7087cf1dfa5635ee08453161a57983f7598",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "1b04fc3fcdc3afc19e652f06b2072a124f6bff9f"
+  },
+  {
+   "released": "818ca3044abe86c43f50063a15acb0d50ceaa805",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "e20accff72efd0358938601fa0d490dceff77a62"
+  },
+  {
+   "released": "3f8f43674848052059af8bec5502e78ae7a1c2e2",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "71599adfef5f3391fea61a198aecddd55ffc7831"
+  },
+  {
+   "released": "bf1b9ae34f3f02614fd82ebe3120adb0c25e3690",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "9bac4cb796c39f3722ac66e75724dca5b3d99952"
+  },
+  {
+   "released": "8d0b7a5e7d93b31ed0d6711c0f165fac54bd93a1",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "1a1321cf8132dd4b1f362bd7e62c8d91ca12063a"
+  },
+  {
+   "released": "8c896d2fff162cc2fcc41417d7fb173e97f56235",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "80cc11e1bffe653644c499c37cec41ee887d7ead"
+  },
+  {
+   "released": "a75271022bc0543a1c9bde22f3496a799a5c92f2",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "d6594551ea675704f48e75ae1d1c05ee90594fcc"
+  },
+  {
+   "released": "8d443f134c0309d797c971b6ac0317f409132ea0",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "8ff04d8c3d868dcedd6876055fa6edb7f163e962"
+  },
+  {
+   "released": "9bec1a47aae0d6cfbc1c5afb94f94b8306b0a19f",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "3d825226f3488c17693df61b2c141148bca0619e"
+  },
+  {
+   "released": "44a2c1e6887ee2f988f574ec337151fb8d75492b",
+   "stem": "2026-12-28-web-key-cache-survives-coord-outage",
+   "resolved": "0195d5d4719320efc061605dc5f4fe3639047966"
+  },
+  {
+   "released": "4a9e2faee1e9aa653d7fa77a0d0ae4fecc24e186",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "b39f758f4ccd04d9f121419bc22195e3bae59e00"
+  },
+  {
+   "released": "816e6cd8f3723c4b32754fcc621569d80263c871",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "0595b0813841d6c22c161ad648a38b07f6e9d6f1"
+  },
+  {
+   "released": "4e8e1c7d10f966ced1cbe4b717921adeeb9cfd9d",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "resolved": "ddafdabed53d472f545f5eb05238e8e87ea0cad1"
+  }
+ ],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "1f105e219d5c9792",
+   "kind": "conflict",
+   "stem": "2026-12-29-cognito-signing-keys-have-a-maximum-age",
+   "path": "frontend/src/app/(marketing)/login/page.test.tsx",
+   "released_commit": "4e8e1c7d10f966ced1cbe4b717921adeeb9cfd9d",
+   "resolved_commit": "ddafdabed53d472f545f5eb05238e8e87ea0cad1",
+   "line": 70,
+   "above": "  );\n});\n\n",
+   "below": "describe(\"/login \u2014 signing in\", () => {\n  it(\"carries a same-origin next into the sign-in\", () => {\n    state.next = \"/co-pilot\";\n",
+   "before": "",
+   "landed": "describe(\"/login \u2014 someone without an account\", () => {\n  it(\"is sent to our own sign-up page, not to an address nobody reads\", () => {\n    render(<LoginPage />);\n    expect(\n      screen.getByRole(\"link\", { name: \"Send us a project proposal\" })\n    ).toHaveAttribute(\"href\", \"/signup\");\n    expect(document.querySelector(\"a[href^='mailto:']\")).toBeNull();\n  });\n});\n\n",
+   "lane": "describe(\"/login \u2014 a sign-in that could not be checked\", () => {\n  it(\"says so and checks again on request\", () => {\n    state.signInUnchecked = true;\n    const view = render(<LoginPage />);\n    expect(screen.getByText(/could not check your sign-in/)).toBeTruthy();\n    fireEvent.click(screen.getByRole(\"button\", { name: \"Try again\" }));\n    expect(state.retrySignInCheck).toHaveBeenCalledTimes(1);\n\n    state.loading = true;\n    view.rerender(<LoginPage />);\n    expect(\n      screen.getByRole<HTMLButtonElement>(\"button\", { name: \"Checking...\" })\n        .disabled\n    ).toBe(true);\n  });\n\n  it(\"says nothing otherwise\", () => {\n    render(<LoginPage />);\n    expect(screen.queryByText(/could not check your sign-in/)).toBeNull();\n  });\n});\n\n",
+   "resolved": "describe(\"/login \u2014 someone without an account\", () => {\n  it(\"is sent to our own sign-up page, not to an address nobody reads\", () => {\n    render(<LoginPage />);\n    expect(\n      screen.getByRole(\"link\", { name: \"Send us a project proposal\" })\n    ).toHaveAttribute(\"href\", \"/signup\");\n    expect(document.querySelector(\"a[href^='mailto:']\")).toBeNull();\n  });\n});\n\ndescribe(\"/login \u2014 a sign-in that could not be checked\", () => {\n  it(\"says so and checks again on request\", () => {\n    state.signInUnchecked = true;\n    const view = render(<LoginPage />);\n    expect(screen.getByText(/could not check your sign-in/)).toBeTruthy();\n    fireEvent.click(screen.getByRole(\"button\", { name: \"Try again\" }));\n    expect(state.retrySignInCheck).toHaveBeenCalledTimes(1);\n\n    state.loading = true;\n    view.rerender(<LoginPage />);\n    expect(\n      screen.getByRole<HTMLButtonElement>(\"button\", { name: \"Checking...\" })\n        .disabled\n    ).toBe(true);\n  });\n\n  it(\"says nothing otherwise\", () => {\n    render(<LoginPage />);\n    expect(screen.queryByText(/could not check your sign-in/)).toBeNull();\n  });\n});\n\n",
+   "other_side": [
+    {
+     "commit": "47f27e49bd9b1f4e0fd4e9af9e7e7d9ee45e66e1",
+     "subject": "feat: a landing page that opens with the statement and shows a project as a film",
+     "pull_request": null,
+     "plans": [],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [],
+  "test_guard": {
+   "state": "read",
+   "why": "",
+   "hits": []
+  }
+ }
+}
