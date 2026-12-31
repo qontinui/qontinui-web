@@ -231,7 +231,7 @@ async def test_chat_relay_response_loop_no_leak_on_benign(
 
     svc = ChatRelayService(MagicMock(), redis, registry)
 
-    page = MagicMock()
+    page = MagicMock(close=AsyncMock())
     page.send_json = AsyncMock(side_effect=send_exc)
 
     await svc._listen_for_responses("runner-1", page, "key-1")
@@ -258,7 +258,7 @@ async def test_chat_relay_response_loop_real_bug_logs_error_then_drains(
 
     svc = ChatRelayService(MagicMock(), redis, registry)
 
-    page = MagicMock()
+    page = MagicMock(close=AsyncMock())
     page.send_json = AsyncMock(side_effect=TypeError("not serializable"))
 
     error_events: list[str] = []
