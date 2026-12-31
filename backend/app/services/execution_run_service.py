@@ -315,6 +315,7 @@ class ExecutionRunService:
         run_type: RunType | None = None,
         status_filter: RunStatus | None = None,
         workflow_name: str | None = None,
+        workflow_id: str | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
         offset: int = 0,
@@ -329,6 +330,7 @@ class ExecutionRunService:
             run_type: Optional filter by run type
             status_filter: Optional filter by status
             workflow_name: Optional filter by workflow name
+            workflow_id: Optional filter by workflow ID
             start_date: Optional filter by start date (from)
             end_date: Optional filter by start date (to)
             offset: Pagination offset
@@ -343,6 +345,7 @@ class ExecutionRunService:
             run_type=_map_run_type_to_model(run_type) if run_type else None,
             status=_map_run_status_to_model(status_filter) if status_filter else None,
             workflow_name=workflow_name,
+            workflow_id=workflow_id,
             start_date=start_date,
             end_date=end_date,
             offset=offset,
@@ -374,13 +377,11 @@ class ExecutionRunService:
         Returns:
             ExecutionRunDetailWithReason or None if not found
         """
-        run = await self.run_repo.get_run_with_details(db, run_id)
+        run = await self.run_repo.get_by_id(db, run_id)
         if not run:
             return None
 
-        # Calculate stats using repository helper
-        stats_dict = self.run_repo.calculate_run_stats(run)
-        stats = ExecutionStats(**stats_dict)
+        stats = ExecutionStats(**await self.run_repo.count_run_rows(db, run_id))
 
         return ExecutionRunDetailWithReason(
             id=run.id,

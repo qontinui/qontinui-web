@@ -76181,6 +76181,8 @@ export interface operations {
                 status?: components["schemas"]["RunStatus"] | null;
                 /** @description Filter by workflow name from workflow_metadata */
                 workflow_name?: string | null;
+                /** @description Filter by workflow ID from workflow_metadata */
+                workflow_id?: string | null;
                 /** @description Filter by start date (from) */
                 start_date?: string | null;
                 /** @description Filter by start date (to) */

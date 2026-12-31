@@ -164,6 +164,9 @@ async def list_runs(
     workflow_name: str | None = Query(
         None, description="Filter by workflow name from workflow_metadata"
     ),
+    workflow_id: str | None = Query(
+        None, description="Filter by workflow ID from workflow_metadata"
+    ),
     start_date: date | None = Query(None, description="Filter by start date (from)"),
     end_date: date | None = Query(None, description="Filter by start date (to)"),
     offset: int = Query(0, ge=0, description="Pagination offset"),
@@ -179,6 +182,7 @@ async def list_runs(
         run_type=run_type,
         status_filter=status_filter,
         workflow_name=workflow_name,
+        workflow_id=workflow_id,
         start_date=start_date,
         end_date=end_date,
         offset=offset,

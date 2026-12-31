@@ -12,13 +12,13 @@ from typing import Any
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.models.action_execution import ActionExecution, ActionExecutionStatus
 from app.models.execution_issue import ExecutionIssue
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
+from app.models.execution_screenshot import ExecutionScreenshot
 
 logger = structlog.get_logger(__name__)
 
@@ -33,6 +33,7 @@ class ExecutionRunRepository:
         run_type: ExecutionRunType | None = None,
         status: ExecutionRunStatus | None = None,
         workflow_name: str | None = None,
+        workflow_id: str | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
         offset: int = 0,
@@ -47,6 +48,7 @@ class ExecutionRunRepository:
             run_type: Optional filter by run type
             status: Optional filter by status
             workflow_name: Optional filter by workflow name from workflow_metadata
+            workflow_id: Optional filter by workflow ID from workflow_metadata
             start_date: Optional filter by start date (from)
             end_date: Optional filter by start date (to)
             offset: Pagination offset
@@ -68,6 +70,10 @@ class ExecutionRunRepository:
             # Filter by workflow_name in JSONB workflow_metadata field
             query = query.where(
                 ExecutionRun.workflow_metadata["workflow_name"].astext == workflow_name
+            )
+        if workflow_id:
+            query = query.where(
+                ExecutionRun.workflow_metadata["workflow_id"].astext == workflow_id
             )
         if start_date:
             query = query.where(func.date(ExecutionRun.started_at) >= start_date)
@@ -102,53 +108,15 @@ class ExecutionRunRepository:
         return runs, total
 
     @staticmethod
-    async def get_run_with_details(
-        db: AsyncSession,
-        run_id: UUID,
-    ) -> ExecutionRun | None:
+    async def count_run_rows(db: AsyncSession, run_id: UUID) -> dict[str, int]:
         """
-        Get execution run with related data loaded.
+        Count what was recorded for one run, without loading it.
 
-        Loads action_executions, screenshots, and issues relationships
-        for detailed view.
+        A step stored as ``error`` or ``pending`` is in ``total_actions`` alone.
 
         Args:
             db: Database session
             run_id: ID of the execution run
-
-        Returns:
-            ExecutionRun with loaded relationships, or None if not found
-        """
-        query = (
-            select(ExecutionRun)
-            .where(ExecutionRun.id == run_id)
-            .options(
-                selectinload(ExecutionRun.action_executions),
-                selectinload(ExecutionRun.screenshots),
-                selectinload(ExecutionRun.issues),
-            )
-        )
-        result = await db.execute(query)
-        run = result.scalar_one_or_none()
-
-        if run:
-            logger.debug(
-                "get_run_with_details_executed",
-                run_id=str(run_id),
-                action_count=len(run.action_executions),
-                screenshot_count=len(run.screenshots),
-                issue_count=len(run.issues),
-            )
-
-        return run
-
-    @staticmethod
-    def calculate_run_stats(run: ExecutionRun) -> dict[str, int]:
-        """
-        Calculate statistics from a run's action executions.
-
-        Args:
-            run: ExecutionRun with action_executions loaded
 
         Returns:
             Dictionary with stats (total_actions, successful_actions,
@@ -156,31 +124,30 @@ class ExecutionRunRepository:
             total_screenshots, total_issues, unique_states_visited,
             unique_actions_executed)
         """
-        actions = run.action_executions
-        screenshots = run.screenshots
-        issues = run.issues
 
-        return {
-            "total_actions": len(actions),
-            "successful_actions": sum(
-                1 for a in actions if a.status == ActionExecutionStatus.SUCCESS
-            ),
-            "failed_actions": sum(
-                1 for a in actions if a.status == ActionExecutionStatus.FAILED
-            ),
-            "skipped_actions": sum(
-                1 for a in actions if a.status == ActionExecutionStatus.SKIPPED
-            ),
-            "timeout_actions": sum(
-                1 for a in actions if a.status == ActionExecutionStatus.TIMEOUT
-            ),
-            "total_screenshots": len(screenshots),
-            "total_issues": len(issues),
-            "unique_states_visited": len(
-                {a.from_state for a in actions if a.from_state}
-            ),
-            "unique_actions_executed": len({a.action_type for a in actions}),
-        }
+        def ended(status: ActionExecutionStatus) -> ColumnElement[int]:
+            return func.count().filter(ActionExecution.status == status)
+
+        screenshots = select(func.count()).where(ExecutionScreenshot.run_id == run_id)
+        issues = select(func.count()).where(ExecutionIssue.run_id == run_id)
+        result = await db.execute(
+            select(
+                func.count().label("total_actions"),
+                ended(ActionExecutionStatus.SUCCESS).label("successful_actions"),
+                ended(ActionExecutionStatus.FAILED).label("failed_actions"),
+                ended(ActionExecutionStatus.SKIPPED).label("skipped_actions"),
+                ended(ActionExecutionStatus.TIMEOUT).label("timeout_actions"),
+                screenshots.scalar_subquery().label("total_screenshots"),
+                issues.scalar_subquery().label("total_issues"),
+                func.count(
+                    func.nullif(ActionExecution.from_state, "").distinct()
+                ).label("unique_states_visited"),
+                func.count(ActionExecution.action_type.distinct()).label(
+                    "unique_actions_executed"
+                ),
+            ).where(ActionExecution.run_id == run_id)
+        )
+        return dict(result.one()._mapping)
 
     @staticmethod
     async def list_unique_workflows(

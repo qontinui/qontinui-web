@@ -24,6 +24,7 @@ from sqlalchemy.pool import NullPool
 
 from app.api.deps import current_active_user, get_async_db
 from app.main import app
+from app.models.action_execution import ActionExecution
 from app.models.execution_issue import (
     ExecutionIssue,
     ExecutionIssueSeverity,
@@ -441,16 +442,20 @@ async def test_the_tree_of_a_run_holds_every_step(
 
 
 @pytest.mark.asyncio
-async def test_the_pictures_and_steps_of_a_long_run_are_counted(
+async def test_a_run_is_counted_without_loading_its_rows(
     client: httpx.AsyncClient, session_factory: SessionFactory, run_id: str
 ) -> None:
+    """A step that ended as ``error`` or ``pending`` is in the total alone."""
     statuses = ["success", "failed", "timeout", "error", "skipped", "pending"]
     await report_steps(client, run_id, (statuses * 84)[:501])
+    now = datetime.now(UTC)
+    run = uuid.UUID(run_id)
+    statements: list[str] = []
     async with session_factory() as db:
         for number in (1, 2):
             db.add(
                 ExecutionScreenshot(
-                    run_id=uuid.UUID(run_id),
+                    run_id=run,
                     sequence_number=number,
                     screenshot_type="manual",
                     storage_path=f"runs/{run_id}/{number}.png",
@@ -458,13 +463,81 @@ async def test_the_pictures_and_steps_of_a_long_run_are_counted(
                     width=1,
                     height=1,
                     file_size_bytes=1,
-                    captured_at=datetime.now(UTC),
+                    captured_at=now,
                 )
             )
+        db.add_all(
+            ExecutionIssue(
+                run_id=run,
+                issue_type=ExecutionIssueType.TIMEOUT,
+                severity=ExecutionIssueSeverity.HIGH,
+                source=ExecutionIssueSource.AUTOMATION,
+                title="slow",
+                description="d",
+            )
+            for _ in range(3)
+        )
+        # An empty name is no state.
+        for number, state in ((1, "cart"), (2, "cart"), (3, "login"), (4, "")):
+            await db.execute(
+                update(ActionExecution)
+                .where(ActionExecution.run_id == run)
+                .where(ActionExecution.sequence_number == number)
+                .values(from_state=state, action_type="wait")
+            )
         await db.commit()
+        event.listen(
+            db.get_bind(),
+            "before_cursor_execute",
+            lambda conn, cursor, statement, *rest: statements.append(statement),
+        )
 
     answer = await client.get(f"/api/v1/execution/runs/{run_id}")
 
     assert answer.status_code == 200, answer.text
     stats = answer.json()["stats"]
-    assert (stats["total_actions"], stats["total_screenshots"]) == (501, 2)
+    counted = {
+        "total_actions": 501,
+        "successful_actions": 84,
+        "failed_actions": 84,
+        "skipped_actions": 83,
+        "timeout_actions": 84,
+        "total_screenshots": 2,
+        "total_issues": 3,
+        "unique_states_visited": 2,
+        "unique_actions_executed": 2,
+    }
+    assert {name: stats[name] for name in counted} == counted
+    [steps_sql] = [s for s in statements if "project.action_executions" in s]
+    assert "count(" in steps_sql
+    for row_only in ("action_name", "storage_path", "execution_issues.title"):
+        assert not [s for s in statements if row_only in s]
+
+
+@pytest.mark.asyncio
+async def test_the_runs_of_one_workflow_are_found_by_its_id(
+    client: httpx.AsyncClient, project: Project
+) -> None:
+    ids = {}
+    for workflow in ("w-1", "w-2"):
+        run = {
+            "project_id": str(project.id),
+            "run_type": "qa_test",
+            "run_name": workflow,
+            "runner_metadata": {"runner_version": "1", "os": "linux", "hostname": "h"},
+            "workflow_metadata": {"workflow_id": workflow, "workflow_name": "checkout"},
+        }
+        started = await client.post("/api/v1/execution/runs", json=run)
+        assert started.status_code == 201, started.text
+        ids[workflow] = started.json()["id"]
+
+    async def found(**filters: str) -> tuple[list[str], int]:
+        params = {"project_id": str(project.id), **filters}
+        read = await client.get("/api/v1/execution/runs", params=params)
+        assert read.status_code == 200, read.text
+        page = read.json()
+        return [r["id"] for r in page["runs"]], page["pagination"]["total"]
+
+    assert await found(workflow_id="w-1") == ([ids["w-1"]], 1)
+    assert await found(workflow_id="w-2", workflow_name="checkout") == ([ids["w-2"]], 1)
+    assert await found(workflow_id="w-2", workflow_name="other") == ([], 0)

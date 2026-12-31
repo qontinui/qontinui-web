@@ -101967,6 +101967,24 @@
             }
           },
           {
+            "description": "Filter by workflow ID from workflow_metadata",
+            "in": "query",
+            "name": "workflow_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by workflow ID from workflow_metadata",
+              "title": "Workflow Id"
+            }
+          },
+          {
             "description": "Filter by start date (from)",
             "in": "query",
             "name": "start_date",
