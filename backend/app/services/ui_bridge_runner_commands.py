@@ -1,7 +1,7 @@
 """Runner-dispatched UI Bridge state-machine commands: discover and pathfind.
 
 Both flows ship work to the caller's connected qontinui-runner over the
-``runner_command_ws`` relay and own everything between the HTTP route and
+``devices_ws`` relay and own everything between the HTTP route and
 the runner: runner selection, the command payload, the dispatch error
 mapping (shared, :func:`dispatch_or_http_error`), the runner-``error`` arm,
 and — for discover — persisting the result.

@@ -80,9 +80,6 @@
 ["app/api/v1/endpoints/runner_chat_ws.py".dev_ports]
 "localhost:8000" = 1
 
-["app/api/v1/endpoints/runner_command_ws.py".dev_ports]
-"localhost:8000" = 1
-
 ["app/api/v1/endpoints/runner_status_ws.py".dev_ports]
 "localhost:6379" = 1
 "localhost:8000" = 1

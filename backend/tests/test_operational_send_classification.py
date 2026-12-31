@@ -215,7 +215,7 @@ async def test_inbound_listener_no_leak_on_benign(
         _CLOSE_ALREADY_SENT,
     ],
 )
-async def test_command_relay_response_loop_no_leak_on_benign(
+async def test_chat_relay_response_loop_no_leak_on_benign(
     send_exc: Exception,
 ) -> None:
     """A benign send-raise in ``_listen_for_responses`` breaks AND frees pubsub.
@@ -223,25 +223,25 @@ async def test_command_relay_response_loop_no_leak_on_benign(
     This loop previously had ONLY ``except Exception: break`` — the two-arm split
     must still break for the benign case and still run the ``finally`` cleanup.
     """
-    from app.services.runner.command_relay import CommandRelayService
+    from app.services.runner.chat_relay import ChatRelayService
 
     pubsub = _FakePubSub([{"type": "message", "data": '{"type": "resp"}'}])
     redis = _redis_with_pubsub(pubsub)
     registry = MagicMock()
 
-    svc = CommandRelayService(MagicMock(), redis, registry)
+    svc = ChatRelayService(MagicMock(), redis, registry)
 
-    frontend_ws = MagicMock()
-    frontend_ws.send_json = AsyncMock(side_effect=send_exc)
+    page = MagicMock()
+    page.send_json = AsyncMock(side_effect=send_exc)
 
-    await svc._listen_for_responses("runner-1", frontend_ws, "key-1")
+    await svc._listen_for_responses("runner-1", page, "key-1")
 
-    frontend_ws.send_json.assert_awaited_once()
+    page.send_json.assert_awaited_once()
     pubsub.aclose.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-async def test_command_relay_response_loop_real_bug_logs_error_then_drains(
+async def test_chat_relay_response_loop_real_bug_logs_error_then_drains(
     monkeypatch,
 ) -> None:
     """A real bug (TypeError) in ``_listen_for_responses`` logs ERROR + continues.
@@ -249,24 +249,24 @@ async def test_command_relay_response_loop_real_bug_logs_error_then_drains(
     The error arm does NOT break early (not swallowed into the benign arm); with
     a single message the loop then drains and the ``finally`` frees the pubsub.
     """
-    from app.services.runner import command_relay as crmod
-    from app.services.runner.command_relay import CommandRelayService
+    from app.services.runner import chat_relay as crmod
+    from app.services.runner.chat_relay import ChatRelayService
 
     pubsub = _FakePubSub([{"type": "message", "data": '{"type": "resp"}'}])
     redis = _redis_with_pubsub(pubsub)
     registry = MagicMock()
 
-    svc = CommandRelayService(MagicMock(), redis, registry)
+    svc = ChatRelayService(MagicMock(), redis, registry)
 
-    frontend_ws = MagicMock()
-    frontend_ws.send_json = AsyncMock(side_effect=TypeError("not serializable"))
+    page = MagicMock()
+    page.send_json = AsyncMock(side_effect=TypeError("not serializable"))
 
     error_events: list[str] = []
     monkeypatch.setattr(
         crmod.logger, "error", lambda event, **kw: error_events.append(event)
     )
 
-    await svc._listen_for_responses("runner-1", frontend_ws, "key-1")
+    await svc._listen_for_responses("runner-1", page, "key-1")
 
-    assert "response_forward_failed" in error_events
+    assert "response_forward_to_mobile_failed" in error_events
     pubsub.aclose.assert_awaited_once()

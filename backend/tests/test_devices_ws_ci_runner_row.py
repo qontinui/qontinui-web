@@ -176,7 +176,7 @@ class _Manager:
         self.publish_runner_connected = AsyncMock()
         self.publish_runner_disconnected = AsyncMock()
         self.refresh_ttl = AsyncMock(return_value=True)
-        self.send_response_to_frontends = AsyncMock()
+        self.publish_command_response = AsyncMock()
 
     async def _register(self, *, runner_id: Any, websocket: Any, **_: Any) -> None:
         self.sockets[str(runner_id)] = websocket

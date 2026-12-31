@@ -30,7 +30,6 @@ from app.api.v1.endpoints import (
     operations,
     project_sync,
     runner_chat_ws,
-    runner_command_ws,
     runner_status_ws,
     runner_terminal_ws,
 )
@@ -217,9 +216,6 @@ ROUTES = {
     ),
     "bridge-tunnel": _message(
         device_bridge_ws, "/ws/device-bridge/tunnel/d-1", "Authentication failed."
-    ),
-    "runner-command": _message(
-        runner_command_ws, f"/{_ID}/command", "Authentication failed"
     ),
     "runner-chat": _message(runner_chat_ws, f"/{_ID}/chat", "Authentication failed"),
     "runner-terminal": Route(

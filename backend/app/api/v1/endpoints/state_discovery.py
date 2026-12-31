@@ -347,7 +347,7 @@ async def discover_ui_bridge_states(
 
     This endpoint dispatches the discovery work to the user's currently-
     connected qontinui-runner over the existing
-    ``runner_command_ws`` WebSocket relay (command
+    ``devices_ws`` WebSocket relay (command
     ``state_machine.discover_ui_bridge``). The runner runs
     ``qontinui.discovery.state_discovery.StateDiscoveryService`` against
     the supplied render-log entries and returns the discovered states +

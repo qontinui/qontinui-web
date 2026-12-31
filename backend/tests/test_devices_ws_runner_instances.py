@@ -131,7 +131,7 @@ class _Manager:
         self.publish_runner_connected = AsyncMock()
         self.publish_runner_disconnected = AsyncMock()
         self.refresh_ttl = AsyncMock(return_value=True)
-        self.send_response_to_frontends = AsyncMock()
+        self.publish_command_response = AsyncMock()
 
     async def _register(self, *, runner_id: Any, websocket: Any, **_: Any) -> None:
         self.sockets[str(runner_id)] = websocket
@@ -472,7 +472,7 @@ async def test_a_lone_secondary_gets_the_relay(env) -> None:
     env.manager.publish_runner_connected.assert_awaited_once()
     # It is the device's relay socket now, so relay traffic is routed for it.
     await _send(lone, {"type": "command_response", "request_id": "r-1"})
-    env.manager.send_response_to_frontends.assert_awaited_once()
+    env.manager.publish_command_response.assert_awaited_once()
 
 
 async def test_a_primary_arriving_takes_the_relay_from_a_secondary(env) -> None:
@@ -492,7 +492,7 @@ async def test_a_primary_arriving_takes_the_relay_from_a_secondary(env) -> None:
     device = await _device(env)
     assert device.ws_session_id == primary_row.id
     assert device.ui_error is None
-    env.manager.send_response_to_frontends.assert_not_awaited()
+    env.manager.publish_command_response.assert_not_awaited()
 
     # ...and its disconnect leaves the primary intact.
     await _disconnect(env, lone)
