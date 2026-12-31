@@ -31,8 +31,8 @@ changing number (`button-133-mb` ↔ `button-125-mb`) — harmless, since
 and ignores added/removed ids (`eval_layout_shift`, mod.rs:767+).
 
 **`prompt-home` is deliberately NOT baselined** (its spec has no
-`no_layout_shift_since`): the page's main content has no bbox in the snapshot.
-Add its baseline once two runs show that no element moves between them.
+`no_layout_shift_since`): no two runs of it have been compared yet. Add its
+baseline once two runs show that no element moves between them.
 
 ## Generating / refreshing baselines
 

@@ -8,6 +8,7 @@ import {
   isOnRoute,
   pageRegistryCount,
   waitForQuietCount,
+  within,
   type Clock,
   type RegistryReading,
 } from "./capture-readiness";
@@ -79,6 +80,35 @@ describe("waitForQuietCount on the page's registry", () => {
   it("refuses a count that never stops changing", async () => {
     const { result } = waitOn((ms) => page(1 + ms));
     await expect(result).rejects.toThrow(/stable, non-zero/);
+  });
+
+  it("reports its own error when a read never answers", async () => {
+    const result = waitForQuietCount<RegistryReading>({
+      read: () => new Promise(() => {}),
+      countOf: pageRegistryCount,
+      describe: (reading) => describePageRegistryTimeout("login", reading),
+      deadline: new Deadline(20),
+    });
+    await expect(result).rejects.toThrow(/could not be read/);
+  });
+
+  it("reads again after a navigation tore the page down", async () => {
+    const clock = fakeClock();
+    const reading = await waitForQuietCount<RegistryReading>({
+      read: async () => (clock.time < 500 ? null : page(44)),
+      countOf: pageRegistryCount,
+      describe: (last) => describePageRegistryTimeout("login", last),
+      deadline: new Deadline(10_000, clock),
+      clock,
+    });
+    expect(reading).toEqual(page(44));
+  });
+});
+
+describe("within", () => {
+  it("returns the result, or null when it takes too long", async () => {
+    expect(await within(Promise.resolve(7), 1_000)).toBe(7);
+    expect(await within(new Promise(() => {}), 10)).toBeNull();
   });
 });
 
