@@ -1,7 +1,7 @@
 """coord.verification_runs admits the test-verify wrapper
 
 Revision ID: verification_runs_wrapper_admits_test_verify
-Revises: fpl_03
+Revises: project_proposals_01
 Create Date: 2026-12-16
 
 Phase 9 of plan
@@ -10,9 +10,9 @@ Phase 9 of plan
 vocabulary to the two Rust wrappers (``cargo-guard``, ``cargo-verify``), so a
 run of ``qontinui-claude-config/scripts/test-verify.sh`` (the pytest / vitest
 wrapper, Phase 2 of the same plan) could never be stored. This revision widens
-``verification_runs_wrapper_check`` to admit ``test-verify``, and re-words the two
-comments that named only the Rust wrappers (the table's, and a new one on
-``wrapper``). Nothing else on the table changes: not the ``outcome``
+``verification_runs_wrapper_check`` to admit ``test-verify``, re-words the table
+comment, which named only the Rust wrappers, and adds a comment on
+``wrapper``. Nothing else on the table changes: not the ``outcome``
 vocabulary, not any other column or CHECK.
 
 Deploy order - load-bearing
@@ -32,7 +32,8 @@ Downgrade
 Narrowing the CHECK back cannot represent a stored ``test-verify`` row, and
 deleting fleet run records to make room is data loss nobody asked for. So the
 downgrade REFUSES, naming the count, while any such row exists; the operator
-decides what happens to them. With none, it restores ``fpl_03``'s CHECK.
+decides what happens to them. With none, it restores ``fpl_03``'s CHECK
+and table comment and clears the ``wrapper`` comment.
 
 Idempotency / authorship posture
 ================================
@@ -46,13 +47,13 @@ Idempotency / authorship posture
 Head resolution
 ===============
 
-``down_revision = "fpl_03"`` - main's single head at authoring (2026-12-16,
-measured with ``scripts/ci/count_alembic_heads.py`` on main 649b22e9a). The
-name claims no slot in another plan's ``fpl_*`` series. If ``fpl_04`` (plan
-``2026-11-06-coord-verification-runs-carries-no-verdict`` Phase 1, which also
-names ``fpl_03`` as its parent) lands first, re-chain onto the live single head
-and re-point the ``Revises:`` line above in the same edit. Do not author an
-``alembic merge``.
+Authored on ``fpl_03``, main's single head on 2026-12-16. Siblings landed on
+``fpl_03`` first, so it was re-chained onto the live single head; the
+``Revises:`` line above and ``down_revision`` below name the current parent.
+No revision between ``fpl_03`` and that parent touches this table. The name
+claims no slot in another plan's ``fpl_*`` series. If another revision lands
+first, re-chain onto the live single head, changing both lines in the same
+edit. Do not author an ``alembic merge``.
 """
 
 from collections.abc import Sequence
@@ -61,13 +62,14 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "verification_runs_wrapper_admits_test_verify"
-down_revision: str | Sequence[str] | None = "fpl_03"
+down_revision: str | Sequence[str] | None = "project_proposals_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
     """Widen verification_runs_wrapper_check to admit test-verify."""
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute(
         "ALTER TABLE coord.verification_runs "
         "DROP CONSTRAINT IF EXISTS verification_runs_wrapper_check"
@@ -97,6 +99,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Restore fpl_03's two-wrapper CHECK; refuse while test-verify rows exist."""
+    op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute(
         """
         DO $$
