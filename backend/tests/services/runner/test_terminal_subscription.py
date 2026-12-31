@@ -2,8 +2,10 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -177,6 +179,30 @@ async def test_only_the_socket_that_counted_the_viewer_is_told(
 
     assert runners.asked == ["subscribe"] + ["unsubscribe"] * attempts
     assert "terminal_unsubscribe_dropped_socket_gone" in [e["event"] for e in logs]
+
+
+async def test_the_pause_between_subscribes_grows_to_a_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pauses: list[float] = []
+
+    @asynccontextmanager
+    async def no_wait(seconds: float) -> AsyncIterator[None]:
+        pauses.append(seconds)
+        yield
+        raise TimeoutError
+
+    monkeypatch.setattr(terminal_subscription, "RETRY_SECONDS", 2.0)
+    monkeypatch.setattr(terminal_subscription.asyncio, "timeout", no_wait)
+    runners = Runners(*[AWAY] * 7)
+    viewer = subscription(runners)
+    # Nobody waits: the pause ends as soon as it is asked for.
+    monkeypatch.setattr(viewer._left, "wait", AsyncMock())
+
+    await viewer.start()
+    await asyncio.gather(*terminal_subscription._tasks)
+
+    assert pauses == [2, 4, 8, 16, 30, 30, 30]
 
 
 async def test_an_unsubscribe_is_given_up_after_a_while(
