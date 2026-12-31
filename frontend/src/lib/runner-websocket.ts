@@ -481,9 +481,6 @@ export class RunnerWebSocket {
       case "connected":
         break;
 
-      case "command_sent":
-        break;
-
       case "command_response":
         // Handle various response formats from different runners
         const responseMsg = message as {
