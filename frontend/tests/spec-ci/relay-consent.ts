@@ -1,5 +1,5 @@
 /**
- * Lets a signed-in spec's transitions reach the page.
+ * Lets a spec's transitions reach the page.
  *
  * A transition's action goes through the UI Bridge relay to the tab
  * (src/lib/ui-bridge/spec-ci-execute-action.ts). A production build mounts the
@@ -11,8 +11,11 @@
  *
  * The opt-in is given in the browser only, and only while a spec with
  * transitions runs: every other page, the route crawl included, renders as it
- * does for a user who never opted in.
+ * does for a user who never opted in. A signed-out spec runs in a context of its
+ * own, so that context gets it too.
  */
+
+import type { BrowserContext } from "@playwright/test";
 
 /** The sessionStorage entry src/hooks/useCoPilotSessionConsent.ts reads. */
 export const SESSION_CONSENT = {
@@ -56,6 +59,27 @@ export function withRegistration(heartbeat: string | null): string | null {
   return JSON.stringify({
     ...body,
     registrationMetadata: { userId: "spec-ci", sessionId: "spec-ci" },
+  });
+}
+
+/**
+ * Ready a browser context for the opt-in. This alone opens nothing: the relay
+ * listener also asks for the preference (`PREFERENCE_KEY`). Every context that
+ * runs specs needs it, or its transitions never reach the page.
+ */
+export async function prepareRelayConsent(
+  context: Pick<BrowserContext, "addInitScript" | "route">
+): Promise<void> {
+  await context.addInitScript(({ key, value }) => {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch {
+      /* sessionStorage unavailable: the relay wait reports it */
+    }
+  }, SESSION_CONSENT);
+  await context.route("**/api/ui-bridge/heartbeat", (route) => {
+    const postData = withRegistration(route.request().postData());
+    return route.continue(postData === null ? {} : { postData });
   });
 }
 
