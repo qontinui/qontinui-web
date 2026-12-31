@@ -1,4 +1,3 @@
-import React from "react";
 import { Layers } from "lucide-react";
 import type { UseTransitionAnimationResult } from "../TransitionAnimationController";
 import { getStateColor } from "../TransitionAnimationCanvas-utils";

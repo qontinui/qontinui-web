@@ -11,7 +11,6 @@
  * - RUN_WORKFLOW - Sub-workflow execution
  */
 
-import React from "react";
 import { NodeProps, Node as ReactFlowNode } from "@xyflow/react";
 import { BaseNode, BaseNodeData, TerminalNode } from "./BaseNode";
 import type {

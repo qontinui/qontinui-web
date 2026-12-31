@@ -5,7 +5,6 @@
  * Features color-coded modes (cyan for sequential, green for graph) and smooth transitions.
  */
 
-import React from "react";
 import { List as ListIcon, Workflow as WorkflowIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { BuilderMode } from "../types";

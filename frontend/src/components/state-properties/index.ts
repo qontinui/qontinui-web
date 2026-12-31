@@ -11,4 +11,3 @@ export { RegionsTab } from "./RegionsTab";
 export { LocationsTab } from "./LocationsTab";
 export { StringsTab } from "./StringsTab";
 export { TransitionsTab } from "./TransitionsTab";
-export { AccessibilityTab } from "./AccessibilityTab";

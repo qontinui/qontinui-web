@@ -1,4 +1,3 @@
-import React from "react";
 import { Workflow } from "../../lib/action-schema/action-types";
 import { WorkflowFolder } from "./types";
 import { useBulkOperations } from "./_hooks/useBulkOperations";

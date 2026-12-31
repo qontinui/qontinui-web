@@ -8,7 +8,6 @@
  * - Screenshot actions: SCREENSHOT
  */
 
-import React from "react";
 import { NodeProps, Node as ReactFlowNode } from "@xyflow/react";
 import { BaseNode, BaseNodeData, CompactNode } from "./BaseNode";
 

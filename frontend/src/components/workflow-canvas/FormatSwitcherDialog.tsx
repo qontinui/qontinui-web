@@ -1,4 +1,3 @@
-import React from "react";
 import type { Workflow } from "@/lib/action-schema/action-types";
 import { ConversionPreview as ConversionPreviewComponent } from "./ConversionPreview";
 import { useFormatSwitcher } from "./_hooks/use-format-switcher";

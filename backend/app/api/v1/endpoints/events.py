@@ -63,7 +63,7 @@ _DEVICE_TOKEN_401 = {
     "description": (
         "No device-token bearer, or one this backend would not accept. The "
         "body names WHICH failure it was — an expired token, a not-yet-valid "
-        "one (clock drift), a token minted by a different coord, or a "
+        "one (clock drift), a token this backend's coord did not issue, or a "
         "verification failure with no single cause worth naming."
     ),
     "content": {

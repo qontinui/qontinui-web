@@ -87,8 +87,7 @@ if (WEB_SERVER_MODE !== "prod" && WEB_SERVER_MODE !== "dev") {
  * PER TEST: 45 s, and the binding constraint is NOT the measured maximum.
  * The suite's slowest tests — every one of the five slowest in both runs is in
  * `pages/automation-builder-*.spec.ts` — pin their own budget with
- * `test.setTimeout(60000)` (e.g. automation-builder-core.spec.ts), and
- * `docs-runner.spec.ts` uses `describe.configure({ timeout: 90_000 })`. A
+ * `test.setTimeout(60000)` (e.g. automation-builder-core.spec.ts). A
  * suite-level pin WINS over this value, so those files are not governed here
  * at all. The population this bound actually governs finishes under 13 s.
  *

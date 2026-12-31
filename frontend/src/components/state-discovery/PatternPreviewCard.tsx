@@ -3,7 +3,7 @@
  * Shows a preview of an extracted pattern with edit/delete controls
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Input } from "@/components/ui/input";

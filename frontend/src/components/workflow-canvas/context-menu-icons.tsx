@@ -2,8 +2,6 @@
  * Context Menu Icons - SVG icon definitions for context menu items
  */
 
-import React from "react";
-
 export const icons = {
   add: (
     <svg

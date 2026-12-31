@@ -1,8 +1,9 @@
-import type { Page } from "@playwright/test";
+import { errors, type Page } from "@playwright/test";
 import { describe, expect, it, vi } from "vitest";
 
 import { DiagnosticsCollector } from "./diagnostics";
-import { confirmGatewayPersistence } from "./gateway-reprobe";
+import { confirmGatewayPersistence, liveEvaluate } from "./gateway-reprobe";
+import { LivePage } from "./live-page";
 import type { ServerErrorEntry } from "./server-error-policy";
 
 const entry = (url: string, status = 502): ServerErrorEntry => ({
@@ -21,6 +22,56 @@ function fakePage(statuses: Record<string, number>) {
   );
   return { evaluate, page: { evaluate } as unknown as Pick<Page, "evaluate"> };
 }
+
+describe("liveEvaluate", () => {
+  it("pays for an unloadable document once", async () => {
+    const goto = vi.fn(() =>
+      Promise.reject(new errors.TimeoutError("Timeout"))
+    );
+    const page = {
+      url: () => "about:blank",
+      goto,
+      on: () => {},
+      close: async () => {},
+    } as unknown as Page;
+    const live = new LivePage<Page>(
+      async () => page,
+      () => {}
+    );
+    const { kept } = await confirmGatewayPersistence(
+      liveEvaluate(live, "http://localhost:3001"),
+      [entry("/a", 502), entry("/b", 502), entry("/c", 502)]
+    );
+    expect(kept).toHaveLength(3);
+    expect(goto).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats a re-probe whose renderer crashed", async () => {
+    let opened = 0;
+    const live = new LivePage<Page>(
+      async () => {
+        const first = opened++ === 0;
+        let crash = (): void => {};
+        return {
+          url: () => "http://localhost:3001/x",
+          on: (_event: string, listener: () => void) => (crash = listener),
+          close: async () => {},
+          evaluate: async () => {
+            if (first) crash();
+            return 200;
+          },
+        } as unknown as Page;
+      },
+      () => {}
+    );
+    const { dropped } = await confirmGatewayPersistence(
+      liveEvaluate(live, "http://localhost:3001"),
+      [entry("/a", 502)]
+    );
+    expect(dropped).toHaveLength(1);
+    expect(opened).toBe(2);
+  });
+});
 
 describe("confirmGatewayPersistence", () => {
   it("drops a recovered URL and keeps a persisting one", async () => {

@@ -59,7 +59,9 @@ export default function RootLayout({
   // (regenerated on every `npm run build`); env var is the secondary path.
   const buildId = process.env.NEXT_PUBLIC_BUILD_ID || BUILD_ID;
   return (
-    <html lang="en" className="dark">
+    // landing.css scrolls smoothly on <html>. Since Next.js 16, only this
+    // attribute makes the router jump, not glide, to the top on a route change.
+    <html lang="en" className="dark" data-scroll-behavior="smooth">
       <head>
         <meta name="build-id" content={buildId} />
       </head>
@@ -93,7 +95,10 @@ export default function RootLayout({
                       mutationDebounceMs={500}
                     >
                       {children}
-                      <ClientOverlays />
+                      {/* Helpers only: one that cannot be loaded must not take the page with it. */}
+                      <ErrorBoundary fallback={<></>}>
+                        <ClientOverlays />
+                      </ErrorBoundary>
                       <BuildRefreshBanner />
                     </RenderLogWrapper>
                   </UIBridgeWrapper>

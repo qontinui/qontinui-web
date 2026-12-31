@@ -12,7 +12,7 @@
 
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { MiniMap } from "@xyflow/react";
 import { CanvasNode, getActionCategory } from "./canvas-types";
 import { getCategoryColor, COLORS } from "./canvas-config";

@@ -17,7 +17,10 @@ import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { CodePackage, PackageInstallation } from "@/types/code-packages";
+import type {
+  PackageInstallation,
+  PackageVersion,
+} from "@/types/code-packages";
 
 const service = vi.hoisted(() => ({
   installPackage: vi.fn(),
@@ -72,14 +75,18 @@ describe("package mutations refresh the slug-keyed detail entry", () => {
   });
 
   it("usePublishVersion invalidates the detail the page cached by slug", async () => {
-    service.publishVersion.mockResolvedValue({ id: ID } as CodePackage);
+    service.publishVersion.mockResolvedValue({ id: "12" } as PackageVersion);
     const { client, wrapper } = setup();
     const { result } = renderHook(() => usePublishVersion(), { wrapper });
 
     await act(async () => {
       await result.current.mutateAsync({
         packageId: ID,
-        data: { version: "1.3.0", code: "def run():\n    return 2\n" },
+        data: {
+          version: "1.3.0",
+          code: "def run():\n    return 2\n",
+          function_name: "run",
+        },
       });
     });
 

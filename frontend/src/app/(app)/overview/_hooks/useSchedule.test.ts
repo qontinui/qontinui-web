@@ -8,7 +8,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { envelope } from "../_lib/schedule-fixtures";
 
 const fetchSchedule = vi.fn();

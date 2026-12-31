@@ -1,4 +1,3 @@
-import React from "react";
 import { ActionComment } from "@/services/workflow-documentation";
 import { MessageSquare, Search } from "lucide-react";
 import { ActionWithComment } from "../types";

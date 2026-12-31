@@ -5,7 +5,6 @@
  * Highlights current action and allows manual selection
  */
 
-import React from "react";
 import type { Workflow, Action } from "@/lib/action-schema/action-types";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";

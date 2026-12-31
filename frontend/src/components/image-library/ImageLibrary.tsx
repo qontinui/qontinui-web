@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useAutomation } from "@/contexts/automation-context";
 import type { ImageWithMetadata } from "./types";
 import { useImageOrganization } from "./useImageOrganization";

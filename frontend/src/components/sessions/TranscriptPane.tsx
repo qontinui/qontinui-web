@@ -8,7 +8,8 @@
  * the web-backend proxy (`GET /api/v1/operations/sessions/:id/output
  * ?stream=transcript`): warm tier first; when the warm tier is empty and
  * the session is closed, falls back to the cold-tier archive (a closed
- * session's warm rows are GC'd 7 days post-close — the cold object is
+ * session's warm rows are GC'd once archived, at most about 7 days after the
+ * close — the cold object is
  * the durable copy). Chunks are base64 → UTF-8 decoded, concatenated
  * oldest→newest, and rendered as JSONL-aware monospace text: each line's
  * JSON is parsed for readable message content where possible, with a raw

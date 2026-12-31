@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTaskRunDetail } from "@/hooks/useTaskRunData";
 import { useTaskRun, useRunnerApi } from "@/lib/runner-api";

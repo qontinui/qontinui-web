@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useIntegrationTests } from "./_hooks/useIntegrationTests";
 import { NewTestRunForm } from "./_components/NewTestRunForm";
 import { AssertionForm } from "./_components/AssertionForm";

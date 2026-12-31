@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useCallback, useMemo } from "react";
+import { createContext, useContext, useCallback, useMemo } from "react";
 import type {
   PatternOptimizationContextType,
   PatternOptimizationProviderProps,

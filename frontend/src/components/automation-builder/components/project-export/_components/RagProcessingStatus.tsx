@@ -1,4 +1,3 @@
-import React from "react";
 import { Progress } from "@/components/ui/progress";
 import { Brain, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import type { RAGSetupProgress } from "@/services/rag-setup-service";

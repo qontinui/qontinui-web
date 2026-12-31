@@ -344,6 +344,7 @@ async def test_timeout_is_504_with_the_routes_timeout(
     assert events[1] == {
         "event": f"{case.prefix}_timeout",
         "log_level": "error",
+        "error": str(fake_runner_manager.dispatch.side_effect),
         "runner_id": str(device.device_id),
         "request_id": request_id,
     }

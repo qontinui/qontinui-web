@@ -15,7 +15,7 @@
  *     /api/*, background-sync for screenshot uploads, BUILD_ID_CHANGED for
  *     coordinated cache invalidation. Workbox's batteries (precache
  *     manifests, runtime route strategies) are overkill for that scope.
- *   - `next-pwa` lags Next.js majors (we're on Next 15 App Router). Tying
+ *   - `next-pwa` lags Next.js majors (we're on the Next App Router). Tying
  *     SW correctness to a third-party plugin's release cadence is the kind
  *     of yak-shave we wanted to avoid.
  *   - Workbox would be ~40 KB minified inside the SW bundle. The SW runs

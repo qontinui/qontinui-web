@@ -17,8 +17,9 @@ Four cases, per the plan:
    arm (break, no error-level log), NOT error-level.
 3. Serialization ``TypeError`` on an OPEN socket → error-level log (Sentry-
    visible), NOT swallowed into the benign arm.
-4. Relay no-leak (Finding A): a relay ``_listen_for_*`` loop whose send raises
-   WebSocketDisconnect / RuntimeError must break AND still run
+4. Relay no-leak (Finding A): the shared inbound listener and a relay
+   ``_listen_for_responses`` loop whose send raises WebSocketDisconnect /
+   RuntimeError must break AND still run
    ``pubsub.aclose`` (no orphaned pubsub connection).
 """
 
@@ -131,7 +132,7 @@ async def _drive_status_ws(monkeypatch, send_exc: Exception | None):
         mod.logger, "error", lambda event, **kw: error_events.append(event)
     )
 
-    await mod.websocket_runner_status(ws, redis=redis)
+    await mod.websocket_runner_status(ws, subscriber=redis)
     return ws, pubsub, error_events
 
 
@@ -189,24 +190,19 @@ async def test_status_ws_serialization_typeerror_logs_error(monkeypatch) -> None
         _CLOSE_ALREADY_SENT,
     ],
 )
-async def test_command_relay_command_loop_no_leak_on_benign(
+async def test_inbound_listener_no_leak_on_benign(
     send_exc: Exception,
 ) -> None:
-    """A benign send-raise in ``_listen_for_commands`` breaks AND frees pubsub."""
-    from app.services.runner.command_relay import CommandRelayService
+    """A benign send-raise in ``_run_inbound_listener`` breaks AND frees pubsub."""
+    from app.services.runner_websocket_manager import RunnerWebSocketManager
 
-    pubsub = _FakePubSub([{"type": "message", "data": '{"type": "x"}'}])
-    redis = _redis_with_pubsub(pubsub)
-    registry = MagicMock()
+    pubsub = _FakePubSub([{"type": "message", "data": '{"type": "x"}'}] * 2)
+    manager = RunnerWebSocketManager(MagicMock(), MagicMock())
+    send = AsyncMock(side_effect=send_exc)
 
-    svc = CommandRelayService(redis, registry)
+    await manager._run_inbound_listener("runner-1", pubsub, send)
 
-    runner_ws = MagicMock()
-    runner_ws.send_json = AsyncMock(side_effect=send_exc)
-
-    await svc._listen_for_commands("runner-1", runner_ws)
-
-    runner_ws.send_json.assert_awaited_once()
+    send.assert_awaited_once()
     # finally: must have returned the pubsub connection — no orphan.
     pubsub.aclose.assert_awaited_once()
 
@@ -233,7 +229,7 @@ async def test_command_relay_response_loop_no_leak_on_benign(
     redis = _redis_with_pubsub(pubsub)
     registry = MagicMock()
 
-    svc = CommandRelayService(redis, registry)
+    svc = CommandRelayService(MagicMock(), redis, registry)
 
     frontend_ws = MagicMock()
     frontend_ws.send_json = AsyncMock(side_effect=send_exc)
@@ -260,7 +256,7 @@ async def test_command_relay_response_loop_real_bug_logs_error_then_drains(
     redis = _redis_with_pubsub(pubsub)
     registry = MagicMock()
 
-    svc = CommandRelayService(redis, registry)
+    svc = CommandRelayService(MagicMock(), redis, registry)
 
     frontend_ws = MagicMock()
     frontend_ws.send_json = AsyncMock(side_effect=TypeError("not serializable"))

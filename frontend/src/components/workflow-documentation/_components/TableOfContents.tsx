@@ -1,6 +1,6 @@
 "use client";
 
-import React, { RefObject } from "react";
+import { RefObject } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 

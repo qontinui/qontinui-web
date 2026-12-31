@@ -1,4 +1,7 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import {
+  renderHook,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getResource: vi.fn() }));

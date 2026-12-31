@@ -52,8 +52,6 @@ function renderTable() {
   );
 }
 
-const SETTLE = { timeout: 5000 };
-
 describe("ConnectionHistoryTable", () => {
   beforeEach(() => fetchMock.mockClear());
 
@@ -64,7 +62,7 @@ describe("ConnectionHistoryTable", () => {
     };
     renderTable();
 
-    expect(await screen.findByText("box-a", {}, SETTLE)).toBeInTheDocument();
+    expect(await screen.findByText("box-a")).toBeInTheDocument();
     expect(screen.getByText(GONE)).toBeInTheDocument();
     expect(screen.getAllByText("1h")).toHaveLength(2);
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
@@ -83,7 +81,7 @@ describe("ConnectionHistoryTable", () => {
     renderTable();
 
     expect(
-      await screen.findByText("Failed to Load History", {}, SETTLE)
+      await screen.findByText("Failed to Load History")
     ).toBeInTheDocument();
     expect(
       screen.getByText(`The session history response is missing: ${missing}.`)

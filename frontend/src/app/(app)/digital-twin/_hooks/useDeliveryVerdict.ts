@@ -23,7 +23,7 @@ export function useDeliveryVerdict(slug: string) {
     queryKey: ["digital-twin", "delivery", trimmed],
     queryFn: () =>
       httpClient.get<DeliveryVerdictResponse>(
-        `/api/v1/digital-twin/delivery/verdict?work_unit_slug=${encodeURIComponent(trimmed)}`,
+        `/api/v1/digital-twin/delivery/verdict?work_unit_slug=${encodeURIComponent(trimmed)}`
       ),
     enabled: trimmed.length > 0,
     // A point query is already force-refreshed server-side; a short staleTime

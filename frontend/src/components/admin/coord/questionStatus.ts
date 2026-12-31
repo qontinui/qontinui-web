@@ -131,7 +131,7 @@ export type QuestionKind =
  * The obvious home is `questionStatus.test.ts`, which is what needs a list of
  * every kind to check the tables against. It cannot go there: this repo's
  * `tsconfig.json` `exclude` lists `**\/*.test.ts` and `**\/*.test.tsx`, and
- * `tsconfig.typecheck.json` overrides only `paths` — so `npm run type-check`,
+ * `tsconfig.typecheck.json` does not change that list — so `npm run type-check`,
  * which is the ONLY typecheck CI runs (`.github/workflows/frontend-ci.yml`,
  * three call sites), never reads a test file. Measured rather than assumed: a
  * `--listFiles` run matches zero `questionStatus.test` entries, and a

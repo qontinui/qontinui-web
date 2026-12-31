@@ -4,7 +4,6 @@
  * Checkbox list for filtering workflows by folder.
  */
 
-import React from "react";
 import { Folder } from "lucide-react";
 import { Label } from "../../ui/label";
 import { Checkbox } from "../../ui/checkbox";

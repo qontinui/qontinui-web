@@ -303,7 +303,7 @@ export interface SessionCardViewProps {
    * Rendered directly under the Transcript / Live-tail tabs.
    *
    * Those tabs are coord's warm→cold stream — authoritative while the session
-   * is open and for ~7 days after it closes. The PERMANENT copy lives in
+   * is open and at most ~7 days after it closes. The PERMANENT copy lives in
    * qontinui-web's own archive and is a different object with a different
    * lifetime, so it goes BESIDE them and is labelled, never merged into the
    * same tab strip as though there were one transcript.

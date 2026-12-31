@@ -8,7 +8,6 @@
  * - Math operations: MATH_OPERATION (add, subtract, multiply, etc.)
  */
 
-import React from "react";
 import { NodeProps, Node as ReactFlowNode } from "@xyflow/react";
 import { BaseNode, BaseNodeData, CompactNode } from "./BaseNode";
 // MathOperationActionConfig is defined internally in action-types but not exported

@@ -2,12 +2,17 @@
 Tests for organization service, specifically personal organization creation.
 """
 
-import pytest
-from sqlalchemy import select
+from uuid import uuid4
 
+import pytest
+from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
+from sqlalchemy import func, select
+
+from app.auth.config import UserManager
 from app.models.organization import Organization, TeamMember, TeamRole
 from app.models.user import User
 from app.services.organization_service import organization_service
+from tests._committing_sessions import SessionMaker, committing_sessions
 
 
 @pytest.mark.asyncio
@@ -181,3 +186,62 @@ async def test_personal_organization_slug_uniqueness(async_db_session):
     )
     orgs = result.scalars().all()
     assert len(orgs) == 2
+
+
+async def _organizations_owned_by(maker: SessionMaker, email: str) -> int:
+    """Organizations of the user with ``email``, who must exist."""
+    async with maker() as session:
+        user_id = await session.scalar(select(User.id).where(User.email == email))
+        assert user_id is not None
+        count = await session.scalar(
+            select(func.count())
+            .select_from(Organization)
+            .where(Organization.owner_id == user_id)
+        )
+    return count or 0
+
+
+@pytest.mark.asyncio
+async def test_failed_insert_returns_none_and_keeps_a_committed_user(
+    test_engine, monkeypatch
+):
+    """A failed insert expires the user, so the error path may not read it."""
+    email = f"committed_{uuid4().hex[:8]}@example.com"
+    monkeypatch.setattr(
+        organization_service, "_generate_personal_org_name", lambda user: None
+    )
+    async with committing_sessions(test_engine, email) as maker:
+        async with maker() as session:
+            user = User(email=email, username=f"committed_{uuid4().hex[:8]}")
+            session.add(user)
+            await session.commit()
+
+            org = await organization_service.create_personal_organization(
+                db=session, user=user
+            )
+
+        assert org is None
+        assert await _organizations_owned_by(maker, email) == 0
+
+
+@pytest.mark.asyncio
+async def test_on_after_register_tolerates_a_failed_insert(test_engine, monkeypatch):
+    """The user is already committed there, so it stays usable without one."""
+    email = f"registered_{uuid4().hex[:8]}@example.com"
+    monkeypatch.setattr(
+        organization_service, "_generate_personal_org_name", lambda user: None
+    )
+    async with committing_sessions(test_engine, email) as maker:
+        async with maker() as session:
+            user = User(email=email, username=f"registered_{uuid4().hex[:8]}")
+            session.add(user)
+            await session.commit()
+            user_id = user.id
+
+            await UserManager(SQLAlchemyUserDatabase(session, User)).on_after_register(
+                user
+            )
+
+            assert (user.id, user.email) == (user_id, email)
+
+        assert await _organizations_owned_by(maker, email) == 0

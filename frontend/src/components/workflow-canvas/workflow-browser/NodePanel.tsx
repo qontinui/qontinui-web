@@ -6,7 +6,6 @@
  * - WorkflowCompactRow: Minimal single-line row (compact view)
  */
 
-import React from "react";
 import {
   MoreVertical,
   Copy,

@@ -309,10 +309,10 @@ export function DeployStatusStrip() {
         Deploy status
       </div>
       {/* Reconnecting marker — coord is down and these chips are last-good.
-          Deliberately NO relative "X ago" label: the strip has no 1s ticker
-          (the page's `now` ticker is page-local), so a computed age would
-          freeze between polls and lie. The marker + tooltip is the honest
-          signal; each chip's own lag/sha carries the data. */}
+          Deliberately NO relative "X ago" label: the strip runs no clock of its
+          own, so a computed age would freeze between redraws and lie. The
+          marker + tooltip is the honest signal; each chip's own lag/sha
+          carries the data. */}
       {degraded !== null && (
         <span
           className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/5 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400"

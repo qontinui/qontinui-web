@@ -9,7 +9,11 @@
  * Entered through `PageBody` and `IntentSection`.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -203,8 +207,14 @@ describe("which report a report block shows", () => {
     );
     await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
     expect(api.listResource).toHaveBeenCalledTimes(1);
-    expect(api.listResource).toHaveBeenCalledWith("reports", { slug: SLUG });
+    expect(api.listResource).toHaveBeenCalledWith(
+      "reports",
+      { slug: SLUG },
+      { pin: undefined }
+    );
     expect(api.fetchReportView).toHaveBeenCalledTimes(1);
-    expect(api.fetchReportView).toHaveBeenCalledWith("report-platform-review");
+    expect(api.fetchReportView).toHaveBeenCalledWith("report-platform-review", {
+      pin: undefined,
+    });
   });
 });

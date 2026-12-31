@@ -1,4 +1,3 @@
-import React from "react";
 import { PermissionBadge } from "../PermissionBadge";
 import type { PermissionLevel } from "@/types/collaboration";
 

@@ -24,6 +24,10 @@ on:
       # edits only that workflow must run those tests here. The test asserts
       # this entry appears in BOTH filters.
       - ".github/workflows/frontend-npm-audit.yml"
+      # MAX_VIDEO_FILE_SIZE, which frontend/config/proxy-body-limit.test.mjs
+      # compares with the /api proxy's limit. The test asserts this entry
+      # appears in BOTH filters.
+      - "backend/app/api/v1/endpoints/videos.py"
   push:
     branches: [main, develop]
     paths:
@@ -41,6 +45,8 @@ on:
       - "backend/app/api/admin_deps.py"
       # Read by scripts/ci-npm-audit-gate.test.mjs; see the pull_request filter above.
       - ".github/workflows/frontend-npm-audit.yml"
+      # Read by config/proxy-body-limit.test.mjs; see the pull_request filter above.
+      - "backend/app/api/v1/endpoints/videos.py"
   workflow_dispatch:
     inputs:
       # The seeded randomized-order run (plan
@@ -419,12 +425,15 @@ jobs:
         working-directory: ./frontend
         env:
           VITEST_SHARD_MANIFEST: unit-manifest.json
+          VITEST_TIMEOUT_RECORD: unit-timeouts.json
           VITEST_SHUFFLE_FILES_SEED: ${{ inputs.shuffle_seed }}
           SHARD: ${{ matrix.shard }}
         run: npx vitest run --shard="${SHARD}/6" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
 
       # One `unit-shard:` line: order, files, tests, the job's seconds so far
-      # (from JOB_START_EPOCH), the tests' seconds, and the bound. It also
+      # (from JOB_START_EPOCH), the tests' seconds, the bound, and how many
+      # tests and hooks ran past their time limit (from the record vitest wrote
+      # to VITEST_TIMEOUT_RECORD; `unknown` when it wrote none). It also
       # writes the shard's timing record, the job's start and this moment, for
       # `unit-oss-gate`'s max_shard_seconds. `always()`, so a red or
       # bound-cancelled shard prints it too; a missing or unreadable input
@@ -432,12 +441,12 @@ jobs:
       - name: Unit shard line
         if: always()
         working-directory: ./frontend
-        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 2340
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane oss --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --timeouts unit-timeouts.json --bound-seconds 2340
 
       # `unit-oss-gate`'s input, kept for a red shard too: the plan's Phase 3
-      # reads a red shard's timeouts from its report up to 7 days after its
-      # 7-day window, hence 14 days.
-      - name: Upload the shard's manifest, report and timing
+      # reads a red shard's timeouts from unit-timeouts.json (the report cannot
+      # supply them) up to 7 days after its 7-day window, hence 14 days.
+      - name: Upload the shard's manifest, report, timing and timeouts
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
@@ -446,6 +455,7 @@ jobs:
             frontend/unit-manifest.json
             frontend/unit-report.json
             frontend/unit-timing.json
+            frontend/unit-timeouts.json
           if-no-files-found: warn
           retention-days: 14
 
@@ -1016,6 +1026,7 @@ jobs:
         env:
           QONTINUI_COMPOSED_BUILD: "1"
           VITEST_SHARD_MANIFEST: unit-manifest.json
+          VITEST_TIMEOUT_RECORD: unit-timeouts.json
           VITEST_SHUFFLE_FILES_SEED: ${{ inputs.shuffle_seed }}
           SHARD: ${{ matrix.shard }}
         run: npx vitest run --shard="${SHARD}/6" --reporter=default --reporter=github-actions --reporter=json --outputFile.json=unit-report.json
@@ -1024,10 +1035,10 @@ jobs:
       - name: Unit shard line
         if: always()
         working-directory: ./frontend
-        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --bound-seconds 2340
+        run: node scripts/verify-unit-shards.mjs --shard-line --lane composed --manifest unit-manifest.json --report unit-report.json --timing unit-timing.json --timeouts unit-timeouts.json --bound-seconds 2340
 
       # `unit-composed-gate`'s input; kept 14 days, as in `unit-oss`.
-      - name: Upload the shard's manifest, report and timing
+      - name: Upload the shard's manifest, report, timing and timeouts
         if: always()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
@@ -1036,6 +1047,7 @@ jobs:
             frontend/unit-manifest.json
             frontend/unit-report.json
             frontend/unit-timing.json
+            frontend/unit-timeouts.json
           if-no-files-found: warn
           retention-days: 14
 

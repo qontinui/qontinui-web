@@ -318,7 +318,6 @@ See [README.md](./README.md) for complete API documentation.
 
 - `WorkflowBrowser` - Main workflow browsing interface
 - `WorkflowCanvas` - Workflow editor
-- `WorkflowProperties` - Workflow metadata editor
 
 ## 📝 Example Code
 

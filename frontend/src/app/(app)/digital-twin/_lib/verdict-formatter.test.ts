@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { summarizeVerdict } from "./verdict-formatter";
+import { operatorWords } from "./words/operator";
 import type { DriftVerdict } from "./types";
 
 function deliveryVerdict(
   driftClass: string,
-  components: Record<string, unknown>,
+  components: Record<string, unknown>
 ): DriftVerdict {
   return {
     instance: "delivery",
@@ -107,7 +108,12 @@ describe("summarizeVerdict — delivery instance", () => {
       status: "shipped",
       all_merged: false,
       prs: [
-        { repo: "qontinui-web", pr: 11, merged: false, terminal_unlanded: true },
+        {
+          repo: "qontinui-web",
+          pr: 11,
+          merged: false,
+          terminal_unlanded: true,
+        },
       ],
       unmerged_prs: [],
       terminal_unlanded_count: 1,
@@ -183,6 +189,35 @@ describe("summarizeVerdict — delivery instance", () => {
   });
 });
 
+describe("summarizeVerdict — a verdict the page calls blind", () => {
+  const prose = (driftClass: string, coverage: number | null) =>
+    summarizeVerdict("config", {
+      ...deliveryVerdict(driftClass, {}),
+      instance: "config",
+      coverage,
+    }).prose;
+
+  it("does not call a sub-space in sync while a part of it was not read", () => {
+    for (const clean of ["none", "ok", "in_sync"]) {
+      expect(prose(clean, 0)).toContain(
+        "Config is unknown — the observer reports no drift, but at least one part was not read."
+      );
+      // An answer without a coverage is not one with a coverage of none.
+      for (const coverage of [0.4, null]) {
+        expect(prose(clean, coverage)).toContain(
+          "Config is in sync — declared matches actual."
+        );
+      }
+    }
+  });
+
+  it("does not put every `unknown` down to a failed read", () => {
+    expect(prose("unknown", 0.6)).toContain(
+      "Config is unknown — the observer gave no usable verdict for your tenant."
+    );
+  });
+});
+
 describe("summarizeVerdict — the status word (plan 2026-10-23-console-presentation-spaces D3.3)", () => {
   const cited = {
     all_merged: true,
@@ -214,9 +249,9 @@ describe("summarizeVerdict — the status word (plan 2026-10-23-console-presenta
       status: "waiting-on-partner-a",
       prs: [],
     });
-    expect(
-      summarizeVerdict("delivery", noPrs, { statusWord }).prose
-    ).toContain("Plan status “<20>”; no cited PRs found.");
+    expect(summarizeVerdict("delivery", noPrs, { statusWord }).prose).toContain(
+      "Plan status “<20>”; no cited PRs found."
+    );
   });
 
   it("never maps a status coord did not send", () => {
@@ -309,5 +344,118 @@ describe("summarizeVerdict — a staleness is the verdict's age when it was read
     expect(prose).not.toMatch(/data is \d|data is live/);
     expect(facts.map((f) => f.label)).toContain("Freshness when read");
     expect(facts.map((f) => f.label)).not.toContain("Freshness");
+  });
+});
+
+describe("the operator's Delivery sentence", () => {
+  it.each([
+    ["closed", "This work was superseded or dropped."],
+    [
+      "not-landed",
+      "This work has not landed, and its status does not claim it has.",
+    ],
+    ["unknown", "Whether this work landed is unknown."],
+    ["landed", null],
+  ] as const)("agrees with a badge of %s", (outcome, said) => {
+    expect(operatorWords.delivery.sentence(outcome)).toBe(said);
+  });
+
+  it("does not call unread PRs none", () => {
+    const { prose } = summarizeVerdict("delivery", {
+      instance: "delivery",
+      drift_class: "none",
+      components: { prs: [], error: "no table" },
+    });
+    expect(prose).toContain("The cited PRs could not be read (no table).");
+    expect(prose).not.toContain("No cited PRs found");
+  });
+});
+
+describe("summarizeVerdict — a credibility served as text", () => {
+  const config = (credibility: string): DriftVerdict => ({
+    drift_class: "ok",
+    coverage: 0.9,
+    credibility,
+    provenance: "config_observer_composed",
+  });
+
+  it("rates the reading the same in the sentence and the fact", () => {
+    const { prose, facts } = summarizeVerdict("config", config("0.9"));
+    expect(prose).toContain("credibility 90%");
+    expect(facts.map((f) => f.value)).toContain("90%");
+  });
+
+  it.each(["n/a", ""])("shows no rating for %j, never NaN or 0", (text) => {
+    const { prose, facts } = summarizeVerdict("config", config(text));
+    expect(prose).toContain("credibility —");
+    expect(JSON.stringify(facts)).not.toMatch(/NaN|"0%"/);
+  });
+});
+
+describe("summarizeVerdict — a coverage of 0", () => {
+  const read = (drift_class: string, coverage: number) =>
+    summarizeVerdict("config", { drift_class, coverage }).prose;
+
+  it.each(["ok", "none", "in_sync"])("never calls %s in sync", (cls) => {
+    expect(read(cls, 0)).toContain(
+      "unknown — the observer reports no drift, but at least one part was not read"
+    );
+    expect(read(cls, 0)).not.toContain("in sync");
+    expect(read(cls, 0.1)).toContain("in sync");
+  });
+
+  it("keeps a problem that was found", () => {
+    expect(read("divergent", 0)).toContain("diverged");
+  });
+});
+
+describe("summarizeVerdict — the dependency and schema sentences name what coord serves", () => {
+  // The shapes are those of `coord_query_dependency_state` and
+  // `coord_query_migration_state`, the only doors the two rows are read from.
+  const verdictOf = (
+    instance: string,
+    components: Record<string, unknown>
+  ): DriftVerdict => ({ ...deliveryVerdict("none", components), instance });
+  const read = (ecosystem: string) => ({
+    ecosystem,
+    coverage: 0.6,
+    members: [{ workspace_member: "@qontinui/ui-bridge", drift_class: "ok" }],
+  });
+  const unread = (ecosystem: string) => ({
+    ecosystem,
+    coverage: 0,
+    members: [],
+  });
+  const ecosystemProse = (ecosystems: unknown[]) =>
+    summarizeVerdict("deps", verdictOf("dependency", { ecosystems })).prose;
+
+  it("names an ecosystem once, however many roots coord read there", () => {
+    const prose = ecosystemProse([read("npm"), read("cargo"), read("cargo")]);
+    expect(prose).toContain("Ecosystems observed: npm, cargo.");
+    expect(prose).not.toContain("[object");
+  });
+
+  it("does not call an ecosystem observed that coord could not read", () => {
+    expect(ecosystemProse([unread("npm"), read("cargo")])).toContain(
+      "Ecosystems observed: cargo."
+    );
+    expect(ecosystemProse([unread("npm")])).not.toContain("Ecosystems");
+    expect(ecosystemProse([])).not.toContain("Ecosystems");
+  });
+
+  it("names the migration head the database is stamped with", () => {
+    const { prose } = summarizeVerdict(
+      "schema",
+      verdictOf("schema", { applied_head: "rev_02", chain_head: "rev_03" })
+    );
+    expect(prose).toContain("Stamped alembic head: rev_02.");
+  });
+
+  it("says nothing of the head when coord could not read it", () => {
+    const { prose } = summarizeVerdict(
+      "schema",
+      verdictOf("schema", { applied_head: null, chain_head: "rev_03" })
+    );
+    expect(prose).not.toContain("alembic head");
   });
 });

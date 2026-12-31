@@ -1,4 +1,3 @@
-import React from "react";
 import type { OrgSkill } from "@/services/skill-sharing-service";
 import { ApprovalBadge } from "./ApprovalBadge";
 

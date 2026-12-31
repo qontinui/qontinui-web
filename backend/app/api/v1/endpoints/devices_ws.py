@@ -829,16 +829,16 @@ async def websocket_device_unified_endpoint(websocket: WebSocket) -> None:
             failure=type(exc).__name__,
         )
         # A device WS handshake is terminal: nothing downstream reinterprets
-        # this rejection, so a foreign-issuer arm here really is a
+        # this rejection, so a coord kid in the foreign-issuer arm really is a
         # deployment-wiring bug and earns its own alarm. (The same arm is a
         # routine non-event in `memory`, which uses a rejection merely to
         # discriminate Cognito bearers — which is why this alarm lives at
         # the terminal callers and not inside `verify_token`.)
-        if isinstance(exc, CoordTokenForeignIssuerError):
+        if isinstance(exc, CoordTokenForeignIssuerError) and exc.names_a_coord_key:
             logger.warning(
                 "coord_identity_mismatch",
                 coord_url=exc.coord_url,
-                token_kid=exc.token_kid,
+                presented_kid=exc.token_kid,
                 served_kids=exc.served_kids,
                 note=(
                     "runner presented a token minted by a different coord "

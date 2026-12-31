@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { CheckCircle } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import type { OptimizationSuggestion } from "../performance-analyzer-types";

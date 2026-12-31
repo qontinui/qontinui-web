@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-import { render, screen, within } from "@testing-library/react";
+import {
+  render,
+  screen,
+  within,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { describe, expect, it, vi } from "vitest";
 
 // The card's editor and markdown renderer have their own tests; stand them

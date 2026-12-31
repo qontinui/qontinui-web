@@ -1155,7 +1155,7 @@ async def test_an_interactive_auto_dispatch_never_uses_the_fallback(
     async def _owned_workflow(*a: Any, **kw: Any) -> object:
         return object()
 
-    monkeypatch.setattr(workflow_dispatcher, "_get_owned_workflow", _owned_workflow)
+    monkeypatch.setattr(workflow_dispatcher, "get_accessible_workflow", _owned_workflow)
 
     with pytest.raises(DispatchError) as err:
         await dispatch_workflow_to_runner(

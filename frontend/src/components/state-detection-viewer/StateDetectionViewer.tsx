@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { cn } from "@/lib/utils";
 import { useStateDetection } from "./_hooks/use-state-detection";
 import { HeaderCard } from "./_components/HeaderCard";

@@ -4,9 +4,6 @@
  * Exports all contextual tutorial components for easy importing.
  */
 
-export { ContextualTutorial } from "./ContextualTutorial";
-export type { ContextualTutorialProps } from "./ContextualTutorial";
-
 export { ContextualTutorialEnhanced } from "./ContextualTutorialEnhanced";
 export type { ContextualTutorialEnhancedProps } from "./ContextualTutorialEnhanced";
 
