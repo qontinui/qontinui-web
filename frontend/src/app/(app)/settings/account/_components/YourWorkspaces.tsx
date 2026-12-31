@@ -478,7 +478,7 @@ function explanation(w: AccountWorkspace): ReactNode {
     case "withdrawn":
       // Connecting a computer by hand does not turn the workspace back on.
       return hasConnected(w)
-        ? "You turned this off, but it is connected to at least one of your computers again. Stop using it to disconnect them."
+        ? "You turned this off, but it is connected to at least one of your computers. Stop using it to disconnect them."
         : "You turned this off for all your computers.";
     case "membership_start_unknown":
       if (hasConnected(w)) {
@@ -523,6 +523,18 @@ function WorkspaceCard({
     w.state === "live" ||
     w.state === "membership_ended" ||
     hasConnected(w);
+  // What a button shows also opens its accessible name, so that it can be asked
+  // for by what is on the screen and its progress is read out.
+  const progress = (accepted: boolean, sending: string) =>
+    writing?.accepted !== accepted
+      ? null
+      : writing.checking
+        ? "Checking…"
+        : sending;
+  const acceptText = progress(true, "Saving…") ?? "Use on all my computers";
+  const withdrawText =
+    progress(false, declining ? "Saving…" : "Disconnecting…") ??
+    (declining ? "Keep off my computers" : "Stop using on my computers");
 
   return (
     <li
@@ -571,18 +583,14 @@ function WorkspaceCard({
               variant={needsAnswer(w) ? "default" : "outline"}
               className="h-auto min-h-8 whitespace-normal"
               disabled={disabled}
-              aria-label={`Use ${label} on all my computers`}
+              aria-label={`${acceptText}: ${label}`}
               onClick={onAccept}
               data-ui-bridge-id={`account.workspaces.accept.${w.tenant_id}`}
             >
               {writing?.accepted === true && (
                 <Loader2 className="size-3.5 animate-spin" />
               )}
-              {writing?.accepted === true
-                ? writing.checking
-                  ? "Checking…"
-                  : "Saving…"
-                : "Use on all my computers"}
+              {acceptText}
             </Button>
           )}
           {canWithdraw && (
@@ -591,26 +599,14 @@ function WorkspaceCard({
               variant="outline"
               className="h-auto min-h-8 whitespace-normal"
               disabled={disabled}
-              aria-label={
-                declining
-                  ? `Keep ${label} off my computers`
-                  : `Stop using ${label} on my computers`
-              }
+              aria-label={`${withdrawText}: ${label}`}
               onClick={onWithdraw}
               data-ui-bridge-id={`account.workspaces.withdraw.${w.tenant_id}`}
             >
               {writing?.accepted === false && (
                 <Loader2 className="size-3.5 animate-spin" />
               )}
-              {writing?.accepted === false
-                ? writing.checking
-                  ? "Checking…"
-                  : declining
-                    ? "Saving…"
-                    : "Disconnecting…"
-                : declining
-                  ? "Keep off my computers"
-                  : "Stop using on my computers"}
+              {withdrawText}
             </Button>
           )}
         </div>

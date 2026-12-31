@@ -155,11 +155,14 @@ const card = (name = "Acme Ops (acme)") =>
   screen.findByRole("listitem", { name });
 const acceptButton = () =>
   screen.findByRole("button", {
-    name: "Use Acme Ops (acme) on all my computers",
+    name: "Use on all my computers: Acme Ops (acme)",
   });
+/** The same button while its choice is being saved. */
+const busyButton = (says: string) =>
+  screen.findByRole("button", { name: `${says}: Acme Ops (acme)` });
 const stopButton = () =>
   screen.findByRole("button", {
-    name: "Stop using Acme Ops (acme) on my computers",
+    name: "Stop using on my computers: Acme Ops (acme)",
   });
 const confirmButton = (name = "Use on all my computers") =>
   screen.findByRole("button", { name });
@@ -367,10 +370,7 @@ describe("accepting", () => {
     );
     await accept();
 
-    await waitFor(async () =>
-      expect(await acceptButton()).toHaveTextContent("Saving…")
-    );
-    expect(await acceptButton()).toBeDisabled();
+    expect(await busyButton("Saving…")).toBeDisabled();
     finish(
       json({
         tenant_id: ACME,
@@ -631,7 +631,7 @@ describe("while a choice is under way", () => {
       });
       show();
       await (accepted ? accept() : withdraw());
-      const button = await (accepted ? acceptButton() : stopButton());
+      const button = await busyButton(sending);
       expect(button).toHaveTextContent(sending);
       answer(
         json({
@@ -807,7 +807,7 @@ describe("a choice whose answer was lost", () => {
       await accept();
       await waitFor(() => expect(gets()).toBe(2));
       expect(screen.queryByText(/not saved so far/)).toBeNull();
-      expect(await acceptButton()).toBeDisabled();
+      expect(await busyButton("Checking…")).toBeDisabled();
       await pass(7_100);
       expect(
         await screen.findByText(/did not get an answer.*not saved so far/)
@@ -1168,7 +1168,7 @@ describe("withdrawing", () => {
   describe("an invitation nothing is connected to", () => {
     const declineButton = () =>
       screen.findByRole("button", {
-        name: "Keep Acme Ops (acme) off my computers",
+        name: "Keep off my computers: Acme Ops (acme)",
       });
 
     it.each([
@@ -1279,7 +1279,11 @@ describe("a computer connected without a yes in effect", () => {
   it.each([
     ["awaiting_acceptance", "Waiting for you", /already connected to/],
     ["lapsed", "Waiting for you", /already connected to/],
-    ["withdrawn", "Off, but connected", /connected to at least one .* again/],
+    [
+      "withdrawn",
+      "Off, but connected",
+      /turned this off, but it is connected to/,
+    ],
     ["membership_start_unknown", "Needs a role", /still connected to/],
     ["something_new", "Unknown", /can't tell/],
   ])("%s says so and can be stopped", async (state, badge, text) => {
