@@ -14,7 +14,7 @@ import {
   RUN_ID,
 } from "@/test/executionApiFixture";
 
-const tree = vi.hoisted(() => ({ read: vi.fn() }));
+const tree = vi.hoisted(() => ({ read: vi.fn(), events: vi.fn() }));
 
 vi.mock("@/services/service-factory", async () => ({
   ...(await import("@/test/executionApiFixture")),
@@ -26,7 +26,7 @@ vi.mock("@/services/service-factory", async () => ({
 vi.mock("@/lib/api-client", () => ({
   apiClient: {
     getExecutionTree: tree.read,
-    listTreeEvents: async () => ({ events: [] }),
+    listTreeEvents: tree.events,
   },
 }));
 /** Next's own `useSearchParams` follows `history.replaceState`, too. */
@@ -117,6 +117,8 @@ beforeEach(() => {
   api.reset();
   api.automations = [automation("flow-1", "Order import")];
   tree.read.mockReset();
+  tree.events.mockReset();
+  tree.events.mockResolvedValue({ events: [] });
   tree.read.mockResolvedValue({
     run_id: RUN_ID,
     root_nodes: [],
@@ -342,6 +344,39 @@ describe("the run that is opened", () => {
       expect(inAddress()).toEqual({});
     }
   );
+
+  it("is loading until both of its reads have ended", async () => {
+    api.record();
+    tree.read.mockReturnValue(new Promise(() => {}));
+    open(`?runId=${RUN_ID}`);
+    await screen.findByText("Completed");
+    await act(async () => {});
+
+    expect(tree.events).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+  });
+
+  it("keeps the message and the focus until the next try has worked", async () => {
+    api.record();
+    tree.read.mockRejectedValueOnce(new Error("no tree"));
+    open(`?runId=${RUN_ID}`);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    let answer: (tree: unknown) => void = () => {};
+    tree.read.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    await userEvent.click(again);
+
+    expect(
+      screen.getByText("Couldn’t load the steps of this run.")
+    ).toBeInTheDocument();
+    expect(again).toHaveFocus();
+    expect(again).toHaveTextContent("Trying again…");
+
+    await act(async () => answer({ run_id: RUN_ID, root_nodes: [] }));
+    expect(
+      screen.queryByText("Couldn’t load the steps of this run.")
+    ).not.toBeInTheDocument();
+  });
 
   it("says so when only its events cannot be read, and tries again", async () => {
     api.record({ status: "cancelled", error_message: "Stopped by the user." });

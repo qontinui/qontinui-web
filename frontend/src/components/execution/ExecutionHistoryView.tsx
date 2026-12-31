@@ -126,6 +126,7 @@ export function ExecutionHistoryView({
     tree,
     rootNodes,
     isLoading,
+    isLoadingTree,
     error,
     workflowName,
     durationMs,
@@ -256,7 +257,7 @@ export function ExecutionHistoryView({
       ) : (
         <>
           {badge}
-          {isLoading && <StepsSkeleton />}
+          {isLoadingTree && error === null && <StepsSkeleton />}
         </>
       )}
     </div>

@@ -70,9 +70,11 @@ interface UseTreeEventsReturn {
   tree: ApiExecutionTreeResponse | null;
   /** Root display nodes from tree */
   rootNodes: ApiDisplayNode[];
-  /** Whether currently loading */
+  /** Whether the tree or the events are being read */
   isLoading: boolean;
-  /** Error if fetch failed */
+  /** Whether the tree is being read */
+  isLoadingTree: boolean;
+  /** Why the last read of the tree, or else of the events, failed */
   error: Error | null;
   /** Total number of events */
   totalEvents: number;
@@ -104,26 +106,30 @@ export function useTreeEvents({
 }: UseTreeEventsOptions): UseTreeEventsReturn {
   const [events, setEvents] = useState<ApiTreeEventResponse[]>([]);
   const [tree, setTree] = useState<ApiExecutionTreeResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<Error | null>(null);
+  // The two reads run side by side: each says of itself alone that it runs, and
+  // why it failed. A failure stays until that read has worked.
+  const [isLoadingTree, setIsLoadingTree] = useState(false);
+  const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+  const [treeError, setTreeError] = useState<Error | null>(null);
+  const [eventsError, setEventsError] = useState<Error | null>(null);
 
   // Fetch execution tree (reconstructed tree structure)
   const fetchTree = useCallback(async () => {
     if (!runId) return;
 
-    setIsLoading(true);
-    setError(null);
+    setIsLoadingTree(true);
 
     try {
       const response = await apiClient.getExecutionTree(runId);
       setTree(response);
+      setTreeError(null);
     } catch (err) {
-      setError(
+      setTreeError(
         err instanceof Error ? err : new Error("Failed to fetch execution tree")
       );
       console.error("[useTreeEvents] Error fetching tree:", err);
     } finally {
-      setIsLoading(false);
+      setIsLoadingTree(false);
     }
   }, [runId]);
 
@@ -132,8 +138,7 @@ export function useTreeEvents({
     async (offset = 0, limit = 500) => {
       if (!runId) return;
 
-      setIsLoading(true);
-      setError(null);
+      setIsLoadingEvents(true);
 
       try {
         const response = await apiClient.listTreeEvents(runId, {
@@ -145,13 +150,14 @@ export function useTreeEvents({
         } else {
           setEvents((prev) => [...prev, ...response.events]);
         }
+        setEventsError(null);
       } catch (err) {
-        setError(
+        setEventsError(
           err instanceof Error ? err : new Error("Failed to fetch tree events")
         );
         console.error("[useTreeEvents] Error fetching events:", err);
       } finally {
-        setIsLoading(false);
+        setIsLoadingEvents(false);
       }
     },
     [runId]
@@ -174,7 +180,8 @@ export function useTreeEvents({
   const clear = useCallback(() => {
     setEvents([]);
     setTree(null);
-    setError(null);
+    setTreeError(null);
+    setEventsError(null);
   }, []);
 
   // Auto-fetch on mount and when runId changes
@@ -214,8 +221,9 @@ export function useTreeEvents({
     events,
     tree,
     rootNodes,
-    isLoading,
-    error,
+    isLoading: isLoadingTree || isLoadingEvents,
+    isLoadingTree,
+    error: treeError ?? eventsError,
     totalEvents,
     workflowName,
     status,
