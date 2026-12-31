@@ -138,7 +138,7 @@ describe("the scope is discovered, not listed", () => {
 
 describe("no lens surface renders money outside CostFigure", () => {
   // Walks the AST of every module in scope: CPU-bound, and measured at 8-19 s on
-  // green CI shards, so the suite-wide 20 s limit fails it on a loaded runner.
+  // green CI shards, so it keeps a limit above the suite's.
   it("finds no currency format, glued symbol, figure or money value in scope", () => {
     expect(scanLensTrees(scope).map(describeCostViolation)).toEqual([]);
   }, 90_000);

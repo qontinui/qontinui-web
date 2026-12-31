@@ -32,6 +32,8 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import type { components } from "@/lib/api-client/generated-types";
 import { formatDay } from "@/app/(app)/overview/_lib/timeline";
+import { rebaseOverviewHref } from "@/components/overview/sections";
+import { useOverviewBasePath } from "@/components/overview/view-context";
 import type { ReportBlockProps, ReportItemsArgs } from "./blockArgs";
 import {
   BlockFrame,
@@ -82,6 +84,7 @@ function isInAppLink(url: string): boolean {
 }
 
 function TechnicalLink({ link }: { link: ItemLink }) {
+  const basePath = useOverviewBasePath();
   const label = <Served text={link.label} />;
   if (isGitHubLink(link.url)) {
     return (
@@ -98,7 +101,7 @@ function TechnicalLink({ link }: { link: ItemLink }) {
   if (isInAppLink(link.url)) {
     return (
       <Link
-        href={link.url}
+        href={rebaseOverviewHref(link.url, basePath)}
         className="text-primary underline-offset-4 hover:underline"
       >
         {label}

@@ -3,8 +3,8 @@
  * Exports states with all their objects (StateImage, StateRegion, StateLocation, StateString)
  */
 
-import { State } from "../contexts/automation-context/types";
-import { Screenshot } from "../types/Screenshot";
+import { Position, State } from "../contexts/automation-context/types";
+import { Screenshot, ScreenshotLocation } from "../types/Screenshot";
 
 interface QontinuiStateExport {
   version: string;
@@ -30,6 +30,7 @@ interface QontinuiStateImage {
   imageData?: string; // Base64 image data
   searchRegions: QontinuiSearchRegion[];
   fixed: boolean;
+  monitors?: number[];
 }
 
 interface QontinuiSearchRegion {
@@ -49,6 +50,7 @@ interface QontinuiStateRegion {
   width: number;
   height: number;
   searchRegion?: boolean; // If true, this is a SearchRegion linked to a StateImage
+  monitors?: number[];
 }
 
 interface QontinuiStateLocation {
@@ -67,6 +69,7 @@ interface QontinuiStateLocation {
     percentH: number;
     positionName?: string;
   };
+  monitors?: number[];
 }
 
 interface QontinuiStateString {
@@ -78,6 +81,63 @@ interface QontinuiStateString {
   inputText?: boolean; // To be typed (default: true)
   expectedText?: boolean; // Validation
   regexPattern?: boolean; // Regex pattern
+  monitors?: number[];
+}
+
+/** The middle of the image, which the location form shows for a missing value */
+const DEFAULT_PERCENT = 0.5;
+
+interface PlacedOnImage {
+  percentW?: number;
+  percentH?: number;
+}
+
+/** A cleared field of the location form holds NaN, which is no percentage */
+function percentOr(value: number | undefined, fallback: number): number {
+  return Number.isFinite(value) ? (value as number) : fallback;
+}
+
+function positionFromPercentages(
+  source: PlacedOnImage | undefined
+): Position | undefined {
+  if (
+    !Number.isFinite(source?.percentW) &&
+    !Number.isFinite(source?.percentH)
+  ) {
+    return undefined;
+  }
+  return {
+    percentW: percentOr(source?.percentW, DEFAULT_PERCENT),
+    percentH: percentOr(source?.percentH, DEFAULT_PERCENT),
+  };
+}
+
+/**
+ * Where a location sits on the image it is linked to.
+ *
+ * A state's copy of an annotated location does not carry the percentages of
+ * the annotation, so they are read from the annotation of the same id, as long
+ * as that is linked to the same image.
+ */
+function positionOnImage(
+  location: PlacedOnImage & {
+    id: string;
+    referenceImageId?: string;
+    position?: Position;
+  },
+  annotatedLocations: ScreenshotLocation[]
+): Position | undefined {
+  if (location.position || !location.referenceImageId) return location.position;
+  return (
+    positionFromPercentages(location) ??
+    positionFromPercentages(
+      annotatedLocations.find(
+        (annotated) =>
+          annotated.id === location.id &&
+          annotated.referenceImageId === location.referenceImageId
+      )
+    )
+  );
 }
 
 /**
@@ -87,6 +147,8 @@ export function exportStatesToQontinui(
   states: State[],
   screenshots: Screenshot[]
 ): QontinuiStateExport {
+  const annotatedLocations = screenshots.flatMap((s) => s.locations);
+
   const qontinuiStates: QontinuiState[] = states.map((state) => {
     // Get all screenshots associated with this state
     const stateScreenshots = screenshots.filter((s) =>
@@ -213,7 +275,7 @@ export function exportStatesToQontinui(
             referenceImageId: location.referenceImageId,
             offsetX: location.offsetX ?? 0,
             offsetY: location.offsetY ?? 0,
-            position: location.position,
+            position: positionOnImage(location, annotatedLocations),
           });
         }
       });
@@ -235,6 +297,7 @@ export function exportStatesToQontinui(
             referenceImageId: location.referenceImageId,
             offsetX: location.offsetX || 0,
             offsetY: location.offsetY || 0,
+            position: positionOnImage(location, annotatedLocations),
           });
         }
       });
@@ -300,26 +363,50 @@ export function downloadStateExport(
   URL.revokeObjectURL(url);
 }
 
+/** A text as a Python literal: JSON's escapes mean the same in Python */
+function pythonString(text: string): string {
+  return JSON.stringify(text);
+}
+
+function pythonBoolean(value: boolean | undefined): string {
+  return value ? "True" : "False";
+}
+
+/** The `monitors=` argument, or nothing when no monitor is chosen */
+function monitorsArgument(monitors: number[] | undefined): string[] {
+  return monitors?.length ? [`monitors=[${monitors.join(", ")}]`] : [];
+}
+
 /**
  * Generate Python code for state definition
  */
 export function generatePythonStateCode(state: QontinuiState): string {
   const lines: string[] = [];
 
-  lines.push(`# State: ${state.name}`);
+  lines.push(`# State: ${pythonString(state.name)}`);
   lines.push(`state = State()`);
-  lines.push(`state.name = "${state.name}"`);
-  lines.push(`state.description = "${state.description}"`);
-  lines.push(`state.initial = ${state.initial ? "True" : "False"}`);
+  lines.push(`state.name = ${pythonString(state.name)}`);
+  lines.push(`state.description = ${pythonString(state.description)}`);
+  lines.push(`state.is_initial = ${pythonBoolean(state.initial)}`);
   lines.push("");
 
   // Add StateImages
   if (state.stateImages.length > 0) {
     lines.push("# StateImages");
+    lines.push(
+      "# This file does not contain the pictures: load each one into its Image."
+    );
     state.stateImages.forEach((img) => {
-      lines.push(`state_image = StateImage()`);
-      lines.push(`state_image.name = "${img.name}"`);
-      lines.push(`state_image.fixed = ${img.fixed ? "True" : "False"}`);
+      const name = pythonString(img.name);
+      const params = [
+        `Image(name=${name})`,
+        `name=${name}`,
+        ...monitorsArgument(img.monitors),
+      ];
+      lines.push(`# Image id, for reference_image_id: ${pythonString(img.id)}`);
+      lines.push(
+        `state_image = StateImage(${params.join(", ")}).set_fixed(${pythonBoolean(img.fixed)})`
+      );
 
       // Add SearchRegions
       if (img.searchRegions.length > 0) {
@@ -341,9 +428,12 @@ export function generatePythonStateCode(state: QontinuiState): string {
   if (state.stateRegions.length > 0) {
     lines.push("# StateRegions");
     state.stateRegions.forEach((region) => {
-      lines.push(
-        `state.add_state_region(StateRegion("${region.name}", ${region.x}, ${region.y}, ${region.width}, ${region.height}))`
-      );
+      const params = [
+        `Region(${region.x}, ${region.y}, ${region.width}, ${region.height})`,
+        `name=${pythonString(region.name)}`,
+        ...monitorsArgument(region.monitors),
+      ];
+      lines.push(`state.add_state_region(StateRegion(${params.join(", ")}))`);
     });
     lines.push("");
   }
@@ -352,14 +442,21 @@ export function generatePythonStateCode(state: QontinuiState): string {
   if (state.stateLocations.length > 0) {
     lines.push("# StateLocations");
     state.stateLocations.forEach((loc) => {
+      const name = pythonString(loc.name);
       const params: string[] = [];
       params.push(`x=${loc.x}`);
       params.push(`y=${loc.y}`);
-      params.push(`name="${loc.name}"`);
-      params.push(`fixed=${loc.fixed ? "True" : "False"}`);
+      params.push(`name=${name}`);
+      params.push(`fixed=${pythonBoolean(loc.fixed)}`);
 
       if (loc.referenceImageId) {
-        params.push(`reference_image_id="${loc.referenceImageId}"`);
+        params.push(`reference_image_id=${pythonString(loc.referenceImageId)}`);
+        // Without a position the library ignores the image
+        const percentW = percentOr(loc.position?.percentW, DEFAULT_PERCENT);
+        const percentH = percentOr(loc.position?.percentH, DEFAULT_PERCENT);
+        params.push(
+          `position=Position(percent_w=${percentW}, percent_h=${percentH})`
+        );
       }
       if (loc.offsetX !== 0) {
         params.push(`offset_x=${loc.offsetX}`);
@@ -376,7 +473,16 @@ export function generatePythonStateCode(state: QontinuiState): string {
         );
       }
 
-      lines.push(`state.add_state_location(location)`);
+      const stateLocationParams = [
+        "location",
+        `name=${name}`,
+        `_fixed=${pythonBoolean(loc.fixed)}`,
+        `_anchor=${pythonBoolean(loc.anchor)}`,
+        ...monitorsArgument(loc.monitors),
+      ];
+      lines.push(
+        `state.add_state_location(StateLocation(${stateLocationParams.join(", ")}))`
+      );
       lines.push("");
     });
   }
@@ -385,17 +491,19 @@ export function generatePythonStateCode(state: QontinuiState): string {
   if (state.stateStrings.length > 0) {
     lines.push("# StateStrings");
     state.stateStrings.forEach((str) => {
-      const params: string[] = [];
-      params.push(`name="${str.name}"`);
-      params.push(`value="${str.value}"`);
-
-      // Add type flags if set
-      if (str.identifier) params.push("identifier=True");
-      if (str.inputText !== undefined && str.inputText)
-        params.push("input_text=True");
-      if (str.expectedText) params.push("expected_text=True");
-      if (str.regexPattern) params.push("regex_pattern=True");
-
+      const params = [
+        pythonString(str.value),
+        `name=${pythonString(str.name)}`,
+        `_identifier=${pythonBoolean(str.identifier)}`,
+        // A string is typed unless it says otherwise, as the string form shows
+        `_input_text=${pythonBoolean(str.inputText ?? true)}`,
+        `_expected_text=${pythonBoolean(str.expectedText)}`,
+        `_regex=${pythonBoolean(str.regexPattern)}`,
+      ];
+      if (str.monitors?.length) {
+        // The library's StateString has no monitors
+        lines.push(`# Monitors of the next string: ${str.monitors.join(", ")}`);
+      }
       lines.push(`state.add_state_string(StateString(${params.join(", ")}))`);
     });
     lines.push("");
@@ -420,12 +528,12 @@ export function downloadPythonStateCode(
   lines.push(`Generated: ${new Date().toISOString()}`);
   lines.push('"""');
   lines.push("");
-  lines.push("from qontinui.model.state import State");
   lines.push(
-    "from qontinui.model.state import StateImage, StateRegion, StateString"
+    "from qontinui.model.element import Image, Location, Position, Region"
   );
+  lines.push("from qontinui.model.search_regions import SearchRegions");
   lines.push(
-    "from qontinui.model.element import Location, Region, SearchRegions"
+    "from qontinui.model.state import State, StateImage, StateLocation, StateRegion, StateString"
   );
   lines.push("");
   lines.push("");

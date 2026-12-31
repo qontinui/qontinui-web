@@ -27,8 +27,14 @@ on:
     branches: [main, develop]
     paths:
       - 'backend/app/services/memory_*'
+      # A package: `*` does not cross `/` in a paths filter, so the pattern
+      # above matches none of its files.
+      - 'backend/app/services/memory_store/**'
       - 'backend/app/jobs/memory_*'
       - 'backend/app/api/v1/endpoints/memory.py'
+      - 'backend/app/services/memory_principal.py'
+      - 'backend/app/services/memory_query.py'
+      - 'backend/app/services/memory_write.py'
       # `get_async_db` — the session factory every arm's queries run on.
       # The driver imports it to override the dependency, so a change to
       # how sessions are made is a change to what the harness measures. It
@@ -111,8 +117,12 @@ concurrency:
 jobs:
   recall-eval:
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
-    # p50 3.67 / p90 4.51 / max 7.47 min; cap = max(5, 2x max). Replaces the 360-min default.
-    timeout-minutes: 15
+    # p50 3.67 / p90 4.51 / max 7.47 min; cap was max(5, 2x max) = 15.
+    # Raised to 30 on 2026-12-26: 15 cancelled healthy runs. The harness step alone took 2.3-7.4 min on
+    # 2026-12-24/25, but 7.9-9.7 min on 2026-12-26 in runs that passed. In run 51893854708, cancelled at the
+    # cap on all 4 attempts, it once passed after 11.1 min and was once cut off at 12.7 min. The other steps
+    # add about 3-6 min. Coord finding 580495e6.
+    timeout-minutes: 30
     name: Recall eval (report only)
     # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-2g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_MEMORY_RECALL_EVAL || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-2g"]' || '"ubuntu-latest"') }}
@@ -124,8 +134,7 @@ jobs:
       postgres:
         # pgvector-bundled image — coord.memory_records is vector-typed and
         # its migration hard-requires pgvector. On stock postgres:16 the
-        # harness SKIPS wholesale, which would post a report claiming
-        # nothing rather than reporting health.
+        # harness fails at setup, and there is no report to post.
         image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 # released: 2026-12-08 pinned: 2026-12-24
         env:
           POSTGRES_USER: qontinui_user
@@ -244,13 +253,13 @@ jobs:
           set -euo pipefail
           report="${{ github.workspace }}/recall-eval.json"
           # A skip and a pass are the same colour. If the report file is
-          # absent the suite skipped (no Postgres / no pgvector) and the
+          # absent the suite stopped early (no Postgres / no pgvector) and the
           # comment must say so rather than implying a clean result.
           if [ -f "$report" ]; then
             echo "produced=true" >> "$GITHUB_OUTPUT"
           else
             echo "produced=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::the recall harness produced no report — it skipped (no Postgres or no pgvector). This is NOT a passing result."
+            echo "::warning::the recall harness produced no report — it stopped before measuring anything (no Postgres or no pgvector, for example). This is NOT a passing result."
           fi
 
       # Upload, never read. The holdout scores leave this job as an artifact
@@ -281,8 +290,8 @@ jobs:
             if (process.env.PRODUCED !== 'true') {
               lines.push(
                 '⚠️ **The harness did not run.** No report was produced, which means the',
-                'suite skipped (Postgres or pgvector unavailable) — a skip and a pass are',
-                'the same colour, so this is *not* evidence that retrieval is healthy.',
+                'suite stopped before measuring anything (Postgres or pgvector unavailable, for',
+                'example), so this is *not* evidence that retrieval is healthy.',
                 '',
                 'Nothing was measured for this PR.',
               );

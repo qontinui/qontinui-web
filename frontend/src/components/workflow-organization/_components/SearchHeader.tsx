@@ -5,7 +5,6 @@
  * action buttons (clear, save, export), and expand/collapse toggle.
  */
 
-import React from "react";
 import {
   Filter,
   Save,

@@ -56,10 +56,13 @@ export interface Invitation {
   email: string;
   role: MemberRole;
   invited_by: string;
-  invited_at: string;
+  created_at: string;
   expires_at: string;
   token: string;
-  status: "pending" | "accepted" | "expired" | "revoked";
+  /** Only the preview of an invitation sends its status. */
+  status?: "pending" | "accepted" | "expired" | "revoked";
+  /** Whether the email went out; null or absent when the response sent none. */
+  email_sent?: boolean | null;
 }
 
 export interface InvitationCreate {

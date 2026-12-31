@@ -469,7 +469,7 @@ async function mountIn(page: string = B) {
   );
   const view = render(tree());
   const name = page === SYS ? "sys1" : "bravo-only";
-  await screen.findByTestId(`doc-row-policy-${name}`, {}, { timeout: 5000 });
+  await screen.findByTestId(`doc-row-policy-${name}`);
   await settle();
   return {
     rerender: () => view.rerender(tree()),
@@ -518,17 +518,13 @@ async function expectNotice(
 
 async function openUpstreamDialog() {
   await user().click(screen.getByTestId("doc-upstream-policy-bravo-only"));
-  const adopt = await screen.findByTestId(
-    "upstream-adopt",
-    {},
-    { timeout: 5000 }
-  );
-  await waitFor(() => expect(adopt).toBeEnabled(), { timeout: 5000 });
+  const adopt = await screen.findByTestId("upstream-adopt");
+  await waitFor(() => expect(adopt).toBeEnabled());
 }
 
 async function openHistoryDialog() {
   await user().click(screen.getByTestId("doc-history-policy-bravo-only"));
-  await screen.findByTestId("version-5", {}, { timeout: 5000 });
+  await screen.findByTestId("version-5");
   await settle();
 }
 
@@ -543,7 +539,7 @@ async function openMergeView() {
 /** The clause manager on bravo-only, its clauses read. */
 async function openClauseManager() {
   await user().click(screen.getByTestId("doc-clauses-policy-bravo-only"));
-  await screen.findByTestId("clause-row-first", {}, { timeout: 5000 });
+  await screen.findByTestId("clause-row-first");
   await settle();
 }
 
@@ -595,7 +591,7 @@ describe("another tab switches project", () => {
       ).not.toBeInTheDocument()
     );
     expect(screen.getByTestId("doc-edit-policy-bravo-only")).toBeEnabled();
-  }, 20_000);
+  });
 
   it("is raised when the stored project already differs as the page's project becomes known", async () => {
     // The provider is still loading when the page mounts in Bravo; another
@@ -623,11 +619,7 @@ describe("another tab switches project", () => {
         <PromptDocumentList />
       </TenantProvider>
     );
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     await act(async () => anotherTabStoresSilently(SYS));
     await settle();
 
@@ -635,7 +627,7 @@ describe("another tab switches project", () => {
 
     await expectNotice("unattributed");
     expect(screen.getByTestId("doc-edit-policy-bravo-only")).toBeDisabled();
-  }, 20_000);
+  });
 
   it("locks the list while its project is still UNKNOWN when another tab switches away from the mount project", async () => {
     // The provider never answers, so the page's project is never known. The
@@ -652,11 +644,7 @@ describe("another tab switches project", () => {
         <PromptDocumentList />
       </TenantProvider>
     );
-    await screen.findByTestId(
-      "doc-row-policy-bravo-only",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-row-policy-bravo-only");
     expect(
       screen.queryByTestId("prompt-documents-cross-tab")
     ).not.toBeInTheDocument();
@@ -672,7 +660,7 @@ describe("another tab switches project", () => {
       screen.queryByTestId("prompt-documents-cross-tab")
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("doc-edit-policy-bravo-only")).toBeDisabled();
-  }, 20_000);
+  });
 
   it("moves focus from a list control the lock disables to Reload", async () => {
     await mountIn();
@@ -688,7 +676,7 @@ describe("another tab switches project", () => {
         screen.getByTestId("prompt-documents-cross-tab-reload")
       )
     );
-  }, 20_000);
+  });
 });
 
 describe("while the provider refreshes", () => {
@@ -705,7 +693,7 @@ describe("while the provider refreshes", () => {
     ).toBeInTheDocument();
     expect(screen.getByTestId("doc-edit-policy-bravo-only")).toBeDisabled();
     release();
-  }, 20_000);
+  });
 
   it("refuses a write raced past the notice", async () => {
     const { refreshHeld } = await mountIn();
@@ -728,7 +716,7 @@ describe("while the provider refreshes", () => {
     await settle();
     expect(sentSince(before, "PATCH", /./)).toEqual([]);
     release();
-  }, 20_000);
+  });
 });
 
 describe("this tab switches project through the provider", () => {
@@ -736,7 +724,7 @@ describe("this tab switches project through the provider", () => {
     const { switchTo } = await mountIn();
 
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
     await settle();
     expect(
       screen.queryByTestId("prompt-documents-cross-tab")
@@ -754,7 +742,7 @@ describe("this tab switches project through the provider", () => {
     expect(
       screen.queryByTestId("prompt-documents-cross-tab")
     ).not.toBeInTheDocument();
-  }, 20_000);
+  });
 });
 
 describe("a door raced past the notice is refused at call time", () => {
@@ -791,8 +779,7 @@ describe("a door raced past the notice is refused at call time", () => {
               s.url.includes("/coord/prompt-document-publications/")
           )
         ).toEqual([]);
-      },
-      20_000
+      }
     );
   });
 
@@ -811,16 +798,12 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "PATCH", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("a row's publish mode sends no PATCH", async () => {
     // Publish modes are offered on the system tenant's rows only.
     await mountIn(SYS);
-    await screen.findByTestId(
-      "doc-publish-mode-policy-sys1",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-publish-mode-policy-sys1");
     anotherTabStoresSilently(B);
     const before = sent.length;
 
@@ -832,7 +815,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "PATCH", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the create dialog, already open, sends no POST", async () => {
     await mountIn();
@@ -847,7 +830,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the editor, already open, saves nothing", async () => {
     await mountIn();
@@ -863,7 +846,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "PATCH", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the editor, already open, restores no default", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -879,7 +862,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the history dialog, already open, restores no version", async () => {
     await mountIn();
@@ -894,7 +877,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it.each([
     ["Adopt", "upstream-adopt", /\/upstream-adopt$/],
@@ -913,8 +896,7 @@ describe("a door raced past the notice is refused at call time", () => {
       await settle();
       expect(sentSince(before, "POST", route)).toEqual([]);
       expect(after(before).filter((s) => s.method !== "GET")).toEqual([]);
-    },
-    20_000
+    }
   );
 
   it("the upstream dialog's merge view, already open, applies no merge", async () => {
@@ -931,7 +913,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the publish dialog, already open, publishes nothing", async () => {
     await mountIn();
@@ -945,16 +927,12 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("Publish all changed, raced: no dry-run POST and no dialog", async () => {
     // Offered on the system tenant's rows only.
     await mountIn(SYS);
-    const publishAll = await screen.findByTestId(
-      "publish-all",
-      {},
-      { timeout: 5000 }
-    );
+    const publishAll = await screen.findByTestId("publish-all");
     anotherTabStoresSilently(B);
     const before = sent.length;
 
@@ -964,13 +942,11 @@ describe("a door raced past the notice is refused at call time", () => {
     await settle();
     expect(screen.queryByTestId("publish-all-dialog")).not.toBeInTheDocument();
     expect(sentSince(before, "POST", /\/publish-all$/)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the publish-all dialog, already open, arms no run", async () => {
     await mountIn(SYS);
-    await user().click(
-      await screen.findByTestId("publish-all", {}, { timeout: 5000 })
-    );
+    await user().click(await screen.findByTestId("publish-all"));
     const confirm = await screen.findByTestId("publish-all-confirm");
     await waitFor(() => expect(confirm).toBeEnabled());
     anotherTabStoresSilently(B);
@@ -981,12 +957,12 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the clause manager, already open, writes no clause", async () => {
     await mountIn();
     await user().click(screen.getByTestId("doc-clauses-policy-bravo-only"));
-    await screen.findByTestId("clause-row-first", {}, { timeout: 5000 });
+    await screen.findByTestId("clause-row-first");
     anotherTabStoresSilently(SYS);
     const before = sent.length;
 
@@ -995,7 +971,7 @@ describe("a door raced past the notice is refused at call time", () => {
     await expectNotice();
     await settle();
     expect(after(before).filter((s) => s.method !== "GET")).toEqual([]);
-  }, 20_000);
+  });
 });
 
 /**
@@ -1021,18 +997,14 @@ async function mountWithAPermissivePublishAll(page: string) {
     </TenantProvider>
   );
   const name = page === SYS ? "sys1" : "bravo-only";
-  await screen.findByTestId(`doc-row-policy-${name}`, {}, { timeout: 5000 });
+  await screen.findByTestId(`doc-row-policy-${name}`);
   await settle();
 }
 
 describe("the list refuses publish-all's writes itself, beside a usePublishAll that would send them", () => {
   it("a row's publish mode sends no PATCH", async () => {
     await mountWithAPermissivePublishAll(SYS);
-    await screen.findByTestId(
-      "doc-publish-mode-policy-sys1",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-publish-mode-policy-sys1");
     anotherTabStoresSilently(B);
     const before = sent.length;
 
@@ -1044,13 +1016,11 @@ describe("the list refuses publish-all's writes itself, beside a usePublishAll t
     await expectNotice();
     await settle();
     expect(sentSince(before, "PATCH", /./)).toEqual([]);
-  }, 20_000);
+  });
 
   it("the publish-all dialog, already open, arms no run", async () => {
     await mountWithAPermissivePublishAll(SYS);
-    await user().click(
-      await screen.findByTestId("publish-all", {}, { timeout: 5000 })
-    );
+    await user().click(await screen.findByTestId("publish-all"));
     const confirm = await screen.findByTestId("publish-all-confirm");
     await waitFor(() => expect(confirm).toBeEnabled());
     anotherTabStoresSilently(B);
@@ -1061,7 +1031,7 @@ describe("the list refuses publish-all's writes itself, beside a usePublishAll t
     await expectNotice();
     await settle();
     expect(sentSince(before, "POST", /./)).toEqual([]);
-  }, 20_000);
+  });
 });
 
 describe("a dialog's read, sent while another project is stored, is pinned to the page's project", () => {
@@ -1082,15 +1052,13 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
 
     await user().click(link);
 
-    expect(
-      await screen.findAllByText(`editor in ${B}`, {}, { timeout: 5000 })
-    ).not.toHaveLength(0);
+    expect(await screen.findAllByText(`editor in ${B}`)).not.toHaveLength(0);
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(
       sentSince(before, "GET", /\/versions$/).map((s) => s.tenant)
     ).toEqual([B]);
     expect(screen.queryByText(`editor in ${SYS}`)).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the history dialog, already open, reads its snapshot in the page's project", async () => {
     await mountIn();
@@ -1109,7 +1077,7 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
     expect(
       sentSince(before, "GET", /\/versions\/\d+$/).map((s) => s.tenant)
     ).toEqual([B]);
-  }, 20_000);
+  });
 
   it("the upstream dialog reads its publication in the page's project when its body read lands after the switch", async () => {
     await mountIn();
@@ -1122,7 +1090,7 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
     bodyRead.release();
 
     expect(
-      await screen.findByTestId("upstream-release-note", {}, { timeout: 5000 })
+      await screen.findByTestId("upstream-release-note")
     ).toHaveTextContent(`published from ${B}`);
     expect(localStorage.getItem(KEY)).toBe(SYS);
     const publicationReads = after(before).filter((s) =>
@@ -1130,7 +1098,7 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
     );
     expect(publicationReads).not.toHaveLength(0);
     expect(publicationReads.every((s) => s.tenant === B)).toBe(true);
-  }, 20_000);
+  });
 
   it("the upstream dialog, already open, reads its merge plan in the page's project", async () => {
     await mountIn();
@@ -1141,17 +1109,13 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
     await user().click(screen.getByTestId("upstream-merge-clauses"));
 
     expect(
-      await screen.findByTestId(
-        `clause-merge-entry-tempo-in-${B}`,
-        {},
-        { timeout: 5000 }
-      )
+      await screen.findByTestId(`clause-merge-entry-tempo-in-${B}`)
     ).toBeInTheDocument();
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(
       sentSince(before, "GET", /\/upstream-merge\?/).map((s) => s.tenant)
     ).toEqual([B]);
-  }, 20_000);
+  });
 
   it("stays in the page's project through a provider refresh, while that project is briefly UNKNOWN", async () => {
     const { refreshHeld } = await mountIn();
@@ -1176,7 +1140,7 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
       sentSince(before, "GET", /\/versions(\/\d+)?$/).map((s) => s.tenant)
     ).toEqual([B]);
     release();
-  }, 20_000);
+  });
 });
 
 /**
@@ -1186,7 +1150,7 @@ describe("a dialog's read, sent while another project is stored, is pinned to th
  */
 async function mountInNoProject() {
   render(<PromptDocumentList />);
-  await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+  await screen.findByTestId("doc-row-policy-sys1");
   await settle();
 }
 
@@ -1214,12 +1178,12 @@ describe("while the page's project is null, a dialog's read is refused once anot
     expect(localStorage.getItem(KEY)).toBe(B);
     expect(sentSince(before, "GET", /\/versions$/)).toEqual([]);
     expect(screen.queryByText(`editor in ${B}`)).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the history dialog, already open, sends no snapshot read", async () => {
     await mountInNoProject();
     await user().click(screen.getByTestId("doc-history-policy-sys1"));
-    await screen.findByTestId("version-5", {}, { timeout: 5000 });
+    await screen.findByTestId("version-5");
     await settle();
     anotherTabStoresSilently(B);
     const before = sent.length;
@@ -1231,7 +1195,7 @@ describe("while the page's project is null, a dialog's read is refused once anot
     expect(localStorage.getItem(KEY)).toBe(B);
     expect(sentSince(before, "GET", /\/versions\/\d+$/)).toEqual([]);
     expect(screen.queryByText(`body v5 in ${B}`)).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the upstream dialog sends no publication read when its body read lands after the switch", async () => {
     await mountInNoProject();
@@ -1254,17 +1218,13 @@ describe("while the page's project is null, a dialog's read is refused once anot
     expect(
       screen.queryByText(`published from ${B}`, { exact: false })
     ).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the upstream dialog's merge view, already open, sends no merge-plan read", async () => {
     await mountInNoProject();
     await user().click(screen.getByTestId("doc-upstream-policy-sys1"));
-    const adopt = await screen.findByTestId(
-      "upstream-adopt",
-      {},
-      { timeout: 5000 }
-    );
-    await waitFor(() => expect(adopt).toBeEnabled(), { timeout: 5000 });
+    const adopt = await screen.findByTestId("upstream-adopt");
+    await waitFor(() => expect(adopt).toBeEnabled());
     anotherTabStoresSilently(B);
     const before = sent.length;
 
@@ -1277,7 +1237,7 @@ describe("while the page's project is null, a dialog's read is refused once anot
     expect(
       screen.queryByTestId(`clause-merge-entry-tempo-in-${B}`)
     ).not.toBeInTheDocument();
-  }, 20_000);
+  });
 });
 
 /**
@@ -1301,7 +1261,7 @@ async function mountWhileTheProviderReads(page: string = B) {
     </TenantProvider>
   );
   const name = page === SYS ? "sys1" : "bravo-only";
-  await screen.findByTestId(`doc-row-policy-${name}`, {}, { timeout: 5000 });
+  await screen.findByTestId(`doc-row-policy-${name}`);
   await settle();
   return { answer: () => act(async () => release()) };
 }
@@ -1310,11 +1270,7 @@ describe("a write while the page's project is not a known, named one", () => {
   it("none selected: Publish all changed opens nothing and sends no dry run, since its opening sends one", async () => {
     vi.mocked(toast.error).mockClear();
     await mountInNoProject();
-    const publishAll = await screen.findByTestId(
-      "publish-all",
-      {},
-      { timeout: 5000 }
-    );
+    const publishAll = await screen.findByTestId("publish-all");
     const before = sent.length;
 
     await user().click(publishAll);
@@ -1323,7 +1279,7 @@ describe("a write while the page's project is not a known, named one", () => {
     expect(screen.queryByTestId("publish-all-dialog")).not.toBeInTheDocument();
     expect(sentSince(before, "POST", /./)).toEqual([]);
     expect(toast.error).toHaveBeenCalledWith(NO_PIN_REFUSAL);
-  }, 20_000);
+  });
 
   it("never known: a write retried after a 429 stays in the project stored at mount while another is stored", async () => {
     // The membership read never answers in this test: the page's project is
@@ -1336,9 +1292,8 @@ describe("a write while the page's project is not a known, named one", () => {
 
     await setBravoTier();
 
-    await waitFor(
-      () => expect(sentSince(before, "PATCH", BODY)).toHaveLength(2),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "PATCH", BODY)).toHaveLength(2)
     );
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(sentSince(before, "PATCH", BODY).map((s) => s.tenant)).toEqual([
@@ -1346,12 +1301,11 @@ describe("a write while the page's project is not a known, named one", () => {
       B,
     ]);
     // Its re-read too.
-    await waitFor(
-      () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
     );
     expect(sentSince(before, "GET", LIST).map((s) => s.tenant)).toEqual([B]);
-  }, 20_000);
+  });
 
   it("none selected: a write is refused and nothing is sent, so no retry or replay of it can land in another project", async () => {
     // No pin can hold a write to "no project": `pinActiveTenant(null)` sends
@@ -1379,7 +1333,7 @@ describe("a write while the page's project is not a known, named one", () => {
     await waitFor(() =>
       expect(screen.getByTestId("doc-body")).toHaveValue(`body in ${SYS}`)
     );
-  }, 20_000);
+  });
 });
 
 /** The page's re-reads since `from`: its rows and its publish-all status. */
@@ -1407,14 +1361,12 @@ async function writeInFlightAcrossASwitch(
 ): Promise<number> {
   const write = hold(match, method);
   await send();
-  await waitFor(() => expect(write.arrived()).toBe(true), { timeout: 5000 });
+  await waitFor(() => expect(write.arrived()).toBe(true));
   await act(async () => anotherTabStores(other));
   await expectNotice("another_tab");
   const before = sent.length;
   write.release();
-  await waitFor(() => expect(rereadsSince(before).length).toBeGreaterThan(0), {
-    timeout: 5000,
-  });
+  await waitFor(() => expect(rereadsSince(before).length).toBeGreaterThan(0));
   await settle();
   return before;
 }
@@ -1422,9 +1374,7 @@ async function writeInFlightAcrossASwitch(
 describe("a write in flight when another tab switches: what it re-reads stays in the page's project", () => {
   it("publish-all re-reads the rows and the status there, and the page is its own once the other tab switches back", async () => {
     await mountIn(SYS);
-    await user().click(
-      await screen.findByTestId("publish-all", {}, { timeout: 5000 })
-    );
+    await user().click(await screen.findByTestId("publish-all"));
     const confirm = await screen.findByTestId("publish-all-confirm");
     await waitFor(() => expect(confirm).toBeEnabled());
 
@@ -1434,9 +1384,7 @@ describe("a write in flight when another tab switches: what it re-reads stays in
       /\/publish-all$/,
       () => user().click(confirm)
     );
-    await waitFor(() => expect(statusReadsSince(before)).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(statusReadsSince(before)).toHaveLength(1));
 
     const reads = rereadsSince(before);
     expect(reads.map((r) => r.tenant)).toEqual(reads.map(() => SYS));
@@ -1456,7 +1404,7 @@ describe("a write in flight when another tab switches: what it re-reads stays in
     expect(
       screen.getByTestId("doc-publish-mode-policy-sys1")
     ).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("a single publish re-reads the rows and the status there", async () => {
     await mountIn();
@@ -1469,22 +1417,16 @@ describe("a write in flight when another tab switches: what it re-reads stays in
       /bravo-only\/publish$/,
       () => user().click(confirm)
     );
-    await waitFor(() => expect(statusReadsSince(before)).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(statusReadsSince(before)).toHaveLength(1));
 
     const reads = rereadsSince(before);
     expect(reads.map((r) => r.tenant)).toEqual(reads.map(() => B));
     expect(sentSince(before, "GET", LIST)).not.toHaveLength(0);
-  }, 20_000);
+  });
 
   it("a publish-mode write re-takes the status there", async () => {
     await mountIn(SYS);
-    await screen.findByTestId(
-      "doc-publish-mode-policy-sys1",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-publish-mode-policy-sys1");
 
     const before = await writeInFlightAcrossASwitch(
       B,
@@ -1497,13 +1439,11 @@ describe("a write in flight when another tab switches: what it re-reads stays in
         );
       }
     );
-    await waitFor(() => expect(statusReadsSince(before)).toHaveLength(1), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(statusReadsSince(before)).toHaveLength(1));
 
     const reads = rereadsSince(before);
     expect(reads.map((r) => r.tenant)).toEqual(reads.map(() => SYS));
-  }, 20_000);
+  });
 
   it("a version restore re-reads the rows and the open document there", async () => {
     await mountIn();
@@ -1517,32 +1457,26 @@ describe("a write in flight when another tab switches: what it re-reads stays in
       /\/versions\/\d+\/restore$/,
       () => user().click(confirm)
     );
-    await waitFor(
-      () => expect(sentSince(before, "GET", BODY)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", BODY)).not.toHaveLength(0)
     );
 
     const reads = [...rereadsSince(before), ...sentSince(before, "GET", BODY)];
     expect(reads.map((r) => r.tenant)).toEqual(reads.map(() => B));
-  }, 20_000);
+  });
 
   it("THIS tab switching project while a write is in flight: the re-read goes in the page's new project, not the write's", async () => {
     const { switchTo } = await mountIn();
     const write = hold(/policy\/bravo-only$/, "PATCH");
     await setBravoTier();
-    await waitFor(() => expect(write.arrived()).toBe(true), { timeout: 5000 });
+    await waitFor(() => expect(write.arrived()).toBe(true));
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
     await settle();
     const before = sent.length;
 
     write.release();
-    await waitFor(
-      () => expect(rereadsSince(before).length).toBeGreaterThan(0),
-      {
-        timeout: 5000,
-      }
-    );
+    await waitFor(() => expect(rereadsSince(before).length).toBeGreaterThan(0));
     await settle();
 
     const reads = rereadsSince(before);
@@ -1554,7 +1488,7 @@ describe("a write in flight when another tab switches: what it re-reads stays in
     expect(
       screen.queryByTestId("prompt-documents-cross-tab")
     ).not.toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("THIS tab switching project while a publish is in flight: the list's re-read after it goes in the page's new project", async () => {
     // The re-read after a publish is the list's `reload()`, not a write's own:
@@ -1564,16 +1498,15 @@ describe("a write in flight when another tab switches: what it re-reads stays in
     const confirm = await screen.findByTestId("publish-confirm");
     const write = hold(/bravo-only\/publish$/, "POST");
     await user().click(confirm);
-    await waitFor(() => expect(write.arrived()).toBe(true), { timeout: 5000 });
+    await waitFor(() => expect(write.arrived()).toBe(true));
     await switchTo(SYS);
-    await screen.findByTestId("doc-row-policy-sys1", {}, { timeout: 5000 });
+    await screen.findByTestId("doc-row-policy-sys1");
     await settle();
     const before = sent.length;
 
     write.release();
-    await waitFor(
-      () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
     );
     await settle();
 
@@ -1583,7 +1516,7 @@ describe("a write in flight when another tab switches: what it re-reads stays in
     expect(
       screen.queryByTestId("doc-row-policy-bravo-only")
     ).not.toBeInTheDocument();
-  }, 20_000);
+  });
 });
 
 describe("the dialogs' doors' and readers' identity", () => {
@@ -1606,7 +1539,7 @@ describe("the dialogs' doors' and readers' identity", () => {
     expect(sentSince(0, "GET", /\/versions\/\d+$/)).toHaveLength(snapshots);
     expect(screen.getByTestId("version-5")).toHaveClass("border-primary");
     expect(screen.getByTestId("version-6")).not.toHaveClass("border-primary");
-  }, 20_000);
+  });
 
   it("a successful history restore sends no version-list or snapshot GET while `saving` toggles, and exactly one version-list GET after the body re-read", async () => {
     await mountIn();
@@ -1640,7 +1573,7 @@ describe("the dialogs' doors' and readers' identity", () => {
     expect(versionReads(before)).toEqual([]);
 
     restore.release();
-    await waitFor(() => expect(body.arrived()).toBe(true), { timeout: 5000 });
+    await waitFor(() => expect(body.arrived()).toBe(true));
     await settle(100);
     // Answered: the list was re-read (in the page's project) and `saving`
     // cleared, and the body re-read is out — still nothing re-fetched.
@@ -1649,9 +1582,8 @@ describe("the dialogs' doors' and readers' identity", () => {
 
     const atBody = sent.length;
     body.release();
-    await waitFor(
-      () => expect(sentSince(atBody, "GET", /\/versions$/)).toHaveLength(1),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(atBody, "GET", /\/versions$/)).toHaveLength(1)
     );
     await settle(200);
     // The body re-read moved the dialog's target: ONE version-list read, and
@@ -1661,7 +1593,7 @@ describe("the dialogs' doors' and readers' identity", () => {
       sentSince(atBody, "GET", /\/versions$/).map((s) => s.tenant)
     ).toEqual([B]);
     expect(versionReads(atBody).every((s) => s.tenant === B)).toBe(true);
-  }, 20_000);
+  });
 });
 
 describe("a read in flight across the switch", () => {
@@ -1677,9 +1609,7 @@ describe("a read in flight across the switch", () => {
         <PromptDocumentList />
       </TenantProvider>
     );
-    await waitFor(() => expect(sentSince(0, "GET", LIST)).toHaveLength(2), {
-      timeout: 5000,
-    });
+    await waitFor(() => expect(sentSince(0, "GET", LIST)).toHaveLength(2));
     await settle();
 
     // Both attempts went in Bravo, though the system tenant was stored before
@@ -1707,7 +1637,7 @@ describe("a read in flight across the switch", () => {
     );
     expect(sentSince(before, "PATCH", BODY)[0]?.tenant).toBe(B);
     expect(sentSince(before, "PATCH", /policy\/sys1$/)).toEqual([]);
-  }, 20_000);
+  });
 
   it("a body read answered 503 with the switch inside the answer retries in the page's project", async () => {
     await mountIn();
@@ -1716,13 +1646,12 @@ describe("a read in flight across the switch", () => {
 
     await user().click(screen.getByTestId("doc-edit-policy-bravo-only"));
 
-    await waitFor(
-      () => expect(screen.getByTestId("doc-body")).toHaveValue(`body in ${B}`),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(screen.getByTestId("doc-body")).toHaveValue(`body in ${B}`)
     );
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(sentSince(before, "GET", BODY).map((s) => s.tenant)).toEqual([B, B]);
-  }, 20_000);
+  });
 });
 
 /** The other project of the two: where another tab switches the page away to. */
@@ -1849,11 +1778,7 @@ const WRITES: Write[] = [
     method: "PATCH",
     route: /\/policy\/sys1$/,
     arrange: async () => {
-      await screen.findByTestId(
-        "doc-publish-mode-policy-sys1",
-        {},
-        { timeout: 5000 }
-      );
+      await screen.findByTestId("doc-publish-mode-policy-sys1");
     },
     send: async () => {
       await user().click(screen.getByTestId("doc-publish-mode-policy-sys1"));
@@ -1868,7 +1793,7 @@ const WRITES: Write[] = [
     method: "POST",
     route: /\/publish-all$/,
     arrange: async () => {
-      await screen.findByTestId("publish-all", {}, { timeout: 5000 });
+      await screen.findByTestId("publish-all");
     },
     send: () => user().click(screen.getByTestId("publish-all")),
   },
@@ -1878,9 +1803,7 @@ const WRITES: Write[] = [
     method: "POST",
     route: /\/publish-all$/,
     arrange: async () => {
-      await user().click(
-        await screen.findByTestId("publish-all", {}, { timeout: 5000 })
-      );
+      await user().click(await screen.findByTestId("publish-all"));
       const confirm = await screen.findByTestId("publish-all-confirm");
       await waitFor(() => expect(confirm).toBeEnabled());
     },
@@ -1992,10 +1915,8 @@ describe("a write sent before the switch and re-issued after it lands in the pag
 
       await write.send();
 
-      await waitFor(
-        () =>
-          expect(sentSince(before, write.method, write.route)).toHaveLength(2),
-        { timeout: 5000 }
+      await waitFor(() =>
+        expect(sentSince(before, write.method, write.route)).toHaveLength(2)
       );
       expect(localStorage.getItem(KEY)).toBe(other);
       expect(
@@ -2003,17 +1924,15 @@ describe("a write sent before the switch and re-issued after it lands in the pag
       ).toEqual([write.page, write.page]);
       const reread = write.reread;
       if (reread) {
-        await waitFor(
-          () => expect(sentSince(before, "GET", reread)).not.toHaveLength(0),
-          { timeout: 5000 }
+        await waitFor(() =>
+          expect(sentSince(before, "GET", reread)).not.toHaveLength(0)
         );
         await settle();
         // Every re-read the write took, in the page's project.
         const rereads = sentSince(before, "GET", reread).map((s) => s.tenant);
         expect(new Set(rereads)).toEqual(new Set([write.page]));
       }
-    },
-    20_000
+    }
   );
 
   it("a row's agent write tier: replayed after a token refresh with the other project stored during the refresh", async () => {
@@ -2027,16 +1946,15 @@ describe("a write sent before the switch and re-issued after it lands in the pag
 
     await setBravoTier();
 
-    await waitFor(
-      () => expect(sentSince(before, "PATCH", BODY)).toHaveLength(2),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "PATCH", BODY)).toHaveLength(2)
     );
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(sentSince(before, "PATCH", BODY).map((s) => s.tenant)).toEqual([
       B,
       B,
     ]);
-  }, 20_000);
+  });
 });
 
 describe("the re-read after a write is sent in the page's project", () => {
@@ -2056,9 +1974,8 @@ describe("the re-read after a write is sent in the page's project", () => {
 
       await user().click(screen.getByTestId(control));
 
-      await waitFor(
-        () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-        { timeout: 5000 }
+      await waitFor(() =>
+        expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
       );
       await settle();
       expect(localStorage.getItem(KEY)).toBe(SYS);
@@ -2069,17 +1986,12 @@ describe("the re-read after a write is sent in the page's project", () => {
       expect(
         screen.queryByTestId("doc-row-policy-sys1")
       ).not.toBeInTheDocument();
-    },
-    20_000
+    }
   );
 
   it("the re-read after a publish-mode change is sent in the page's project", async () => {
     await mountIn(SYS);
-    await screen.findByTestId(
-      "doc-publish-mode-policy-sys1",
-      {},
-      { timeout: 5000 }
-    );
+    await screen.findByTestId("doc-publish-mode-policy-sys1");
     inAnswerTo("PATCH", /\/policy\/sys1$/, () => anotherTabStoresSilently(B));
     const before = sent.length;
 
@@ -2088,15 +2000,14 @@ describe("the re-read after a write is sent in the page's project", () => {
       await screen.findByTestId("doc-publish-mode-never-policy-sys1")
     );
 
-    await waitFor(
-      () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
     );
     await settle();
     expect(localStorage.getItem(KEY)).toBe(B);
     expect(sentSince(before, "GET", LIST).map((s) => s.tenant)).toEqual([SYS]);
     expect(screen.getByTestId("doc-row-policy-sys1")).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the re-read after a publish is sent in the page's project", async () => {
     await mountIn();
@@ -2107,21 +2018,18 @@ describe("the re-read after a write is sent in the page's project", () => {
 
     await user().click(confirm);
 
-    await waitFor(
-      () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
     );
     await settle();
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(sentSince(before, "GET", LIST).map((s) => s.tenant)).toEqual([B]);
     expect(screen.getByTestId("doc-row-policy-bravo-only")).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the re-read after publish-all is sent in the page's project", async () => {
     await mountIn(SYS);
-    await user().click(
-      await screen.findByTestId("publish-all", {}, { timeout: 5000 })
-    );
+    await user().click(await screen.findByTestId("publish-all"));
     const confirm = await screen.findByTestId("publish-all-confirm");
     await waitFor(() => expect(confirm).toBeEnabled());
     inAnswerTo("POST", /\/publish-all$/, () => anotherTabStoresSilently(B));
@@ -2129,15 +2037,14 @@ describe("the re-read after a write is sent in the page's project", () => {
 
     await user().click(confirm);
 
-    await waitFor(
-      () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
     );
     await settle();
     expect(localStorage.getItem(KEY)).toBe(B);
     expect(sentSince(before, "GET", LIST).map((s) => s.tenant)).toEqual([SYS]);
     expect(screen.getByTestId("doc-row-policy-sys1")).toBeInTheDocument();
-  }, 20_000);
+  });
 
   it("the re-read after a clause write is sent in the page's project", async () => {
     // The category default tier: the clause manager's write whose re-read is
@@ -2150,12 +2057,11 @@ describe("the re-read after a write is sent in the page's project", () => {
 
     await user().click(screen.getByTestId("category-default-tier-save"));
 
-    await waitFor(
-      () => expect(sentSince(before, "GET", LIST)).not.toHaveLength(0),
-      { timeout: 5000 }
+    await waitFor(() =>
+      expect(sentSince(before, "GET", LIST)).not.toHaveLength(0)
     );
     await settle();
     expect(localStorage.getItem(KEY)).toBe(SYS);
     expect(sentSince(before, "GET", LIST).map((s) => s.tenant)).toEqual([B]);
-  }, 20_000);
+  });
 });

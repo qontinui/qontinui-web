@@ -38,15 +38,16 @@ from sqlalchemy.exc import InvalidRequestError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.api.strict_query import StrictQueryRoute, accepted_query_keys
-from app.api.v1.endpoints.plan_library import (
+from app.core.bounded_read import KeysetPosition
+from app.crud import work_artifact as crud
+from app.models.work_artifact import WorkArtifact, WorkArtifactVersion
+from app.services.plan_library import coord_probe
+from app.services.plan_library.cursors import (
     candidates_fingerprint,
     followups_fingerprint,
     list_fingerprint,
     reconciliation_fingerprint,
 )
-from app.core.bounded_read import KeysetPosition
-from app.crud import work_artifact as crud
-from app.models.work_artifact import WorkArtifact, WorkArtifactVersion
 
 API_PREFIX = "/api/v1/plan-library"
 
@@ -2278,7 +2279,7 @@ class TestCorpusHealth:
         afterwards. Mutation-proved: removing only ``begin_nested()`` (keeping
         the ``except``) fails the second request.
         """
-        from app.api.v1.endpoints import plan_library as endpoint
+        from app.services.plan_library import corpus_health
 
         await client.post(API_PREFIX, json=_payload(kind="plan"))
         await _seed_scan_roots(async_db_session, behinds=(3,))
@@ -2286,7 +2287,7 @@ class TestCorpusHealth:
         async def _broken(db: AsyncSession, **_kwargs: object) -> None:
             await db.execute(text("SELECT 1 / 0"))
 
-        monkeypatch.setattr(endpoint.scan_root_crud, "list_observations", _broken)
+        monkeypatch.setattr(corpus_health.scan_root_crud, "list_observations", _broken)
 
         resp = await client.get(API_PREFIX)
         assert resp.status_code == 200, resp.text
@@ -2583,12 +2584,10 @@ class TestDetailCoordBlock:
     async def test_a_404_from_coord_is_dangling_and_prs_are_a_real_zero(
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.api.v1.endpoints import plan_library as endpoint
-
         async def _404(path, **kwargs):
             raise HTTPException(status_code=404, detail="no such work unit")
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _404)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _404)
 
         slug = f"phantom-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))
@@ -2604,12 +2603,10 @@ class TestDetailCoordBlock:
     async def test_an_unreachable_coord_is_unavailable_not_empty(
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.api.v1.endpoints import plan_library as endpoint
-
         async def _boom(path, **kwargs):
             raise HTTPException(status_code=502, detail="coord is not reachable")
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _boom)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _boom)
 
         slug = f"unit-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))
@@ -2627,14 +2624,13 @@ class TestDetailCoordBlock:
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Today's deployed coord has no HTTP citation LIST route (MCP-only)."""
-        from app.api.v1.endpoints import plan_library as endpoint
 
         async def _unit_ok_citations_404(path, **kwargs):
             if path.endswith("/citations"):
                 raise HTTPException(status_code=404, detail="no such route")
             return {"work_unit": {"status": "vetted", "title": "The unit"}}
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _unit_ok_citations_404)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _unit_ok_citations_404)
 
         slug = f"unit-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))
@@ -2650,8 +2646,6 @@ class TestDetailCoordBlock:
     async def test_citations_are_projected_with_their_merged_state(
         self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from app.api.v1.endpoints import plan_library as endpoint
-
         async def _both_ok(path, **kwargs):
             if path.endswith("/citations"):
                 return {
@@ -2667,7 +2661,7 @@ class TestDetailCoordBlock:
                 }
             return {"work_unit": {"status": "in_progress", "title": "The unit"}}
 
-        monkeypatch.setattr(endpoint, "_proxy_coord_get", _both_ok)
+        monkeypatch.setattr(coord_probe, "_proxy_coord_get", _both_ok)
 
         slug = f"unit-{uuid4().hex[:8]}"
         created = await client.post(API_PREFIX, json=_payload(work_unit_slug=slug))

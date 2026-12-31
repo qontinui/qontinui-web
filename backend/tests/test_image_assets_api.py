@@ -53,7 +53,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.deps import get_async_db
 from app.api.v1.endpoints import image_assets as endpoints
-from app.api.v1.endpoints.memory import MemoryPrincipal, get_memory_tenant
+from app.api.v1.endpoints.memory import get_memory_tenant
 from app.core.config import settings
 from app.crud import image_assets as crud
 from app.middleware.error_handler import (
@@ -73,6 +73,7 @@ from app.schemas.image_assets import (
     SlotCandidateStatus,
     stored_json_bytes,
 )
+from app.services.memory_principal import MemoryPrincipal
 from app.services.storage import LocalBackend, ObjectStorageService
 from tests.test_image_sniff import encode, png_header_only, with_orientation
 from tests.test_object_storage_content_addressed import fake_s3_backend

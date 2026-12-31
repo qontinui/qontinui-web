@@ -8,7 +8,6 @@
  * RAG embedding generation if a runner is connected.
  */
 
-import React from "react";
 import {
   Dialog,
   DialogContent,

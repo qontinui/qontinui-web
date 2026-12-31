@@ -1,4 +1,3 @@
-import React from "react";
 import type { TestResult } from "@/lib/runner-client";
 import { TestResultItem } from "./TestResultItems";
 

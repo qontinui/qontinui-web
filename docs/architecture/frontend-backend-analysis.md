@@ -175,6 +175,9 @@ No query analysis or slow query logging
 **Recommendation:**
 
 **1. Add Query Timing Middleware**
+
+This middleware is implemented and is documented in `backend/app/middleware/DATABASE_TIMING_README.md`.
+
 ```python
 # backend/app/middleware/database_timing.py
 import time
@@ -233,7 +236,7 @@ No bundle analysis in place
 **1. Add Bundle Analysis**
 ```bash
 # package.json
-"analyze": "ANALYZE=true next build"
+"analyze": "ANALYZE=true next build --webpack"
 ```
 
 **2. Dynamic Imports for Heavy Components**

@@ -1,7 +1,13 @@
-/** Shared visual vocabulary for cell statuses — colors + human labels. */
+/**
+ * Shared visual vocabulary for cell statuses: their colours, and the rules
+ * that pick a row's words. The words themselves are `words/`'s, the
+ * operator's unless a caller passes others.
+ */
 
 import { UNKNOWN_AMBER } from "@/components/console/statusRow";
-import type { AskVia, CellStatus, DoorShape, ResolvedSubspace } from "./types";
+import type { CellStatus, DoorShape, ResolvedSubspace } from "./types";
+import { operatorWords } from "./words/operator";
+import type { PageAccess, TwinWords } from "./words/types";
 
 /** A reason as the start of a sentence: its first letter capitalised. */
 export function upperFirst(text: string): string {
@@ -37,149 +43,80 @@ export interface StatusStyle {
  * sub-space, the others unaffected, so only such a refusal carries it: one
  * that refused every sub-space is `unknown` (`probe-read.ts` `probeReadOf`).
  */
-export const STATUS_STYLES: Record<CellStatus, StatusStyle> = {
+const STATUS_LOOK: Readonly<
+  Record<CellStatus, Pick<StatusStyle, "dot" | "border">>
+> = {
   implemented: {
-    label: "Live",
     dot: "bg-emerald-500",
     border: "border-l-emerald-500",
-    meaning: "Observer answering live with full coverage for this tenant.",
   },
   partial: {
-    label: "Partial",
     dot: "bg-amber-500",
     border: "border-l-amber-500",
-    // Two answers (`partialFinding`); a row's own says which.
-    meaning:
-      "Observer answering below full coverage, or with no coverage in its answer to grade.",
   },
   blind: {
-    label: "Blind",
     dot: "bg-sky-500",
     border: "border-l-sky-500",
-    meaning:
-      "Observer exists but is disabled / unconfigured for this tenant — not the same as unbuilt.",
   },
   served: {
-    label: "Served",
     dot: "bg-violet-500",
     border: "border-l-violet-500",
-    // No "open the drawer for the report": the drawer shows the report only
-    // in operator mode, and only once its own read of it has answered.
-    meaning:
-      "coord answered live, with its own report rather than a verdict — served, not graded: neither healthy nor broken.",
   },
   "not-served": {
-    label: "Not served by coord",
     dot: "border border-red-500 bg-transparent",
     border: "border-l-red-300 dark:border-l-red-800",
-    meaning:
-      "This page's manifest expects a live probe here, but coord's catalog does not declare one — the manifest and coord have drifted. Nothing was probed.",
   },
   interactive: {
-    label: "Built · ask it",
     dot: "border border-indigo-500 bg-transparent",
     border: "border-l-indigo-500",
-    meaning:
-      "Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab). Not probed on this page.",
   },
   unprobed: {
-    label: "Built · unprobed",
     dot: "border border-zinc-500 bg-transparent dark:border-zinc-400",
     border: "border-l-zinc-500 dark:border-l-zinc-400",
-    meaning:
-      "The manifest claims this observer is built; this page's twin probe does not cover it — a claim, not a live verdict.",
   },
   planned: {
-    label: "Planned",
     dot: "bg-zinc-400",
     border: "border-l-zinc-400",
-    meaning: "On the research roadmap; not yet implemented in coord.",
   },
   "not-built": {
-    label: "Not built",
     dot: "bg-zinc-300 dark:bg-zinc-600",
     border: "border-l-zinc-300 dark:border-l-zinc-600",
-    meaning: "Enumerated in the taxonomy but no observer exists yet.",
   },
   restricted: {
-    label: "Restricted",
     dot: "bg-zinc-700 dark:bg-zinc-200",
     border: "border-l-zinc-700 dark:border-l-zinc-200",
-    meaning:
-      "coord refused this sub-space to you: it is Qontinui-internal (readable only by Qontinui's own operators), or, for the outbound budget, admin-only. Your other sub-spaces are unaffected.",
   },
   error: {
-    label: "Error",
     dot: "bg-red-500",
     border: "border-l-red-500",
-    // Two answers (`errorFinding`); a row's own says which.
-    meaning:
-      "Coord's live probe could not read this observer, or returned no reading of it — an honest error, never a fabricated ok.",
   },
   probing: {
-    label: "Probing…",
     dot: "bg-zinc-400 animate-pulse",
     border: "border-l-zinc-300 dark:border-l-zinc-600",
-    meaning: "Live probe in flight.",
   },
   unknown: {
-    label: "UNKNOWN",
     dot: `border ${UNKNOWN_AMBER}`,
     // UNKNOWN_AMBER's own border tint, on the left edge only (R4).
     border: "border-l-amber-500/30",
-    meaning:
-      "No current reading: coord's live probe could not be made or read, so this observer's status is unknown — not a failure of the observer.",
   },
 };
 
-/** Tooltip for the matrix gauge's "· N restricted" count — the plural of
- *  `STATUS_STYLES.restricted.meaning`. */
-export const RESTRICTED_COUNT_MEANING =
-  "coord refused these sub-spaces for this tenant — access decisions, not silent or failed observers. They are left out of the live denominator.";
+/** Every status as `words` says it, with its colours. */
+export function statusStyles(
+  words: TwinWords
+): Record<CellStatus, StatusStyle> {
+  const styles = {} as Record<CellStatus, StatusStyle>;
+  for (const status of Object.keys(STATUS_LOOK) as CellStatus[]) {
+    styles[status] = {
+      ...STATUS_LOOK[status],
+      ...words.status.words[status],
+    };
+  }
+  return styles;
+}
 
-/**
- * `STATUS_STYLES.interactive` sends the reader to Ask the Twin. That is only
- * true of a tool coord grants the device session Ask the Twin runs on; a row
- * with another door (or none) says so instead.
- */
-const INTERACTIVE_ELSEWHERE: Record<
-  Exclude<AskVia, "ask-the-twin">,
-  Pick<StatusStyle, "label" | "meaning">
-> = {
-  "delivery-tab": {
-    label: "Built · ask it",
-    meaning:
-      "Built — a coord tool answers it; look it up in the Delivery tab. Not probed on this page.",
-  },
-  "not-on-this-page": {
-    label: "Built · not askable here",
-    meaning:
-      "Built — a coord tool answers it, but coord withholds that tool from the device session Ask the Twin runs on, so nothing on this page can ask it.",
-  },
-};
-
-/**
- * Where Ask the Twin answers a row whose `ask_scope` is `system-tenant`: coord
- * grants its tool only to a device of the system tenant, and Ask the Twin runs
- * the question on the user's connected runner, so that runner's tenant decides.
- * Said of the row, never of the viewer: the page does not see that runner's
- * tenant, which is not the workspace the page shows (`types.ts` `ask_scope`).
- */
-const QONTINUI_TENANT_RUNNER_ONLY =
-  "only from a runner registered to Qontinui's own tenant";
-
-/** The "On this page" label of a row whose `ask_scope` is `system-tenant`. */
-const SCOPED_ASK_THE_TWIN = `Ask the Twin (Completeness tab), ${QONTINUI_TENANT_RUNNER_ONLY}`;
-
-/**
- * `STATUS_STYLES.interactive`'s meaning for a row Ask the Twin answers only
- * from a runner registered to Qontinui's own tenant, and why: coord's device
- * floor drops every `SystemTenant`-class tool for a device of any other tenant
- * (qontinui-coord `mcp/allow_sets.rs` `device_floor_for`). The label stays
- * "Built · ask it", and the drawer keeps its Ask button: from such a runner
- * both are true, and the meaning says they are not from any other.
- */
-const INTERACTIVE_SYSTEM_TENANT_MEANING = `Built — a coord tool answers it; ask it in Ask the Twin (Completeness tab), ${QONTINUI_TENANT_RUNNER_ONLY}. Ask the Twin runs on your connected runner's device session, and coord withholds that tool from the devices of every other tenant. Not probed on this page.`;
+/** Every status in the operator's words. */
+export const STATUS_STYLES = statusStyles(operatorWords);
 
 /**
  * `partial` is two answers to the backend (`digital_twin.py` `_classify`): a
@@ -190,24 +127,11 @@ const INTERACTIVE_SYSTEM_TENANT_MEANING = `Built — a coord tool answers it; as
  * refresh).
  */
 export function partialFinding(
-  row: Partial<Pick<ResolvedSubspace, "metrics">>
+  row: Partial<Pick<ResolvedSubspace, "metrics">>,
+  words: TwinWords = operatorWords
 ): string {
-  return typeof row.metrics?.coverage === "number"
-    ? "found this observer answering, but with some dimensions unconfigured (coverage below 100%)"
-    : "found this observer answering, with no coverage in its answer to grade";
+  return words.status.partialFinding(typeof row.metrics?.coverage === "number");
 }
-
-/**
- * What each token the backend gives a failed probe read means, in words
- * (`digital_twin.py` `_probe_subspace`). The token itself is engineering
- * detail; the sentence an evaluator reads names the cause.
- */
-const PROBE_ERROR_CAUSE: Readonly<Record<string, string>> = {
-  coord_timeout: "the read timed out",
-  coord_unreachable: "coord could not be reached",
-  coord_tool_failed: "coord's observer failed to answer",
-  malformed_verdict: "coord's answer was malformed",
-};
 
 /**
  * What an `error` row's probe got, as a predicate of the probe (see
@@ -216,12 +140,11 @@ const PROBE_ERROR_CAUSE: Readonly<Record<string, string>> = {
  * 404 (`no_snapshot_tool`) or the probe's answer carried no cell for it — the
  * row cannot tell which, so the sentence names both and claims neither.
  */
-export function errorFinding(token: string | undefined): string {
-  if (token === undefined) {
-    return "returned no reading of this observer: coord's door for it did not answer, or the probe's answer had no result for it — an honest error, never a fabricated ok";
-  }
-  const cause = PROBE_ERROR_CAUSE[token];
-  return `could not read this observer${cause ? ` (${cause})` : ""} — an honest error, never a fabricated ok`;
+export function errorFinding(
+  token: string | undefined,
+  words: TwinWords = operatorWords
+): string {
+  return words.status.errorFinding(token);
 }
 
 /**
@@ -236,35 +159,43 @@ export function presentStatus(
     ResolvedSubspace,
     "cellStatus" | "ask_via" | "ask_scope" | "unknownReason"
   > &
-    Partial<Pick<ResolvedSubspace, "error" | "metrics">>
+    Partial<Pick<ResolvedSubspace, "error" | "metrics">>,
+  words: TwinWords = operatorWords
 ): StatusStyle {
-  const style = STATUS_STYLES[row.cellStatus];
+  const style = {
+    ...STATUS_LOOK[row.cellStatus],
+    ...words.status.words[row.cellStatus],
+  };
   if (row.cellStatus === "unknown" && row.unknownReason) {
     return {
       ...style,
-      meaning: `${upperFirst(row.unknownReason)}, so there is no current reading of this observer — its status is unknown, not a failure of the observer.`,
+      meaning: words.status.unknownBecause(upperFirst(row.unknownReason)),
     };
   }
   // Each is two answers, and only the row's own is true of it: the same
   // findings the drawer's Status says (`drawer-status.ts`).
   if (row.cellStatus === "partial") {
-    return { ...style, meaning: `Coord's live probe ${partialFinding(row)}.` };
+    return {
+      ...style,
+      meaning: words.status.current(partialFinding(row, words)),
+    };
   }
   if (row.cellStatus === "error") {
     return {
       ...style,
-      meaning: `Coord's live probe ${errorFinding(row.error)}.`,
+      meaning: words.status.current(errorFinding(row.error, words)),
     };
   }
   if (row.cellStatus !== "interactive" || row.ask_via === undefined) {
     return style;
   }
-  if (row.ask_via === "ask-the-twin") {
-    return row.ask_scope === "system-tenant"
-      ? { ...style, meaning: INTERACTIVE_SYSTEM_TENANT_MEANING }
-      : style;
-  }
-  return { ...style, ...INTERACTIVE_ELSEWHERE[row.ask_via] };
+  // Ask the Twin answers a row of narrower scope only from some runners; a
+  // row with another door, or none, says so instead of pointing there.
+  const door =
+    row.ask_via === "ask-the-twin" && row.ask_scope === "system-tenant"
+      ? "ask-the-twin-system-tenant"
+      : row.ask_via;
+  return { ...style, ...words.status.interactive[door] };
 }
 
 /**
@@ -284,34 +215,33 @@ export function presentStatus(
  * Ask button.
  */
 export function pageAccessLabel(
-  row: Pick<ResolvedSubspace, "query_kind" | "ask_via" | "ask_scope"> & {
-    liveProbed?: boolean;
-  }
+  row: PageAccessRow,
+  words: TwinWords = operatorWords
 ): string {
-  if (row.liveProbed === true) {
-    return row.ask_scope === "system-tenant"
-      ? `Live-probed; ${SCOPED_ASK_THE_TWIN}`
-      : "Live-probed";
-  }
+  return words.status.access[pageAccessOf(row)];
+}
+
+type PageAccessRow = Pick<
+  ResolvedSubspace,
+  "query_kind" | "ask_via" | "ask_scope"
+> & {
+  liveProbed?: boolean;
+};
+
+function pageAccessOf(row: PageAccessRow): PageAccess {
+  const scoped = row.ask_scope === "system-tenant";
+  if (row.liveProbed === true) return scoped ? "live-system-tenant" : "live";
   if (row.liveProbed === false && row.query_kind === "snapshot") {
-    return "Not served by coord";
+    return "not-served";
   }
   switch (row.query_kind) {
     case "snapshot":
-      return "Live-probed";
+      return "live";
     case "none":
-      return "Manifest claim (no coord tool)";
+      return "claim";
     case "parameterized":
-      switch (row.ask_via) {
-        case "delivery-tab":
-          return "Delivery tab";
-        case "not-on-this-page":
-          return "Not askable here";
-        default:
-          return row.ask_scope === "system-tenant"
-            ? SCOPED_ASK_THE_TWIN
-            : "Ask the Twin (Completeness tab)";
-      }
+      if (row.ask_via && row.ask_via !== "ask-the-twin") return row.ask_via;
+      return scoped ? "ask-the-twin-system-tenant" : "ask-the-twin";
   }
 }
 
@@ -364,18 +294,11 @@ export function readingAge(
 }
 
 /**
- * Why a reading's age is UNKNOWN, as the sentences about it say. True
- * whichever half deploys first: a backend that predates carrying the
- * envelope door's age serves none, and so does one over an answer with no
- * bucket.
- */
-export const UNSERVED_AGE = "no age was served for this reading";
-
-/**
  * Whether `age` dates only the worst bucket of an envelope door's answer —
  * the bucket its drift class comes from — rather than the reading as a whole
  * ({@link readingAge}). Every sentence that shows such an age names that
- * bucket ({@link WORST_BUCKET}).
+ * bucket (`words/operator.ts` `WORST_BUCKET`, or `CLASS_BUCKET` beside the Twin
+ * map's "oldest").
  */
 export function datesWorstBucket(
   age: ReadingAge,
@@ -384,27 +307,16 @@ export function datesWorstBucket(
   return doorShape === "envelope" && typeof age === "number";
 }
 
-/** How a sentence names the bucket an envelope door's age dates. */
-export const WORST_BUCKET = "worst bucket";
-
-/**
- * The same bucket named by what makes it the one, for a sentence where
- * "worst" would read as "oldest": the Twin map's Staleness, whose detail
- * begins "the oldest of N answering readings". Coord orders the buckets by
- * drift severity, then by the share of budget left, never by age
- * (`outbound_budget_read.rs`), so another bucket of the same answer may be
- * older than this one. The cell and the drawer say {@link WORST_BUCKET}
- * beside what disambiguates it: the cell's title, the drawer's "classified".
- */
-export const CLASS_BUCKET = "the bucket its drift class comes from";
-
 /** A {@link ReadingAge} in words: "45s stale", "live" or "UNKNOWN". */
-export function formatReadingAge(age: ReadingAge): string {
+export function formatReadingAge(
+  age: ReadingAge,
+  words: TwinWords = operatorWords
+): string {
   if (age === null) return "UNKNOWN";
   if (age === "live") return "live";
-  if (age < 60) return `${age}s stale`;
-  if (age < 3600) return `${Math.round(age / 60)}m stale`;
-  return `${Math.round(age / 3600)}h stale`;
+  if (age < 60) return words.reading.age(age, "seconds");
+  if (age < 3600) return words.reading.age(Math.round(age / 60), "minutes");
+  return words.reading.age(Math.round(age / 3600), "hours");
 }
 
 /**
@@ -420,8 +332,11 @@ export function formatReadingAge(age: ReadingAge): string {
  * claim an age the reading no longer has. The time since the read is what its
  * as-of says.
  */
-export function formatAgeWhenRead(age: ReadingAge): string {
-  return age === null ? "UNKNOWN" : `${formatReadingAge(age)} when read`;
+export function formatAgeWhenRead(
+  age: ReadingAge,
+  words: TwinWords = operatorWords
+): string {
+  return age === null ? "UNKNOWN" : `${formatReadingAge(age, words)} when read`;
 }
 
 /**
@@ -430,14 +345,24 @@ export function formatAgeWhenRead(age: ReadingAge): string {
  * door may not answer with a DriftVerdict goes through {@link readingAge}.
  */
 export function formatStalenessWhenRead(
-  seconds: number | null | undefined
+  seconds: number | null | undefined,
+  words: TwinWords = operatorWords
 ): string {
-  return formatAgeWhenRead(readingAge(seconds, "verdict_wrapper"));
+  return formatAgeWhenRead(readingAge(seconds, "verdict_wrapper"), words);
 }
 
-export function formatRatio(value: number | null | undefined): string {
-  // Guard NaN too — a coord verdict can carry a non-numeric credibility (the
-  // Auth observer did in prod), which would otherwise render as "NaN%".
-  if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return `${Math.round(value * 100)}%`;
+/**
+ * A ratio as a number, or `null` for one that was not served. coord's config
+ * answer sends its credibility as text ("0.9"), and one part has sent a value
+ * that is no number at all.
+ */
+export function ratioOf(value: number | string | null | undefined) {
+  const ratio =
+    typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof ratio === "number" && Number.isFinite(ratio) ? ratio : null;
+}
+
+export function formatRatio(value: number | string | null | undefined): string {
+  const ratio = ratioOf(value);
+  return ratio === null ? "—" : `${Math.round(ratio * 100)}%`;
 }

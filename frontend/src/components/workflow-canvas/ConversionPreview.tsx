@@ -12,7 +12,7 @@
  * - Validation results
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import type { Workflow } from "@/lib/action-schema/action-types";
 import type { ConversionPreview as ConversionPreviewType } from "@/services/format-converter";
 import { LayoutPreview } from "./LayoutPreview";

@@ -112,7 +112,7 @@
   ],
   "_ensure_listener": [
     [
-      "await _get_redis",
+      "await _get_subscriber",
       "await subscribe",
       "await release_pubsub",
       "call create_task",
@@ -167,6 +167,11 @@
   "_get_redis": [
     [
       "await get_redis"
+    ]
+  ],
+  "_get_subscriber": [
+    [
+      "await get_subscriber_client"
     ]
   ],
   "_handle_attach": [

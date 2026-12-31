@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { COLORS } from "../canvas-config";
 import { EdgeTooltipData } from "../tooltip-types";
 

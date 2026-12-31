@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withClientAddress } from "@/lib/client-address";
 import { isPublic } from "@/lib/public-routes";
+import { PROXY_MAX_BODY_BYTES } from "../config/proxy-body-limit.mjs";
 
 /**
  * Auth-gating middleware.
@@ -25,8 +27,27 @@ import { isPublic } from "@/lib/public-routes";
  * session-expiry handler — see `lib/public-routes`).
  */
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  if (pathname.startsWith("/api/")) {
+    // Next.js forwards only the first PROXY_MAX_BODY_BYTES of a body, so one
+    // that declares more is refused, in the backend's 413 shape, not cut.
+    if (Number(request.headers.get("content-length")) > PROXY_MAX_BODY_BYTES) {
+      return NextResponse.json(
+        {
+          error: "request_too_large",
+          message: `Requests can be at most ${PROXY_MAX_BODY_BYTES / (1024 * 1024)} MB.`,
+          max_bytes: PROXY_MAX_BODY_BYTES,
+        },
+        { status: 413, headers: { connection: "close" } }
+      );
+    }
+    // Public to this gate (the backend authenticates); only say who is asking.
+    return NextResponse.next({
+      request: { headers: await withClientAddress(request.headers) },
+    });
+  }
 
   if (isPublic(pathname)) {
     return NextResponse.next();
@@ -66,5 +87,7 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|sw.js|sitemap.xml|robots.txt|.*\\.(?:png|jpg|jpeg|gif|svg|webp|avif|ico|json|js|css|map|woff|woff2|ttf|otf)$).*)",
+    // Every API path, whatever its extension, so each proxied one is signed.
+    "/api/:path*",
   ],
 };

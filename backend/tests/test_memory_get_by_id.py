@@ -7,13 +7,12 @@ superseded or tombstoned — tenant-scoped, and answers an identical 404 for
 an unknown id and for another tenant's id.
 
 Reuses the schema DDL and the switchable-principal ``MemoryClient`` from
-``test_memory_api_db``; SKIPS when the test PostgreSQL (or pgvector) is
-unreachable, same posture as that suite.
+``test_memory_api_db``; without the test PostgreSQL (or pgvector) it
+skips locally and fails in CI, like that suite.
 """
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import time
 from collections.abc import AsyncGenerator, Generator
@@ -30,14 +29,12 @@ from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
-    create_async_engine,
 )
-from sqlalchemy.pool import NullPool
 
 from app.api.deps import current_active_user_optional, get_async_db
 from app.api.v1.endpoints import memory as memory_ep
 from app.services.coord_jwks import CoordJWKSClient
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import pgvector_test_engine
 from tests.test_memory_api_db import (
     _FIXTURE_DEVICE_ID,
     _SETUP_SQL,
@@ -69,21 +66,7 @@ _NOT_FOUND = {"detail": "memory record not found in your tenant"}
 def memory_engine(
     request: pytest.FixtureRequest,
 ) -> Generator[AsyncEngine, None, None]:
-    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool, echo=False)
-    try:
-        _exec(engine, ["SELECT 1"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"test PostgreSQL unavailable: {exc}")
-    request.getfixturevalue("test_database_lock")
-    try:
-        _exec(engine, ["CREATE EXTENSION IF NOT EXISTS vector"])
-    except Exception as exc:  # pragma: no cover — infra-dependent
-        asyncio.run(engine.dispose())
-        pytest.skip(f"pgvector unavailable in test PostgreSQL: {exc}")
-    _exec(engine, _SETUP_SQL)
-    yield engine
-    asyncio.run(engine.dispose())
+    yield from pgvector_test_engine(request, _SETUP_SQL)
 
 
 @pytest.fixture()

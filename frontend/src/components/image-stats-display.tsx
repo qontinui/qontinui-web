@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useImageStats } from "@/hooks/use-image-stats";
 import { Loader2 } from "lucide-react";
 

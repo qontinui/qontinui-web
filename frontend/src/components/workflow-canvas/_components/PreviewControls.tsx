@@ -1,4 +1,3 @@
-import React from "react";
 import type { ViewMode } from "../layout-preview-types";
 
 interface PreviewControlsProps {

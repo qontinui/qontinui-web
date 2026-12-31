@@ -10,7 +10,7 @@
  * - Preview how template will appear in state machine
  */
 
-import React, { useState, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { Check, Loader2, Image } from "lucide-react";
 import {
   Dialog,

@@ -17,6 +17,13 @@ from starlette.responses import Response
 
 from app.core.config import settings
 
+#: Paths whose every answer is ``Cache-Control: no-store``. Set here and not by
+#: the routes, because the refusals a route never sees (a body over its cap, a
+#: failed validation, a rate limit) must carry it as well. The one exception is
+#: an unhandled 500: Starlette writes it outside every middleware, so it has
+#: none of these headers. A cache may not keep a 500 that does not say it may.
+NO_STORE_PATHS = frozenset({f"{settings.API_V1_STR}/project-proposals"})
+
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """
@@ -30,6 +37,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     - Content-Security-Policy: Restricts resource loading
     - Referrer-Policy: Controls referrer information
     - Permissions-Policy: Controls browser features
+    - Cache-Control: no-store, on :data:`NO_STORE_PATHS` only
     """
 
     async def dispatch(self, request: Request, call_next):
@@ -99,5 +107,8 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "accelerometer=()",  # Disable accelerometer
         ]
         response.headers["Permissions-Policy"] = ", ".join(permissions)
+
+        if request.url.path in NO_STORE_PATHS:
+            response.headers["Cache-Control"] = "no-store"
 
         return response

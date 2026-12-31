@@ -186,7 +186,7 @@ async def client(
 def _stub_route_coord(monkeypatch: pytest.MonkeyPatch, stub: _StubCoord) -> None:
     """The SAME seam ``/candidates``' tests use: the probe's coord GET."""
     monkeypatch.setattr(
-        "app.api.v1.endpoints.plan_library._proxy_coord_get", stub.proxy_get
+        "app.services.plan_library.coord_probe._proxy_coord_get", stub.proxy_get
     )
 
 

@@ -87,17 +87,6 @@ export class RunnerService {
     return rows.map(toRegisteredDevice);
   }
 
-  async getRunner(runnerId: string): Promise<RegisteredDevice> {
-    const response = await this.httpClient.fetch(
-      `${this.baseUrl}/devices/${runnerId}`
-    );
-    if (!response.ok) {
-      throw new Error("Failed to fetch runner");
-    }
-    const row: DeviceRow = await response.json();
-    return toRegisteredDevice(row);
-  }
-
   async deleteRunner(runnerId: string): Promise<void> {
     const response = await this.httpClient.fetch(
       `${this.baseUrl}/devices/${runnerId}`,

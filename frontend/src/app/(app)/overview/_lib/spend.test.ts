@@ -76,6 +76,26 @@ describe("a figure added across owners", () => {
     });
   });
 
+  it("never says $0 for a charge under a cent, whole or partial", () => {
+    const gh = vendor({ id: "gh", month_to_date_micros: 4_283 });
+    const aws = vendor({
+      id: "aws",
+      name: "AWS",
+      status: "failed",
+      month_to_date_micros: null,
+    });
+    const text = (vendors: SpendVendor[]) =>
+      combinedText(
+        combineFigure(
+          spendOwners(summary({ vendors, unattributed: null })),
+          "month_to_date_micros"
+        ),
+        "USD"
+      ).text;
+    expect(text([gh])).toBe("less than $0.01");
+    expect(text([gh, aws])).toBe("more than $0 (AWS not available)");
+  });
+
   it("is a floor when the bucket awaits a bill's amount", () => {
     const s = summary({
       vendors: [workspace],

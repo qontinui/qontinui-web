@@ -7,7 +7,6 @@
  * Thin orchestrator that composes sub-components and hooks.
  */
 
-import React from "react";
 import {
   Folder,
   FolderPlus,

@@ -1,4 +1,3 @@
-import React from "react";
 import type { LayoutPreset } from "../auto-layout-types";
 
 interface PresetSelectorProps {

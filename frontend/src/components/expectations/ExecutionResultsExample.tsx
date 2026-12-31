@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { ExecutionResultsDisplay } from "./ExecutionResultsDisplay";
 import { ExecutionResultsBadge } from "./ExecutionResultsBadge";
 import { WorkflowExecutionResult } from "@/lib/expectations/types";

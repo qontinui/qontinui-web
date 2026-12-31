@@ -5,7 +5,10 @@
  * that will hold them — never an empty list, which would read as "no risks".
  */
 
-import { render, screen } from "@testing-library/react";
+import {
+  render,
+  screen,
+} from "@/components/overview/__fixtures__/renderInTeamView";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/overview/editing/api", async (original) => ({

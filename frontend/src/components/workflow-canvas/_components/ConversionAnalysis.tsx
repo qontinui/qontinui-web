@@ -1,4 +1,3 @@
-import React from "react";
 import type { ConversionPreview } from "@/services/format-converter";
 import { LayoutStyle } from "@/lib/workflow-layout/auto-layout";
 import { LayoutOption } from "./LayoutOption";

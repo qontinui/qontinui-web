@@ -7,7 +7,6 @@
 
 "use client";
 
-import React from "react";
 import { X, Folder, Move, Tag, Package, Download, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DestructiveButton } from "@/components/ui/destructive-button";

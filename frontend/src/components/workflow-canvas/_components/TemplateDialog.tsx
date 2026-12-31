@@ -1,4 +1,3 @@
-import React from "react";
 import { Workflow } from "../../../lib/action-schema/action-types";
 import { WorkflowTemplate } from "../../../services/workflow-templates";
 import { useTemplateDialog } from "../_hooks/use-template-dialog";

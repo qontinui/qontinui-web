@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Plus, Trash2, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useWorkflowBuilder } from "./WorkflowBuilderContext";

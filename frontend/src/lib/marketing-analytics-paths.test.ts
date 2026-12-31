@@ -8,7 +8,9 @@ import { isMarketingAnalyticsPath } from "./marketing-analytics-paths";
 describe("isMarketingAnalyticsPath", () => {
   for (const path of [
     "/",
+    "/work",
     "/how-it-works",
+    "/impressum",
     "/privacy",
     "/privacy-extension",
     "/terms",
@@ -16,8 +18,6 @@ describe("isMarketingAnalyticsPath", () => {
     "/responsible-use",
     "/runner",
     "/runner/download",
-    "/docs",
-    "/docs/concepts/model-based",
   ]) {
     it(`loads the tags on ${path}`, () => {
       expect(isMarketingAnalyticsPath(path)).toBe(true);
@@ -36,7 +36,7 @@ describe("isMarketingAnalyticsPath", () => {
     "/dashboard",
     "/demo",
     "/help",
-    "/docsx",
+    "/docs",
     "/runner/other",
     "/privacy/x",
     "",

@@ -6,7 +6,7 @@
  * - CUSTOM_FUNCTION: Pre-registered uploaded Python functions
  */
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { NodeProps, Node as ReactFlowNode } from "@xyflow/react";
 import { BaseNode, BaseNodeData } from "./BaseNode";
 import { Code, Play, AlertCircle, CheckCircle, Loader2 } from "lucide-react";

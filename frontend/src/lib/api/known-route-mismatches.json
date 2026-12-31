@@ -70,48 +70,6 @@
     "kind": "verb"
   },
   {
-    "file": "lib/api/organizations.ts",
-    "method": "DELETE",
-    "path": "/api/v1/organizations/{param}/invitations/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "GET",
-    "path": "/api/v1/organizations/invitations/{param}",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/invitations/{param}/accept",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/invitations/{param}/decline",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/{param}/invitations/{param}/resend",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "lib/api/organizations.ts",
-    "method": "POST",
-    "path": "/api/v1/organizations/{param}/members/invite",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "lib/api/snapshots.ts",
     "method": "POST",
     "path": "/api/v1/snapshots/import",
@@ -171,20 +129,6 @@
     "file": "services/activity-service.ts",
     "method": "POST",
     "path": "/api/activities",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/analytics-service.ts",
-    "method": "GET",
-    "path": "/api/v1/analytics/activity",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
-    "file": "services/analytics-service.ts",
-    "method": "GET",
-    "path": "/api/v1/analytics/storage-breakdown",
     "reason": "dead",
     "kind": "no-path"
   },

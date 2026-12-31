@@ -1,4 +1,3 @@
-import React from "react";
 import { SkillMetadata } from "./SkillMetadata";
 import type { OrgSkillsListProps } from "./types";
 import { DestructiveButton } from "@/components/ui/destructive-button";

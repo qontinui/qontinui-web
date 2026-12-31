@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { useSlotComponent } from "@/lib/extension-slots";
 import type { BetaBannerProps } from "@/lib/cloud-component-slots";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -43,9 +42,7 @@ export function BetaBannerSlot() {
   const Slot = useSlotComponent<BetaBannerProps>("betaBanner");
   if (!Slot) return null;
   return (
-    // Truthy fallback: `ErrorBoundary` tests `if (this.props.fallback)`, so
-    // `null` would fall through to its full-page error card.
-    <ErrorBoundary fallback={<></>}>
+    <ErrorBoundary fallback={null}>
       <Slot />
     </ErrorBoundary>
   );

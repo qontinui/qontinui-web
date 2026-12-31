@@ -67,13 +67,8 @@ const UnifiedSidebarContent: React.FC<UnifiedSidebarProps> = ({
   const { presenting } = usePresentationMode();
   const router = useRouter();
 
-  const {
-    mounted,
-    visibleNavItems,
-    isRouteActive,
-    handleNavigation,
-    handleDocs,
-  } = useSidebarNavigation();
+  const { mounted, visibleNavItems, isRouteActive, handleNavigation } =
+    useSidebarNavigation();
 
   const {
     projectId,
@@ -219,7 +214,6 @@ const UnifiedSidebarContent: React.FC<UnifiedSidebarProps> = ({
         isCollapsed={bodyCollapsed}
         user={user}
         onLogout={handleLogout}
-        onDocs={handleDocs}
         onToggleCollapse={toggleCollapse}
         // Below `lg` this control opens and closes the drawer, so it is a
         // disclosure button and has to say so — and say what it does. Left as
@@ -332,10 +326,7 @@ export function CreateOrganizationDialogSlot(
   );
   if (!Slot || !props.open) return null;
   return (
-    // The fallback must be a truthy node — ErrorBoundary tests
-    // `if (this.props.fallback)`, so `null` would fall through to its
-    // full-page error card. An empty fragment renders nothing.
-    <ErrorBoundary fallback={<></>}>
+    <ErrorBoundary fallback={null}>
       <Slot {...props} />
     </ErrorBoundary>
   );

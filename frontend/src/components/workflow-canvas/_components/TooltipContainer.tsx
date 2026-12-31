@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { TooltipManager } from "../tooltip-manager";
 import { TooltipState } from "../tooltip-types";
 

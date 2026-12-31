@@ -101,6 +101,7 @@ async def _share(
             json={"user_id": str(recipient.id), "permission_level": "edit"},
         )
         assert shared.status_code == 201, shared.text
+        collaborators = await client.get(f"/api/v1/projects/{project.id}/collaborators")
         caller = recipient
         listed = await client.get("/api/v1/notifications")
         assert listed.status_code == 200, listed.text
@@ -110,6 +111,7 @@ async def _share(
         recipient=recipient,
         project=project,
         shared=shared.json(),
+        collaborators=collaborators,
         notifications=listed.json(),
         send_email=send_email,
         notification_email=notification_email,
@@ -127,7 +129,8 @@ async def test_sharing_a_project_emails_the_recipient_its_name_and_link(
     result.send_email.assert_awaited_once()
     kwargs = result.send_email.await_args.kwargs
     assert kwargs["to_email"] == result.recipient.email
-    url = f"{settings.FRONTEND_URL}/tools/visual-automation"
+    path = f"/tools/visual-automation?project={result.project.id}"
+    url = f"{settings.FRONTEND_URL}{path}"
     for part in (kwargs["html_body"], kwargs["text_body"]):
         for expected in (
             "Checkout Flow",
@@ -143,8 +146,19 @@ async def test_sharing_a_project_emails_the_recipient_its_name_and_link(
     (notification,) = result.notifications
     assert notification["project_id"] == str(result.project.id)
     assert notification["metadata"]["project_id"] == str(result.project.id)
-    assert notification["metadata"]["deep_link"] == "/tools/visual-automation"
+    assert notification["metadata"]["deep_link"] == path
     result.notification_email.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_the_new_collaborator_is_listed_on_the_project(
+    async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+):
+    result = await _share(async_db_session, monkeypatch)
+
+    assert result.collaborators.status_code == 200, result.collaborators.text
+    listed = [row["user_id"] for row in result.collaborators.json()]
+    assert str(result.recipient.id) in listed
 
 
 @pytest.mark.asyncio

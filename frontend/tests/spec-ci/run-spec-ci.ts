@@ -49,13 +49,22 @@ import {
   type AttributionCtx,
 } from "./capture-attribution";
 import { attachCapture, type CaptureOptions } from "./capture-listeners";
+import { confirmGatewayPersistence, liveEvaluate } from "./gateway-reprobe";
+import {
+  LivePage,
+  MAX_RENDERER_CRASHES,
+  RendererCrashError,
+  retryOnceOnCrash,
+  visitWithRetries,
+  type RendererCrash,
+} from "./live-page";
+import { clearStoredKey } from "./same-origin-page";
 import {
   compileExpectedConsoleErrors,
   type ConsoleErrorEntry,
 } from "./console-policy";
 import {
   compileExpectedServerErrors,
-  REPROBE_HEADER,
   type ServerErrorEntry,
 } from "./server-error-policy";
 import { reportServerErrorsToCoord } from "./report-server-errors-to-coord";
@@ -84,7 +93,6 @@ import {
   classifyNavError,
   foldResample,
   healthGateMessage,
-  isGatewayClass,
   routeFindings,
   runResamplePass,
   stallRun,
@@ -140,71 +148,6 @@ function readExpectedServerErrors(doc: Record<string, unknown>): RegExp[] {
   const meta = (doc as { metadata?: { expectedServerErrors?: unknown } })
     .metadata;
   return compileExpectedServerErrors(meta?.expectedServerErrors);
-}
-
-// ---------------------------------------------------------------------------
-// Gateway-class re-probe (502/503/504 transient-vs-persistent confirmation)
-//
-// The response capture (capture-listeners.ts) records any same-origin status
-// >= 500 (per `isSameOriginServerError`). In practice the localhost:3001 →
-// `api.qontinui.io` proxy intermittently returns 502/503/504 when the upstream
-// blips for sub-second windows — global background calls (e.g.
-// `/api/v1/operations/tenants`, fleet-devices) catch one and red the whole
-// run while the page itself rendered perfectly (full_match). That's an
-// upstream-availability artifact, not the backend-failure signal the invariant
-// exists to surface.
-//
-// Distinguish the two by re-probing each captured GET gateway-class entry
-// ONCE: a real persistent outage re-probes to >= 500 (kept, gates); a
-// transient blip re-probes to < 500 (dropped). App 500/501/505+ pass through
-// unchanged — a single app 500 is the exact signal we want to catch.
-// Non-GET 5xx pass through too (re-probing a mutating verb is unsafe).
-// Re-probe failures / page-evaluate errors keep the entry (ambiguous —
-// default to "don't hide a possibly real failure").
-//
-// The re-probe runs via `page.evaluate(fetch, {credentials:'include'})` so it
-// inherits the page's cookies / auth, matching the original failing request.
-// ---------------------------------------------------------------------------
-
-async function confirmGatewayPersistence(
-  page: Page,
-  entries: ServerErrorEntry[]
-): Promise<{ kept: ServerErrorEntry[]; dropped: ServerErrorEntry[] }> {
-  const kept: ServerErrorEntry[] = [];
-  const dropped: ServerErrorEntry[] = [];
-  for (const e of entries) {
-    if (!isGatewayClass(e)) {
-      kept.push(e);
-      continue;
-    }
-    let reprobed: number;
-    try {
-      reprobed = await page.evaluate(
-        async ({ url, header }) => {
-          try {
-            const r = await fetch(url, {
-              credentials: "include",
-              cache: "no-store",
-              headers: { [header]: "1" },
-            });
-            return r.status;
-          } catch {
-            return 0;
-          }
-        },
-        { url: e.url, header: REPROBE_HEADER }
-      );
-    } catch {
-      kept.push(e);
-      continue;
-    }
-    if (reprobed >= 100 && reprobed < 500) {
-      dropped.push(e);
-    } else {
-      kept.push(e);
-    }
-  }
-  return { kept, dropped };
 }
 
 // ---------------------------------------------------------------------------
@@ -595,8 +538,9 @@ const SETTLE_POLL_INTERVAL_MS = 250;
 // from a PERSISTENT regression (the element is genuinely gone → fails both
 // attempts → gates). Mirrors the same-origin 502 re-probe: confirm persistence
 // before gating. Bounded to a single retry; only applied to specs that executed
-// ZERO transitions, so a retry can never re-apply a `write`/`destructive`
-// transition's side effect (CI runs with --include-write).
+// ZERO transitions, so it can never re-apply a `write`/`destructive`
+// transition's side effect (CI runs with --include-write). A renderer crash has
+// its own retry, which can: main() resets the fixture project before it.
 const SPEC_MATCH_RETRIES = 1;
 
 let settleWaitState = initialSettleWaitState();
@@ -668,6 +612,9 @@ async function settleUntilPresent(
     },
     SETTLE_POLL_INTERVAL_MS
   );
+  // The page crashed during this wait and was replaced: nobody reads this
+  // record, and its end says nothing about the anchors.
+  if (page.isClosed()) return record;
   settleWaitState = state;
   if (record.outcome === "timeout") {
     const budgetNote = record.explicitOnly
@@ -909,12 +856,15 @@ interface SpecResult {
    */
   settle: SettleRecord[];
   /**
-   * Attempt 0's matchOutcome, set by main() (foldSettleAttempt). The
+   * Attempt 0's matchOutcome, set by main() (foldSettleAttempt). A visit whose
+   * renderer crashed is repeated as the same attempt, so its repeat counts. The
    * structural retry replaces `matchOutcome` with the last attempt's, so this
    * is the miss a retry masks. null only on a result main() never folded in.
    */
   firstAttemptOutcome: SpecResult["matchOutcome"] | null;
   error: string | null;
+  /** The renderer crashed during this visit, so it says nothing of the spec. */
+  rendererCrashed: boolean;
   durationMs: number;
 }
 
@@ -1065,18 +1015,14 @@ function routeForSpec(
     // (slug != spec id). Each ports a structural describe block from a
     // nightly-Playwright pages/*.spec.ts onto an IR spec so the structural
     // coverage survives the Phase-5 cutover. These are public/superuser-stable
-    // pages (marketing, runner marketing, docs hub + sub-pages); ids verified
+    // pages (marketing, runner marketing); ids verified
     // against a ci-bot CI element-dump.
     "marketing-home": "/",
     "runner-marketing": "/runner",
-    "docs-hub": "/docs",
-    "docs-getting-started": "/docs/getting-started",
-    "docs-web": "/docs/web",
-    "docs-runner": "/docs/runner",
     // The developer "Help & Documentation" page moved from /help to /help/docs
     // when the helper-task portal took over /help (helper-task-queue Phase
     // 1.4). The spec's content is unchanged — only its route moved, so the
-    // slug-to-route override re-points it (same pattern as the docs-* specs).
+    // slug-to-route override re-points it (same pattern as the specs above).
     help: "/help/docs",
     // Admin per-agent log view is a dynamic [agent_id] route. Like demo-detail,
     // we target a fixed sentinel id so the route resolves deterministically.
@@ -1124,6 +1070,9 @@ function routeForSpec(
     "overview-domain-cost-unfalsifiable": "/overview",
     "coord-devops-readout-known": "/admin/coord/devops",
     "coord-devops-readout-unknown": "/admin/coord/devops",
+    // The Rust advisory census section (plan
+    // `2026-11-02-rust-advisories-have-no-fleet-consumer` Phase 5).
+    "coord-devops-advisories-census": "/admin/coord/devops",
     // Dynamic detail routes — sentinel ids for stubbed fetch resolution.
     "ai-tasks-detail": "/ai-tasks/spec-ci-sentinel-task",
     "captures-detail": "/captures/spec-ci-sentinel-session",
@@ -1149,19 +1098,10 @@ function routeForSpec(
   return url;
 }
 
-async function evaluateSpec(
-  page: Page,
-  requestCtx: import("@playwright/test").APIRequestContext,
-  spec: SpecEntry,
-  baseUrl: string,
-  includeDestructive: boolean,
-  includeWrite: boolean,
-  fixtureProjectId: string | null
-): Promise<SpecResult> {
-  const route = routeForSpec(spec.id, baseUrl, fixtureProjectId);
-  const started = Date.now();
-  const result: SpecResult = {
-    specId: spec.id,
+/** The result of a spec that has not been evaluated (yet). */
+function unevaluatedSpec(specId: string, route: string): SpecResult {
+  return {
+    specId,
     route,
     navigatedOk: false,
     matchRate: 0,
@@ -1177,28 +1117,79 @@ async function evaluateSpec(
     // Unknown here: main() folds in attempt 0's matchOutcome.
     firstAttemptOutcome: null,
     error: null,
+    rendererCrashed: false,
     durationMs: 0,
   };
+}
+
+/**
+ * Evaluate a spec on the live page. A renderer crash ends the attempt as an
+ * error, which main() repeats once per spec on a fresh page.
+ */
+async function evaluateSpec(
+  live: LivePage<Page>,
+  requestCtx: import("@playwright/test").APIRequestContext,
+  spec: SpecEntry,
+  baseUrl: string,
+  includeDestructive: boolean,
+  includeWrite: boolean,
+  fixtureProjectId: string | null
+): Promise<SpecResult> {
+  const started = Date.now();
+  try {
+    return await live.run((page) =>
+      evaluateSpecOnPage(
+        page,
+        requestCtx,
+        spec,
+        baseUrl,
+        includeDestructive,
+        includeWrite,
+        fixtureProjectId
+      )
+    );
+  } catch (err) {
+    return {
+      ...unevaluatedSpec(
+        spec.id,
+        routeForSpec(spec.id, baseUrl, fixtureProjectId)
+      ),
+      error: err instanceof Error ? err.message : String(err),
+      rendererCrashed: err instanceof RendererCrashError,
+      durationMs: Date.now() - started,
+    };
+  }
+}
+
+async function evaluateSpecOnPage(
+  page: Page,
+  requestCtx: import("@playwright/test").APIRequestContext,
+  spec: SpecEntry,
+  baseUrl: string,
+  includeDestructive: boolean,
+  includeWrite: boolean,
+  fixtureProjectId: string | null
+): Promise<SpecResult> {
+  const route = routeForSpec(spec.id, baseUrl, fixtureProjectId);
+  const started = Date.now();
+  const result = unevaluatedSpec(spec.id, route);
 
   try {
     // Reset the persisted project SELECTION before navigating so each spec is
     // order-independent (see SELECTED_PROJECT_LS_KEY). Without this, a spec that
     // selects a project (automation-builder's loader on `?project=`) leaks the
     // selection via localStorage into every LATER <RequireProject> spec, which
-    // then renders real content instead of its expected gate. Wrapped in a
-    // try/catch because the page may not yet have a same-origin document on the
-    // very first spec; the addInitScript + the goto below handle that case.
-    await page
-      .evaluate((key) => {
-        try {
-          window.localStorage.removeItem(key);
-        } catch {
-          /* localStorage unavailable — non-fatal */
-        }
-      }, SELECTED_PROJECT_LS_KEY)
-      .catch(() => {
-        /* no same-origin document yet — fine; cleared on next iteration */
-      });
+    // then renders real content instead of its expected gate. Best effort: a
+    // selection that could not be cleared shows up as that spec's miss.
+    await clearStoredKey(
+      page,
+      new URL(baseUrl).origin,
+      SELECTED_PROJECT_LS_KEY
+    ).catch((e: unknown) => {
+      process.stderr.write(
+        `[spec-ci] ${spec.id} could not clear the project selection: ${e instanceof Error ? e.message : String(e)}\n`
+      );
+    });
 
     // `domcontentloaded`, NOT `networkidle`: pages with a persistent
     // WebSocket / polling connection (runners, chat, …) NEVER reach networkidle,
@@ -1213,7 +1204,7 @@ async function evaluateSpec(
     const hook = await waitForSpecCiHook(page);
     if (hook.outcome === "timeout") {
       process.stderr.write(
-        `[spec-ci] ${spec.id} spec-ci hook not seen within a further ${hook.boundMs}ms after the settle (absent, or the renderer crashed during the wait) — evaluating anyway; the executor reports it as "not exposed"\n`
+        `[spec-ci] ${spec.id} spec-ci hook not seen within a further ${hook.boundMs}ms after the settle — evaluating anyway; the executor reports it as "not exposed"\n`
       );
     } else if (hook.outcome === "error") {
       process.stderr.write(
@@ -1633,6 +1624,11 @@ interface FullReport {
    */
   diagnostics?: Diagnostics;
   /**
+   * Every renderer crash of the run, in order (live-page.ts). More than
+   * MAX_RENDERER_CRASHES red the run. Absent on older reports.
+   */
+  rendererCrashes?: RendererCrash[];
+  /**
    * The gate verdict, persisted so consumers (the Phase 0 backfill harness,
    * dashboards) don't have to re-derive the multi-clause pass formula from the
    * summary + crawl fields and risk drifting from it. Single source of truth:
@@ -1816,15 +1812,19 @@ async function main(): Promise<number> {
     );
   }
 
-  const page = await context.newPage();
-
   // The two run-level invariants: one sink each, plus a mutable marker naming
   // the spec or route being evaluated. The marker is updated before each
   // navigation, and the listeners read it to stamp their entries. baseOrigin is
   // the localhost proxy origin; only 5xx responses from THAT origin gate.
   const criticalConsole: ConsoleErrorEntry[] = [];
   const serverErrors: ServerErrorEntry[] = [];
-  const captureCtx: AttributionCtx = { specId: null, transitionId: null };
+  // Until the first spec takes it, the context names the `/operations` warm-up
+  // below, so what that page issues is not reported as anonymous. It takes no
+  // window, so its findings gate with whichever spec or route reads them.
+  const captureCtx: AttributionCtx = {
+    specId: "warm-up:/operations",
+    transitionId: "warm-up",
+  };
   const baseOrigin = new URL(args.baseUrl).origin;
   const capture: CaptureOptions = {
     baseOrigin,
@@ -1832,7 +1832,6 @@ async function main(): Promise<number> {
     consoleSink: criticalConsole,
     serverSink: serverErrors,
   };
-  attachCapture(page, capture);
   // One cursor and one owner registry per sink, for the whole run. Gateway-class
   // 5xx are re-probed before they are judged. That re-probe is the only await
   // between reading a window and judging it; a response landing during it falls
@@ -1841,7 +1840,10 @@ async function main(): Promise<number> {
   const serverAttribution = createSinkAttribution(
     serverErrors,
     async (entries, during) => {
-      const result = await confirmGatewayPersistence(page, entries);
+      const result = await confirmGatewayPersistence(
+        liveEvaluate(livePage, baseOrigin),
+        entries
+      );
       for (const d of result.dropped) {
         process.stderr.write(
           `[spec-ci] ${during} gateway-reprobe dropped: ${d.method} ${d.status} ${d.url}\n`
@@ -1851,31 +1853,55 @@ async function main(): Promise<number> {
     }
   );
   // Phase 0 flake-diagnostics: observes the FULL response stream (gate-irrelevant)
-  // on the same pages, reusing the gate's `captureCtx` for spec attribution.
+  // on the same pages, attributing each response as the gate does.
   const diag = new DiagnosticsCollector(baseOrigin);
-  diag.attach(page, () => captureCtx);
+  // Renderer crashes, in both lanes (live-page.ts).
+  const rendererCrashes: RendererCrash[] = [];
+  const openLivePage = (ctx: BrowserContext): LivePage<Page> =>
+    new LivePage(
+      async () => {
+        const page = await ctx.newPage();
+        diag.attach(page, attachCapture(page, capture));
+        return page;
+      },
+      () => {
+        const during = captureCtx.specId ?? "unknown";
+        rendererCrashes.push({ during, at: new Date().toISOString() });
+        process.stderr.write(
+          `[spec-ci] renderer CRASHED during ${during} (${rendererCrashes.length} this run); the next step gets a fresh page\n`
+        );
+      }
+    );
+  const livePage = openLivePage(context);
 
   // Confirm the browser app session took. The same-origin `api-auth` login
   // above sets the session cookie on localhost (via the /api proxy), so a
   // protected route should render rather than redirect to /login. is_authenticated
   // is also seeded via addInitScript so the client-side guard refreshes instead
   // of bouncing.
-  await page.goto(`${args.baseUrl.replace(/\/$/, "")}/operations`, {
-    waitUntil: "domcontentloaded",
-    timeout: 60_000,
-  });
-  const onLogin = page.url().includes("/login");
-  const isAuthFlag = await page
-    .evaluate(() => {
-      try {
-        return window.localStorage.getItem("is_authenticated");
-      } catch {
-        return null;
-      }
+  const warmUpUrl = await retryOnceOnCrash(() =>
+    livePage.run(async (page) => {
+      await page.goto(`${args.baseUrl.replace(/\/$/, "")}/operations`, {
+        waitUntil: "domcontentloaded",
+        timeout: 60_000,
+      });
+      return page.url();
     })
+  );
+  const onLogin = warmUpUrl.includes("/login");
+  const isAuthFlag = await livePage
+    .run((page) =>
+      page.evaluate(() => {
+        try {
+          return window.localStorage.getItem("is_authenticated");
+        } catch {
+          return null;
+        }
+      })
+    )
     .catch(() => null);
   process.stderr.write(
-    `[spec-ci] app-session: ${onLogin ? "MISSING (redirected to /login)" : "ok"} (is_authenticated=${isAuthFlag}, url=${page.url()})\n`
+    `[spec-ci] app-session: ${onLogin ? "MISSING (redirected to /login)" : "ok"} (is_authenticated=${isAuthFlag}, url=${warmUpUrl})\n`
   );
   const results: SpecResult[] = [];
 
@@ -1904,14 +1930,11 @@ async function main(): Promise<number> {
     // Per-spec route stubs on the unauth context (same pattern as the auth lane).
     const stubs = readRouteStubs(spec.doc);
     const teardownStubs = await applyRouteStubs(unauthContext, stubs);
-    const unauthPage = await unauthContext.newPage();
-    // Same sinks + context marker as the shared authed page, so unauth specs
-    // are covered by the run-level invariants.
-    attachCapture(unauthPage, capture);
-    diag.attach(unauthPage, () => captureCtx);
     try {
       return await evaluateSpec(
-        unauthPage,
+        // Same sinks + context marker as the shared authed page, so unauth
+        // specs are covered by the run-level invariants.
+        openLivePage(unauthContext),
         unauthContext.request,
         spec,
         args.baseUrl,
@@ -1925,6 +1948,16 @@ async function main(): Promise<number> {
       await unauthContext.close();
     }
   };
+
+  /** Log lines of the findings captured for `specId` since `sinceMs`. */
+  const findingsOf = (specId: string, sinceMs = 0): string[] => [
+    ...criticalConsole
+      .filter((e) => e.specId === specId && e.ts >= sinceMs)
+      .map((e) => `[${e.level}] ${e.text}`),
+    ...serverErrors
+      .filter((e) => e.specId === specId && e.ts >= sinceMs)
+      .map((e) => `${e.method} ${e.status} ${e.url}`),
+  ];
 
   for (let i = 0; i < specs.length; i++) {
     const spec = specs[i];
@@ -1940,10 +1973,7 @@ async function main(): Promise<number> {
     // Per-spec route stubs: apply on the appropriate context before eval,
     // tear down after. The unauth lane handles its own stubs inside
     // runUnauthSpec; the auth lane applies them on the shared `context`.
-    // Assigned by the first loop iteration below (attempt 0 always runs, since
-    // SPEC_MATCH_RETRIES >= 0); tsc cannot see that, hence the `!`.
-    let r!: SpecResult;
-    // On a structural retry the entries captured so far for this spec are
+    // On a retry the entries captured so far for this spec are
     // discarded, so the final (winning or confirmed-persistent) attempt gates.
     // What the old attempt's page still issues before the retry commits counts
     // towards the final attempt: both carry this spec's id. Entries no attempt
@@ -1953,55 +1983,79 @@ async function main(): Promise<number> {
     // Settle records of every attempt, and attempt 0's outcome: each attempt
     // replaces `r`, so they are folded here and carried on the latest `r`.
     let settleAttempts = initialSettleAttempts<SpecResult["matchOutcome"]>();
-    for (let attempt = 0; attempt <= SPEC_MATCH_RETRIES; attempt++) {
-      if (unauth) {
-        r = await runUnauthSpec(spec);
-      } else {
-        const stubs = readRouteStubs(spec.doc);
-        const teardownStubs = await applyRouteStubs(context, stubs);
-        try {
-          r = await evaluateSpec(
-            page,
-            context.request,
-            spec,
+    const visit = async (): Promise<SpecResult> => {
+      if (unauth) return runUnauthSpec(spec);
+      const teardownStubs = await applyRouteStubs(
+        context,
+        readRouteStubs(spec.doc)
+      );
+      try {
+        return await evaluateSpec(
+          livePage,
+          context.request,
+          spec,
+          args.baseUrl,
+          args.includeDestructive,
+          args.includeWrite,
+          fixtureProjectId
+        );
+      } finally {
+        await teardownStubs();
+      }
+    };
+    const r = await visitWithRetries<SpecResult>({
+      visit: async (attempt) => {
+        const result = await visit();
+        settleAttempts = foldSettleAttempt(
+          settleAttempts,
+          attempt,
+          result.settle,
+          result.matchOutcome
+        );
+        result.settle = settleAttempts.settle;
+        result.firstAttemptOutcome = settleAttempts.firstAttemptOutcome;
+        return result;
+      },
+      crashed: (result) => result.rendererCrashed,
+      // Only a non-full STRUCTURAL match, and only if no transition executed
+      // (so a re-navigation is side-effect-free). A persistent regression fails
+      // both passes and still gates; a transient data-load miss clears on the
+      // fresh re-nav.
+      missed: (result) =>
+        result.matchOutcome !== "full_match" && result.transitions.length === 0,
+      missRetries: SPEC_MATCH_RETRIES,
+      beforeRetry: async (result, crashed) => {
+        process.stderr.write(
+          `[spec-ci] ${spec.id} ${result.matchOutcome} (rate ${result.matchRate.toFixed(2)}) — retry (${crashed ? "renderer crashed" : "transient-vs-persistent"})\n`
+        );
+        // A crash loses the transition records, so a write may have been
+        // applied. Reset the fixture project, the only server state a write
+        // spec changes.
+        if (crashed && fixtureProjectId) {
+          const reset = await baselineReset(
+            context,
             args.baseUrl,
-            args.includeDestructive,
-            args.includeWrite,
             fixtureProjectId
           );
-        } finally {
-          await teardownStubs();
+          process.stderr.write(
+            `[spec-ci] ${spec.id} fixture reset after the crash: ${reset.ok ? "ok" : "FAILED"} (${reset.detail})\n`
+          );
         }
-      }
-      settleAttempts = foldSettleAttempt(
-        settleAttempts,
-        attempt,
-        r.settle,
-        r.matchOutcome
-      );
-      r.settle = settleAttempts.settle;
-      r.firstAttemptOutcome = settleAttempts.firstAttemptOutcome;
-      // Retry only a non-full STRUCTURAL match, only if no transition executed
-      // (so a re-navigation is side-effect-free — never re-applies a write), and
-      // only up to SPEC_MATCH_RETRIES. A persistent regression fails both passes
-      // and still gates; a transient data-load miss clears on the fresh re-nav.
-      if (
-        r.matchOutcome === "full_match" ||
-        attempt >= SPEC_MATCH_RETRIES ||
-        r.transitions.length > 0
-      ) {
-        break;
-      }
-      process.stderr.write(
-        `[spec-ci] ${spec.id} ${r.matchOutcome} (rate ${r.matchRate.toFixed(2)}) — retry ${attempt + 1}/${SPEC_MATCH_RETRIES} (transient-vs-persistent)\n`
-      );
-      carriedConsole.push(
-        ...(await consoleAttribution.discardAttempt(spec.id, during))
-      );
-      carriedServer.push(
-        ...(await serverAttribution.discardAttempt(spec.id, during))
-      );
-    }
+        if (crashed) {
+          for (const detail of findingsOf(spec.id)) {
+            process.stderr.write(
+              `[spec-ci] ${spec.id} logged by the crashed visit, not gating: ${detail}\n`
+            );
+          }
+        }
+        carriedConsole.push(
+          ...(await consoleAttribution.discardAttempt(spec.id, during))
+        );
+        carriedServer.push(
+          ...(await serverAttribution.discardAttempt(spec.id, during))
+        );
+      },
+    });
     // Judge this spec's findings, dropping author-declared expected errors. The
     // global `ci-env` waiver classes apply here too: hermetic CI makes the coord
     // upstream classes reachable from spec'd pages (background pollers), not
@@ -2163,23 +2217,65 @@ async function main(): Promise<number> {
     captureCtx.transitionId = "crawl";
     const during = `crawl ${routePath}`;
 
-    let navigatedOk = true;
-    let navError: string | null = null;
-    let navTimedOut = false;
+    const carriedConsole: ConsoleErrorEntry[] = [];
+    const carriedServer: ServerErrorEntry[] = [];
+    // After a crash, before the second visit, which is the one judged. As on a
+    // spec's structural retry, what the crashed visit logged is discarded: a
+    // defect the route causes shows up again. It is named in the log. Entries
+    // from before this visit are an earlier visit's, and are kept.
+    const discardCrashedVisit = async (): Promise<void> => {
+      const fromBefore = (e: { ts: number }): boolean => e.ts < started;
+      for (const detail of findingsOf(routeSpecId, started)) {
+        process.stderr.write(
+          `[spec-ci] crawl ${routePath} logged by the crashed visit, not gating: ${detail}\n`
+        );
+      }
+      carriedConsole.push(
+        ...(await consoleAttribution.discardAttempt(
+          routeSpecId,
+          during,
+          fromBefore
+        ))
+      );
+      carriedServer.push(
+        ...(await serverAttribution.discardAttempt(
+          routeSpecId,
+          during,
+          fromBefore
+        ))
+      );
+    };
+    let thrown: unknown = null;
     try {
-      // 60 s, matching the spec lane's goto (line ~1130): on a loaded runner
-      // the dev server can stall past 15 s on first compile of a route, which
-      // reds six consecutive routes (Spec CI run 47429806772 attempt 2).
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
-      // Brief settle for async rendering (shorter than spec eval — crawl is a
-      // smoke check, not a structural match).
-      await page.waitForTimeout(2_000);
+      await retryOnceOnCrash(
+        () =>
+          livePage.run(async (page) => {
+            // 60 s, matching the spec lane's goto (line ~1130): on a loaded
+            // runner the dev server can stall past 15 s on first compile of a
+            // route, which reds six consecutive routes (Spec CI run 47429806772
+            // attempt 2).
+            await page.goto(url, {
+              waitUntil: "domcontentloaded",
+              timeout: 60_000,
+            });
+            // Brief settle for async rendering (shorter than spec eval — crawl
+            // is a smoke check, not a structural match).
+            await page.waitForTimeout(2_000);
+          }),
+        discardCrashedVisit
+      );
     } catch (e) {
-      navigatedOk = false;
-      navError = e instanceof Error ? e.message : String(e);
-      // Classified by error CLASS, never by message text (crawl-resample.ts D2).
-      navTimedOut = e instanceof errors.TimeoutError;
+      thrown = e;
     }
+    const navigatedOk = thrown === null;
+    const navError =
+      thrown === null
+        ? null
+        : thrown instanceof Error
+          ? thrown.message
+          : String(thrown);
+    // Classified by error CLASS, never by message text (crawl-resample.ts D2).
+    const navTimedOut = thrown instanceof errors.TimeoutError;
     const endedAtMs = Date.now();
 
     // Session-lost detection. A navigation INTERRUPTED by a client-side redirect
@@ -2207,11 +2303,14 @@ async function main(): Promise<number> {
     // This route's own findings. One an earlier spec or route issued goes back
     // to it. Gateway-class (502/503/504) entries are re-probed first, as in the
     // spec lane: transient upstream blips drop, persistent failures gate.
-    const crawlConsole = await consoleAttribution.takeWindow(
-      routeSpecId,
-      during
-    );
-    const crawlServer = await serverAttribution.takeWindow(routeSpecId, during);
+    const crawlConsole = [
+      ...carriedConsole,
+      ...(await consoleAttribution.takeWindow(routeSpecId, during)),
+    ];
+    const crawlServer = [
+      ...carriedServer,
+      ...(await serverAttribution.takeWindow(routeSpecId, during)),
+    ];
     // Fold the raw findings through the crawl waiver registry (crawl-baseline
     // .ts): global CI-env URL classes (/coord-api/*, /api/vga/*) + per-route
     // waivers. Whatever survives GATES, attributed to this route.
@@ -2284,19 +2383,19 @@ async function main(): Promise<number> {
     sleep: async (ms) => {
       // Park the page on about:blank so the last crawled route runs nothing
       // during the separation sleep. Findings captured in this window are NOT
-      // drained here: a gateway re-probe from about:blank always fails, so it
-      // could never clear a transient 502/503/504. They stay past the cursors,
-      // and the first re-visit's windows take them, re-probe them from that
-      // visit's page and hand them back to the route that issued them. They are
-      // counted and logged here.
+      // drained here. They stay past the cursors, and the first re-visit's
+      // windows take them, re-probe them from that visit's page and hand them
+      // back to the route that issued them. They are counted and logged here.
       const consoleAtSleep = criticalConsole.length;
       const serverAtSleep = serverErrors.length;
       captureCtx.specId = "crawl:resample-sleep";
-      await page.goto("about:blank").catch((e: unknown) => {
-        process.stderr.write(
-          `[spec-ci] crawl RESAMPLE: about:blank before the sleep failed: ${e instanceof Error ? e.message : String(e)}\n`
-        );
-      });
+      await livePage
+        .run((page) => page.goto("about:blank"))
+        .catch((e: unknown) => {
+          process.stderr.write(
+            `[spec-ci] crawl RESAMPLE: about:blank before the sleep failed: ${e instanceof Error ? e.message : String(e)}\n`
+          );
+        });
       process.stderr.write(
         `[spec-ci] crawl RESAMPLE: waiting ${ms}ms so each re-visit is >= the minimum separation after its first attempt\n`
       );
@@ -2491,6 +2590,7 @@ async function main(): Promise<number> {
       apiAssertionPassRate,
     },
     diagnostics,
+    rendererCrashes,
   };
 
   // CI gate verdict — see the clause-by-clause rationale at the `return` below.
@@ -2500,6 +2600,7 @@ async function main(): Promise<number> {
   const serverClean = report.summary.serverErrors.total === 0;
   const apiContractClean = report.summary.apiAssertionPassRate >= 0.999;
   const crawlClean = crawlGatingFindings === 0;
+  const rendererStable = rendererCrashes.length <= MAX_RENDERER_CRASHES;
   const passed =
     errorCount === 0 &&
     report.summary.minMatchRate >= 0.8 &&
@@ -2508,6 +2609,7 @@ async function main(): Promise<number> {
     serverClean &&
     apiContractClean &&
     crawlClean &&
+    rendererStable &&
     attributionOk;
   report.passed = passed;
 
@@ -2540,6 +2642,14 @@ async function main(): Promise<number> {
   process.stderr.write(
     `[spec-ci] diagnostics: ${diagnostics.totalResponses} responses, ${diagnostics.notableResponses.length} notable (5xx/4xx-not-401), auth{login=${diagnostics.auth.loginAttempts} refresh=${diagnostics.auth.refreshRotations} 429=${diagnostics.auth.authEndpoint429s}}, concurrency ${diagnostics.concurrencyAtStart.available ? `${diagnostics.concurrencyAtStart.inProgressRuns?.length ?? 0} overlapping run(s)` : `unavailable (${diagnostics.concurrencyAtStart.reason})`}, durationMs ${diagnostics.durationMs}\n`
   );
+
+  // A crash whose retry passed leaves the run green, so say it happened
+  // (GitHub reads workflow commands on stdout).
+  if (rendererCrashes.length > 0) {
+    process.stdout.write(
+      `::${rendererStable ? "warning" : "error"} title=Spec CI renderer crashed::${rendererCrashes.length} renderer crash(es), ${rendererStable ? "the run continued on a fresh page after each" : `more than the ${MAX_RENDERER_CRASHES} a run may have`}: ${rendererCrashes.map((c) => `${c.during} @${c.at}`).join(", ")}\n`
+    );
+  }
 
   // Surface the gating crawl findings explicitly so a red is actionable from
   // the log alone (the JSON report has the full per-route breakdown).
@@ -2590,6 +2700,7 @@ async function main(): Promise<number> {
   // routes that have no IR spec, so the gate is no longer blind to them.
   // ...or (h) a captured finding reached no spec or route, or two (the
   // attribution invariant, capture-attribution.ts).
+  // ...or (i) the renderer crashed more than MAX_RENDERER_CRASHES times.
   // (`passed` is computed + persisted above, before the report is written.)
 
   // Best-effort corroboration leg: ship ALL same-origin 5xx observed this run

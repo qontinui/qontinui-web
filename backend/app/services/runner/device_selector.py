@@ -197,9 +197,10 @@ async def dispatch_or_http_error(
             request_id=str(request_id),
         )
         raise device_bridge_503_no_device(endpoint)
-    except RunnerCommandTimeoutError:
+    except RunnerCommandTimeoutError as e:
         log.error(
             f"{log_prefix}_timeout",
+            error=str(e),
             runner_id=str(runner.id),
             request_id=str(request_id),
             **dict(timeout_log_fields or {}),

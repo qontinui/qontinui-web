@@ -4,7 +4,7 @@ Serves POST /api/embeddings/compute-text and /api/embeddings/compute-batch
 using the qontinui all-MiniLM-L6-v2 model (384 dimensions).
 
 Both the Rust runner (embedding_client.rs) and the web backend's own
-semantic_search endpoint call these routes at http://127.0.0.1:8001.
+EmbeddingService call these routes on port 8001.
 
 NOTE: As of plan-2026-05-17-web-image-slim, the web backend no longer
 depends on `qontinui` (sentence-transformers + torch were ~3.7 GiB of the

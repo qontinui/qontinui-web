@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { patternOptimizationStorage } from "@/lib/pattern-optimization-storage";
 import { ImageIcon } from "lucide-react";
 
