@@ -11,13 +11,25 @@ import MarketplacePage from "./page";
 
 const uninstall = vi.fn();
 let uninstallError: Error | null = null;
+let uninstallPending = false;
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock("@/contexts/automation-context", () => ({
+  useAutomation: () => ({ projectId: "p-2" }),
+}));
 vi.mock("@/components/require-project", () => ({
   RequireProject: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@/hooks/use-projects", () => ({
-  useProjects: () => ({ data: [{ id: "p-1", name: "Invoices" }] }),
+  useProjects: () => ({
+    data: [
+      { id: "p-1", name: "Payroll" },
+      { id: "p-2", name: "Invoices" },
+    ],
+  }),
 }));
 vi.mock("@/hooks/useCodePackages", () => ({
   usePackageCategories: () => ({ data: [] }),
@@ -43,7 +55,7 @@ vi.mock("@/hooks/useCodePackages", () => ({
     mutateAsync: uninstall,
     reset: vi.fn(),
     error: uninstallError,
-    isPending: false,
+    isPending: uninstallPending,
   }),
 }));
 
@@ -59,6 +71,7 @@ describe("uninstalling from the Installed tab", () => {
   beforeEach(() => {
     uninstall.mockReset();
     uninstallError = null;
+    uninstallPending = false;
   });
 
   it("asks first, then removes the package from the listed project", async () => {
@@ -72,7 +85,7 @@ describe("uninstalling from the Installed tab", () => {
 
     expect(uninstall).toHaveBeenCalledWith({
       packageId: "7",
-      projectId: "p-1",
+      projectId: "p-2",
     });
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
@@ -88,5 +101,15 @@ describe("uninstalling from the Installed tab", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Package not installed in this project"
     );
+  });
+
+  it("cannot be dismissed while the request is in flight", async () => {
+    uninstallPending = true;
+    const user = await openConfirmation();
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 });
