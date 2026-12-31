@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -29,6 +29,7 @@ interface IntegrationTestResultsProps {
   showPlaybackToggle?: boolean;
   onToggleVisualMode?: () => void;
   nameMap?: Map<string, string>;
+  headingRef?: Ref<HTMLDivElement>;
 }
 
 export function IntegrationTestResults({
@@ -37,6 +38,7 @@ export function IntegrationTestResults({
   showPlaybackToggle = true,
   onToggleVisualMode,
   nameMap,
+  headingRef,
 }: IntegrationTestResultsProps) {
   const [expandedStepIndex, setExpandedStepIndex] = useState<number | null>(
     null
@@ -117,6 +119,7 @@ export function IntegrationTestResults({
   return (
     <div className="space-y-6">
       <SummaryHeader
+        headingRef={headingRef}
         run={normalizedRun}
         getStatusBadge={getStatusBadge}
         formatDuration={formatDuration}

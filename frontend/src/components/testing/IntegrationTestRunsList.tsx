@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +32,7 @@ interface IntegrationTestRunsListProps {
   runHref: (runId: string) => string;
   /** Said when the project has no run. */
   nothing: ReactNode;
+  headingRef: RefObject<HTMLHeadingElement | null>;
 }
 
 /** The runs of a project on the two pages for integration tests. */
@@ -44,6 +45,7 @@ function RunsOfProject({
   projectId,
   runHref,
   nothing,
+  headingRef,
 }: IntegrationTestRunsListProps) {
   const [page, setPage] = useState(1);
   const read = useTestRuns({
@@ -56,6 +58,7 @@ function RunsOfProject({
     <PagedList
       title="Test Run History"
       what="the runs"
+      headingRef={headingRef}
       read={read}
       page={page}
       onPageChange={setPage}

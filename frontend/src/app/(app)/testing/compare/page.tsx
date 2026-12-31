@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
@@ -18,6 +18,7 @@ import { CHOOSE_PROJECT } from "@/components/testing/utils";
 import { RequireProject } from "@/components/require-project";
 import { Button } from "@/components/ui/button";
 import { useActiveProjectId } from "@/hooks/use-active-project-id";
+import { useFocusOnChange } from "@/hooks/use-focus-on-change";
 import { useAutomations, useTestRunComparison } from "@/hooks/useTesting";
 
 /**
@@ -31,17 +32,30 @@ function ComparePageContent() {
   const run2 = params.get("run2");
   const inAddress = { automation: params.get("automation"), run1, run2 };
 
-  return run1 && run2 ? (
-    <TwoRuns
-      {...inAddress}
-      run1={run1}
-      run2={run2}
-      projectId={params.get("project")}
-    />
-  ) : (
-    <RequireProject pageName="Compare runs">
-      <ChooseRuns {...inAddress} />
-    </RequireProject>
+  // The page is built anew when it gets its two runs. The reader who chose an
+  // automation stays on that choice.
+  const pageRef = useRef<HTMLDivElement>(null);
+  useFocusOnChange(run1 && run2 ? "two runs" : "choice", () => {
+    const first = (selector: string) =>
+      pageRef.current?.querySelector<HTMLElement>(selector);
+    return first("[role=combobox]") ?? first("h1") ?? null;
+  });
+
+  return (
+    <div ref={pageRef} className="contents">
+      {run1 && run2 ? (
+        <TwoRuns
+          {...inAddress}
+          run1={run1}
+          run2={run2}
+          projectId={params.get("project")}
+        />
+      ) : (
+        <RequireProject pageName="Compare runs">
+          <ChooseRuns {...inAddress} />
+        </RequireProject>
+      )}
+    </div>
   );
 }
 

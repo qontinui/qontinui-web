@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { QueryRead } from "@/hooks/use-query-read";
+import { passFocusOn } from "@/lib/pass-focus-on";
 import { cn } from "@/lib/utils";
 
 import { LoadFailure } from "./LoadFailure";
@@ -78,20 +79,6 @@ export function LoadFailureWithRetry({
   );
 }
 
-function passFocusOn(
-  button: HTMLButtonElement,
-  focusAfterwards: RefObject<HTMLElement | null>
-) {
-  // What has come is in the page only when React has finished this change.
-  queueMicrotask(() => {
-    const target = focusAfterwards.current;
-    if (target === null || button.isConnected) return;
-    if (document.activeElement !== document.body) return;
-    if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
-    target.focus();
-  });
-}
-
 function RetryButton({
   isRetrying,
   retry,
@@ -100,13 +87,14 @@ function RetryButton({
   Pick<LoadFailureWithRetryProps, "focusAfterwards">) {
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  // The cleanup runs just before the button leaves the page. Without it the
-  // focus would fall to the body, and the keyboard would start at the top.
+  // The cleanup runs just before the button leaves the page.
   useLayoutEffect(() => {
     const button = buttonRef.current;
     return () => {
       if (button !== null && document.activeElement === button)
-        passFocusOn(button, focusAfterwards);
+        passFocusOn(() =>
+          button.isConnected ? null : focusAfterwards.current
+        );
     };
   }, [focusAfterwards]);
 

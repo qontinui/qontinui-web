@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 
+import { useFocusOnChange } from "@/hooks/use-focus-on-change";
 import { useQueryRead } from "@/hooks/use-query-read";
 import { useIntegrationTestingService } from "@/services/integration-testing";
 import type { IntegrationTestResponse } from "@/types/integration-testing";
@@ -35,12 +36,25 @@ export function useOpenedIntegrationTest() {
   const viewMode: ViewMode =
     selectedRun === null ? "list" : isVisual ? "visual" : "detail";
 
+  const isOpening = runId !== null && selectedRun === null && read.isLoading;
+  const isUnreadable = runId !== null && selectedRun === null && !isOpening;
+
+  const listHeadingRef = useRef<HTMLHeadingElement>(null);
+  const resultHeadingRef = useRef<HTMLHeadingElement & HTMLDivElement>(null);
+  useFocusOnChange(
+    isOpening ? null : isUnreadable ? "list with a failure" : viewMode,
+    () => resultHeadingRef.current ?? listHeadingRef.current
+  );
+
   return {
+    /** The page gives these to its list and to its result: they take the focus. */
+    listHeadingRef,
+    resultHeadingRef,
     /** The run of the address. */
     runId,
     /** Its read. */
     read,
-    isOpening: runId !== null && selectedRun === null && read.isLoading,
+    isOpening,
     selectedRun,
     viewMode,
     showResult: (result: IntegrationTestResponse) => {

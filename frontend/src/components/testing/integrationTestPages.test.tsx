@@ -3,7 +3,7 @@
  * run what the list of runs says, and a run has an address of its own.
  */
 
-import { useMemo } from "react";
+import { useMemo, type Ref } from "react";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,9 +81,13 @@ vi.mock("@/services/integration-testing", async (original) => {
   };
 });
 vi.mock("@/components/testing/IntegrationTestResults", () => ({
-  IntegrationTestResults: ({ run }: { run: { workflow_name: string } }) => (
-    <p>Result of {run.workflow_name}</p>
-  ),
+  IntegrationTestResults: ({
+    run,
+    headingRef,
+  }: {
+    run: { workflow_name: string };
+    headingRef: Ref<HTMLHeadingElement>;
+  }) => <h2 ref={headingRef}>Result of {run.workflow_name}</h2>,
 }));
 vi.mock("@/components/testing/VisualPlayback", () => ({
   VisualPlayback: () => null,
@@ -306,6 +310,73 @@ describe.each([
     );
 
     expect(push).toHaveBeenCalledExactlyOnceWith(runsHref);
+  });
+
+  describe("the focus", () => {
+    /** The page follows its address, as in a browser. */
+    function openWithAddress(query = "") {
+      address.query = query;
+      const { rerender } = renderWithQueries(<Page />);
+      push.mockImplementation((href: string) => {
+        address.query = href.split("?")[1] ?? "";
+        rerender(<Page />);
+      });
+    }
+    const list = () =>
+      screen.findByRole("heading", { name: "Test Run History" });
+    const back = () =>
+      userEvent.click(screen.getByRole("button", { name: "Back to the runs" }));
+
+    it("goes to the heading of a run that is opened, and back to the list", async () => {
+      record({ duration_seconds: 65 });
+      openWithAddress();
+      await userEvent.click(await screen.findByText("1m 5s"));
+
+      const result = await screen.findByText("Result of Order a book");
+      await waitFor(() => expect(result).toHaveFocus());
+
+      await back();
+      expect(await list()).toHaveFocus();
+    });
+
+    it("goes back to the list from a test that was just run", async () => {
+      openWithAddress();
+      const run = await screen.findByRole("button", { name: /Run.* Test/ });
+      await waitFor(() => expect(run).toBeEnabled());
+      await userEvent.click(run);
+      const result = await screen.findByText("Result of the test just run");
+      // On the page of a project the button has not gone.
+      expect(run.isConnected ? run : result).toHaveFocus();
+
+      await back();
+      expect(await list()).toHaveFocus();
+    });
+
+    it("goes to the list when the run that was chosen cannot be read", async () => {
+      record({ duration_seconds: 65 });
+      openWithAddress();
+      const row = await screen.findByText("1m 5s");
+      api.failsWith = (path) => (path.endsWith(RUN_ID) ? 500 : undefined);
+      await userEvent.click(row);
+
+      await screen.findByText("Couldn’t load this run.");
+      await waitFor(async () => expect(await list()).toHaveFocus());
+
+      api.failsWith = () => undefined;
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+      const result = await screen.findByText("Result of Order a book");
+      await waitFor(() => expect(result).toHaveFocus());
+    });
+
+    it("stays where it is when the page is opened with a run", async () => {
+      record();
+      openWithAddress(`run=${RUN_ID}`);
+
+      await screen.findByText("Result of Order a book");
+      await act(async () => {});
+      expect(document.body).toHaveFocus();
+    });
   });
 });
 

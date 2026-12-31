@@ -231,10 +231,15 @@ describe("a deficiency that a change of its status takes from the list", () => {
   it("is said to have left, and the focus goes to the next one", async () => {
     api.record({}, [], faults(3));
     showList();
+    // A region that is not hidden: a screen reader follows it from the start.
+    const region = (await screen.findByRole("textbox"))
+      .closest("[data-slot=card-header]")!
+      .querySelector("[role=status]")!;
+    expect(region).toBeEmptyDOMElement();
+    expect(region).not.toHaveClass("empty:hidden");
     await resolve("Fault 2");
 
-    const text = await screen.findByText(said("Fault 2"));
-    expect(text).toHaveAttribute("role", "status");
+    expect(region).toContainElement(await screen.findByText(said("Fault 2")));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Fault 3" })).toHaveFocus()
     );
@@ -242,6 +247,38 @@ describe("a deficiency that a change of its status takes from the list", () => {
     // It is about this list only.
     await choose("Severity", "High");
     expect(screen.queryByText(said("Fault 2"))).not.toBeInTheDocument();
+  });
+
+  it("takes no focus that the reader has moved elsewhere", async () => {
+    api.record({}, [], faults(3));
+    showList();
+    await screen.findByText("Fault 2");
+    let answer = () => {};
+    api.waitsFor = (path) =>
+      path.endsWith("/issues")
+        ? new Promise((resolve) => (answer = resolve))
+        : undefined;
+    await resolve("Fault 2");
+    await userEvent.click(screen.getByRole("textbox"));
+
+    answer();
+
+    await screen.findByText(said("Fault 2"));
+    await act(async () => {});
+    expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it("is not spoken of on another page", async () => {
+    api.record({}, [], faults(22));
+    showList();
+    await resolve("Fault 3");
+    await screen.findByText(said("Fault 3"));
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() =>
+      expect(screen.queryByText(said("Fault 3"))).not.toBeInTheDocument()
+    );
   });
 
   it("leaves the focus on the heading when it was the last one", async () => {

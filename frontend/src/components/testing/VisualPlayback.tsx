@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, type Ref } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,12 +23,14 @@ interface VisualPlaybackProps {
   run: IntegrationTestResponse | IntegrationTestRun;
   onToggleVisualMode?: () => void;
   nameMap?: Map<string, string>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 export function VisualPlayback({
   run,
   onToggleVisualMode,
   nameMap,
+  headingRef,
 }: VisualPlaybackProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -52,7 +54,9 @@ export function VisualPlayback({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <h2 className="text-xl font-bold text-white">Visual Playback</h2>
+          <h2 ref={headingRef} className="text-xl font-bold text-white">
+            Visual Playback
+          </h2>
           <Badge className="bg-brand-primary/20 text-brand-primary border-brand-primary/30">
             {run.steps.length} Steps
           </Badge>

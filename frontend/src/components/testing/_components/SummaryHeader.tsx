@@ -55,6 +55,7 @@ interface SummaryHeaderProps {
   showPlaybackToggle?: boolean;
   onToggleVisualMode?: () => void;
   nameMap?: Map<string, string>;
+  headingRef?: React.Ref<HTMLDivElement>;
 }
 
 export function SummaryHeader({
@@ -64,13 +65,14 @@ export function SummaryHeader({
   showPlaybackToggle,
   onToggleVisualMode,
   nameMap,
+  headingRef,
 }: SummaryHeaderProps) {
   return (
     <Card className="bg-surface-raised/50 border-border-subtle/50">
       <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <CardTitle className="text-xl text-white">
+            <CardTitle ref={headingRef} className="text-xl text-white">
               {run.workflow_name}
             </CardTitle>
             {getStatusBadge()}

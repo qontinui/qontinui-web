@@ -5,6 +5,7 @@ import { Download, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { passFocusOn } from "@/lib/pass-focus-on";
 import {
   useDeficiencies,
   useDeficiencyCount,
@@ -95,10 +96,12 @@ function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
     !read.data.items.some(({ id }) => id === leaving.id);
   const place = leaving?.index ?? 0;
   useEffect(() => {
-    // The focus was in the card that has gone, unless the reader moved it.
-    if (!hasLeft || document.activeElement !== document.body) return;
-    const titles = cardsRef.current?.querySelectorAll<HTMLElement>("h3 button");
-    (titles?.[place] ?? headingRef.current)?.focus();
+    if (!hasLeft) return;
+    passFocusOn(() => {
+      const titles =
+        cardsRef.current?.querySelectorAll<HTMLElement>("h3 button");
+      return titles?.[place] ?? headingRef.current;
+    });
   }, [hasLeft, place]);
 
   const choose = (changed: Partial<typeof NO_FILTER>) => {
@@ -200,10 +203,15 @@ function DeficienciesOf({ projectId, testRunId }: DeficiencyListProps) {
               options={Object.entries(DEFICIENCY_STATUS_WORDS)}
             />
           </div>
-          <p role="status" className="mt-3 text-sm empty:hidden">
-            {hasLeft &&
-              `“${leaving.title}” is now ${DEFICIENCY_STATUS_WORDS[leaving.status]}. The status filter leaves it out of this list.`}
-          </p>
+          {/* Always there: a screen reader may not say the first text of a
+              region that arrives together with it. */}
+          <div role="status">
+            {hasLeft && (
+              <p className="mt-3 text-sm">
+                {`“${leaving.title}” is now ${DEFICIENCY_STATUS_WORDS[leaving.status]}. The status filter leaves it out of this list.`}
+              </p>
+            )}
+          </div>
         </>
       }
     >

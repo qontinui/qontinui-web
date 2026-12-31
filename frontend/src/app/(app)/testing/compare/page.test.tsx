@@ -331,6 +331,21 @@ describe("the address without runs, as the menu has it", () => {
     });
   });
 
+  it("keeps the focus on the choice of the automation", async () => {
+    recordEarlier();
+    recordLater();
+    const { rerender } = open("project=project-1");
+    push.mockImplementationOnce((href: string) => {
+      browser.query = href.split("?")[1]!;
+      rerender(<ComparePage />);
+    });
+
+    await choose("Automation", "Order import");
+
+    await screen.findByText("Nothing broke.");
+    expect(await box("Automation")).toHaveFocus();
+  });
+
   it("asks for a project when none is known", async () => {
     open("");
 

@@ -2,7 +2,6 @@
 
 export const dynamic = "force-dynamic";
 
-import { useRef } from "react";
 import { IntegrationTestResults } from "@/components/testing/IntegrationTestResults";
 import { IntegrationTestControlPanel } from "@/components/testing/IntegrationTestControlPanel";
 import { IntegrationTestRunsList } from "@/components/testing/IntegrationTestRunsList";
@@ -47,7 +46,6 @@ function IntegrationTesting() {
 
   const nameMap = useNameMap();
   const { selectedRun, viewMode, toggleViewMode } = opened;
-  const mainRef = useRef<HTMLElement>(null);
 
   return (
     <RequireProject pageName="Integration Testing">
@@ -60,12 +58,12 @@ function IntegrationTesting() {
           onToggleViewMode={toggleViewMode}
         />
 
-        <main ref={mainRef} className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-6">
           {error && <ErrorBanner error={error} onDismiss={dismissError} />}
 
           {apiHealthy === false && viewMode === "list" && <ApiOfflineBanner />}
 
-          <OpenedRunFailure opened={opened} focusAfterwards={mainRef} />
+          <OpenedRunFailure opened={opened} />
 
           {opened.isOpening && (
             <p role="status" className="py-12 text-center text-text-muted">
@@ -96,6 +94,7 @@ function IntegrationTesting() {
                   <p>{CHOOSE_PROJECT}</p>
                 ) : (
                   <IntegrationTestRunsList
+                    headingRef={opened.listHeadingRef}
                     projectId={activeProjectId}
                     runHref={(run) =>
                       `/integration-testing?${new URLSearchParams({ project: activeProjectId, run })}`
@@ -110,6 +109,7 @@ function IntegrationTesting() {
           {viewMode === "detail" && selectedRun && (
             <IntegrationTestResults
               run={selectedRun}
+              headingRef={opened.resultHeadingRef}
               showPlaybackToggle={true}
               onToggleVisualMode={toggleViewMode}
               nameMap={nameMap}
@@ -119,6 +119,7 @@ function IntegrationTesting() {
           {viewMode === "visual" && selectedRun && (
             <VisualPlayback
               run={selectedRun}
+              headingRef={opened.resultHeadingRef}
               onToggleVisualMode={toggleViewMode}
               nameMap={nameMap}
             />

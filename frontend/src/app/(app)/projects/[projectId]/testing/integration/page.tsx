@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,6 @@ export default function IntegrationTestPage() {
   const queryClient = useQueryClient();
   const opened = useOpenedIntegrationTest();
   const { selectedRun, viewMode, toggleViewMode } = opened;
-  const mainRef = useRef<HTMLElement>(null);
 
   const [runningTest, setRunningTest] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,7 +182,7 @@ export default function IntegrationTestPage() {
         </div>
       </header>
 
-      <main ref={mainRef} className="flex-1 overflow-y-auto p-6">
+      <main className="flex-1 overflow-y-auto p-6">
         {error && (
           <Card className="bg-red-500/10 border-red-500/30 mb-6">
             <CardContent className="py-4">
@@ -217,7 +216,7 @@ export default function IntegrationTestPage() {
           </Card>
         )}
 
-        <OpenedRunFailure opened={opened} focusAfterwards={mainRef} />
+        <OpenedRunFailure opened={opened} />
 
         {opened.isOpening && (
           <p role="status" className="py-12 text-center text-text-muted">
@@ -235,6 +234,7 @@ export default function IntegrationTestPage() {
             </div>
 
             <IntegrationTestRunsList
+              headingRef={opened.listHeadingRef}
               projectId={projectId}
               runHref={(run) =>
                 `/projects/${projectId}/testing/integration?${new URLSearchParams({ run })}`
@@ -254,6 +254,7 @@ export default function IntegrationTestPage() {
         {viewMode === "detail" && selectedRun && (
           <IntegrationTestResults
             run={selectedRun}
+            headingRef={opened.resultHeadingRef}
             showPlaybackToggle={true}
             onToggleVisualMode={toggleViewMode}
           />
@@ -262,6 +263,7 @@ export default function IntegrationTestPage() {
         {viewMode === "visual" && selectedRun && (
           <VisualPlayback
             run={selectedRun}
+            headingRef={opened.resultHeadingRef}
             onToggleVisualMode={toggleViewMode}
           />
         )}
