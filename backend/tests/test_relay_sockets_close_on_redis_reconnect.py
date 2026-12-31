@@ -11,7 +11,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -151,10 +151,9 @@ Opened = AbstractAsyncContextManager[tuple[Client, asyncio.Task[None]]]
 
 @asynccontextmanager
 async def running_endpoint(
-    endpoint: Callable[[Any, UUID], Coroutine[Any, Any, None]],
+    client: Client, endpoint: Coroutine[Any, Any, None]
 ) -> AsyncIterator[tuple[Client, asyncio.Task[None]]]:
-    client = Client()
-    running = asyncio.create_task(endpoint(client, RUNNER))
+    running = asyncio.create_task(endpoint)
     try:
         await until(lambda: "connected" in client.types(), "connected")
         yield client, running
@@ -165,11 +164,17 @@ async def running_endpoint(
 
 
 def opened_chat() -> Opened:
-    return running_endpoint(runner_chat_ws.websocket_runner_chat_endpoint)
+    client: Any = Client()
+    return running_endpoint(
+        client, runner_chat_ws.websocket_runner_chat_endpoint(client, RUNNER)
+    )
 
 
 def opened_terminal() -> Opened:
-    return running_endpoint(runner_terminal_ws.websocket_runner_terminal_endpoint)
+    client: Any = Client()
+    return running_endpoint(
+        client, runner_terminal_ws.websocket_runner_terminal_endpoint(client, RUNNER)
+    )
 
 
 def opened(kind: str) -> Opened:
