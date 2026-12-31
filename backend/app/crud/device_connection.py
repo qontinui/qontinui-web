@@ -3,9 +3,7 @@
 Phase 5 of the Unified Devices Registry plan
 (``D:/qontinui-root/plans/2026-05-18-unified-devices-registry.md``)
 replaces the previous ``runner_session`` CRUD. The renamed table is
-``coord.device_connections`` (NOT ``coord.device_sessions``, to avoid
-colliding with the existing user-fingerprinting
-``auth.device_sessions`` table).
+``coord.device_connections``.
 """
 
 from collections.abc import Iterable, Sequence

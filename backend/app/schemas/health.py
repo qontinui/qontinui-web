@@ -5,16 +5,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-class SecurityRecommendation(BaseModel):
-    """Security recommendation for alerts."""
-
-    type: str = Field(..., description="Type of recommendation")
-    severity: Literal["info", "warning", "critical"] = Field(
-        ..., description="Severity level"
-    )
-    message: str = Field(..., description="Recommendation message")
-
-
 class RedisHealth(BaseModel):
     """Redis health status and metrics."""
 
@@ -80,59 +70,6 @@ class TokenBlacklistStats(BaseModel):
     error: str | None = Field(None, description="Error message if failed")
 
 
-class SecurityWarnings(BaseModel):
-    """Security warnings and alerts."""
-
-    device_mismatches_24h: int = Field(
-        ..., description="Device fingerprint mismatches in last 24 hours"
-    )
-    new_devices_24h: int = Field(
-        ..., description="New devices registered in last 24 hours"
-    )
-    failed_logins_24h: int = Field(
-        ..., description="Failed login attempts in last 24 hours"
-    )
-    untrusted_devices_total: int = Field(
-        ..., description="Total number of untrusted devices"
-    )
-    users_with_multiple_devices: int = Field(
-        ..., description="Users with more than 3 devices"
-    )
-    alert_level: Literal["healthy", "warning", "critical", "unknown"] = Field(
-        ..., description="Overall security alert level"
-    )
-    recommendations: list[SecurityRecommendation] = Field(
-        default_factory=list, description="Security recommendations"
-    )
-    error: str | None = Field(None, description="Error message if failed")
-
-
-class SessionStats(BaseModel):
-    """Session statistics and metrics."""
-
-    total_active_sessions: int = Field(..., description="Total active sessions")
-    remember_me_sessions: int = Field(
-        ..., description="Sessions with remember_me enabled"
-    )
-    standard_sessions: int = Field(..., description="Standard sessions")
-    remember_me_adoption_rate: float = Field(
-        ..., description="Percentage of sessions using remember_me"
-    )
-    avg_session_age_hours: float = Field(
-        ..., description="Average age of active sessions in hours"
-    )
-    sessions_expiring_soon: int = Field(
-        ..., description="Sessions expiring in next hour"
-    )
-    sessions_active_last_hour: int = Field(
-        ..., description="Sessions active in last hour"
-    )
-    activity_rate: float = Field(
-        ..., description="Percentage of sessions active in last hour"
-    )
-    error: str | None = Field(None, description="Error message if failed")
-
-
 class SystemMetrics(BaseModel):
     """System resource metrics."""
 
@@ -164,8 +101,6 @@ class HealthOverview(BaseModel):
     token_blacklist: TokenBlacklistStats = Field(
         ..., description="Token blacklist statistics"
     )
-    security: SecurityWarnings = Field(..., description="Security warnings and alerts")
-    sessions: SessionStats = Field(..., description="Session statistics")
     system: SystemMetrics = Field(..., description="System resource metrics")
 
 
@@ -183,24 +118,6 @@ class HealthThresholds(BaseModel):
     )
     redis_memory_critical: float = Field(
         95.0, description="Redis memory critical threshold (%)"
-    )
-    device_mismatches_warning: int = Field(
-        50, description="Device mismatches warning threshold (per 24h)"
-    )
-    device_mismatches_critical: int = Field(
-        100, description="Device mismatches critical threshold (per 24h)"
-    )
-    failed_logins_warning: int = Field(
-        30, description="Failed logins warning threshold (per 24h)"
-    )
-    failed_logins_critical: int = Field(
-        100, description="Failed logins critical threshold (per 24h)"
-    )
-    new_devices_warning: int = Field(
-        20, description="New devices warning threshold (per 24h)"
-    )
-    new_devices_critical: int = Field(
-        50, description="New devices critical threshold (per 24h)"
     )
     db_connections_warning: float = Field(
         80.0, description="Database connections warning threshold (%)"

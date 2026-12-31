@@ -99,7 +99,7 @@ async def auto_create_partitions(ctx: dict[str, Any]) -> dict[str, Any]:
     This task creates future partitions to ensure they exist before data arrives.
     Runs weekly via ARQ cron job.
 
-    For monthly partitions (automation_logs, analytics_events):
+    For monthly partitions (automation_logs):
     - Creates partitions for current month + next 3 months
 
     For weekly partitions (automation_input_events):
@@ -242,7 +242,6 @@ async def cleanup_old_partitions(ctx: dict[str, Any]) -> dict[str, Any]:
 
     Automatically drops partitions older than the configured retention period:
     - automation_logs: 12 months
-    - analytics_events: 6 months
     - automation_input_events: 3 months
 
     Runs weekly via ARQ cron job.

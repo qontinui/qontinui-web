@@ -371,7 +371,6 @@ id = Column(UUID(as_uuid=True), primary_key=True, server_default="gen_random_uui
 **Currently Logged:**
 - ✅ `ActivityLog` - Project-level changes
 - ✅ `AuditLog` - Security events (generic)
-- ✅ `AnalyticsEvent` - User behavior
 - ✅ `ConflictLog` - Merge conflicts
 
 **NOT Logged:**

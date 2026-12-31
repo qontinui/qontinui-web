@@ -11,7 +11,6 @@ The qontinui-web backend now includes a comprehensive partition management syste
 | Table | Partition Strategy | Retention Period | Key Column |
 |-------|-------------------|------------------|------------|
 | `automation_logs` | Monthly | 12 months | `created_at` |
-| `analytics_events` | Monthly | 6 months | `timestamp` |
 | `automation_input_events` | Weekly | 3 months | `timestamp` |
 
 ### Key Components
@@ -220,11 +219,6 @@ PARTITION_CONFIG = {
         "partition_key": "created_at",
         "retention_months": 12,
     },
-    "analytics_events": {
-        "granularity": "monthly",
-        "partition_key": "timestamp",
-        "retention_months": 6,
-    },
     "automation_input_events": {
         "granularity": "weekly",
         "partition_key": "timestamp",
@@ -257,7 +251,7 @@ from app.db.partition_manager import list_partitions
 async def check_partition_health():
     """Check if partitions exist for the next 3 months."""
     async with AsyncSessionLocal() as db:
-        for table_name in ["automation_logs", "analytics_events"]:
+        for table_name in ["automation_logs", "automation_input_events"]:
             partitions = await list_partitions(db, table_name)
             print(f"\n{table_name}:")
             print(f"  Total partitions: {len(partitions)}")

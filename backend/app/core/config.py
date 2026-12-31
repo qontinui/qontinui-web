@@ -134,9 +134,6 @@ class Settings(BaseSettings):
     SLIDING_WINDOW_THRESHOLD_MINUTES: int = Field(
         default=5, description="Minutes before token expiry to trigger auto-refresh"
     )
-    MAX_SESSION_DAYS: int = Field(
-        default=30, description="Absolute maximum session duration in days"
-    )
 
     # NOTE: the local FastAPI-Users token secrets (ACCESS_SECRET_KEY /
     # RESET_PASSWORD_SECRET_KEY / VERIFICATION_SECRET_KEY) were removed —
@@ -516,12 +513,6 @@ class Settings(BaseSettings):
     CLEANUP_ENABLED: bool = Field(
         default=True,
         description="Enable automatic cleanup of expired sessions and old data",
-    )
-    CLEANUP_SESSION_DAYS: int = Field(
-        default=90, description="Delete device sessions not accessed in this many days"
-    )
-    CLEANUP_ANALYTICS_DAYS: int = Field(
-        default=90, description="Delete analytics events older than this many days"
     )
     CLEANUP_SCHEDULE: str = Field(
         default="0 2 * * *",
