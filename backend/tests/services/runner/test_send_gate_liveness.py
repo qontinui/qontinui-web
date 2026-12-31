@@ -5,8 +5,8 @@ that a registry entry outlives its socket whenever the device-WS teardown
 takes the superseded path. It closed the false receipt on ONE of the relays
 that publish onto a runner-direction channel and report the publish as
 success — ``TerminalRelayService.send_terminal_to_runner``. The identical
-shape lived in the two siblings and in the dispatcher: ``send_chat_to_runner``
-is the bool behind the REST chat routes' HTTP 200 ``status: forwarded``,
+shape lived in the two siblings and in the dispatcher: ``try_send_chat_to_runner``
+is the answer behind the REST chat routes' HTTP 200 ``status: forwarded``,
 ``send_command_to_runner`` is the bool behind the dispatch and enroll pushes,
 and ``dispatch_and_wait``'s local gate is what stands between a
 millisecond 503 and a full ``timeout_s`` wait ending in a 504.
@@ -43,6 +43,7 @@ from app.services.runner.command_relay import (
     RunnerNotConnectedError,
 )
 from app.services.runner.connection_registry import WebSocketConnectionRegistry
+from app.services.runner.runner_send import RunnerSend
 from app.services.runner.terminal_relay import TerminalRelayService
 
 pytestmark = pytest.mark.asyncio
@@ -139,9 +140,10 @@ async def test_gate_admits_a_live_socket() -> None:
 
 
 async def _send_chat(registry: Any, redis: Any) -> bool:
-    return await ChatRelayService(redis, redis, registry).send_chat_to_runner(
+    sent = await ChatRelayService(redis, redis, registry).try_send_chat_to_runner(
         RUNNER, {"type": "chat_message", "content": "hi"}
     )
+    return sent is RunnerSend.SENT
 
 
 async def _send_terminal(registry: Any, redis: Any) -> bool:

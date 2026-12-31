@@ -52,28 +52,13 @@ class ChatRelayService:
         """
         return f"runner:chat:{runner_id}"
 
-    async def send_chat_to_runner(
-        self, runner_id: str, message: dict[str, Any]
-    ) -> bool:
-        """
-        Send a chat message from mobile to runner via Redis pub/sub.
-
-        Returns:
-            True if the runner's inbound listener received it, False if the
-            runner is not connected — which includes a runner whose registry
-            entry is stale or whose subscription is away — or if the send
-            failed. :meth:`try_send_chat_to_runner` tells those apart.
-        """
-        sent = await self.try_send_chat_to_runner(runner_id, message)
-        return sent is RunnerSend.SENT
-
     async def try_send_chat_to_runner(
         self, runner_id: str, message: dict[str, Any]
     ) -> RunnerSend:
-        """:meth:`send_chat_to_runner`, saying why a message was not sent."""
+        """Send a chat message from mobile to runner via Redis pub/sub."""
         # The liveness gate, not ``is_runner_connected`` — the same false
         # receipt ``TerminalRelayService`` closed: the REST chat routes answer
-        # HTTP 200 ``status: forwarded`` off this bool, and a registered-but-
+        # HTTP 200 ``status: forwarded`` off this answer, and a registered-but-
         # dead socket would otherwise turn a 503 into a message that silently
         # goes nowhere.
         if not self._registry.can_send_to_runner(
@@ -130,11 +115,7 @@ class ChatRelayService:
             del self._mobile_listeners[listener_key]
 
     async def notify_mobiles(self, runner_id: str, message: dict[str, Any]) -> None:
-        """Notify all connected mobiles with a message directly (not via pub/sub)."""
-        # Mobile websockets are tracked by their listener keys
-        # We iterate over listeners for this runner_id and send directly
-        # Note: Unlike frontends, mobiles don't have a registry - they use pub/sub
-        # For direct notification, publish to the response channel
+        """Publish a message to every mobile connected to the runner's chat."""
         channel = f"runner:chat_response:{runner_id}"
         try:
             await self._redis.publish(channel, json.dumps(message))
