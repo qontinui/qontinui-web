@@ -20,6 +20,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.device import Device
 from app.models.user import User
 from app.services.runner import user_session_end
+from app.services.runner.runner_send import RunnerSend
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject
@@ -32,6 +33,13 @@ logger = structlog.get_logger(__name__)
 # cannot supply its own ``origin``.
 ORIGIN_USER_SESSION = "user_session"
 _STAMPED_TYPES = frozenset({"terminal_end", "terminal_close", "terminal_input"})
+
+# What the phone is told when a message did not certainly reach the runner.
+_NOT_SENT = {
+    RunnerSend.NOT_CONNECTED: "Runner is not connected.",
+    RunnerSend.REDIS_UNREACHABLE: "The runner cannot be reached right now.",
+    RunnerSend.FAILED: "This may not have reached the runner.",
+}
 
 # Typed connect-time rejection codes (carried in the close reason's prefix and
 # as ``code`` in the error frame; see ``safe_send.reject``). The fourth,
@@ -191,7 +199,7 @@ async def websocket_runner_terminal_endpoint(
                     # relay does: anything else fails toward the graceful end.
                     msg_to_runner["force"] = message.force is True
                     # Register BEFORE forwarding: the answer can race back on
-                    # the device socket before ``send_terminal`` returns.
+                    # the device socket before ``try_send_terminal`` returns.
                     #
                     # Deliberate: a ``terminal_ended`` arriving AFTER the TTL
                     # expired its entry is no longer claimed here, so it falls
@@ -213,12 +221,15 @@ async def websocket_runner_terminal_endpoint(
                             }
                         )
                         continue
-                sent = await manager.send_terminal(runner_id, msg_to_runner)
-                if not sent:
+                sent = await manager.try_send_terminal(runner_id, msg_to_runner)
+                if message.type == "terminal_end" and sent is RunnerSend.FAILED:
+                    # The runner may have it: its answer or the TTL settles it.
+                    continue
+                if sent is not RunnerSend.SENT:
                     await websocket.send_json(
                         {
                             "type": "error",
-                            "message": "Runner is not connected.",
+                            "message": _NOT_SENT[sent],
                             "request_id": message.request_id,
                         }
                     )
