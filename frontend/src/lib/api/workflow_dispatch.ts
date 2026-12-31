@@ -38,8 +38,8 @@ export class DispatchError extends Error {
  *   - 503: coord does not confirm the runner for this work (drained, offline,
  *     a role that takes none, or coord could not be asked), or it is not
  *     WebSocket-connected. The message says which.
- *   - 502: runner reachable but failed to ACK
- *   - 504: runner timed out accepting the dispatch
+ *   - 502 / 504: coord could not be asked who owns the runner; nothing was
+ *     sent. This says nothing about the runner.
  */
 export async function dispatchWorkflow(
   runnerId: string,

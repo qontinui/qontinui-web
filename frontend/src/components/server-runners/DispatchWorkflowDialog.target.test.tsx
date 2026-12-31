@@ -129,6 +129,21 @@ describe("DispatchWorkflowDialog result", () => {
     expect(state.push).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [502, "coord is not reachable"],
+    [504, "timeout waiting for coord"],
+  ])("does not blame the runner for a %i", async (status, message) => {
+    state.mutateAsync.mockRejectedValue(new DispatchError(message, status));
+    renderDialog();
+    fireEvent.click(submitButton());
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Dispatch to Desk runner failed",
+        { description: message }
+      )
+    );
+  });
+
   it("reads the door's own answer as a success and opens the run", async () => {
     state.mutateAsync.mockResolvedValue({
       run_id: "12345678-aaaa-4aaa-8aaa-aaaaaaaaaaaa",

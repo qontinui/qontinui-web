@@ -42,10 +42,6 @@ const DEFAULT_ROUTE_TEMPLATE = "/runs/{execution_id}";
 function dispatchErrorMessage(err: unknown): string {
   if (err instanceof DispatchError) {
     switch (err.status) {
-      case 502:
-        return "Runner unreachable. It may have just gone offline — try again, or pick a different target.";
-      case 504:
-        return "Runner timed out accepting the dispatch. Try again, or pick a different target.";
       case 404:
         return "Workflow or runner not found (or not owned by you).";
       default:

@@ -865,7 +865,9 @@ describe("HttpClient X-Qontinui-Active-Tenant forwarding", () => {
   });
 
   // The narrow-prefix choices: siblings of a scoped family that ignore the
-  // tenant must stay header-free (see the drift guard's _EXCLUSIONS).
+  // tenant must stay header-free (see the drift guard's _EXCLUSIONS). The
+  // dispatch door does read the tenant, but its callers send the header
+  // themselves (`inActiveTenant`), so the client must not add it by URL.
   it.each([
     // `/fleet/test-targets` is scoped; its `/fleet` siblings are not.
     "https://api.test/api/v1/fleet/apps",

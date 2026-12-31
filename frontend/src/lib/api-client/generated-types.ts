@@ -6726,7 +6726,9 @@ export interface paths {
          *
          *     Coord is asked about the device first, as the caller: a drained runner, or
          *     one whose role takes no such work, is refused with 503 and coord's reason
-         *     in ``message``, and so is every device while coord cannot answer.
+         *     in ``message``, and so is every device while the resolver cannot answer.
+         *     The ownership read before it is coord's too: with coord down, that one
+         *     answers 502 or 504 and nothing is sent.
          *
          *     The ownership read is sourced over coord's HTTP boundary
          *     (``GET /coord/devices/:id/owned``) — Phase 3 of

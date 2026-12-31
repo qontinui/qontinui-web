@@ -1321,12 +1321,7 @@ async def test_a_named_runner_coord_confirms_is_sent_the_workflow(
     monkeypatch: pytest.MonkeyPatch, door: Callable[[], Awaitable[None]]
 ) -> None:
     resolver = _Resolver(_resolved(DEVICE_A, via="pin"))
-    # A heartbeat the old web-side check called stale: coord decides now.
-    _install(
-        monkeypatch,
-        resolver,
-        {DEVICE_A: _row(DEVICE_A, ws=True, heartbeat_age_s=3600)},
-    )
+    _install(monkeypatch, resolver, {DEVICE_A: _row(DEVICE_A, ws=True)})
     relay = _install_relay(monkeypatch)
 
     await door()

@@ -55,11 +55,14 @@ describe.each(CALLS)("%s", (_name, call) => {
 });
 
 describe.each(CALLS.slice(0, 2))("%s", (_name, call) => {
+  // The shape the backend's error handler sends: `detail` is flattened.
   it("rejects with the reason the server gives", async () => {
     state.fetch.mockResolvedValue(
       new Response(
         JSON.stringify({
-          detail: { code: "runner_ineligible", message: DRAINED },
+          error: "http_error",
+          code: "runner_ineligible",
+          message: DRAINED,
         }),
         { status: 503 }
       )

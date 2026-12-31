@@ -6,7 +6,8 @@ the Celery task that fires on cron end up doing the same three things:
 1. Verify the workflow exists and the caller owns it.
 2. Resolve a target runner ("auto" → coord's capability-checked resolver,
    ``POST /coord/devices/resolve``; UUID → ownership, then the same resolver
-   asked about that one runner — see :func:`refuse_unless_coord_confirms`).
+   asked about that one runner — see :func:`refuse_unless_coord_confirms`.
+   A cron fire of a UUID asks coord nothing: it has nobody to ask as).
 3. Send the workflow to the runner over the unified WebSocket channel
    (``runner.ws_session_id IS NOT NULL`` → fan via
    :class:`RunnerWebSocketManager`). Every runner connects via WS.
@@ -218,9 +219,9 @@ def _refusal_for(outcome: DeviceResolveResult) -> AutoPickRefusal:
 def _named_runner_refusal(outcome: DeviceResolveResult) -> AutoPickRefusal:
     """:func:`_refusal_for`, worded for a caller who DID name a runner.
 
-    The codes are the same ones. Only the two "we do not know" messages
-    differ: the automatic pick's advice there is to choose a runner
-    explicitly, which this caller has already done.
+    The codes are the same ones. Only the three "we do not know" messages
+    differ, to speak of this one runner; the first two would also tell the
+    caller to choose a runner explicitly, which they have already done.
     """
     refusal = _refusal_for(outcome)
     if isinstance(outcome, UnavailableOutcome):
@@ -451,7 +452,10 @@ async def _resolve_named_runner(
 async def refuse_unless_coord_confirms(
     device_id: UUID, caller: CoordCaller
 ) -> AutoPickRefusal | None:
-    """The gate every dispatch to a NAMED runner passes before the relay.
+    """The gate a dispatch to a NAMED runner passes before the relay.
+
+    Every one but a cron fire, which has no credential to ask coord with and
+    so still reaches a drained runner.
 
     ``None`` = coord confirms this runner for this caller. Anything else is
     the refusal to answer with: a drained runner, one whose role takes no such

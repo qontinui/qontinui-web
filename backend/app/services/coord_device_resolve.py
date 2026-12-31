@@ -3,9 +3,10 @@
 Plan ``2026-09-20-runner-selector-drives-a-transport-not-a-target`` Phase 3.
 Forwards to coord's ``POST /coord/devices/resolve`` (qontinui-coord
 ``device_resolve.rs``), which is capability-checked, heartbeat-fresh,
-drain-filtered and scoped to the CALLER's paired devices (plan D3). Two
-consumers: the browser (``POST /api/v1/devices/resolve``) and the workflow
-dispatcher's ``target="auto"`` pick.
+drain-filtered and scoped to the CALLER's paired devices (plan D3). Consumers:
+the browser (``POST /api/v1/devices/resolve``), and the workflow dispatcher
+for its ``target="auto"`` pick, its fresh-host pick, and the check of a runner
+somebody named.
 
 Identity comes from the forwarded bearer, never from a request field: the body
 carries no ``user_id`` (coord refuses one ``400 user_id_not_accepted``) and no
