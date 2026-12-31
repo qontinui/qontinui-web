@@ -120,6 +120,10 @@ export default function VisualAutomationDashboard() {
    *  when that fails. */
   const openProject = async (projectId: string): Promise<boolean> => {
     const result = await getProjectLoader().switchTo(projectId);
+    if (!result.ok && result.chooseAt) {
+      router.push(result.chooseAt);
+      return false;
+    }
     if (!result.ok) {
       toast.error("The project was not opened", { description: result.reason });
       return false;

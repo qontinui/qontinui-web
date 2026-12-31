@@ -108,9 +108,14 @@ class ScreenshotDB {
 
     if (this.dbPromise) return this.dbPromise;
 
-    this.dbPromise = this.openDatabase();
+    const opening = this.openDatabase();
+    this.dbPromise = opening;
+    // The next call tries again.
+    opening.catch(() => {
+      if (this.dbPromise === opening) this.dbPromise = null;
+    });
 
-    return this.dbPromise;
+    return opening;
   }
 
   private async openDatabase(): Promise<IDBDatabase> {

@@ -36,6 +36,8 @@ export interface LoadingContext {
   previousProjectId: string | null;
   /** Error message if in error state */
   error: string | null;
+  /** Whether the error is that unsaved work on this computer is unreadable */
+  localUnreadable: boolean;
   /** Timestamp when current state was entered */
   stateEnteredAt: number;
 }
@@ -49,7 +51,7 @@ export type LoadingEvent =
   | { type: "CURRENT_SAVED" }
   | { type: "FETCHED" }
   | { type: "HYDRATED" }
-  | { type: "ERROR"; error: string }
+  | { type: "ERROR"; error: string; localUnreadable: boolean }
   /** The project that was loaded before stays, as it was. */
   | { type: "STAYED"; projectId: string }
   | { type: "RESET" };
@@ -81,6 +83,7 @@ class LoadingStateMachine {
     projectId: null,
     previousProjectId: null,
     error: null,
+    localUnreadable: false,
     stateEnteredAt: Date.now(),
   };
 
@@ -112,6 +115,7 @@ class LoadingStateMachine {
           this.transition("validating", {
             projectId: event.projectId,
             error: null,
+            localUnreadable: false,
           });
         } else {
           projectLogger.warn("LoadingStateMachine", "Invalid transition", {
@@ -157,7 +161,10 @@ class LoadingStateMachine {
 
       case "ERROR":
         if (this.canTransition("error")) {
-          this.transition("error", { error: event.error });
+          this.transition("error", {
+            error: event.error,
+            localUnreadable: event.localUnreadable,
+          });
         }
         break;
 
@@ -175,6 +182,7 @@ class LoadingStateMachine {
           projectId: null,
           previousProjectId: null,
           error: null,
+          localUnreadable: false,
         });
         break;
     }

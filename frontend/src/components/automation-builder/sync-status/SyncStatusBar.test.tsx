@@ -194,6 +194,28 @@ describe("without a loaded project", () => {
   });
 });
 
+describe("when unsaved work on this computer cannot be read", () => {
+  it("opens the server's version only after it said what may be lost", async () => {
+    h.status = { ...h.status, projectId: null, lastSavedAt: null };
+    h.context = { state: "error", projectId: "p1", localUnreadable: true };
+    render(<SyncStatusBar />);
+    expect(seen()).toBe(
+      "This project could not be loaded: this computer may hold unsaved work of it, which cannot be read. " +
+        "Changes here will not be saved.Load againOpen the server's version"
+    );
+    fireEvent.click(button("Open the server's version"));
+    expect(h.load).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      "If you open the server's version, that work may be lost."
+    );
+    fireEvent.click(button("Open the server's version"));
+    expect(h.load).toHaveBeenCalledWith("p1", {
+      force: true,
+      withoutLocalWork: true,
+    });
+  });
+});
+
 describe("when a save failed", () => {
   it.each([
     [

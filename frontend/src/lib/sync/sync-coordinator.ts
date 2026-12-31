@@ -80,7 +80,7 @@ export interface SyncStatus {
   hasUnsavedEdits: boolean;
   /** Whether all of them are in the local copy too */
   keptLocally: boolean;
-  /** Whether they never can be: the browser stores nothing for this page */
+  /** Whether they never can be: nothing is stored here for this project */
   storageRefused: boolean;
   /** When the server last confirmed the project */
   lastSavedAt: Date | null;
@@ -156,6 +156,8 @@ export interface OpenedProject {
   unowned?: boolean;
   /** The copy the content came from, when it is another tab's. */
   adopted?: Pick<ProjectCopy, "projectId" | "tabId"> | null;
+  /** Whether to leave this computer's copies alone, because they are damaged. */
+  withoutCopies?: boolean;
   /** Whether more unsaved work of this project waits; unknown if absent. */
   moreCopies?: boolean;
 }
@@ -212,6 +214,7 @@ class SyncCoordinatorImpl {
   /** Copies whose content this tab holds: gone once its own is written. */
   private adopted: Pick<ProjectCopy, "projectId" | "tabId">[] = [];
   private moreCopies = false;
+  private withoutCopies = false;
   private dropped: DroppedVersion | null = null;
   private lockTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -268,6 +271,7 @@ class SyncCoordinatorImpl {
     this.reloadFailed = false;
     if (switched) this.forgetProject();
     this.unowned = project.unowned ?? false;
+    this.withoutCopies = project.withoutCopies ?? false;
     if (project.adopted) this.adopted.push(project.adopted);
     this.moreCopies = project.moreCopies ?? this.moreCopies;
     this.failure = null;
@@ -551,6 +555,7 @@ class SyncCoordinatorImpl {
     this.copyTimer = null;
     const opened = this.opened;
     if (!opened || !this.editor || !this.editorHoldsOpened()) return false;
+    if (this.withoutCopies) return false;
     const { localVersion, baseVersion, dirty } = this.versionTracker.getState();
     const configuration = this.editor.getConfiguration();
     const { unowned } = this;
@@ -631,7 +636,7 @@ class SyncCoordinatorImpl {
       state: context.state,
       hasUnsavedEdits: this.hasUnsavedEdits(),
       keptLocally: !dirty || this.copiedRevision === localVersion,
-      storageRefused: wasStorageRefused(),
+      storageRefused: this.withoutCopies || wasStorageRefused(),
       lastSavedAt: this.lastSavedAt,
       failure: this.failure,
       lock:

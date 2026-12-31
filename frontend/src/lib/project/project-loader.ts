@@ -12,6 +12,7 @@
 
 import { projectService } from "@/services/service-factory";
 import {
+  leaveProjectRows,
   persistProjectRows,
   resetStore,
   useAutomationStore,
@@ -79,10 +80,23 @@ export interface LoadOptions {
    * ever on the user's word. With an edit made after it, nothing is dropped.
    */
   discardEditsUpTo?: number;
+  /**
+   * Open the server's content although the unsaved work on this computer cannot
+   * be read. Until the page is reloaded, that storage is left alone for this
+   * project: what is in it may be readable another time.
+   */
+  withoutLocalWork?: boolean;
 }
 
 /** `reason` is a sentence to show. */
-export type SwitchResult = { ok: true } | { ok: false; reason: string };
+export type SwitchResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: string;
+      /** Where the user can choose how to go on, when there is a choice. */
+      chooseAt?: string;
+    };
 
 /** Unsaved work this computer holds of a project. */
 interface LocalWork {
@@ -99,6 +113,8 @@ const copyKey = ({ projectId, tabId }: ProjectCopy): string =>
   `${projectId}:${tabId}`;
 
 const NOT_LOADED = "The project could not be loaded.";
+const LOCAL_UNREADABLE =
+  "Unsaved work of it on this computer could not be read.";
 
 /**
  * Project Loader Service
@@ -109,6 +125,8 @@ class ProjectLoaderService {
   private loadedProjectId: string | null = null;
   /** When the copies were written that this page has already offered. */
   private offered = new Map<string, number>();
+  /** Projects the user opened although their unsaved work was unreadable. */
+  private withoutLocal = new Set<string>();
   /** The load that is running. One at a time; the next one waits. */
   private running: { key: string; result: Promise<SwitchResult> } | null = null;
 
@@ -219,6 +237,7 @@ class ProjectLoaderService {
       projectId,
       !!options.force,
       options.discardEditsUpTo ?? null,
+      !!options.withoutLocalWork,
     ]);
     while (this.running) {
       if (this.running.key === key) return this.running.result;
@@ -244,6 +263,7 @@ class ProjectLoaderService {
     {
       force = false,
       discardEditsUpTo,
+      withoutLocalWork = false,
       mustSave,
     }: LoadOptions & { mustSave: boolean }
   ): Promise<SwitchResult> {
@@ -265,7 +285,7 @@ class ProjectLoaderService {
       if (!mustSave) await syncCoordinator.keepLocally();
       return settled();
     };
-    const stay = (reason: string): SwitchResult => {
+    const stay = (reason: string): SwitchResult & { ok: false } => {
       this.stateMachine.send({ type: "STAYED", projectId: previousId! });
       return { ok: false, reason };
     };
@@ -284,14 +304,8 @@ class ProjectLoaderService {
     this.stateMachine.send({ type: "CURRENT_SAVED" });
 
     let server: ProjectData;
-    let local = NO_WORK;
     try {
       server = await this.fetchProject(projectId);
-      // Unsaved edits in the editor come first, and so does the user's choice.
-      const busy =
-        reloading &&
-        (discardEditsUpTo !== undefined || syncCoordinator.hasUnsavedEdits());
-      if (!busy) local = await this.readLocal(server, reloading);
     } catch (error) {
       projectLogger.error("ProjectLoader", "Project load failed", {
         projectId,
@@ -304,6 +318,37 @@ class ProjectLoaderService {
       if (previousId !== null && mustSave) return stay(NOT_LOADED);
       if (!(await canLeave())) return stay(this.whyNotSaved());
       return this.fail();
+    }
+
+    if (withoutLocalWork) this.withoutLocal.add(projectId);
+    let local = NO_WORK;
+    // Unsaved edits in the editor come first, and so does the user's choice.
+    let readAll = !(
+      reloading &&
+      (discardEditsUpTo !== undefined || syncCoordinator.hasUnsavedEdits())
+    );
+    if (readAll) {
+      try {
+        local = await this.readLocal(server, reloading);
+      } catch (error) {
+        projectLogger.error("ProjectLoader", "Unsaved work not readable", {
+          projectId,
+          error: error instanceof Error ? error.message : "Unknown error",
+        });
+        if (!reloading) {
+          if (previousId !== null && mustSave) {
+            return {
+              ...stay(LOCAL_UNREADABLE),
+              chooseAt: `/automation-builder?project=${projectId}`,
+            };
+          }
+          if (!(await canLeave())) return stay(this.whyNotSaved());
+          return this.fail({ localUnreadable: true });
+        }
+        // The open project has nothing unsaved, so a newer version may replace
+        // it. What other tabs left stays where it is, for the next open.
+        readAll = false;
+      }
     }
 
     // Edits can have been made while the project was fetched.
@@ -324,7 +369,7 @@ class ProjectLoaderService {
 
     this.stateMachine.send({ type: "FETCHED" });
     try {
-      await this.hydrate(server, local, discardEditsUpTo === undefined);
+      await this.hydrate(server, local, readAll);
     } catch (error) {
       projectLogger.error("ProjectLoader", "Project not readable", {
         projectId,
@@ -359,6 +404,8 @@ class ProjectLoaderService {
     store.setProjectName(server.name);
     store.setProjectId(server.id);
     this.loadedProjectId = server.id;
+    const withoutCopies = this.withoutLocal.has(server.id);
+    if (withoutCopies) leaveProjectRows();
     if (adopted) this.offered.set(copyKey(adopted), adopted.writtenAt);
     syncCoordinator.openProject({
       projectId: server.id,
@@ -369,6 +416,7 @@ class ProjectLoaderService {
       savedAt: server.updatedAt,
       unowned,
       adopted,
+      withoutCopies,
       ...(readAll && { moreCopies: more }),
     });
 
@@ -397,7 +445,7 @@ class ProjectLoaderService {
     claimed: boolean
   ): Promise<void> {
     if (await isStorageRefused()) return;
-    if (this.loadedProjectId !== id) return;
+    if (this.withoutLocal.has(id) || this.loadedProjectId !== id) return;
     if (!claimed) return persistProjectRows();
     if (!(await syncCoordinator.keepLocally())) return;
     if (this.loadedProjectId !== id) return;
@@ -412,10 +460,11 @@ class ProjectLoaderService {
     syncCoordinator.closeProject();
   }
 
-  private fail(): SwitchResult {
+  private fail({ localUnreadable = false } = {}): SwitchResult {
     this.close();
-    this.stateMachine.send({ type: "ERROR", error: NOT_LOADED });
-    return { ok: false, reason: NOT_LOADED };
+    const reason = localUnreadable ? LOCAL_UNREADABLE : NOT_LOADED;
+    this.stateMachine.send({ type: "ERROR", error: reason, localUnreadable });
+    return { ok: false, reason };
   }
 
   private whyNotSaved(): string {
@@ -467,7 +516,9 @@ class ProjectLoaderService {
     server: ProjectData,
     reloading: boolean
   ): Promise<LocalWork> {
-    if (await isStorageRefused()) return NO_WORK;
+    if (this.withoutLocal.has(server.id) || (await isStorageRefused())) {
+      return NO_WORK;
+    }
     const tabs = await openTabs();
     const waiting: ProjectCopy[] = [];
     for (const copy of await readProjectCopies(server.id)) {

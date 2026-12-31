@@ -868,7 +868,7 @@ describe("the local copy", () => {
     expect(await page.load(PROJECT_A)).toBe(false);
     expect(page.loader.getContext()).toMatchObject({
       state: "error",
-      error: "The project could not be loaded.",
+      localUnreadable: true,
     });
     page.edit("into the void");
     await settle(120_000);
@@ -879,6 +879,74 @@ describe("the local copy", () => {
     h.disk.readable = true;
     expect(await page.load(PROJECT_A)).toBe(true);
     expect(ids(page.store.getState() as never)).toEqual(["copy"]);
+  });
+});
+
+describe("unsaved work that cannot be read", () => {
+  const onDisk = () => structuredClone([h.rows, h.disk.copies()]);
+  const openServers = (page: Awaited<ReturnType<typeof newPage>>) =>
+    page.load(PROJECT_A, { force: true, withoutLocalWork: true });
+
+  it("the server's version opens when asked for, and the storage is left alone", async () => {
+    const page = await newPage();
+    // Its rows were this page's to write, before the damage.
+    await page.load(PROJECT_A);
+    await page.load(PROJECT_B);
+    leaveCopy({ baseVersion: 3 });
+    const before = onDisk();
+    h.disk.readable = false;
+    expect(await page.load(PROJECT_A)).toBe(false);
+
+    expect(await openServers(page)).toBe(true);
+    expect(ids(page.store.getState() as never)).toEqual(["a1"]);
+    page.edit("new");
+    await settle(1_000);
+    expect(page.sync.getStatus()).toMatchObject({
+      keptLocally: false,
+      storageRefused: true,
+    });
+    await settle();
+    expect(ids(server.projects.get(PROJECT_A)!.configuration)).toEqual([
+      "a1",
+      "new",
+    ]);
+    // Readable again, it is still not touched before the page is reloaded.
+    h.disk.readable = true;
+    await page.load(PROJECT_A, { force: true });
+    page.edit("newer");
+    await settle(10_000);
+    expect(onDisk()).toEqual(before);
+
+    const next = await newPage();
+    await next.load(PROJECT_A);
+    expect(next.sync.getStatus().state).toBe("conflict");
+    expect(ids(next.store.getState() as never)).toEqual(["copy"]);
+  });
+
+  it("does not keep an open project from a newer version", async () => {
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    leaveCopy();
+    h.disk.readable = false;
+    Object.assign(server.projects.get(PROJECT_A)!, {
+      version: 5,
+      configuration: { workflows: [workflow("theirs")] },
+    });
+    expect(await page.load(PROJECT_A, { force: true })).toBe(true);
+    expect(ids(page.store.getState() as never)).toEqual(["theirs"]);
+    expect(h.disk.copies()).toHaveLength(1);
+  });
+
+  it("a switch stays, and says where to choose", async () => {
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    h.disk.readable = false;
+    expect(await page.loader.switchTo(PROJECT_B)).toEqual({
+      ok: false,
+      reason: "Unsaved work of it on this computer could not be read.",
+      chooseAt: `/automation-builder?project=${PROJECT_B}`,
+    });
+    expect(page.loader.getLoadedProjectId()).toBe(PROJECT_A);
   });
 });
 

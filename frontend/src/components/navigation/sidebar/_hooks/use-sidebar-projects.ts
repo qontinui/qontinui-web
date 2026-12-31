@@ -24,6 +24,10 @@ export function useSidebarProjects(propProjectId?: string | null) {
     async (newProjectId: string) => {
       // It saves the open project first, and stays there if that fails.
       const result = await getProjectLoader().switchTo(newProjectId);
+      if (!result.ok && result.chooseAt) {
+        router.push(result.chooseAt);
+        return;
+      }
       if (!result.ok) {
         toast.error("The project was not switched", {
           description: result.reason,

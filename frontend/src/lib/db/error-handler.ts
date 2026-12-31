@@ -323,6 +323,19 @@ export async function handleQuotaExceeded(
 }
 
 /**
+ * Databases that can hold work which exists nowhere else. Damage must not cost
+ * the user that work: it may be readable again later, so no recovery deletes
+ * them. The browse rows are among them, because rows from before the local
+ * copies can be all that is left of an edit (`lib/sync/unowned-work.ts`).
+ */
+const HOLDS_USER_WORK: ReadonlySet<string> = new Set([
+  "qontinui-project-db",
+  "qontinui-screenshots-db",
+  "qontinui-local-copies-db",
+  "qontinui-dropped-versions-db",
+]);
+
+/**
  * Handle storage corruption errors
  *
  * This is typically caused by disk full conditions or browser crashes during
@@ -332,6 +345,14 @@ export async function handleStorageCorruption(
   dbName: string,
   operation: string
 ): Promise<boolean> {
+  if (HOLDS_USER_WORK.has(dbName)) {
+    projectLogger.error("DBErrorHandler", "Damaged, and left as it is", {
+      database: dbName,
+      operation,
+    });
+    return false;
+  }
+
   projectLogger.error("DBErrorHandler", "Storage corruption detected", {
     database: dbName,
     operation,

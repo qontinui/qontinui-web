@@ -7,7 +7,8 @@ import type { LoadingState } from "@/lib/project";
 import type { SyncStatus } from "@/lib/sync";
 
 export type SyncView =
-  | { kind: "loading" | "switching" | "no-project" | "load-failed" }
+  | { kind: "loading" | "switching" | "no-project" }
+  | { kind: "load-failed"; text: string; canOpenServer: boolean }
   | { kind: "saved" | "saving" | "unsaved"; text: string }
   | {
       kind: "failed";
@@ -54,17 +55,29 @@ export const keptText = (keptLocally: boolean): string =>
 export function describeSync({
   status,
   loading,
+  localUnreadable,
   requestedProjectId,
   now,
 }: {
   status: SyncStatus;
   loading: LoadingState;
+  /** Whether unsaved work on this computer is what could not be loaded. */
+  localUnreadable: boolean;
   /** The project the page was asked for, before the load of it starts. */
   requestedProjectId: string | null;
   now: Date;
 }): SyncView {
   if (loading === "saving-current") return { kind: "switching" };
-  if (loading === "error") return { kind: "load-failed" };
+  if (loading === "error") {
+    const why = localUnreadable
+      ? ": this computer may hold unsaved work of it, which cannot be read"
+      : "";
+    return {
+      kind: "load-failed",
+      text: `This project could not be loaded${why}. Changes here will not be saved.`,
+      canOpenServer: localUnreadable,
+    };
+  }
   if (loading !== "idle" && loading !== "loaded") return { kind: "loading" };
   if (status.projectId === null) {
     return requestedProjectId !== null && loading === "idle"

@@ -46,4 +46,16 @@ describe("the sidebar's project switch", () => {
       description: "Not saved: you are offline.",
     });
   });
+
+  it("goes to where the user can choose, when there is a choice", async () => {
+    h.switchTo.mockResolvedValue({
+      ok: false,
+      reason: "Unreadable.",
+      chooseAt: "/automation-builder?project=b",
+    });
+    const { result } = renderHook(() => useSidebarProjects());
+    await result.current.handleProjectChange("b");
+    expect(h.push).toHaveBeenCalledWith("/automation-builder?project=b");
+    expect(h.error).not.toHaveBeenCalled();
+  });
 });

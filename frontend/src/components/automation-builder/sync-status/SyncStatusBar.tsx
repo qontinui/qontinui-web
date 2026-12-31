@@ -49,8 +49,6 @@ const LINES = {
   loading: "Loading project…",
   switching: "Saving before switching…",
   "no-project": "No project open. Changes here are not saved.",
-  "load-failed":
-    "This project could not be loaded. Changes here will not be saved.",
 } as const;
 
 const isProblem = (view: SyncView) =>
@@ -150,6 +148,7 @@ export function SyncStatusBar() {
   const view = describeSync({
     status,
     loading: loading.state,
+    localUnreadable: loading.localUnreadable,
     requestedProjectId: searchParams?.get("project") ?? storeProjectId,
     now,
   });
@@ -229,6 +228,7 @@ export function SyncStatusBar() {
       sayThatItFailed(choice);
     }
   };
+  const [confirmingServer, setConfirmingServer] = useState(false);
   const act = (action: NoticeAction) => {
     if (action === "try-again") return syncCoordinator.saveNow();
     if (action === "check-again") return syncCoordinator.checkVersion();
@@ -266,6 +266,17 @@ export function SyncStatusBar() {
             }
           >
             Load again
+          </Button>
+        )}
+        {view.kind === "load-failed" && view.canOpenServer && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            data-ui-bridge-id="automation-builder-sync-status-open-server"
+            onClick={() => setConfirmingServer(true)}
+          >
+            Open the server&apos;s version
           </Button>
         )}
 
@@ -327,6 +338,33 @@ export function SyncStatusBar() {
       <span role="status" aria-live="polite" className="sr-only">
         {announcement}
       </span>
+
+      <AlertDialog open={confirmingServer} onOpenChange={setConfirmingServer}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Open the server&apos;s version?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This computer may hold unsaved work of this project, which cannot
+              be read. If you open the server&apos;s version, that work may be
+              lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!loading.projectId) return;
+                void loader.load(loading.projectId, {
+                  force: true,
+                  withoutLocalWork: true,
+                });
+              }}
+            >
+              Open the server&apos;s version
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmingLoss} onOpenChange={setConfirmingLoss}>
         <AlertDialogContent>

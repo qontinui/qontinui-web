@@ -569,6 +569,11 @@ const mayPersistRows = (state: AutomationStore): boolean =>
   state.projectId !== null &&
   state.projectId === rowsProjectId;
 
+/** Leave the rows on disk alone until `persistProjectRows` is called again. */
+export function leaveProjectRows(): void {
+  rowsProjectId = null;
+}
+
 /** Rewrite the loaded project's browse rows from what the store holds. */
 export async function persistProjectRows(): Promise<void> {
   const state = useAutomationStore.getState();
