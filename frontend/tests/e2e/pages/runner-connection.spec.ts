@@ -42,8 +42,13 @@ test.describe("Connect Runner Page", () => {
 
     // Without any pairing parameter the page is not a broken link: it names
     // both routes to a connected runner and shows no warning.
-    await expect(page.getByText("New install")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText("Already set up")).toBeVisible();
+    // Exact, because the paragraph below them also says "in a new install".
+    await expect(page.getByText("New install", { exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(
+      page.getByText("Already set up", { exact: true })
+    ).toBeVisible();
     await expect(
       page.getByText(/Missing or invalid state parameter/i)
     ).toHaveCount(0);
