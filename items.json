@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer subagent of session 1824d348-d5d6-4cc8-ab98-ee3796b932d7",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "9703f2e757dbf662d7514ca1182f397e8d0dc533",
@@ -220,7 +220,7 @@
    "resolved": "a9598c60c144a7b7f8c22748f6d73a1ec4f99435"
   }
  ],
- "tools_commit": "2f1e87fe17563b3e62c7c3075ef826e9bc188729",
+ "tools_commit": "a45d9ae02218d109cc36e34af4c1888b08877916",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -231,109 +231,18 @@
    "kind": "conflict",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/app/api/v1/endpoints/device_bridge_ws.py",
-   "released_commit": "4991e5ec8a7b63395dd20e703212ce5dc7a54cf6",
-   "resolved_commit": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679",
-   "line": 137,
-   "above": "from app.services.runner_relay import (\n    is_browser_provenance_header as _is_browser_provenance_header,\n)\n",
-   "below": "from app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject, safe_close\n\nrouter = APIRouter()\n",
-   "before": "from app.services.runner_relay import relay_request_id, validate_proxy_path\n",
-   "landed": "from app.services.runner_relay import relay_request_id, validate_proxy_path\nfrom app.websockets.auth_failure import classify_ws_auth_failure\n",
-   "lane": "",
-   "resolved": "from app.websockets.auth_failure import classify_ws_auth_failure\n",
-   "other_side": [
-    {
-     "commit": "9c19f2ac646721593a26aa7bfaf8e62fba478066",
-     "subject": "fix: close a socket as a temporary failure when login cannot be checked",
-     "pull_request": null,
-     "plans": [
-      "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679",
+   "state": "accepted",
+   "test": "backend/tests/test_ws_auth_failure.py::test_an_unchecked_token_closes_as_a_temporary_failure (bridge-device and bridge-tunnel cases) fails without the landed import; backend/tests/test_device_bridge_runner_proxy_relay.py::test_relay_device_lookup_that_coord_refused_is_typed fails without the lane's import block"
   },
   {
    "id": "725b5f9b9facd357",
    "kind": "conflict",
    "stem": "2026-12-24-web-pages-name-the-real-cause",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "4991e5ec8a7b63395dd20e703212ce5dc7a54cf6",
-   "resolved_commit": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679",
-   "line": 107,
-   "above": "#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 725\n",
-   "landed": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 723\n",
-   "lane": "#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers\n#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad\n#: port or path, a timeout, an undecodable or oversized reply, an unreachable\n#: co-located runner) now carry a ``refusal``. A conversion.\nBASELINE = 719\n",
-   "resolved": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n#: The latest fall, plan ``web-pages-name-the-real-cause``: six bare answers\n#: of the runner proxy in ``device_bridge_ws.py`` (a bad device header, a bad\n#: port or path, a timeout, an undecodable or oversized reply, an unreachable\n#: co-located runner) now carry a ``refusal``. A conversion.\nBASELINE = 717\n",
-   "other_side": [
-    {
-     "commit": "6d47db76fb7f323a2766f45ee5a9b26124a8126c",
-     "subject": "chore: lane regen refusal ratchet",
-     "pull_request": null,
-     "plans": [
-      "2026-12-28-web-key-cache-survives-coord-outage"
-     ],
-     "side": "landed"
-    },
-    {
-     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
-     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
-     "pull_request": null,
-     "plans": [
-      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "37ce35e9c866d68d6b92fdd5c72b2f7dca044679",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "original",
-    "line": "BASELINE = 719",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "main",
-    "line": "BASELINE = 723",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "successor",
-    "line": "BASELINE = 717",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": [
-    {
-     "shape": 1,
-     "path": "backend/tests/test_refusal_ratchet.py",
-     "key": "line:<top-level>:BASELINE = 719",
-     "detail": "line added by #1 missing from test <top-level>: BASELINE = 719"
-    },
-    {
-     "shape": 2,
-     "path": "backend/tests/test_refusal_ratchet.py",
-     "key": "line:<top-level>:BASELINE = 723",
-     "detail": "base line missing or changed in test <top-level>: BASELINE = 723"
-    },
-    {
-     "shape": 2,
-     "path": "backend/tests/test_refusal_ratchet.py",
-     "key": "added:<top-level>:BASELINE = 717",
-     "detail": "line no source wrote, and not an assertion, in <top-level>: BASELINE = 717"
-    }
-   ]
-  }
- }
+ ]
 }

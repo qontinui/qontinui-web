@@ -1,23 +1,23 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer subagent of session 1824d348-d5d6-4cc8-ab98-ee3796b932d7",
+ "arm": "code-reviewer",
  "answers": {
   "707f046fd9a9a737": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Both device bridge sockets must reach classify_ws_auth_failure, so that a login that could not be checked closes 1013 as a temporary failure and only a refused login closes 1008.",
+   "lane_needs": "The runner proxy must import the shared relay helpers (proxy_answer, ReachedRunner, check_before_retry and REACHED_RUNNER_KEY, beside relay_request_id and validate_proxy_path in one block), so that an answer the proxy decides itself says who refused and whether the request reached the runner.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_ws_auth_failure.py::test_an_unchecked_token_closes_as_a_temporary_failure (bridge-device and bridge-tunnel cases) fails without the landed import; backend/tests/test_device_bridge_runner_proxy_relay.py::test_relay_device_lookup_that_coord_refused_is_typed fails without the lane's import block"
   },
   "725b5f9b9facd357": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The baseline must fall by the two bare answers that landed work removed (725 to 723), with a note for each saying why: the marketplace request fix and the unreadable Cognito key set.",
+   "lane_needs": "The baseline must fall by the six bare answers of the runner proxy in device_bridge_ws.py that now carry a refusal (725 to 719), with a note saying that this is a conversion.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
  }
 }
