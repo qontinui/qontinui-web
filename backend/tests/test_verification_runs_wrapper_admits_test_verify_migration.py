@@ -175,7 +175,9 @@ def test_wrapper_check_admits_test_verify_and_nothing_else_moves() -> None:
         refusal = run_alembic(
             root, url, "downgrade", _PARENT_REVISION_ID, expect_success=False
         )
-        assert "wrapper test-verify" in refusal.stderr, refusal.stderr
+        # The rendered count appears only if the RAISE fired: SQLAlchemy echoes
+        # the failing SQL, which holds the message with a bare "%".
+        assert "1 coord.verification_runs row(s)" in refusal.stderr, refusal.stderr
         assert scalar(engine, "SELECT version_num FROM alembic_version") == _REVISION_ID
         assert _test_verify_count(engine) == 1
         assert _constraints(engine)[_CHECK_WRAPPER] == after[_CHECK_WRAPPER]
