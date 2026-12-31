@@ -110,7 +110,10 @@ from pathlib import Path
 #: refusals are still free text.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: 709 (from 723), plan 2026-12-29-test-run-api-checks-project-access Phase 1:
+#: the by-id 404s of ``endpoints/execution.py`` became the typed refusals of
+#: ``api/execution_access.py``.
+BASELINE = 709
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

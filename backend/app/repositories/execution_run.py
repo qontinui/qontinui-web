@@ -29,7 +29,7 @@ class ExecutionRunRepository:
     @staticmethod
     async def list_runs(
         db: AsyncSession,
-        project_id: UUID | None = None,
+        project_ids: list[UUID],
         run_type: ExecutionRunType | None = None,
         status: ExecutionRunStatus | None = None,
         workflow_name: str | None = None,
@@ -43,7 +43,7 @@ class ExecutionRunRepository:
 
         Args:
             db: Database session
-            project_id: Optional filter by project ID
+            project_ids: The projects to read; an empty list reads none
             run_type: Optional filter by run type
             status: Optional filter by status
             workflow_name: Optional filter by workflow name from workflow_metadata
@@ -55,11 +55,9 @@ class ExecutionRunRepository:
         Returns:
             Tuple of (list of ExecutionRun, total count)
         """
-        query = select(ExecutionRun)
+        query = select(ExecutionRun).where(ExecutionRun.project_id.in_(project_ids))
 
         # Apply filters
-        if project_id:
-            query = query.where(ExecutionRun.project_id == project_id)
         if run_type:
             query = query.where(ExecutionRun.run_type == run_type)
         if status:
@@ -92,7 +90,7 @@ class ExecutionRunRepository:
             "list_runs_query_executed",
             total=total,
             returned=len(runs),
-            project_id=str(project_id) if project_id else None,
+            project_count=len(project_ids),
         )
 
         return runs, total

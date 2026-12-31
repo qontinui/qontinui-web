@@ -82,7 +82,7 @@ class ExecutionIssueRepository:
     @staticmethod
     async def list_all(
         db: AsyncSession,
-        project_id: UUID | None = None,
+        project_ids: list[UUID],
         run_id: UUID | None = None,
         severity: ExecutionIssueSeverity | None = None,
         status: ExecutionIssueStatus | None = None,
@@ -96,7 +96,7 @@ class ExecutionIssueRepository:
 
         Args:
             db: Database session
-            project_id: Optional filter by project ID
+            project_ids: The projects to read; an empty list reads none
             run_id: Optional filter by run ID
             severity: Optional filter by severity
             status: Optional filter by status
@@ -108,10 +108,12 @@ class ExecutionIssueRepository:
         Returns:
             Tuple of (list of ExecutionIssue, total count)
         """
-        query = select(ExecutionIssue).join(ExecutionRun)
+        query = (
+            select(ExecutionIssue)
+            .join(ExecutionRun)
+            .where(ExecutionRun.project_id.in_(project_ids))
+        )
 
-        if project_id:
-            query = query.where(ExecutionRun.project_id == project_id)
         if run_id:
             query = query.where(ExecutionIssue.run_id == run_id)
         if severity:

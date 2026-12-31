@@ -252,7 +252,7 @@ class ExecutionIssueService:
     async def list_all(
         self,
         db: AsyncSession,
-        project_id: UUID | None = None,
+        project_ids: list[UUID],
         run_id: UUID | None = None,
         severity: IssueSeverity | None = None,
         status_filter: IssueStatus | None = None,
@@ -266,7 +266,7 @@ class ExecutionIssueService:
 
         Args:
             db: Database session
-            project_id: Optional filter by project ID
+            project_ids: The projects to read; an empty list reads none
             run_id: Optional filter by run ID
             severity: Optional filter by severity
             status_filter: Optional filter by status
@@ -287,7 +287,7 @@ class ExecutionIssueService:
 
         issues, total = await self.issue_repo.list_all(
             db,
-            project_id=project_id,
+            project_ids=project_ids,
             run_id=run_id,
             severity=model_severity,
             status=model_status,
@@ -366,7 +366,13 @@ class ExecutionIssueService:
             screenshot_models = await self.screenshot_repo.get_by_ids(
                 db, screenshot_uuids
             )
-            screenshots = [model_to_screenshot_response(s) for s in screenshot_models]
+            # Whoever reports an issue names its pictures freely, and only this
+            # run's project has been checked.
+            screenshots = [
+                model_to_screenshot_response(s)
+                for s in screenshot_models
+                if s.run_id == issue.run_id
+            ]
 
         return ExecutionIssueDetail(
             id=issue.id,
