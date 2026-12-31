@@ -170,7 +170,7 @@ const OFFLINE_CODES = new Set([
 
 function isOfflineError(err: RunnerApiError): boolean {
   if (err.code !== undefined && OFFLINE_CODES.has(err.code)) return true;
-  // The relay's "runner not connected" (its one 503 emitter).
+  // The relay's 503s: the runner is not connected, or the request did not reach it.
   return err.code === RUNNER_RELAY_FAILED && err.status === 503;
 }
 
