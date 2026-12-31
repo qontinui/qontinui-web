@@ -76,8 +76,9 @@ async def websocket_runner_chat_endpoint(
 
         redis = await get_redis()
         manager = await get_runner_websocket_manager(redis)
-        runner_connected = manager.is_connected(runner_id)
-        await manager.connect_mobile_chat(runner_id, websocket, user.id)
+        runner_connected = await manager.connect_mobile_chat(
+            runner_id, websocket, user.id
+        )
 
         await websocket.send_json(
             {

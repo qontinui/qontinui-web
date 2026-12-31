@@ -10,7 +10,8 @@ asking socket so ``devices_ws`` can hand the answer back to it first.
 It mirrors ``EndCoordinator.pending_end`` (``remote_relay/end.py``): one entry
 per in-flight end, keyed by the wire ``request_id``, armed with the same TTL
 (``PENDING_END_TTL_SECONDS``, read at call time so tests can shorten it), and
-removed when answered, expired, or when the asking socket goes away. Entries
+removed when answered, expired, or when the asking socket goes away. A socket
+that is to be closed waits for its ends first (``wait_until_settled``). Entries
 are also scoped to the target device, so another device's ``terminal_ended``
 carrying a guessed ``request_id`` cannot claim the slot.
 
@@ -44,10 +45,15 @@ MAX_PENDING_PER_SOCKET = 16
 class _Entry:
     websocket: Any
     timer: asyncio.TimerHandle | None = field(default=None, repr=False)
+    # Set once the asker was sent the outcome, or is gone.
+    settled: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
 
 
 # (target device id as str, request_id) -> entry
 _pending: dict[tuple[str, str], _Entry] = {}
+# Every entry whose outcome has not been sent yet, which is longer than it is
+# pending: sending the answer takes a while.
+_unsettled: list[_Entry] = []
 # Strong refs to in-flight timeout-answer tasks (the loop holds only weak ones).
 _timeout_tasks: set[asyncio.Task[None]] = set()
 
@@ -73,7 +79,20 @@ def register(device_id: Any, request_id: str, websocket: Any) -> str | None:
         _end_module.PENDING_END_TTL_SECONDS, _expire, key, entry
     )
     _pending[key] = entry
+    _unsettled.append(entry)
     return None
+
+
+def _settle(entry: _Entry) -> None:
+    # By identity: two entries of one socket can compare equal.
+    _unsettled[:] = [other for other in _unsettled if other is not entry]
+    entry.settled.set()
+
+
+async def wait_until_settled(websocket: Any) -> None:
+    """Return once ``websocket`` was sent the outcome of every end it asked for."""
+    while waiting := [e for e in _unsettled if e.websocket is websocket]:
+        await waiting[0].settled.wait()
 
 
 def _expire(key: tuple[str, str], entry: _Entry) -> None:
@@ -100,14 +119,11 @@ async def _send_timeout(request_id: str, entry: _Entry) -> None:
         )
     except Exception as exc:  # noqa: BLE001 - a dead asker is not an error here
         logger.debug("user_session_end_timeout_send_failed", error=str(exc))
+    finally:
+        _settle(entry)
 
 
-def claim(device_id: Any, request_id: Any, websocket: Any = None) -> Any | None:
-    """Pop and return the asking socket for a ``terminal_ended``, or ``None``.
-
-    With ``websocket`` given, only an entry that socket owns is released: a
-    failed send on one socket must not drop another socket's pending end.
-    """
+def _take(device_id: Any, request_id: Any, websocket: Any = None) -> _Entry | None:
     if not isinstance(request_id, str):
         return None
     key = (str(device_id), request_id)
@@ -117,7 +133,44 @@ def claim(device_id: Any, request_id: Any, websocket: Any = None) -> Any | None:
     del _pending[key]
     if entry.timer is not None:
         entry.timer.cancel()
+    return entry
+
+
+def claim(device_id: Any, request_id: Any, websocket: Any = None) -> Any | None:
+    """Forget a pending end and return its asking socket, or ``None``.
+
+    For an end that gets no answer. Tell the asker first: the socket may close
+    as soon as this returns. With ``websocket`` given, only an entry that socket
+    owns is released: a failed send on one socket must not drop another socket's
+    pending end.
+    """
+    entry = _take(device_id, request_id, websocket)
+    if entry is None:
+        return None
+    _settle(entry)
     return entry.websocket
+
+
+async def answer(device_id: Any, frame: dict[str, Any]) -> bool:
+    """Send a ``terminal_ended`` to the socket that asked for it.
+
+    Returns whether one did. A socket that is gone is logged, not raised.
+    """
+    entry = _take(device_id, frame.get("request_id"))
+    if entry is None:
+        return False
+    try:
+        await entry.websocket.send_json(frame)
+    except Exception as exc:  # noqa: BLE001 - a dead asker is not an error here
+        logger.warning(
+            "user_session_end_reply_failed",
+            device_id=str(device_id),
+            error=str(exc),
+            error_type=type(exc).__name__,
+        )
+    finally:
+        _settle(entry)
+    return True
 
 
 def drop_socket(websocket: Any) -> None:
@@ -126,3 +179,5 @@ def drop_socket(websocket: Any) -> None:
         entry = _pending.pop(key)
         if entry.timer is not None:
             entry.timer.cancel()
+    for entry in [e for e in _unsettled if e.websocket is websocket]:
+        _settle(entry)

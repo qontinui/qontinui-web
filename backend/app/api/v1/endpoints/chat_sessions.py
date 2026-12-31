@@ -15,6 +15,7 @@ from app.api.deps import current_active_user, get_db
 from app.config.redis_config import get_redis
 from app.models.device import Device
 from app.models.user import User
+from app.services.runner.runner_send import RunnerSend
 from app.services.runner_websocket_manager import get_runner_websocket_manager
 
 router = APIRouter()
@@ -41,11 +42,10 @@ async def list_chat_sessions(
     redis_client = await get_redis()
     manager = await get_runner_websocket_manager(redis_client)
 
-    if not manager.is_connected(device.device_id):
+    sent = await manager.try_send_chat(device.device_id, {"type": "chat_list_running"})
+    if sent is RunnerSend.NOT_CONNECTED:
         return {"sessions": [], "runner_connected": False}
-
-    sent = await manager.send_chat(device.device_id, {"type": "chat_list_running"})
-    if not sent:
+    if sent is RunnerSend.FAILED:
         return {
             "sessions": [],
             "runner_connected": True,
