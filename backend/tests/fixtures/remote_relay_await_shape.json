@@ -116,8 +116,7 @@
       "await subscribe",
       "await release_pubsub",
       "call create_task",
-      "await send_command_to_runner",
-      "await _unsubscribe_runner"
+      "await start"
     ],
     [
       "call _ensure_listener"
@@ -147,7 +146,7 @@
       "await gather",
       "call gather",
       "await release_pubsub",
-      "await _unsubscribe_runner"
+      "await stop"
     ]
   ],
   "_forward": [
@@ -225,7 +224,7 @@
       "await _settle_pending_ends_on_target",
       "await _evict",
       "await release_pubsub",
-      "await _unsubscribe_runner"
+      "await stop"
     ]
   ],
   "_maybe_await": [
@@ -368,11 +367,6 @@
     [
       "call spawn_background",
       "await _finish_listener"
-    ]
-  ],
-  "_unsubscribe_runner": [
-    [
-      "await send_command_to_runner"
     ]
   ],
   "_verify_grant": [

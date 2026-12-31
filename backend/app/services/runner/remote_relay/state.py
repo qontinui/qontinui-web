@@ -22,6 +22,7 @@ from app.services.runner.remote_relay.protocol import (
     KIND_ATTACH,
     KIND_CREATE,
 )
+from app.services.runner.terminal_subscription import TerminalSubscription
 
 
 @dataclass
@@ -211,14 +212,8 @@ class _SourceSession:
     # rather than open (keep it forever, the leak being fixed).
     pending_buffer_deadline: dict[str, float] = field(default_factory=dict)
     listeners: dict[str, tuple[Any, asyncio.Task[None]]] = field(default_factory=dict)
-    # Targets whose ``terminal_subscribe`` this socket actually PUBLISHED, so
-    # the matching ``terminal_unsubscribe`` is sent for exactly those. The
-    # subscribe is locally gated and the unsubscribe is not (see
-    # ``_unsubscribe_runner``), so without this record an attach refused for
-    # a non-local target would decrement a count it never incremented —
-    # switching off a peer subscriber's output on the replica that holds the
-    # socket.
-    subscribed: set[str] = field(default_factory=set)
+    # One per listener, by target device.
+    subscriptions: dict[str, TerminalSubscription] = field(default_factory=dict)
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     def sweep_pending_buffer(self, now: float) -> list[str]:
