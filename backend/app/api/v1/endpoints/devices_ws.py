@@ -22,9 +22,10 @@ Inbound messages handled (unchanged from the legacy endpoint):
   - ``heartbeat``    — refreshes ``last_heartbeat``, may carry
                        ``ui_error`` / ``recent_crash`` updates.
   - ``ping``         — replies with ``pong``.
-  - ``phase_completed`` / ``ui_error`` / ``recent_crash`` /
-    ``dispatch_ack`` / ``command_response`` — published for the
-    ``dispatch_and_wait`` waiting on them.
+  - ``command_response`` — published for the ``dispatch_and_wait`` waiting on
+                       it.
+  - ``dispatch_ack`` — nobody waits for it. A workflow the runner could not
+                       start is logged.
   - ``terminal_response`` — relayed to subscribed mobiles.
   - ``chat_*`` replies and broadcasts (``_CHAT_FRAME_TYPES``), and an
     ``error`` the runner attributed to a chat run — relayed to this device's
@@ -1429,13 +1430,14 @@ async def _route_device_message(
             )
         return
 
-    if msg_type in {
-        "phase_completed",
-        "ui_error",
-        "recent_crash",
-        "dispatch_ack",
-    }:
-        await manager.publish_command_response(device_id, msg)
+    if msg_type == "dispatch_ack":
+        if msg.get("success") is False:
+            logger.warning(
+                "devices_ws_dispatch_failed",
+                device_id=str(device_id),
+                dispatch_id=msg.get("dispatch_id"),
+                error=msg.get("error"),
+            )
         return
 
     if msg_type == "command_response":
