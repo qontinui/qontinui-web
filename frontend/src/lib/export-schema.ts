@@ -527,7 +527,7 @@ export interface StateImage {
   source?: string; // Track how the image was created
   searchRegions?: SearchRegion[]; // StateImage-level search regions (precedence level 3)
   monitors?: number[]; // Monitor IDs where this image should be found
-  searchMode?: "separate" | "combined"; // How to search multiple patterns (default: "separate")
+  searchMode?: "default" | "rag" | "template"; // How to find this image (default: the project's setting)
 }
 
 export interface StateRegion {
