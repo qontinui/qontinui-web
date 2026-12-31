@@ -799,6 +799,110 @@ describe("closing the page", () => {
   });
 });
 
+describe("leaving right after an edit", () => {
+  const lastCopies = () =>
+    Object.keys(localStorage).filter((key) =>
+      key.startsWith("qontinui-last-copy:")
+    );
+  /** Edit, and go away in the same moment. The database is too slow for it. */
+  async function leaveAtOnce({ fits = true } = {}) {
+    const listen = vi.spyOn(window, "addEventListener");
+    const page = await newPage();
+    await page.load(PROJECT_A);
+    const leave = listen.mock.calls.find(([type]) => type === "pagehide")![1];
+    listen.mockRestore();
+    h.disk.writable = !fits;
+    const set = Storage.prototype.setItem;
+    const setItem = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key, value) {
+        if (!fits && key.startsWith("qontinui-last-copy:")) {
+          throw new DOMException("full", "QuotaExceededError");
+        }
+        set.call(this, key, value);
+      });
+    page.edit("last");
+    // Neither does the server get it.
+    server.nextPuts = [() => new Promise<never>(() => {})];
+    (leave as () => void)();
+    // The page is gone: nothing of it runs any more.
+    page.loader.forget(PROJECT_A);
+    await settle(0);
+    setItem.mockRestore();
+    h.disk.writable = true;
+  }
+
+  it("the next page has the edit, and saves it", async () => {
+    await leaveAtOnce();
+    expect(lastCopies()).toHaveLength(1);
+    const next = await newPage();
+    await next.load(PROJECT_A);
+    expect(ids(next.store.getState() as never)).toEqual(["a1", "last"]);
+    await settle();
+    expect(ids(server.projects.get(PROJECT_A)!.configuration)).toEqual([
+      "a1",
+      "last",
+    ]);
+    expect(lastCopies()).toEqual([]);
+    expect(h.disk.copies()).toEqual([]);
+  });
+
+  it("the user chooses when the project changed elsewhere", async () => {
+    await leaveAtOnce();
+    server.projects.get(PROJECT_A)!.version = 5;
+    const next = await newPage();
+    await next.load(PROJECT_A);
+    expect(next.sync.getStatus()).toMatchObject({
+      state: "conflict",
+      keptLocally: true,
+    });
+    expect(next.sync.getBaseVersion()).toBe(4);
+  });
+
+  it("another project does not get it", async () => {
+    await leaveAtOnce();
+    const next = await newPage();
+    await next.load(PROJECT_B);
+    expect(ids(next.store.getState() as never)).toEqual([]);
+    await next.load(PROJECT_A);
+    expect(ids(next.store.getState() as never)).toEqual(["a1", "last"]);
+  });
+
+  it("the later one counts of two that one tab left", async () => {
+    await leaveAtOnce();
+    const last = JSON.parse(localStorage.getItem(lastCopies()[0]!)!);
+    leaveCopy({ tabId: last.tabId, writtenAt: last.writtenAt - 1 });
+    const next = await newPage();
+    await next.load(PROJECT_A);
+    expect(ids(next.store.getState() as never)).toEqual(["a1", "last"]);
+    expect(next.sync.getStatus().leftoverWork).toBe(false);
+  });
+
+  it("one that does not fit is in the database, without a wait", async () => {
+    await leaveAtOnce({ fits: false });
+    expect(localStorage.getItem("qontinui-room-for-others")).toBeNull();
+    expect(lastCopies()).toEqual([]);
+    const next = await newPage();
+    await next.load(PROJECT_A);
+    expect(ids(next.store.getState() as never)).toEqual(["a1", "last"]);
+  });
+});
+
+it("an edit is copied at once, and those that follow it together", async () => {
+  const page = await newPage();
+  await page.load(PROJECT_A);
+  const copied = () => ids(h.disk.copies()[0]?.configuration as never);
+  page.edit("one");
+  await settle(0);
+  expect(copied()).toEqual(["a1", "one"]);
+  page.edit("two");
+  page.edit("three");
+  await settle(0);
+  expect(copied()).toEqual(["a1", "one"]);
+  await settle(500);
+  expect(copied()).toEqual(["a1", "one", "two", "three"]);
+});
+
 /** What a tab left on the disk. */
 const leaveCopy = (copy: Partial<ProjectCopy> = {}) => {
   const written: ProjectCopy = {
@@ -1191,12 +1295,15 @@ describe("the version that was not chosen", () => {
   it("is gone for good once it is deleted, with those before it", async () => {
     const page = await chooseTheServers();
     expect(await page.sync.restoreDropped()).toBe("done");
+    const { upTo, count } = (await page.sync.countDropped())!;
+    expect(count).toBe(2);
     h.disk.writable = false;
-    expect(await page.sync.deleteDropped()).toBe(false);
+    expect(await page.sync.deleteDropped(upTo)).toBe(false);
     expect(page.sync.getStatus().dropped).not.toBeNull();
     h.disk.writable = true;
-    expect(await page.sync.deleteDropped()).toBe(true);
+    expect(await page.sync.deleteDropped(upTo)).toBe(true);
     expect(page.sync.getStatus().dropped).toBeNull();
+    expect(await page.sync.countDropped()).toBeNull();
     const later = await newPage();
     await later.load(PROJECT_A);
     expect(later.sync.getStatus().dropped).toBeNull();

@@ -8,6 +8,11 @@
  * One record per project and tab (`tabs.ts`), so two tabs on one project do not
  * replace each other's edits. The record of a tab that is gone is offered to
  * whoever opens the project next.
+ *
+ * A page that goes away has no time for the database. Its last copy goes into
+ * the local storage, which is written in one step but holds little; from there
+ * it is read like the others, and removed once the database has it or it is not
+ * needed any more.
  */
 
 import { getLocalCopiesDBConnection } from "@/lib/db";
@@ -19,6 +24,10 @@ import {
 import { inStore } from "./browser-store";
 
 const STORE = "unsaved-copies";
+
+/** Of the copies in the local storage. */
+const LAST_COPY = "qontinui-last-copy:";
+const ROOM_FOR_OTHERS = "qontinui-room-for-others";
 
 export type Configuration = Record<string, unknown>;
 
@@ -40,15 +49,65 @@ export interface ProjectCopy {
   writtenAt: number;
 }
 
-const idOf = ({
-  projectId,
-  tabId,
-}: Pick<ProjectCopy, "projectId" | "tabId">): string => `${projectId}:${tabId}`;
+type CopyId = Pick<ProjectCopy, "projectId" | "tabId">;
+
+const idOf = ({ projectId, tabId }: CopyId): string => `${projectId}:${tabId}`;
+
+function readLastCopy(key: string): ProjectCopy | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") as ProjectCopy;
+  } catch {
+    return null;
+  }
+}
+
+function readLastCopies(projectId: string): ProjectCopy[] {
+  try {
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith(`${LAST_COPY}${projectId}:`))
+      .flatMap((key) => readLastCopy(key) ?? []);
+  } catch {
+    return [];
+  }
+}
+
+/** Remove it, unless it was written after `upTo`. */
+function removeLastCopy(copy: CopyId, upTo = Infinity): void {
+  const key = LAST_COPY + idOf(copy);
+  const last = readLastCopy(key);
+  if (last && last.writtenAt <= upTo) localStorage.removeItem(key);
+}
+
+/** Write the copy in one step, for a page that goes away. False when the local
+ *  storage does not take it. */
+export function writeLastCopy(copy: ProjectCopy): boolean {
+  const key = LAST_COPY + idOf(copy);
+  // Without what was sent the user may be asked once too often. That is better
+  // than no copy.
+  for (const fitting of [copy, { ...copy, sent: undefined }]) {
+    try {
+      // The rest of the app keeps its settings here, and fails without room.
+      localStorage.setItem(ROOM_FOR_OTHERS, "-".repeat(100_000));
+      localStorage.setItem(key, JSON.stringify(fitting));
+      localStorage.removeItem(ROOM_FOR_OTHERS);
+      return true;
+    } catch {
+      try {
+        localStorage.removeItem(ROOM_FOR_OTHERS);
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
 
 /** Every tab's copy of the project, the latest first. */
 export async function readProjectCopies(
   projectId: string
 ): Promise<ProjectCopy[]> {
+  // Read first: what goes from here meanwhile is in the database by then.
+  const last = readLastCopies(projectId);
   const copies = await inStore(
     getLocalCopiesDBConnection,
     STORE,
@@ -59,7 +118,10 @@ export async function readProjectCopies(
         IDBKeyRange.bound(`${projectId}:`, `${projectId}:\uffff`)
       ) as IDBRequest<ProjectCopy[]>
   );
-  return copies.sort((a, b) => b.writtenAt - a.writtenAt);
+  const tabs = new Set<string>();
+  return [...copies, ...last]
+    .sort((a, b) => b.writtenAt - a.writtenAt)
+    .filter(({ tabId }) => !tabs.has(tabId) && tabs.add(tabId));
 }
 
 /** Resolves once the copy is committed. */
@@ -71,10 +133,12 @@ export async function writeProjectCopy(copy: ProjectCopy): Promise<void> {
     "writeProjectCopy",
     (store) => store.put({ ...copy, id: idOf(copy) })
   );
+  removeLastCopy(copy, copy.writtenAt);
 }
 
+/** With `writtenAt`, one that was written after it by a page going away stays. */
 export async function deleteProjectCopy(
-  copy: Pick<ProjectCopy, "projectId" | "tabId">
+  copy: CopyId & Partial<Pick<ProjectCopy, "writtenAt">>
 ): Promise<void> {
   await inStore(
     getLocalCopiesDBConnection,
@@ -83,6 +147,7 @@ export async function deleteProjectCopy(
     "deleteProjectCopy",
     (store) => store.delete(idOf(copy))
   );
+  removeLastCopy(copy, copy.writtenAt);
 }
 
 /** Whether a configuration holds nothing: `{}`, null, or only empty lists. */

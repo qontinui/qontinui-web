@@ -50,6 +50,7 @@ import {
   type ConnectionState,
 } from "./sync-websocket";
 import {
+  countDroppedUpTo,
   deleteDroppedUpTo,
   deleteDroppedVersion,
   findNewestDropped,
@@ -62,7 +63,9 @@ import {
   readProjectCopies,
   sameConfiguration,
   writeProjectCopy,
+  writeLastCopy,
   type Configuration,
+  type ProjectCopy,
 } from "./local-copy";
 import { settleCopy, type CopyKey } from "./settled-copies";
 import { wasStorageRefused } from "./storage-refusal";
@@ -184,8 +187,8 @@ const LOCK_GRACE_MS = 5_000;
 /** The wait between two questions about the same lock. */
 const LOCK_REREAD_MS = 10_000;
 
-/** How long after an edit the local copy is written. */
-const COPY_DELAY_MS = 500;
+/** The shortest time between the local copies of two edits. */
+const COPY_PAUSE_MS = 500;
 
 class SyncCoordinatorImpl {
   // Core components
@@ -236,6 +239,8 @@ class SyncCoordinatorImpl {
 
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCopy: Promise<unknown> = Promise.resolve();
+  /** The edit revision of the last copy that was started. */
+  private startedCopy: number | null = null;
   /** The edit revision the local copy holds; null when it has none. */
   private copiedRevision: number | null = null;
 
@@ -290,7 +295,7 @@ class SyncCoordinatorImpl {
     this.failure = null;
     this.failedTries = 0;
     this.unanswered = [];
-    this.copiedRevision = null;
+    this.copiedRevision = this.startedCopy = null;
     this.lastSavedAt = savedAt;
     this.versionTracker.open({
       again: !switched,
@@ -343,8 +348,19 @@ class SyncCoordinatorImpl {
     this.stateMachine.send({ type: "USER_EDIT" });
     this.changeTracker.trackChange(event);
 
-    if (this.copyTimer) clearTimeout(this.copyTimer);
-    this.copyTimer = setTimeout(() => void this.keepLocally(), COPY_DELAY_MS);
+    if (!this.copyTimer) this.copyEdits();
+  }
+
+  /** Copy at once, for the page can go away at any time. While edits follow one
+   *  another, the later ones wait for a moment and are copied together. */
+  private copyEdits(): void {
+    void this.keepLocally();
+    this.copyTimer = setTimeout(() => {
+      this.copyTimer = null;
+      if (this.startedCopy !== this.versionTracker.getLocalVersion()) {
+        this.copyEdits();
+      }
+    }, COPY_PAUSE_MS);
   }
 
   /**
@@ -489,16 +505,31 @@ class SyncCoordinatorImpl {
     );
   }
 
-  /** The user does not want the kept version any more. True when it is gone. */
-  async deleteDropped(): Promise<boolean> {
+  /** What `deleteDropped` would delete; null when that cannot be told. */
+  async countDropped(): Promise<{ upTo: string; count: number } | null> {
     const { opened, dropped } = this;
-    if (!opened || !dropped) return false;
+    if (!opened || !dropped) return null;
     try {
-      await deleteDroppedUpTo(opened.projectId, dropped.id);
+      const count = await countDroppedUpTo(opened.projectId, dropped.id);
+      return { upTo: dropped.id, count };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The user does not want the kept versions any more, up to the one that
+   * `countDropped` named. True when they are gone.
+   */
+  async deleteDropped(upTo: string): Promise<boolean> {
+    const { opened } = this;
+    if (!opened) return false;
+    try {
+      await deleteDroppedUpTo(opened.projectId, upTo);
     } catch {
       return false;
     }
-    if (this.dropped === dropped) this.dropped = null;
+    if (this.dropped?.id === upTo) this.dropped = null;
     this.notifyListeners();
     return true;
   }
@@ -635,31 +666,15 @@ class SyncCoordinatorImpl {
     const opened = this.opened;
     if (!opened || !this.editor || !this.editorHoldsOpened()) return false;
     if (this.withoutCopies) return false;
-    const { localVersion, baseVersion, dirty } = this.versionTracker.getState();
-    const configuration = this.editor.getConfiguration();
-    const { unowned } = this;
-    const unanswered = [...this.unanswered, this.sending].filter(
-      (sent) => sent !== null
-    );
-    const sent = [
-      ...new Set([...unanswered.slice(0, 1), ...unanswered.slice(-1)]),
-    ];
+    const { localVersion, dirty } = this.versionTracker.getState();
+    this.startedCopy = localVersion;
+    const copy = this.takeCopy();
     const adopted = this.adopted.filter(
       ({ projectId }) => projectId === opened.projectId
     );
     // One after the other, so an older copy never replaces a newer one.
     const writing = this.lastCopy.then(() =>
-      dirty
-        ? writeProjectCopy({
-            projectId: opened.projectId,
-            tabId: TAB_ID,
-            baseVersion,
-            unowned,
-            configuration,
-            sent,
-            writtenAt: Date.now(),
-          })
-        : deleteProjectCopy({ projectId: opened.projectId, tabId: TAB_ID })
+      dirty ? writeProjectCopy(copy) : deleteProjectCopy(copy)
     );
     this.lastCopy = writing.catch(() => undefined);
     try {
@@ -682,6 +697,22 @@ class SyncCoordinatorImpl {
     this.copiedRevision = localVersion;
     this.notifyListeners();
     return this.versionTracker.getLocalVersion() === localVersion;
+  }
+
+  /** The open project as the editor holds it now. */
+  private takeCopy(): ProjectCopy {
+    const unanswered = [...this.unanswered, this.sending].filter(
+      (sent) => sent !== null
+    );
+    return {
+      projectId: this.opened!.projectId,
+      tabId: TAB_ID,
+      baseVersion: this.versionTracker.getExpectedVersion(),
+      unowned: this.unowned,
+      configuration: this.editor!.getConfiguration(),
+      sent: [...new Set([...unanswered.slice(0, 1), ...unanswered.slice(-1)])],
+      writtenAt: Date.now(),
+    };
   }
 
   /** Counts the edits. */
@@ -753,6 +784,10 @@ class SyncCoordinatorImpl {
     // `pagehide` and not `beforeunload`: the page may still stay after the
     // latter, when the user answers the browser's prompt with "stay".
     window.addEventListener("pagehide", () => this.handlePageHide());
+    // While the user reads the prompt there is time for the copy.
+    window.addEventListener("beforeunload", () => {
+      if (this.hasUnsavedEdits()) void this.keepLocally();
+    });
     window.addEventListener("online", () => {
       if (this.failure) void this.saveNow();
       else if (this.reloadFailed) void this.checkVersion();
@@ -1195,6 +1230,10 @@ class SyncCoordinatorImpl {
   private handlePageHide(): void {
     if (!this.hasUnsavedEdits() || !this.editor || !this.editorHoldsOpened()) {
       return;
+    }
+    // The database may not get to it before the page is gone.
+    if (!this.withoutCopies && !wasStorageRefused()) {
+      writeLastCopy(this.takeCopy());
     }
     void this.keepLocally();
 

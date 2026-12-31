@@ -57,6 +57,7 @@ export const fakeInStore =
       get: (key: string) => request(rows.get(key)),
       getAll: (range: never) => request(inRange(range).map((k) => rows.get(k))),
       getAllKeys: (range: never) => request(inRange(range)),
+      count: (range: never) => request(inRange(range).length),
       put: (row: Row) => {
         const key = row[KEY_PATHS[storeName]!] as string;
         rows.set(key, structuredClone(row));

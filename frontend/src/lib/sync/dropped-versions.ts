@@ -97,6 +97,20 @@ export async function deleteDroppedVersion(id: string): Promise<void> {
   );
 }
 
+/** How many `deleteDroppedUpTo` would delete. */
+export function countDroppedUpTo(
+  projectId: string,
+  id: string
+): Promise<number> {
+  return inStore(
+    getDroppedVersionsDBConnection,
+    STORE,
+    "readonly",
+    "countDroppedUpTo",
+    (store) => store.count(IDBKeyRange.bound(`${projectId}:`, id))
+  );
+}
+
 /** Delete the project's versions up to this one, which replaced the others. */
 export async function deleteDroppedUpTo(
   projectId: string,
