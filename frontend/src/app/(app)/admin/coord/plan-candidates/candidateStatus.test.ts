@@ -284,6 +284,22 @@ describe("the population flag is read before the total means anything", () => {
     expect(line.text).toMatch(/does not say/);
   });
 
+  it("states how old coord's half is, and nothing when no age was served", () => {
+    for (const state of ["included", "truncated"] as const) {
+      const text = (age?: number | null) =>
+        describePopulation(
+          response({
+            work_unit_population_state: state,
+            work_unit_population_age_s: age,
+          })
+        ).text;
+      expect(text(41.6)).toMatch(/read 42 s before this answer/);
+      expect(text(0)).toMatch(/read 0 s before this answer/);
+      expect(text(null)).not.toMatch(/before this answer/);
+      expect(text(undefined)).toBe(text(null));
+    }
+  });
+
   it("puts the population line FIRST in the disclosure", () => {
     const lines = deriveCandidateDisclosure(
       response({ coord_available: false })

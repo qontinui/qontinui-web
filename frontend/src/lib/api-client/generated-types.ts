@@ -20790,6 +20790,13 @@ export interface paths {
          *       ``unavailable`` is UNKNOWN — it is NOT "this plan has no PRs". The two
          *       are distinct values precisely so a consumer cannot confuse them.
          *
+         *     Coord's work-unit list is walked at most once per
+         *     :data:`~app.services.plan_library.coord_probe._UNIT_POPULATION_TTL_S` per
+         *     caller identity (``/reconciliation`` shares the walk), so paging through
+         *     the candidates does not walk it again on every page;
+         *     ``work_unit_population_age_s`` states how old the walk behind this answer
+         *     is. A walk that failed or stopped at its page cap is never reused.
+         *
          *     ``open_followups`` (Phase 7, additive) carries work that has **no plan
          *     yet** — open ``spawned_followup`` edges, oldest first. It is a separate
          *     list rather than extra ``items`` because a follow-up nobody has written is
@@ -21479,7 +21486,8 @@ export interface paths {
          *     and ``total`` counts the stems from this page's start.
          *
          *     **Cost.** Coord's list is walked at most once per
-         *     :data:`~app.services.plan_library.coord_probe._RECONCILE_UNITS_TTL_S` per caller identity, and
+         *     :data:`~app.services.plan_library.coord_probe._UNIT_POPULATION_TTL_S` per
+         *     caller identity (``/candidates`` shares the walk), and
          *     ``work_unit_population_age_s`` states how old the walk behind this answer
          *     is. Axis C is always read live. Full rows are built for the page only; the
          *     facets tally the rest
@@ -48363,6 +48371,8 @@ export interface components {
              *     `bound_kind` is `unknown`.
              */
             truncated: boolean | null;
+            /** Work Unit Population Age S */
+            work_unit_population_age_s: number | null;
             /** Work Unit Population Reason */
             work_unit_population_reason: string | null;
             /**

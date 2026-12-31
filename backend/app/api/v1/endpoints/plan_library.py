@@ -783,7 +783,8 @@ async def reconcile_plan_status(
     and ``total`` counts the stems from this page's start.
 
     **Cost.** Coord's list is walked at most once per
-    :data:`~app.services.plan_library.coord_probe._RECONCILE_UNITS_TTL_S` per caller identity, and
+    :data:`~app.services.plan_library.coord_probe._UNIT_POPULATION_TTL_S` per
+    caller identity (``/candidates`` shares the walk), and
     ``work_unit_population_age_s`` states how old the walk behind this answer
     is. Axis C is always read live. Full rows are built for the page only; the
     facets tally the rest
@@ -795,6 +796,10 @@ async def reconcile_plan_status(
     timer = StageTimer(started)
     current_user = principal.user
     org_id = await _resolve_org_id(db, current_user)
+    # The reads so far opened a transaction; end it, so no pooled connection is
+    # held while coord resolves the caller and serves its work-unit list.
+    # (Sessions here do not expire on commit.)
+    await db.commit()
     timer.record("auth_org", timer.total_ms())
     fingerprint = reconciliation_fingerprint(org_id, include_coord=include_coord, q=q)
     after = fingerprint.decode_param(cursor, surface="GET /plan-library/reconciliation")
@@ -1096,6 +1101,13 @@ async def list_plan_candidates(
       ``unavailable`` is UNKNOWN — it is NOT "this plan has no PRs". The two
       are distinct values precisely so a consumer cannot confuse them.
 
+    Coord's work-unit list is walked at most once per
+    :data:`~app.services.plan_library.coord_probe._UNIT_POPULATION_TTL_S` per
+    caller identity (``/reconciliation`` shares the walk), so paging through
+    the candidates does not walk it again on every page;
+    ``work_unit_population_age_s`` states how old the walk behind this answer
+    is. A walk that failed or stopped at its page cap is never reused.
+
     ``open_followups`` (Phase 7, additive) carries work that has **no plan
     yet** — open ``spawned_followup`` edges, oldest first. It is a separate
     list rather than extra ``items`` because a follow-up nobody has written is
@@ -1116,6 +1128,10 @@ async def list_plan_candidates(
     """
     current_user = principal.user
     org_id = await _resolve_org_id(db, current_user)
+    # The reads so far opened a transaction; end it, so no pooled connection is
+    # held while coord resolves the caller and serves its work-unit list.
+    # (Sessions here do not expire on commit.)
+    await db.commit()
     fingerprint = candidates_fingerprint(org_id, include_coord=include_coord)
     after = fingerprint.decode_param(cursor, surface="GET /plan-library/candidates")
     probe: _CoordProbe | None = None
