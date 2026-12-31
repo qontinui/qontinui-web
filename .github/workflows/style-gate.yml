@@ -69,9 +69,8 @@ name: Style Gate (shadow)
 # CAPTURE STACK: the capture step reuses the existing e2e harness's
 # `globalSetup` (frontend/tests/e2e/global-setup.ts), which boots a LOCAL Python
 # backend (uvicorn) against an ephemeral postgres, seeds it, then Playwright's
-# webServer boots `npm run dev` (pinned via PLAYWRIGHT_WEB_SERVER=dev at the
-# capture step — the config's default is now a production build). So this job
-# provisions the SAME full stack as
+# webServer runs `next start` on the production build made earlier in the job.
+# So this job provisions the SAME full stack as
 # the Frontend E2E job in e2e-tests.yml (postgres service + sibling clones +
 # python/pip + migrations + dev user). The pinned analyzer schemas checkout
 # (path: qontinui-schemas, in-workspace) and the backend's schemas sibling clone
@@ -123,7 +122,9 @@ jobs:
     name: Style Gate (shadow)
     # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-24.04]
     runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_STYLE_GATE || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-24.04"') }}
-    timeout-minutes: 30
+    # The build alone took 16 min on a loaded pool host (its step allows 32), and
+    # the rest of the job about 20.
+    timeout-minutes: 60
 
     # Ephemeral DB for the captured backend boot. Mirrors the Frontend E2E job
     # in e2e-tests.yml exactly (image, creds, health-check, port) — the
@@ -156,17 +157,17 @@ jobs:
     env:
       # The capture reuses the e2e harness's global-setup.ts, which boots a
       # LOCAL uvicorn backend on :8000 against the ephemeral postgres service
-      # above and then Playwright's webServer boots `npm run dev` on :3001
-      # (pinned via PLAYWRIGHT_WEB_SERVER=dev at the capture step).
+      # above and then Playwright's webServer runs `next start` on :3001.
+      # The build bakes in NEXT_PUBLIC_* and BACKEND_URL, so they must be set
+      # for the whole job and not only for the capture step.
       # So the capture renders against the SAME local stack the Frontend E2E job
       # in e2e-tests.yml uses — not prod.
       #
       # empty NEXT_PUBLIC_API_URL => the browser hits the Next /api proxy on
-      # :3001 (also satisfies the isDev relay gate the style-gate spec relies
-      # on); the proxy forwards to the local backend via the server-only
+      # :3001; the proxy forwards to the local backend via the server-only
       # BACKEND_URL. BACKEND_URL points at the LOCAL backend so global-setup.ts
       # actually boots uvicorn (it would SKIP local boot if BACKEND_URL/docs were
-      # already reachable, e.g. prod) and the dev proxy targets local.
+      # already reachable, e.g. prod) and the proxy targets local.
       NEXT_PUBLIC_API_URL: ""
       BACKEND_URL: http://localhost:8000
       QONTINUI_API_BASE_URL: http://localhost:8000
@@ -191,12 +192,6 @@ jobs:
       # The style-gate spec self-enables the per-user co-pilot pref + seeds
       # consent; the build-time relay surface mirrors Spec CI.
       NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS: "1"
-      # `next dev` renders two dev-only overlays (its indicator, bottom-left, and
-      # the React Query Devtools toggle, bottom-right). Both land in the frame and
-      # the snapshot, and vision-audit reports them as CRITICAL layout occlusions
-      # on /runner (seen with the fac2f604 pin, qontinui-web#1879). This flag
-      # stops the app rendering either (next.config.mjs, query-provider.tsx).
-      NEXT_PUBLIC_HIDE_DEV_OVERLAYS: "1"
 
     steps:
       # Stamp THIS JOB's start time. Must stay the FIRST step of the job.
@@ -380,7 +375,10 @@ jobs:
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
-          cache: "npm"
+          # Hosted only, as in frontend-ci.yml. On the pool the restore missed
+          # and the save took 103 s (run 52717860188).
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+          package-manager-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install frontend deps
@@ -771,7 +769,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt', '**/pyproject.toml') }}
+          # Named files, not `**/`: that glob walks frontend/node_modules, before
+          # the restore and again after the job.
+          key: ${{ runner.os }}-pip-${{ hashFiles('backend/requirements.txt', 'backend/pyproject.toml') }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
@@ -903,14 +903,31 @@ jobs:
             --url http://127.0.0.1:8770/.well-known/jwks.json --deadline-s 30 \
             --label "local JWKS" --log "$RUNNER_TEMP"/idp.log
 
-      # Run the Phase 1 capture. The config's `webServer` boots `npm run dev` on
-      # :3001 (PLAYWRIGHT_WEB_SERVER=dev below; the config's own default is a
-      # production build) and `global-setup.ts` boots the LOCAL uvicorn backend (inheriting
+      # The gate audits the bundle users get. Under `next dev` each route compiled
+      # on its first hit, and on a loaded host that outlasted the capture's limits
+      # (plan 2026-12-29-style-gate-captures-every-route-on-a-loaded-runner).
+      # Same build as e2e-playwright-stack.yml, whose comments explain BACKEND_URL
+      # and the heap size; without NEXT_PUBLIC_DEV_RESET, which only its suite
+      # needs. No `.next/cache`: saving it on the pool is not measured.
+      #
+      # continue-on-error: in SHADOW a build that fails is reported as "nothing
+      # captured: build failed", never as a red check.
+      - name: Build frontend (production)
+        id: build
+        continue-on-error: true
+        timeout-minutes: 32
+        working-directory: ./frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build
+
+      # Run the capture. The config's `webServer` runs `next start` on :3001 and
+      # `global-setup.ts` boots the LOCAL uvicorn backend (inheriting
       # the job-level COGNITO_* env so it trusts the run-local issuer). The
       # `setup` project (auth.setup.ts) seeds the hermetic QONTINUI_TEST_ID_TOKEN
       # minted above as the access_token cookie and probes /users/me (which
-      # JIT-provisions the ci-bot user); the spec renders the 3 authed routes,
-      # asserts each is NOT the login surface, and writes per-route snapshot JSON
+      # JIT-provisions the ci-bot user); the spec renders every route in routes.json,
+      # asserts each is the page it asked for, and writes per-route snapshot JSON
       # + frame PNG under frontend/tests/e2e/style-gate/.artifacts/.
       #
       # continue-on-error: a capture hiccup must still let the assert step run +
@@ -918,24 +935,13 @@ jobs:
       # as INFRA-ERROR).
       - name: Capture style snapshots + frames
         id: capture
+        if: steps.build.outcome == 'success'
         continue-on-error: true
         working-directory: ./frontend
         env:
           CI: "true"
           PLAYWRIGHT_BASE_URL: http://localhost:3001
-          # PINNED to the dev server. playwright.config.ts's `webServer`
-          # DEFAULTS to `prod` since plan
-          # 2026-09-05-web-e2e-runs-against-next-dev-so-a-first-hit-compile-is-a-test-failure
-          # Phase 2 — `npm run start`, which needs a prior `npm run build`.
-          # This job runs no build (the E2E stack workflow does), so without
-          # this pin `next start` would exit with "Could not find a
-          # production build in the '.next' directory" and every route would
-          # capture as INFRA-ERROR. Phase 2 deliberately changes ONE lane;
-          # moving the style gate onto a production build is its own change,
-          # with its own baseline re-capture (a prod build renders different
-          # class hashes and no dev overlay, so every committed baseline
-          # would have to be re-taken).
-          PLAYWRIGHT_WEB_SERVER: dev
+          PLAYWRIGHT_WEB_SERVER: prod
         run: |
           npx playwright test --project=style-gate
 
@@ -1118,6 +1124,10 @@ jobs:
             echo ""
             node "$SG/captured-routes.mjs" \
               || echo "**Captured routes: UNKNOWN** — captured-routes.mjs did not run."
+            if [ "${{ steps.build.outcome }}" != "success" ]; then
+              echo ""
+              echo "**Nothing captured: build failed** (step outcome \`${{ steps.build.outcome }}\`)."
+            fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
           # Surface the capture step's own outcome (it is continue-on-error).
@@ -1252,7 +1262,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           JOB_STATUS: ${{ job.status }}
           # declared at this job's `timeout-minutes`.
-          JOB_TIMEOUT_MINUTES: '30'
+          JOB_TIMEOUT_MINUTES: '60'
           EXTERNAL_CANCEL_NOTE: >-
             this workflow's `concurrency:` block sets `cancel-in-progress` from the expression `github.event_name == 'pull_request' && github.run_attempt == 1`, so whether GitHub auto-supersedes is decided per run and cannot be stated as fixed here - on a first-attempt pull_request run a newer push to the same PR supersedes it (and a reopen supersedes the same-head run it re-does); every other run (push, schedule, dispatch, any re-run) is alone in a per-run group and is never auto-superseded or reaped while pending, so a manual cancel or coord's merge train reaping a merge-candidate/* ref are the remaining external causes
           # `<step name>|<outcome>|<conclusion>` per apt-dependent step in this

@@ -117,9 +117,8 @@ if (WEB_SERVER_MODE !== "prod" && WEB_SERVER_MODE !== "dev") {
  *
  * `dev` keeps 60 s unchanged. `next dev` compiles a route on its FIRST hit
  * (7-25 s measured, and past 60 s under load — see WEB_SERVER_MODE above), and
- * two lanes still run that way on purpose: `cross-browser-survey.yml` and
- * `style-gate.yml`. Shrinking their bounds would manufacture exactly the
- * failures this plan removed.
+ * one lane still runs that way on purpose: `cross-browser-survey.yml`. Shrinking
+ * its bounds would manufacture exactly the failures this plan removed.
  *
  * NOTE for local runs: these follow PLAYWRIGHT_WEB_SERVER, not what is
  * actually listening. Driving this config against a hand-started `next dev`
