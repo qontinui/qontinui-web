@@ -19,6 +19,9 @@ import { TimelineTab } from "./_components/TimelineTab";
 import { CoverageTab } from "./_components/CoverageTab";
 import { DeficienciesTab } from "./_components/DeficienciesTab";
 
+/** The grey of a tab that is not chosen has 4.0:1 on the bar of the tabs. */
+const TAB = "dark:text-text-secondary";
+
 /**
  * Not inside `RequireProject`: the run says which project it belongs to, and
  * the gate would hide why a run cannot be read.
@@ -95,9 +98,13 @@ function RunDetails({
 
       <Tabs defaultValue="steps" className="w-full">
         <TabsList>
-          <TabsTrigger value="steps">Steps</TabsTrigger>
-          <TabsTrigger value="states">States</TabsTrigger>
-          <TabsTrigger value="deficiencies">
+          <TabsTrigger value="steps" className={TAB}>
+            Steps
+          </TabsTrigger>
+          <TabsTrigger value="states" className={TAB}>
+            States
+          </TabsTrigger>
+          <TabsTrigger value="deficiencies" className={TAB}>
             Deficiencies ({run.deficiencies_found})
           </TabsTrigger>
         </TabsList>

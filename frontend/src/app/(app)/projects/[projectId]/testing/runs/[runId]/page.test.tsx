@@ -507,6 +507,9 @@ it("has no small grey text on its lighter cards", async () => {
 
   await screen.findByRole("list", { name: "Steps" });
   expect(greys()).toEqual([]);
+  for (const tab of screen.getAllByRole("tab")) {
+    expect(tab.className).not.toContain("text-muted-foreground");
+  }
   await openTab(/^States$/);
   await screen.findByRole("list", { name: "States" });
   expect(greys()).toEqual([]);

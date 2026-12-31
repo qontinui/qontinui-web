@@ -238,6 +238,8 @@ describe("a long error", () => {
     expect(shown()?.length).toBeLessThan(400);
 
     const more = screen.getByRole("button", { name: "Show more" });
+    // The blue of a link is too dark for the lighter cards.
+    expect(more.className).not.toMatch(/(^| )text-primary/);
     expect(more).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(more);
 

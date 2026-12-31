@@ -221,7 +221,8 @@ function MoreButton({
       ref={buttonRef}
       variant="link"
       size="sm"
-      className={cn("px-0", className)}
+      // The blue of a link has 4.2:1 on the lighter cards.
+      className={cn("px-0 text-foreground underline", className)}
       aria-expanded={isOpen}
       onClick={onClick}
     >
