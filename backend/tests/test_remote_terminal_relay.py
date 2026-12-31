@@ -238,7 +238,7 @@ def _manager(*, target_connected: bool = True) -> Any:
             try_send_command_to_runner=AsyncMock(return_value=RunnerSend.SENT)
         ),
         send_terminal_response_to_mobiles=AsyncMock(),
-        send_response_to_frontends=AsyncMock(),
+        publish_command_response=AsyncMock(),
         send_chat_response_to_mobiles=AsyncMock(),
         get_websocket=lambda _id: None,
         refresh_ttl=AsyncMock(),

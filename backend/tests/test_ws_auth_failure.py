@@ -30,7 +30,6 @@ from app.api.v1.endpoints import (
     operations,
     project_sync,
     runner_chat_ws,
-    runner_command_ws,
     runner_status_ws,
     runner_terminal_ws,
 )
@@ -217,9 +216,6 @@ ROUTES = {
     ),
     "bridge-tunnel": _message(
         device_bridge_ws, "/ws/device-bridge/tunnel/d-1", "Authentication failed."
-    ),
-    "runner-command": _message(
-        runner_command_ws, f"/{_ID}/command", "Authentication failed"
     ),
     "runner-chat": _message(runner_chat_ws, f"/{_ID}/chat", "Authentication failed"),
     "runner-terminal": Route(
@@ -426,7 +422,7 @@ _APP_ROOT = Path(__file__).resolve().parents[1] / "app"
 
 
 #: The two lookups whose failure the rule classifies, with today's call counts.
-AUTH_LOOKUPS = [("get_current_user_from_ws", 12), ("get_coord_identity_for_token", 3)]
+AUTH_LOOKUPS = [("get_current_user_from_ws", 11), ("get_coord_identity_for_token", 3)]
 
 
 def _calls(node: ast.AST, name: str) -> list[ast.Call]:

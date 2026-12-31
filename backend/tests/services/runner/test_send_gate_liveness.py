@@ -7,8 +7,8 @@ that publish onto a runner-direction channel and report the publish as
 success — ``TerminalRelayService.send_terminal_to_runner``. The identical
 shape lived in the two siblings and in the dispatcher: ``send_chat_to_runner``
 is the bool behind the REST chat routes' HTTP 200 ``status: forwarded``,
-``send_command_to_runner`` is the bool behind the frontend's ``command_sent``
-frame, and ``dispatch_and_wait``'s local gate is what stands between a
+``send_command_to_runner`` is the bool behind the dispatch and enroll pushes,
+and ``dispatch_and_wait``'s local gate is what stands between a
 millisecond 503 and a full ``timeout_s`` wait ending in a 504.
 
 What is pinned here, over a REAL ``WebSocketConnectionRegistry`` holding a

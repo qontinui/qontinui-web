@@ -23,8 +23,9 @@ Inbound messages handled (unchanged from the legacy endpoint):
                        ``ui_error`` / ``recent_crash`` updates.
   - ``ping``         — replies with ``pong``.
   - ``phase_completed`` / ``ui_error`` / ``recent_crash`` /
-    ``dispatch_ack`` / ``command_response`` / ``terminal_response`` —
-    relayed to subscribed frontends/mobiles.
+    ``dispatch_ack`` / ``command_response`` — published for the
+    ``dispatch_and_wait`` waiting on them.
+  - ``terminal_response`` — relayed to subscribed mobiles.
   - ``chat_*`` replies and broadcasts (``_CHAT_FRAME_TYPES``), and an
     ``error`` the runner attributed to a chat run — relayed to this device's
     chat sockets.
@@ -1434,12 +1435,11 @@ async def _route_device_message(
         "recent_crash",
         "dispatch_ack",
     }:
-        # Status-style events go to subscribed frontends.
-        await manager.send_response_to_frontends(device_id, msg)
+        await manager.publish_command_response(device_id, msg)
         return
 
     if msg_type == "command_response":
-        await manager.send_response_to_frontends(device_id, msg)
+        await manager.publish_command_response(device_id, msg)
         return
 
     # The device's chat sockets (``runner_chat_ws.py``): every chat reply and

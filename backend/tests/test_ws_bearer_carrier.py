@@ -539,8 +539,9 @@ def _calls_with_the_socket(fn: ast.AsyncFunctionDef) -> set[str]:
 def test_every_websocket_route_resolves_its_bearer_through_the_resolver() -> None:
     routes = _websocket_route_functions()
     # Non-vacuity floor. 15 until the writer-less testing store and its
-    # ``testing_ws.py`` route were deleted (verification-stores plan, Phase 3).
-    assert len(routes) >= 14
+    # ``testing_ws.py`` route were deleted (verification-stores plan, Phase 3),
+    # 14 until the runner command socket, which no client opened, was too.
+    assert len(routes) >= 13
     for path, fn in routes:
         source = ast.unparse(fn)
         assert "websocket.accept()" not in source, (
@@ -572,7 +573,6 @@ _COOKIE_ROUTES = {
     "automation_ws.py",
     "project_sync.py",
     "runner_chat_ws.py",
-    "runner_command_ws.py",
     "runner_terminal_ws.py",
     "base.py",
 }

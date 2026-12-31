@@ -14,7 +14,6 @@ from redis import asyncio as aioredis
 from app.api.v1.endpoints import device_bridge_ws
 from app.config.redis_config import RedisConfig
 from app.services.runner.chat_relay import ChatRelayService
-from app.services.runner.command_relay import CommandRelayService
 from app.services.runner.terminal_relay import TerminalRelayService
 from tests._stand_in_redis import StandInRedis, stand_in_redis
 
@@ -47,7 +46,6 @@ async def subscribed(server: StandInRedis, channel: str) -> None:
 @pytest.mark.parametrize(
     ("service", "channel"),
     [
-        (CommandRelayService, "runner:responses:r"),
         (ChatRelayService, "runner:chat_response:r"),
         (TerminalRelayService, "runner:terminal_response:r"),
     ],
