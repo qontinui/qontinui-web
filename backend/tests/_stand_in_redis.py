@@ -1,11 +1,12 @@
-"""A Redis server small enough to run inside a test: pub/sub and PING, nothing else.
+"""A Redis server small enough to run inside a test: pub/sub, PING and a few keys.
 
 Connection-pool tests need the real ``redis.asyncio`` client talking to a real
 socket, because the pool's accounting is the thing under test. The suite runs
 with ``REDIS_ENABLED=false``, so this speaks just enough RESP2 for a client to
 connect, subscribe, publish, be health-checked and receive a message. It can
 also restart, drop or ignore new connections before the handshake, and hold a
-client's SUBSCRIBE to keep it mid-reconnect.
+client's SUBSCRIBE to keep it mid-reconnect. Like the production server, which
+saves nothing to disk, it restarts without its keys.
 """
 
 import asyncio
@@ -32,6 +33,8 @@ class StandInRedis:
         # Clear it to leave every further SUBSCRIBE unanswered until it is set.
         self.accept_subscribe = asyncio.Event()
         self.accept_subscribe.set()
+        # What SET stored. Expiry is not simulated.
+        self.keys: dict[str, str] = {}
 
     async def start(self) -> None:
         port = int(self.url.rsplit(":", 1)[1].split("/")[0]) if self.url else 0
@@ -40,8 +43,12 @@ class StandInRedis:
         self.url = f"redis://127.0.0.1:{port}/0"
 
     def stop(self) -> None:
-        """Stop listening and drop every client. ``start`` reuses the port."""
+        """Stop listening, drop every client and forget every key.
+
+        ``start`` reuses the port.
+        """
         assert self._server is not None
+        self.keys.clear()
         self._server.close()
         for writer in list(self._writers):
             writer.close()
@@ -62,6 +69,19 @@ class StandInRedis:
             )
             await writer.drain()
         return len(writers)
+
+    def _answer_key_command(self, command: str, args: list[str]) -> bytes | None:
+        """The reply to a command on a stored key, or ``None`` if it is not one."""
+        if command == "SET":
+            self.keys[args[0]] = args[1]
+            return b"+OK\r\n"
+        if command == "GET":
+            value = self.keys.get(args[0])
+            return b"$-1\r\n" if value is None else _bulk(value)
+        if command == "DEL":
+            found = [self.keys.pop(key, None) for key in args]
+            return b":%d\r\n" % sum(value is not None for value in found)
+        return None
 
     async def serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -86,6 +106,10 @@ class StandInRedis:
                     size = int((await reader.readline())[1:])
                     args.append((await reader.readexactly(size + 2))[:-2].decode())
                 command, names = args[0].upper(), args[1:]
+                if key_reply := self._answer_key_command(command, names):
+                    writer.write(key_reply)
+                    await writer.drain()
+                    continue
                 if command == "SUBSCRIBE":
                     await self.accept_subscribe.wait()
                 if command in ("SUBSCRIBE", "UNSUBSCRIBE"):
