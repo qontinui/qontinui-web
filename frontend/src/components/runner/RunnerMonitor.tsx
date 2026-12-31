@@ -24,7 +24,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
-  RunnerWebSocket,
   SessionStartEvent,
   ScreenshotEvent,
   LogEvent,
@@ -51,14 +50,14 @@ export function RunnerMonitor({ projectId: _projectId }: RunnerMonitorProps) {
   const [logs, setLogs] = useState<LogEvent[]>([]);
   const [selectedScreenshot, setSelectedScreenshot] =
     useState<ScreenshotEvent | null>(null);
-  const wsRef = useRef<RunnerWebSocket | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     initializeWebSocket();
 
     return () => {
       if (wsRef.current) {
-        wsRef.current.disconnect();
+        wsRef.current.close();
       }
     };
   }, []);
@@ -160,12 +159,7 @@ export function RunnerMonitor({ projectId: _projectId }: RunnerMonitorProps) {
       };
 
       // Store WebSocket in ref for cleanup
-      wsRef.current = {
-        connect: () => {},
-        disconnect: () => ws.close(),
-        isConnected: () => ws.readyState === WebSocket.OPEN,
-        send: () => {},
-      } as unknown as RunnerWebSocket;
+      wsRef.current = ws;
     } catch (error) {
       console.error("Failed to initialize WebSocket:", error);
       toast.error("Failed to connect to runner");
@@ -174,7 +168,7 @@ export function RunnerMonitor({ projectId: _projectId }: RunnerMonitorProps) {
 
   const handleReconnect = () => {
     if (wsRef.current) {
-      wsRef.current.disconnect();
+      wsRef.current.close();
     }
     initializeWebSocket();
   };
