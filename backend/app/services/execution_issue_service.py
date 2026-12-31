@@ -118,6 +118,7 @@ def model_to_issue_response(issue: ExecutionIssue) -> ExecutionIssueResponse:
         title=issue.title,
         description=issue.description,
         state_name=issue.state_name,
+        # As the reporter named them; the detail shows those of the issue's run.
         screenshot_count=len(screenshot_ids),
         created_at=issue.created_at,
         updated_at=issue.updated_at,

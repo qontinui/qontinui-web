@@ -542,7 +542,7 @@ async def test_an_issue_shows_only_pictures_of_its_own_run(api: Api) -> None:
 
 @pytest.mark.asyncio
 async def test_an_editor_reports_a_run_the_way_the_runner_does(api: Api) -> None:
-    """The bodies are those of ``execution_reporting.rs`` in qontinui-runner."""
+    """The run and its end are sent as ``execution_reporting.rs`` in qontinui-runner does."""
     ids = await api.add_project(await api.add_user())
     api.user = await api.add_member(ids, "edit")
     started = {
@@ -553,6 +553,14 @@ async def test_an_editor_reports_a_run_the_way_the_runner_does(api: Api) -> None
     }
     ended = {
         **_completion(ids),
+        "stats": {
+            "total_actions": 1,
+            "successful_actions": 1,
+            "failed_actions": 0,
+            "timeout_actions": 0,
+            "skipped_actions": 0,
+            "total_duration_ms": 1000,
+        },
         "coverage": None,
         "summary": "done",
         "error_message": None,
@@ -622,10 +630,16 @@ async def test_a_superuser_reads_every_run_but_needs_a_project_that_exists(
     started = await api.client.post(f"{EXECUTION}/runs", json=_run_body(Ids()))
     assert started.status_code == 404, started.text
 
+    # Without a project a list holds the caller's own projects, also for a superuser.
+    unnamed = await api.client.get(f"{EXECUTION}/runs")
+    named = await api.client.get(f"{EXECUTION}/runs?project_id={ids.project_id}")
+    totals = [r.json()["pagination"]["total"] for r in (unnamed, named)]
+    assert totals == [0, 1]
+
 
 @pytest.mark.asyncio
 async def test_an_outsider_cannot_read_a_run(api: Api) -> None:
-    # The rows and the whole path are here because the arming check reads them here.
+    # The whole path is written out: the arming check matches it to the route.
     owner = await api.add_user()
     ids = await api.add_project(owner)
     run_id = ids.run_id
@@ -689,7 +703,7 @@ async def test_a_score_of_a_step_is_reached_through_the_run_of_the_step(
 
 @pytest.mark.asyncio
 async def test_an_outsider_cannot_read_a_runs_scores(api: Api) -> None:
-    # The rows and the whole path are here because the arming check reads them here.
+    # The whole path is written out: the arming check matches it to the route.
     owner = await api.add_user()
     ids = await api.add_project(owner)
     run_id = ids.run_id
