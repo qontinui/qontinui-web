@@ -323,6 +323,7 @@ async def device_bridge_device_endpoint(
     pubsub = None
     listen_task: asyncio.Task | None = None
     refresh_task: asyncio.Task | None = None
+    ws_id = str(uuid.uuid4())
 
     try:
         # --- Auth ---
@@ -340,7 +341,6 @@ async def device_bridge_device_endpoint(
         user_id = str(user.id)
         redis_client = await get_redis()
         service = DeviceBridgeService(redis_client)
-        ws_id = str(uuid.uuid4())
 
         # --- Wait for device_register ---
         try:
@@ -404,7 +404,7 @@ async def device_bridge_device_endpoint(
             while True:
                 await asyncio.sleep(DEVICE_REFRESH_SECONDS)
                 try:
-                    await service.register_device(user_id, device_id, registration)
+                    await service.renew_device(user_id, device_id, registration)
                 except Exception as e:
                     logger.warning(
                         "device_bridge_device_refresh_failed",
@@ -428,9 +428,7 @@ async def device_bridge_device_endpoint(
                             device_id=device_id,
                         )
                         try:
-                            await service.register_device(
-                                user_id, device_id, registration
-                            )
+                            await service.renew_device(user_id, device_id, registration)
                         except Exception as e:
                             logger.error(
                                 "device_bridge_device_reregister_failed",
@@ -491,7 +489,7 @@ async def device_bridge_device_endpoint(
 
                 elif msg_type == "heartbeat":
                     # Refresh TTL and ack
-                    await service.register_device(user_id, device_id, registration)
+                    await service.renew_device(user_id, device_id, registration)
                     await websocket.send_json(
                         {"type": "heartbeat_ack", "timestamp": _now_iso()}
                     )
@@ -552,7 +550,7 @@ async def device_bridge_device_endpoint(
         # Remove device from Redis
         if service and user and device_id:
             try:
-                await service.unregister_device(str(user.id), device_id)
+                await service.unregister_device(str(user.id), device_id, ws_id)
             except Exception as cleanup_err:
                 logger.error(
                     "device_bridge_device_cleanup_error",

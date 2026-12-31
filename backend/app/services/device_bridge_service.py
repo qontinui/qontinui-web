@@ -8,9 +8,11 @@ pub/sub channel names for the runner↔device relay.
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 import structlog
 from redis import asyncio as aioredis
+from redis.asyncio.client import Pipeline
 
 logger = structlog.get_logger(__name__)
 
@@ -50,22 +52,10 @@ class DeviceBridgeService:
     # Device registration
     # ------------------------------------------------------------------
 
-    async def register_device(self, user_id: str, device_id: str, info: dict) -> str:
-        """
-        Register a device connection in Redis, or renew its registration.
-
-        Args:
-            user_id: Authenticated user ID (string).
-            device_id: Unique identifier for the device (from device_register message).
-            info: Dict with keys: display_name, platform, app_id, ui_bridge_version, ws_id.
-                A renewal also passes the connection's session_id and connected_at.
-
-        Returns:
-            session_id (UUID string) assigned to this connection.
-        """
-        session_id: str = info.get("session_id") or str(uuid.uuid4())
-        record = {
-            "session_id": session_id,
+    @staticmethod
+    def _device_record(device_id: str, info: dict) -> dict[str, Any]:
+        return {
+            "session_id": info.get("session_id") or str(uuid.uuid4()),
             "connected_at": info.get("connected_at") or datetime.now(UTC).isoformat(),
             "device_id": device_id,
             "display_name": info.get("display_name", ""),
@@ -74,6 +64,22 @@ class DeviceBridgeService:
             "ui_bridge_version": info.get("ui_bridge_version", ""),
             "ws_id": info.get("ws_id", ""),
         }
+
+    async def register_device(self, user_id: str, device_id: str, info: dict) -> str:
+        """
+        Register a device connection in Redis, replacing an earlier one.
+
+        Args:
+            user_id: Authenticated user ID (string).
+            device_id: Unique identifier for the device (from device_register message).
+            info: Dict with keys: display_name, platform, app_id, ui_bridge_version, ws_id.
+                May also carry the connection's session_id and connected_at.
+
+        Returns:
+            session_id (UUID string) assigned to this connection.
+        """
+        record = self._device_record(device_id, info)
+        session_id: str = record["session_id"]
         key = self._device_key(user_id, device_id)
         await self.redis.set(key, json.dumps(record), ex=_DEVICE_TTL_SECONDS)
         logger.info(
@@ -85,14 +91,43 @@ class DeviceBridgeService:
         )
         return session_id
 
-    async def unregister_device(self, user_id: str, device_id: str) -> None:
-        """Remove device registration from Redis."""
+    async def renew_device(self, user_id: str, device_id: str, info: dict) -> None:
+        """Write a connection's registration again, unless a newer one holds it.
+
+        ``info`` is what the connection registered with, including its
+        ``connected_at`` and ``ws_id``. A phone that reconnects can leave its old
+        socket open for a while, and that one must not take the key back.
+        """
         key = self._device_key(user_id, device_id)
-        await self.redis.delete(key)
+        record = json.dumps(self._device_record(device_id, info))
+
+        async def renew(pipe: Pipeline) -> None:
+            raw = await pipe.get(key)
+            pipe.multi()
+            if raw is None or json.loads(raw)["connected_at"] <= info["connected_at"]:
+                pipe.set(key, record, ex=_DEVICE_TTL_SECONDS)
+
+        await self.redis.transaction(renew, key)
+
+    async def unregister_device(self, user_id: str, device_id: str, ws_id: str) -> None:
+        """Remove the registration, if it still belongs to connection ``ws_id``."""
+        key = self._device_key(user_id, device_id)
+        removed = False
+
+        async def remove(pipe: Pipeline) -> None:
+            nonlocal removed
+            raw = await pipe.get(key)
+            pipe.multi()
+            removed = raw is not None and json.loads(raw)["ws_id"] == ws_id
+            if removed:
+                pipe.delete(key)
+
+        await self.redis.transaction(remove, key)
         logger.info(
             "device_bridge_unregistered",
             user_id=user_id,
             device_id=device_id,
+            removed=removed,
         )
 
     async def get_device(self, user_id: str, device_id: str) -> dict | None:
