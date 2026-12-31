@@ -16,13 +16,19 @@ export function useCategoryManagement(
   );
   const [newCategoryName, setNewCategoryName] = useState("");
   const [showNewCategoryInput, setShowNewCategoryInput] = useState(false);
-  const [draggedItem, setDraggedItem] = useState<LibraryItem | null>(null);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const draggedItem = workflows.find(({ id }) => id === draggedId) ?? null;
   const [dragOverCategory, setDragOverCategory] = useState<string | null>(null);
-  const [deleteCategoryDialog, setDeleteCategoryDialog] = useState<{
+  const [deletingCategory, setDeleteCategoryDialog] = useState<{
     open: boolean;
     category: string;
-    workflows: Workflow[];
-  }>({ open: false, category: "", workflows: [] });
+  }>({ open: false, category: "" });
+  const deleteCategoryDialog = {
+    ...deletingCategory,
+    workflows: workflows.filter(
+      (w) => (w.category || "Main") === deletingCategory.category
+    ),
+  };
 
   // Get all unique category names from workflows
   const workflowCategoryNames = [
@@ -96,7 +102,6 @@ export function useCategoryManagement(
       setDeleteCategoryDialog({
         open: true,
         category,
-        workflows: workflowsInCategory,
       });
     } else {
       deleteCategory(category);
@@ -115,7 +120,7 @@ export function useCategoryManagement(
     toast.success("Category deleted", {
       description: `"${category}" and all its workflows have been deleted.`,
     });
-    setDeleteCategoryDialog({ open: false, category: "", workflows: [] });
+    setDeleteCategoryDialog({ open: false, category: "" });
   };
 
   const handleMoveToMain = () => {
@@ -129,16 +134,16 @@ export function useCategoryManagement(
     toast.success("Category deleted", {
       description: `"${category}" has been deleted. All workflows moved to Main.`,
     });
-    setDeleteCategoryDialog({ open: false, category: "", workflows: [] });
+    setDeleteCategoryDialog({ open: false, category: "" });
   };
 
   const handleDragStart = (e: DragEvent<HTMLDivElement>, item: LibraryItem) => {
-    setDraggedItem(item);
+    setDraggedId(item.id);
     e.dataTransfer.effectAllowed = "move";
   };
 
   const handleDragEnd = () => {
-    setDraggedItem(null);
+    setDraggedId(null);
     setDragOverCategory(null);
   };
 
@@ -167,7 +172,7 @@ export function useCategoryManagement(
       });
     }
 
-    setDraggedItem(null);
+    setDraggedId(null);
     setDragOverCategory(null);
   };
 

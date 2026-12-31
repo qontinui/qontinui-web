@@ -120,18 +120,12 @@ function render(
       [state],
       {
         selectedScreenshot,
-        openRegions: [],
-        openLocations: [],
         activeRegionTab: null,
         activeLocationTab: null,
       },
       {
-        setScreenshots: vi.fn(),
-        setSelectedScreenshot: vi.fn(),
         setSelectedRegion: vi.fn(),
         setSelectedLocation: vi.fn(),
-        setOpenRegions: vi.fn(),
-        setOpenLocations: vi.fn(),
         setActiveRegionTab: vi.fn(),
         setActiveLocationTab: vi.fn(),
         setShowRegionPanel: vi.fn(),

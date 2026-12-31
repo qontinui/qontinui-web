@@ -16,6 +16,7 @@ import { validateProject } from "@/lib/project-validator";
 import { createLogger } from "@/lib/logger";
 import { createRunnerClient } from "@/lib/runner-client";
 import { useDispatchRunnerTarget } from "@/contexts/active-runner-context";
+import { useGoneItem, useOpenItem } from "@/hooks/automation/use-open-item";
 import {
   BuilderMode,
   LibraryItem,
@@ -28,6 +29,8 @@ import { useProjectSharing } from "./useProjectSharing";
 
 const logger = createLogger("AutomationBuilder");
 
+const describeWorkflow = ({ name }: LibraryItem) => `The workflow "${name}"`;
+
 export function useBuilderState() {
   // Running a workflow is NEW work: only the explicit choice or coord's
   // resolved pick. This builder makes no other runner calls.
@@ -39,8 +42,6 @@ export function useBuilderState() {
   const runRefusal = dispatch.refusal?.message ?? null;
   // Core selection state
   const [mode, setMode] = useState<BuilderMode>("sequential");
-  const [selectedItem, setSelectedItem] = useState<LibraryItem | null>(null);
-  const [selectedAction, setSelectedAction] = useState<Action | null>(null);
 
   // Dialog state
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -66,6 +67,19 @@ export function useBuilderState() {
     images,
     projectId,
   } = useAutomation();
+  const [selectedItem, setSelectedItem] = useOpenItem(
+    workflows,
+    describeWorkflow
+  );
+  const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
+  const selectedAction =
+    selectedItem?.actions.find(({ id }) => id === selectedActionId) ?? null;
+  useGoneItem({
+    id: selectedItem && selectedActionId,
+    item: selectedAction,
+    describe: (action: Action) => `The action "${action.name || action.type}"`,
+    close: () => setSelectedActionId(null),
+  });
 
   // URL params for deep linking
   const searchParams = useSearchParams();
@@ -134,7 +148,7 @@ export function useBuilderState() {
         });
       }
     }
-  }, [workflows, searchParams]);
+  }, [workflows, searchParams, setSelectedItem]);
 
   // --- Handlers ---
 
@@ -143,30 +157,30 @@ export function useBuilderState() {
       const canProceed = handleItemSelection(item);
       if (canProceed) {
         setSelectedItem(item);
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
-    [handleItemSelection]
+    [handleItemSelection, setSelectedItem]
   );
 
   const handleCreateSequential = useCallback(
     (category: string = "Main") => {
       const newWorkflow = createWorkflow({ viewMode: "sequential", category });
       setSelectedItem(newWorkflow);
-      setSelectedAction(null);
+      setSelectedActionId(null);
       setMode("sequential");
     },
-    [createWorkflow]
+    [createWorkflow, setSelectedItem]
   );
 
   const handleCreateGraph = useCallback(
     (category: string = "Main") => {
       const newWorkflow = createWorkflow({ viewMode: "graph", category });
       setSelectedItem(newWorkflow);
-      setSelectedAction(null);
+      setSelectedActionId(null);
       setMode("graph");
     },
-    [createWorkflow]
+    [createWorkflow, setSelectedItem]
   );
 
   const handleUpdateWorkflow = useCallback(
@@ -179,7 +193,10 @@ export function useBuilderState() {
       });
       updateWorkflow(workflow);
       if (selectedItem?.id === workflow.id) {
-        setSelectedItem(workflow);
+        // Deleted here, so its panel closes without a word.
+        setSelectedActionId((open) =>
+          workflow.actions.some(({ id }) => id === open) ? open : null
+        );
       }
       logger.debug("handleUpdateWorkflow completed");
     },
@@ -202,7 +219,6 @@ export function useBuilderState() {
   const handleUpdateItem = useCallback(
     (item: LibraryItem) => {
       updateItem(item);
-      setSelectedItem(item);
     },
     [updateItem]
   );
@@ -213,10 +229,10 @@ export function useBuilderState() {
 
       if (selectedItem?.id === item.id) {
         setSelectedItem(null);
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
-    [deleteItem, selectedItem]
+    [deleteItem, selectedItem, setSelectedItem]
   );
 
   const handleDeleteItems = useCallback(
@@ -225,10 +241,10 @@ export function useBuilderState() {
 
       if (selectedItem && items.some((item) => item.id === selectedItem.id)) {
         setSelectedItem(null);
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
-    [deleteItems, selectedItem]
+    [deleteItems, selectedItem, setSelectedItem]
   );
 
   const handleDuplicateItem = useCallback(() => {
@@ -251,10 +267,10 @@ export function useBuilderState() {
     toast.success(`${isLinear ? "Sequential" : "Graph"} workflow duplicated`, {
       description: `Created "${duplicated.name}"`,
     });
-  }, [selectedItem, addWorkflow]);
+  }, [selectedItem, addWorkflow, setSelectedItem]);
 
   const handleSelectAction = useCallback((action: Action | null) => {
-    setSelectedAction(action);
+    setSelectedActionId(action?.id ?? null);
   }, []);
 
   const handleAddNode = useCallback(
@@ -303,7 +319,6 @@ export function useBuilderState() {
       );
 
       handleUpdateActions(updatedActions);
-      setSelectedAction(updatedAction);
     },
     [selectedItem, handleUpdateActions]
   );
@@ -396,10 +411,10 @@ export function useBuilderState() {
         setSelectedItem(workflow);
         const isLinear = isLinearWorkflow(workflow);
         setMode(isLinear ? "sequential" : "graph");
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
-    [workflows]
+    [workflows, setSelectedItem]
   );
 
   const handleImportWorkflow = useCallback(
@@ -411,7 +426,7 @@ export function useBuilderState() {
         description: `Imported "${workflow.name}"`,
       });
     },
-    [addWorkflow]
+    [addWorkflow, setSelectedItem]
   );
 
   return {

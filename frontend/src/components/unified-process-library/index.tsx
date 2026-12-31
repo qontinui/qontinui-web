@@ -130,7 +130,6 @@ export function UnifiedProcessLibrary({
             categoryMgmt.setDeleteCategoryDialog({
               open: false,
               category: "",
-              workflows: [],
             })
           }
           onDeleteAllWorkflows={categoryMgmt.handleDeleteAllWorkflows}

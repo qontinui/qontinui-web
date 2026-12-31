@@ -7,6 +7,7 @@ import {
 import { useAutomation } from "../../contexts/automation-context";
 import { State } from "../../contexts/automation-context/types";
 import { ImageUploadProgress } from "@/components/ImageUploadProgress";
+import { useOpenItem } from "@/hooks/automation/use-open-item";
 import { useScreenshotSync } from "./_hooks/useScreenshotSync";
 import { useScreenshotEditing } from "./_hooks/useScreenshotEditing";
 import { useScreenshotUpload } from "./_hooks/useScreenshotUpload";
@@ -14,6 +15,8 @@ import { useScreenshotCapture } from "./_hooks/useScreenshotCapture";
 import { ScreenshotToolbar } from "./_components/ScreenshotToolbar";
 import { ScreenshotSidebar } from "./_components/ScreenshotSidebar";
 import { ScreenshotPreview } from "./_components/ScreenshotPreview";
+
+const describeScreenshot = ({ name }: Screenshot) => `The screenshot "${name}"`;
 
 interface ScreenshotUploadTabProps {
   states: State[];
@@ -33,12 +36,14 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
     projectId,
   } = useAutomation();
 
-  const [selectedScreenshot, setSelectedScreenshot] =
-    useState<Screenshot | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [zoomMode, setZoomMode] = useState<"fit" | "original">("fit");
 
   const screenshots = useScreenshotSync(projectScreenshots);
+  const [selectedScreenshot, setSelectedScreenshot] = useOpenItem(
+    screenshots,
+    describeScreenshot
+  );
   const editing = useScreenshotEditing();
 
   const { uploadingFiles, setUploadingFiles, fileInputRef, handleFileUpload } =
@@ -79,13 +84,6 @@ const ScreenshotUploadTab: React.FC<ScreenshotUploadTabProps> = ({
     if (projectScreenshot) {
       updateScreenshot({
         ...projectScreenshot,
-        name: editing.editingName.trim(),
-      });
-    }
-
-    if (selectedScreenshot?.id === editing.editingScreenshotId) {
-      setSelectedScreenshot({
-        ...selectedScreenshot,
         name: editing.editingName.trim(),
       });
     }

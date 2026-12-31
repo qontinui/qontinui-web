@@ -6,6 +6,7 @@ export function useScreenshotSync(projectScreenshots: ProjectScreenshot[]) {
   const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
 
   useEffect(() => {
+    let replaced = false;
     const loadScreenshots = async () => {
       const convertedScreenshots: Screenshot[] = await Promise.all(
         projectScreenshots.map(
@@ -44,10 +45,14 @@ export function useScreenshotSync(projectScreenshots: ProjectScreenshot[]) {
             })
         )
       );
-      setScreenshots(convertedScreenshots);
+      // An older list can be measured last.
+      if (!replaced) setScreenshots(convertedScreenshots);
     };
 
     loadScreenshots();
+    return () => {
+      replaced = true;
+    };
   }, [projectScreenshots]);
 
   return screenshots;

@@ -29,6 +29,7 @@ import type {
   EdgeCondition,
 } from "@/lib/action-schema/action-types";
 import type { EdgeInfo } from "@/components/workflow-canvas";
+import { useDraft } from "@/hooks/automation/use-open-item";
 
 // ============================================================================
 // Types
@@ -43,6 +44,23 @@ export interface EdgePropertiesPanelProps {
   onClose: () => void;
 }
 
+interface EdgeForm {
+  label: string;
+  weight: number;
+  description: string;
+  conditionType: EdgeCondition["type"];
+  conditionExpression: string;
+  conditionVariable: string;
+  conditionOperator: EdgeCondition["operator"];
+  conditionValue: string;
+}
+
+/** Which edge it is, whatever its connection holds. */
+export const edgeKey = (
+  edge: Pick<EdgeInfo, "sourceId" | "outputType" | "outputIndex" | "targetId">
+): string =>
+  [edge.sourceId, edge.outputType, edge.outputIndex, edge.targetId].join(":");
+
 // ============================================================================
 // Component
 // ============================================================================
@@ -52,49 +70,39 @@ export function EdgePropertiesPanel({
   onUpdate,
   onClose,
 }: EdgePropertiesPanelProps) {
-  // Local state for form
-  const [label, setLabel] = useState(edge?.connection.label || "");
-  const [weight, setWeight] = useState(edge?.connection.weight ?? 100);
-  const [description, setDescription] = useState(
-    edge?.connection.description || ""
-  );
-  const [conditionType, setConditionType] = useState<EdgeCondition["type"]>(
-    edge?.connection.condition?.type || "always"
-  );
-  const [conditionExpression, setConditionExpression] = useState(
-    edge?.connection.condition?.expression || ""
-  );
-  const [conditionVariable, setConditionVariable] = useState(
-    edge?.connection.condition?.variable || ""
-  );
-  const [conditionOperator, setConditionOperator] = useState<
-    EdgeCondition["operator"]
-  >(edge?.connection.condition?.operator || "equals");
-  const [conditionValue, setConditionValue] = useState(
-    String(edge?.connection.condition?.value ?? "")
-  );
+  const connection = edge?.connection;
+  const {
+    values: {
+      label,
+      weight,
+      description,
+      conditionType,
+      conditionExpression,
+      conditionVariable,
+      conditionOperator,
+      conditionValue,
+    },
+    change,
+    discard,
+  } = useDraft<EdgeForm>(edge && edgeKey(edge), {
+    label: connection?.label || "",
+    weight: connection?.weight ?? 100,
+    description: connection?.description || "",
+    conditionType: connection?.condition?.type || "always",
+    conditionExpression: connection?.condition?.expression || "",
+    conditionVariable: connection?.condition?.variable || "",
+    conditionOperator: connection?.condition?.operator || "equals",
+    conditionValue: String(connection?.condition?.value ?? ""),
+  });
 
   const [conditionOpen, setConditionOpen] = useState(
-    !!edge?.connection.condition && edge.connection.condition.type !== "always"
+    conditionType !== "always"
   );
-
-  // Update local state when edge changes
+  const key = edge && edgeKey(edge);
   useEffect(() => {
-    if (edge) {
-      setLabel(edge.connection.label || "");
-      setWeight(edge.connection.weight ?? 100);
-      setDescription(edge.connection.description || "");
-      setConditionType(edge.connection.condition?.type || "always");
-      setConditionExpression(edge.connection.condition?.expression || "");
-      setConditionVariable(edge.connection.condition?.variable || "");
-      setConditionOperator(edge.connection.condition?.operator || "equals");
-      setConditionValue(String(edge.connection.condition?.value ?? ""));
-      setConditionOpen(
-        !!edge.connection.condition &&
-          edge.connection.condition.type !== "always"
-      );
-    }
-  }, [edge]);
+    setConditionOpen(conditionType !== "always");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as another edge opens
+  }, [key]);
 
   // Build updated connection
   const handleSave = useCallback(() => {
@@ -137,6 +145,7 @@ export function EdgePropertiesPanel({
     }
 
     onUpdate(updatedConnection);
+    discard();
   }, [
     edge,
     label,
@@ -148,6 +157,7 @@ export function EdgePropertiesPanel({
     conditionOperator,
     conditionValue,
     onUpdate,
+    discard,
   ]);
 
   if (!edge) {
@@ -222,7 +232,7 @@ export function EdgePropertiesPanel({
           </Label>
           <Input
             value={label}
-            onChange={(e) => setLabel(e.target.value)}
+            onChange={(e) => change({ label: e.target.value })}
             placeholder="e.g., Success, Login Failed, Retry"
             className="bg-surface-canvas border-border-default text-white placeholder:text-text-muted"
           />
@@ -242,7 +252,7 @@ export function EdgePropertiesPanel({
           </Label>
           <Slider
             value={[weight]}
-            onValueChange={([val]) => setWeight(val ?? 100)}
+            onValueChange={([val]) => change({ weight: val ?? 100 })}
             min={0}
             max={100}
             step={5}
@@ -280,7 +290,7 @@ export function EdgePropertiesPanel({
               <Select
                 value={conditionType}
                 onValueChange={(val) =>
-                  setConditionType(val as EdgeCondition["type"])
+                  change({ conditionType: val as EdgeCondition["type"] })
                 }
               >
                 <SelectTrigger className="bg-surface-canvas border-border-default text-white">
@@ -305,7 +315,9 @@ export function EdgePropertiesPanel({
                 </Label>
                 <Textarea
                   value={conditionExpression}
-                  onChange={(e) => setConditionExpression(e.target.value)}
+                  onChange={(e) =>
+                    change({ conditionExpression: e.target.value })
+                  }
                   placeholder="e.g., result.success === true"
                   className="bg-surface-canvas border-border-default text-white placeholder:text-text-muted font-mono text-sm"
                   rows={3}
@@ -325,7 +337,9 @@ export function EdgePropertiesPanel({
                   </Label>
                   <Input
                     value={conditionVariable}
-                    onChange={(e) => setConditionVariable(e.target.value)}
+                    onChange={(e) =>
+                      change({ conditionVariable: e.target.value })
+                    }
                     placeholder="e.g., loginStatus, itemCount"
                     className="bg-surface-canvas border-border-default text-white placeholder:text-text-muted"
                   />
@@ -336,7 +350,9 @@ export function EdgePropertiesPanel({
                     <Select
                       value={conditionOperator}
                       onValueChange={(val) =>
-                        setConditionOperator(val as EdgeCondition["operator"])
+                        change({
+                          conditionOperator: val as EdgeCondition["operator"],
+                        })
                       }
                     >
                       <SelectTrigger className="bg-surface-canvas border-border-default text-white">
@@ -356,7 +372,9 @@ export function EdgePropertiesPanel({
                     <Label className="text-text-muted text-xs">Value</Label>
                     <Input
                       value={conditionValue}
-                      onChange={(e) => setConditionValue(e.target.value)}
+                      onChange={(e) =>
+                        change({ conditionValue: e.target.value })
+                      }
                       placeholder="true, 0, 'success'"
                       className="bg-surface-canvas border-border-default text-white placeholder:text-text-muted"
                       disabled={conditionOperator === "exists"}
@@ -387,7 +405,7 @@ export function EdgePropertiesPanel({
           </Label>
           <Textarea
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => change({ description: e.target.value })}
             placeholder="Optional notes about this connection..."
             className="bg-surface-canvas border-border-default text-white placeholder:text-text-muted"
             rows={2}

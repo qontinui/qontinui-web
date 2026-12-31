@@ -7,6 +7,7 @@ import {
 } from "@xyflow/react";
 import { useStates, useTransitions, useImages } from "@/hooks/automation";
 import { useAutomation } from "@/contexts/automation-context";
+import { useGoneItem } from "@/hooks/automation/use-open-item";
 import { useStatesBridge } from "@/stores/page-state";
 import { createLogger } from "@/lib/logger";
 
@@ -93,6 +94,25 @@ export function useStateMachineState() {
         return false;
       })
     : null;
+
+  useGoneItem({
+    id: selectedNode,
+    item: selectedState,
+    describe: ({ name }) => `The state "${name}"`,
+    // A state's id follows its name.
+    fate: "was renamed or removed",
+    close: () => setSelectedNode(null),
+  });
+  const openTransition = React.useMemo(
+    () => (selectedEdge && selectedTransition ? { id: selectedEdge } : null),
+    [selectedEdge, selectedTransition]
+  );
+  useGoneItem({
+    id: selectedEdge,
+    item: openTransition,
+    describe: () => "The transition",
+    close: () => setSelectedEdge(null),
+  });
 
   return {
     states,

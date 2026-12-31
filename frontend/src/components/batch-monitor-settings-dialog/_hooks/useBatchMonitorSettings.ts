@@ -9,10 +9,8 @@ export function useBatchMonitorSettings(
   onApplyMonitors: (stateIds: string[], monitors: number[]) => Promise<void>,
   onOpenChange: (open: boolean) => void
 ) {
-  const [stateMonitors, setStateMonitors] = useState<Record<string, number[]>>(
-    {}
-  );
-  const [modifiedStates, setModifiedStates] = useState<Set<string>>(new Set());
+  /** What was chosen here and not applied. The other states show their own. */
+  const [chosen, setChosen] = useState<Record<string, number[]>>({});
   const [selectedStates, setSelectedStates] = useState<Set<string>>(new Set());
   const [bulkMonitors, setBulkMonitors] = useState<number[]>([0]);
 
@@ -25,18 +23,28 @@ export function useBatchMonitorSettings(
     return [0, 1, 2, 3];
   }, [runnerMonitors, isRunnerConnected]);
 
+  const stateMonitors = useMemo(
+    () =>
+      Object.fromEntries(
+        states.map((state) => [
+          state.id,
+          chosen[state.id] ?? state.stateImages?.[0]?.monitors ?? [0],
+        ])
+      ),
+    [states, chosen]
+  );
+  const modifiedStates = useMemo(
+    () => new Set(states.map(({ id }) => id).filter((id) => id in chosen)),
+    [states, chosen]
+  );
+
   useEffect(() => {
     if (open) {
-      const initial: Record<string, number[]> = {};
-      states.forEach((state) => {
-        initial[state.id] = state.stateImages?.[0]?.monitors || [0];
-      });
-      setStateMonitors(initial);
-      setModifiedStates(new Set());
+      setChosen({});
       setSelectedStates(new Set());
       setBulkMonitors([0]);
     }
-  }, [open, states]);
+  }, [open]);
 
   const monitorDistribution = useMemo(() => {
     const distribution: Record<number, number> = {};
@@ -52,11 +60,10 @@ export function useBatchMonitorSettings(
 
   const handleStateMonitorsChange = useCallback(
     (stateId: string, monitors: number[]) => {
-      setStateMonitors((prev) => ({
+      setChosen((prev) => ({
         ...prev,
         [stateId]: monitors,
       }));
-      setModifiedStates((prev) => new Set([...prev, stateId]));
     },
     []
   );
@@ -66,21 +73,15 @@ export function useBatchMonitorSettings(
     states.forEach((state) => {
       updated[state.id] = [...bulkMonitors];
     });
-    setStateMonitors(updated);
-    setModifiedStates(new Set(states.map((s) => s.id)));
+    setChosen(updated);
     toast.success(`Applied monitors to all ${states.length} states`);
   }, [states, bulkMonitors]);
 
   const handleResetAll = useCallback(() => {
-    const initial: Record<string, number[]> = {};
-    states.forEach((state) => {
-      initial[state.id] = state.stateImages?.[0]?.monitors || [0];
-    });
-    setStateMonitors(initial);
-    setModifiedStates(new Set());
+    setChosen({});
     setSelectedStates(new Set());
     toast.info("Reset all monitors to original values");
-  }, [states]);
+  }, []);
 
   const handleToggleState = useCallback((stateId: string) => {
     setSelectedStates((prev) => {
@@ -109,11 +110,11 @@ export function useBatchMonitorSettings(
         return;
       }
 
-      const updated: Record<string, number[]> = { ...stateMonitors };
+      const updated: Record<string, number[]> = {};
       const affectedStates: string[] = [];
 
       selectedStates.forEach((stateId) => {
-        const current = updated[stateId] || [0];
+        const current = stateMonitors[stateId] || [0];
         const onAllMonitors = current.some((m) => m < 0);
         if (!onAllMonitors && !current.includes(monitorIndex)) {
           updated[stateId] = [...current, monitorIndex].sort((a, b) => a - b);
@@ -126,8 +127,7 @@ export function useBatchMonitorSettings(
         return;
       }
 
-      setStateMonitors(updated);
-      setModifiedStates((prev) => new Set([...prev, ...affectedStates]));
+      setChosen((prev) => ({ ...prev, ...updated }));
       toast.success(`Added monitor to ${affectedStates.length} state(s)`);
     },
     [selectedStates, stateMonitors]
@@ -140,12 +140,12 @@ export function useBatchMonitorSettings(
         return;
       }
 
-      const updated: Record<string, number[]> = { ...stateMonitors };
+      const updated: Record<string, number[]> = {};
       const affectedStates: string[] = [];
       let skippedCount = 0;
 
       selectedStates.forEach((stateId) => {
-        const current = updated[stateId] || [0];
+        const current = stateMonitors[stateId] || [0];
         if (current.includes(monitorIndex)) {
           const newMonitors = current.filter((m) => m !== monitorIndex);
           if (newMonitors.length === 0) {
@@ -163,8 +163,7 @@ export function useBatchMonitorSettings(
       }
 
       if (affectedStates.length > 0) {
-        setStateMonitors(updated);
-        setModifiedStates((prev) => new Set([...prev, ...affectedStates]));
+        setChosen((prev) => ({ ...prev, ...updated }));
       }
 
       if (skippedCount > 0) {

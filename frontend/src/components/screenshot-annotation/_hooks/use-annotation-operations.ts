@@ -18,12 +18,8 @@ import {
 } from "../screenshot-annotation-utils";
 
 interface AnnotationStateSetters {
-  setScreenshots: React.Dispatch<React.SetStateAction<Screenshot[]>>;
-  setSelectedScreenshot: (screenshot: Screenshot | null) => void;
   setSelectedRegion: (region: ScreenshotRegion | null) => void;
   setSelectedLocation: (location: ScreenshotLocation | null) => void;
-  setOpenRegions: React.Dispatch<React.SetStateAction<ScreenshotRegion[]>>;
-  setOpenLocations: React.Dispatch<React.SetStateAction<ScreenshotLocation[]>>;
   setActiveRegionTab: (id: string | null) => void;
   setActiveLocationTab: (id: string | null) => void;
   setShowRegionPanel: (show: boolean) => void;
@@ -32,8 +28,6 @@ interface AnnotationStateSetters {
 
 interface AnnotationStateValues {
   selectedScreenshot: Screenshot | null;
-  openRegions: ScreenshotRegion[];
-  openLocations: ScreenshotLocation[];
   activeRegionTab: string | null;
   activeLocationTab: string | null;
 }
@@ -72,21 +66,12 @@ export function useAnnotationOperations(
     updateScreenshot,
   } = useAutomation();
 
-  const {
-    selectedScreenshot,
-    openRegions,
-    openLocations,
-    activeRegionTab,
-    activeLocationTab,
-  } = stateValues;
+  const { selectedScreenshot, activeRegionTab, activeLocationTab } =
+    stateValues;
 
   const {
-    setScreenshots,
-    setSelectedScreenshot,
     setSelectedRegion,
     setSelectedLocation,
-    setOpenRegions,
-    setOpenLocations,
     setActiveRegionTab,
     setActiveLocationTab,
     setShowRegionPanel,
@@ -251,16 +236,9 @@ export function useAnnotationOperations(
       regions: [...selectedScreenshot.regions, region],
     };
 
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
     setSelectedRegion(region);
 
-    // Add to open regions and show panel
-    if (!openRegions.find((r) => r.id === region.id)) {
-      setOpenRegions((prev) => [...prev, region]);
-    }
+    // Show its panel
     setActiveRegionTab(region.id);
     setShowRegionPanel(true);
 
@@ -287,16 +265,9 @@ export function useAnnotationOperations(
       locations: [...selectedScreenshot.locations, location],
     };
 
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
     setSelectedLocation(location);
 
-    // Add to open locations and show panel
-    if (!openLocations.find((l) => l.id === location.id)) {
-      setOpenLocations((prev) => [...prev, location]);
-    }
+    // Show its panel
     setActiveLocationTab(location.id);
     setShowLocationPanel(true);
 
@@ -319,16 +290,7 @@ export function useAnnotationOperations(
       ),
     };
 
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
     setSelectedRegion(updatedRegion);
-
-    // Update in open regions
-    setOpenRegions((prev) =>
-      prev.map((r) => (r.id === updatedRegion.id ? updatedRegion : r))
-    );
 
     // Persist to context
     await persistScreenshotToContext(updatedScreenshot);
@@ -356,16 +318,10 @@ export function useAnnotationOperations(
       regions: selectedScreenshot.regions.filter((r) => r.id !== regionId),
     };
 
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
     setSelectedRegion(null);
 
-    // Remove from open regions
-    setOpenRegions((prev) => prev.filter((r) => r.id !== regionId));
     if (activeRegionTab === regionId) {
-      const remaining = openRegions.filter((r) => r.id !== regionId);
+      const remaining = updatedScreenshot.regions;
       const firstRemaining = remaining[0];
       setActiveRegionTab(
         remaining.length > 0 && firstRemaining ? firstRemaining.id : null
@@ -436,16 +392,7 @@ export function useAnnotationOperations(
       ),
     };
 
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
     setSelectedLocation(updatedLocation);
-
-    // Update in open locations
-    setOpenLocations((prev) =>
-      prev.map((l) => (l.id === updatedLocation.id ? updatedLocation : l))
-    );
 
     // Persist to context
     await persistScreenshotToContext(updatedScreenshot);
@@ -472,16 +419,10 @@ export function useAnnotationOperations(
       ),
     };
 
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
     setSelectedLocation(null);
 
-    // Remove from open locations
-    setOpenLocations((prev) => prev.filter((l) => l.id !== locationId));
     if (activeLocationTab === locationId) {
-      const remaining = openLocations.filter((l) => l.id !== locationId);
+      const remaining = updatedScreenshot.locations;
       const firstRemaining = remaining[0];
       setActiveLocationTab(
         remaining.length > 0 && firstRemaining ? firstRemaining.id : null
@@ -510,11 +451,6 @@ export function useAnnotationOperations(
       ...selectedScreenshot,
       associatedStates: stateIds,
     };
-
-    setScreenshots((prev) =>
-      prev.map((s) => (s.id === selectedScreenshot.id ? updatedScreenshot : s))
-    );
-    setSelectedScreenshot(updatedScreenshot);
 
     // Persist to context
     await persistScreenshotToContext(updatedScreenshot);

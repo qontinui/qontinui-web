@@ -4,6 +4,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useAutomation, type ImageAsset } from "@/contexts/automation-context";
 import type { ImageUsageInfo } from "@/components/image-deletion-dialog";
+import { useOpenItem } from "@/hooks/automation/use-open-item";
+
+const describeImage = ({ name }: ImageAsset) => `The image "${name}"`;
 
 export function useImageActions() {
   const {
@@ -15,10 +18,8 @@ export function useImageActions() {
     markImageAsRemovedInProcesses,
   } = useAutomation();
 
-  const [showMaskEditor, setShowMaskEditor] = useState(false);
-  const [editingImage, setEditingImage] = useState<ImageAsset | null>(null);
-  const [showDeletionDialog, setShowDeletionDialog] = useState(false);
-  const [imageToDelete, setImageToDelete] = useState<ImageAsset | null>(null);
+  const [editingImage, setEditingImage] = useOpenItem(images, describeImage);
+  const [imageToDelete, setImageToDelete] = useOpenItem(images, describeImage);
   const [deletionUsageInfo, setDeletionUsageInfo] = useState<ImageUsageInfo>({
     states: [],
     processes: [],
@@ -35,12 +36,13 @@ export function useImageActions() {
     const usageInfo = getImageUsage(imageId);
     setImageToDelete(image);
     setDeletionUsageInfo(usageInfo);
-    setShowDeletionDialog(true);
   };
 
   const confirmDelete = async () => {
     if (!imageToDelete) return;
 
+    // Deleted here, so its dialog closes without a word.
+    setImageToDelete(null);
     try {
       // Perform cascade deletion
       const statesAffected = await removeImageFromStates(imageToDelete.url);
@@ -73,7 +75,6 @@ export function useImageActions() {
       });
 
       // Reset state
-      setImageToDelete(null);
       setDeletionUsageInfo({ states: [], processes: [] });
     } catch (error) {
       toast.error("Failed to delete image", {
@@ -85,7 +86,6 @@ export function useImageActions() {
 
   const handleEditMask = (image: ImageAsset) => {
     setEditingImage(image);
-    setShowMaskEditor(true);
   };
 
   const handleSaveMask = (maskedImage: string, mask: string) => {
@@ -98,7 +98,6 @@ export function useImageActions() {
     };
 
     updateImage(updatedImage);
-    setShowMaskEditor(false);
     setEditingImage(null);
     toast.success("Mask applied to image", {
       description: "The image has been updated with the new mask.",
@@ -106,15 +105,16 @@ export function useImageActions() {
   };
 
   const closeMaskEditor = () => {
-    setShowMaskEditor(false);
     setEditingImage(null);
   };
 
   return {
-    showMaskEditor,
+    showMaskEditor: editingImage !== null,
     editingImage,
-    showDeletionDialog,
-    setShowDeletionDialog,
+    showDeletionDialog: imageToDelete !== null,
+    setShowDeletionDialog: (show: boolean) => {
+      if (!show) setImageToDelete(null);
+    },
     imageToDelete,
     deletionUsageInfo,
     handleDeleteImage,

@@ -130,7 +130,13 @@ function connectionsToEdges(
           // Process each connection from this output
           const conns = outputConnections as Array<{ action: string }>;
           conns.forEach((conn, connIndex: number) => {
-            const edgeId = `${sourceActionId}-${connType}-${outputIndex}-${conn.action}-${connIndex}`;
+            const edgeId = edgeIdOf(
+              sourceActionId,
+              connType,
+              outputIndex,
+              conn.action,
+              connIndex
+            );
             const color = getConnectionColor(connType);
             const style = getConnectionStyle(connType);
 
@@ -327,6 +333,121 @@ function edgesToConnections(edges: CanvasEdge[]): Connections {
   });
 
   return connections;
+}
+
+// ============================================================================
+// Changes made on the canvas
+// ============================================================================
+
+type ConnectionKind = "main" | "error" | "success" | "parallel";
+type Outputs = Partial<Record<ConnectionKind, Connection[][]>>;
+
+/** What a change on the canvas replaces of a workflow. */
+type CanvasChange = Partial<Pick<Workflow, "actions" | "connections">>;
+
+const edgeIdOf = (
+  source: string,
+  kind: ConnectionKind,
+  output: number,
+  target: string,
+  index: number
+): string => `${source}-${kind}-${output}-${target}-${index}`;
+
+/** The connections for which `keeps` holds. An output left empty at the end of
+ *  its list goes, and one between others keeps its place. */
+function filterConnections(
+  connections: Connections,
+  keeps: (connection: Connection, edgeId: string) => boolean
+): Connections {
+  const kept: Connections = {};
+  for (const [source, outputs] of Object.entries(connections)) {
+    const left: Outputs = {};
+    for (const [key, lists] of Object.entries((outputs ?? {}) as Outputs)) {
+      const kind = key as ConnectionKind;
+      const filtered = lists.map((list, output) =>
+        list.filter((connection, index) =>
+          keeps(
+            connection,
+            edgeIdOf(source, kind, output, connection.action, index)
+          )
+        )
+      );
+      while (filtered.at(-1)?.length === 0) filtered.pop();
+      if (filtered.length > 0) left[kind] = filtered;
+    }
+    if (Object.keys(left).length > 0) kept[source] = left;
+  }
+  return kept;
+}
+
+/** The actions stand somewhere else now. */
+export function moveActions(
+  { actions }: Workflow,
+  positions: Map<string, { x: number; y: number }>
+): CanvasChange {
+  return {
+    actions: actions.map((action) => {
+      const position = positions.get(action.id);
+      return position
+        ? { ...action, position: [position.x, position.y] }
+        : action;
+    }),
+  };
+}
+
+/** Remove actions, with every connection of theirs, and single connections. */
+export function removeElements(
+  { actions, connections }: Workflow,
+  { nodeIds = [], edgeIds = [] }: { nodeIds?: string[]; edgeIds?: string[] }
+): CanvasChange {
+  const nodes = new Set(nodeIds);
+  const edges = new Set(edgeIds);
+  const kept = filterConnections(
+    connections ?? {},
+    (connection, edgeId) => !edges.has(edgeId) && !nodes.has(connection.action)
+  );
+  for (const id of nodes) delete kept[id];
+  return {
+    actions: nodes.size ? actions.filter(({ id }) => !nodes.has(id)) : actions,
+    connections: kept,
+  };
+}
+
+/** Connect an output with an action. `details` are those of the edge before. */
+export function connectActions(
+  { connections }: Workflow,
+  attempt: Pick<ConnectionAttempt, "source" | "sourceHandle" | "target">,
+  details?: Connection
+): CanvasChange {
+  const { kind, output } = parseSourceHandle(attempt.sourceHandle);
+  const outputs: Outputs = connections?.[attempt.source] ?? {};
+  const perOutput = [...(outputs[kind] ?? [])];
+  while (perOutput.length <= output) perOutput.push([]);
+  perOutput[output] = [
+    ...perOutput[output]!,
+    { ...details, action: attempt.target, type: kind, index: 0 },
+  ];
+  return {
+    connections: {
+      ...connections,
+      [attempt.source]: { ...outputs, [kind]: perOutput },
+    },
+  };
+}
+
+/** Which output a handle is: `error-0`. Anything unknown is a main output. */
+export function parseSourceHandle(handle: string | null | undefined): {
+  kind: ConnectionKind;
+  output: number;
+} {
+  const [kind, output] = (handle ?? "").split("-");
+  return {
+    kind:
+      kind === "error" || kind === "success" || kind === "parallel"
+        ? kind
+        : "main",
+    output: Number.parseInt(output ?? "", 10) || 0,
+  };
 }
 
 // ============================================================================

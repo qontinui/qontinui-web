@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import { useAutomationStore } from "@/stores/automation";
+import { useDraft, useOpenItem } from "@/hooks/automation/use-open-item";
 import type { Context } from "@qontinui/shared-types/config";
 import {
   CONTEXT_CATEGORIES,
@@ -9,7 +10,7 @@ import {
   formDataToContext,
   emptyFormData,
 } from "../context-utils";
-import type { ContextFormData } from "../context-utils";
+const describeContext = ({ name }: Context) => `The context "${name}"`;
 
 export function useContextsManager() {
   const contexts = useAutomationStore((s) => s.contexts);
@@ -20,9 +21,22 @@ export function useContextsManager() {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [showCreateDialog, setShowCreateDialog] = useState(false);
-  const [editingContext, setEditingContext] = useState<Context | null>(null);
-  const [contextToDelete, setContextToDelete] = useState<Context | null>(null);
-  const [formData, setFormData] = useState<ContextFormData>(emptyFormData);
+  const [editingContext, setEditingContext] = useOpenItem(
+    contexts,
+    describeContext
+  );
+  const [contextToDelete, setContextToDelete] = useOpenItem(
+    contexts,
+    describeContext
+  );
+  const {
+    values: formData,
+    change: setFormData,
+    discard: resetForm,
+  } = useDraft(
+    editingContext?.id ?? null,
+    editingContext ? contextToFormData(editingContext) : emptyFormData
+  );
   const [showAutoIncludeSection, setShowAutoIncludeSection] = useState(false);
 
   // Get unique categories from contexts
@@ -67,17 +81,20 @@ export function useContextsManager() {
 
   // Open create dialog
   const handleOpenCreate = useCallback(() => {
-    setFormData(emptyFormData);
+    resetForm();
     setShowAutoIncludeSection(false);
     setShowCreateDialog(true);
-  }, []);
+  }, [resetForm]);
 
   // Open edit dialog
-  const handleOpenEdit = useCallback((context: Context) => {
-    setFormData(contextToFormData(context));
-    setShowAutoIncludeSection(countAutoIncludeRules(context.autoInclude) > 0);
-    setEditingContext(context);
-  }, []);
+  const handleOpenEdit = useCallback(
+    (context: Context) => {
+      resetForm();
+      setShowAutoIncludeSection(countAutoIncludeRules(context.autoInclude) > 0);
+      setEditingContext(context);
+    },
+    [resetForm, setEditingContext]
+  );
 
   // Save context (create or update)
   const handleSave = useCallback(() => {
@@ -106,8 +123,15 @@ export function useContextsManager() {
       setShowCreateDialog(false);
     }
 
-    setFormData(emptyFormData);
-  }, [formData, editingContext, updateContext, addContext]);
+    resetForm();
+  }, [
+    formData,
+    editingContext,
+    updateContext,
+    addContext,
+    resetForm,
+    setEditingContext,
+  ]);
 
   // Delete context
   const handleConfirmDelete = useCallback(() => {
@@ -117,18 +141,18 @@ export function useContextsManager() {
       description: `"${contextToDelete.name}" has been removed.`,
     });
     setContextToDelete(null);
-  }, [contextToDelete, deleteContext]);
+  }, [contextToDelete, deleteContext, setContextToDelete]);
 
   // Close dialogs
   const handleCloseCreate = useCallback(() => {
     setShowCreateDialog(false);
-    setFormData(emptyFormData);
-  }, []);
+    resetForm();
+  }, [resetForm]);
 
   const handleCloseEdit = useCallback(() => {
     setEditingContext(null);
-    setFormData(emptyFormData);
-  }, []);
+    resetForm();
+  }, [resetForm, setEditingContext]);
 
   return {
     // State

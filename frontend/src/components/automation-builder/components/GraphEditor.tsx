@@ -6,7 +6,7 @@
  * Matches the interface style of SequentialEditor for consistency.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createLogger } from "@/lib/logger";
 import { WorkflowCanvas, type EdgeInfo } from "@/components/workflow-canvas";
@@ -17,10 +17,37 @@ import type {
   Connection,
   ActionType,
 } from "@/lib/action-schema/action-types";
-import { EdgePropertiesPanel } from "./EdgePropertiesPanel";
+import { useGoneItem } from "@/hooks/automation/use-open-item";
+import { EdgePropertiesPanel, edgeKey } from "./EdgePropertiesPanel";
 import type { GraphEditorProps } from "../types";
 
 const log = createLogger("GraphEditor");
+
+/** An edge as it was clicked, read anew from the workflow; null once gone. */
+function readEdge(workflow: Workflow, clicked: EdgeInfo): EdgeInfo | null {
+  const { sourceId, targetId, outputType, outputIndex } = clicked;
+  const outputs: Partial<Record<EdgeInfo["outputType"], Connection[][]>> =
+    workflow.connections?.[sourceId] ?? {};
+  const connections = outputs[outputType]?.[outputIndex] ?? [];
+  // Its place in the list can have changed.
+  const connectionIndex =
+    connections[clicked.connectionIndex]?.action === targetId
+      ? clicked.connectionIndex
+      : connections.findIndex(({ action }) => action === targetId);
+  const connection = connections[connectionIndex];
+  if (!connection) return null;
+  const nameOf = (id: string) => {
+    const action = workflow.actions.find((one) => one.id === id);
+    return action?.name || action?.type || "Unknown";
+  };
+  return {
+    ...clicked,
+    connection,
+    connectionIndex,
+    sourceName: nameOf(sourceId),
+    targetName: nameOf(targetId),
+  };
+}
 
 function GraphEditorInner({
   workflow,
@@ -29,7 +56,22 @@ function GraphEditorInner({
   onAddNode,
 }: GraphEditorProps) {
   // Track selected edge for property editing
-  const [selectedEdge, setSelectedEdge] = useState<EdgeInfo | null>(null);
+  const [clickedEdge, setSelectedEdge] = useState<EdgeInfo | null>(null);
+  const selectedEdge = useMemo(
+    () => clickedEdge && readEdge(workflow, clickedEdge),
+    [workflow, clickedEdge]
+  );
+  const openEdge = useMemo(
+    () => selectedEdge && { ...selectedEdge, id: edgeKey(selectedEdge) },
+    [selectedEdge]
+  );
+  useGoneItem({
+    id: clickedEdge && edgeKey(clickedEdge),
+    item: openEdge,
+    describe: ({ sourceName, targetName }) =>
+      `The connection from "${sourceName}" to "${targetName}"`,
+    close: () => setSelectedEdge(null),
+  });
 
   /**
    * Handle workflow changes from canvas
@@ -37,6 +79,10 @@ function GraphEditorInner({
   const handleWorkflowChange = useCallback(
     (updatedWorkflow: Workflow) => {
       onUpdateWorkflow(updatedWorkflow);
+      // Deleted here, so its panel closes without a word.
+      setSelectedEdge((open) =>
+        open && readEdge(updatedWorkflow, open) ? open : null
+      );
     },
     [onUpdateWorkflow]
   );
@@ -91,12 +137,6 @@ function GraphEditorInner({
             connections: newConnections,
           };
           onUpdateWorkflow(updatedWorkflow);
-
-          // Update selected edge with new connection data
-          setSelectedEdge({
-            ...selectedEdge,
-            connection: updatedConnection,
-          });
         }
       }
     },

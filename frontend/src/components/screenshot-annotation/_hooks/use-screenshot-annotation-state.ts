@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Screenshot,
   SelectionMode,
@@ -8,27 +8,65 @@ import {
 import { State } from "../../../contexts/automation-context/types";
 import { useAutomation } from "../../../contexts/automation-context";
 import { useScreenshotCapture } from "../../common/_hooks/useScreenshotCapture";
+import { useOpenItem } from "@/hooks/automation/use-open-item";
 import { useAnnotationOperations } from "./use-annotation-operations";
 import { toast } from "sonner";
+
+interface ImageSize {
+  url: string;
+  width: number;
+  height: number;
+}
+
+const NONE: never[] = [];
+
+/** The tab that is open, or the first when that one is gone. */
+const existingTab = (tabs: { id: string }[], open: string | null) =>
+  (tabs.find(({ id }) => id === open) ?? tabs[0])?.id ?? null;
+
+const describeScreenshot = ({ name }: Screenshot) => `The screenshot "${name}"`;
 
 export function useScreenshotAnnotationState(states: State[]) {
   const { screenshots: projectScreenshots, addScreenshot } = useAutomation();
 
   // Core annotation state
-  const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
-  const [selectedScreenshot, setSelectedScreenshot] =
-    useState<Screenshot | null>(null);
+  const [sizes, setSizes] = useState<Record<string, ImageSize>>({});
+  /** The project's screenshots, once their images are measured. */
+  const screenshots = useMemo<Screenshot[]>(
+    () =>
+      projectScreenshots.flatMap((ps) => {
+        const size = sizes[ps.id];
+        return size
+          ? {
+              id: ps.id,
+              name: ps.name,
+              imageData: ps.url,
+              width: size.width,
+              height: size.height,
+              uploadedAt: ps.uploadedAt,
+              associatedStates: ps.associatedStates || [],
+              regions: ps.regions || [],
+              locations: (ps.locations || []) as ScreenshotLocation[],
+            }
+          : [];
+      }),
+    [projectScreenshots, sizes]
+  );
+  const [selectedScreenshot, setSelectedScreenshot] = useOpenItem(
+    screenshots,
+    describeScreenshot
+  );
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("view");
   const [, setSelectedRegion] = useState<ScreenshotRegion | null>(null);
   const [, setSelectedLocation] = useState<ScreenshotLocation | null>(null);
   const [showRegionPanel, setShowRegionPanel] = useState(false);
   const [showLocationPanel, setShowLocationPanel] = useState(false);
-  const [openRegions, setOpenRegions] = useState<ScreenshotRegion[]>([]);
-  const [openLocations, setOpenLocations] = useState<ScreenshotLocation[]>([]);
-  const [activeRegionTab, setActiveRegionTab] = useState<string | null>(null);
-  const [activeLocationTab, setActiveLocationTab] = useState<string | null>(
-    null
-  );
+  const openRegions = selectedScreenshot?.regions ?? NONE;
+  const openLocations = selectedScreenshot?.locations ?? NONE;
+  const [regionTab, setActiveRegionTab] = useState<string | null>(null);
+  const [locationTab, setActiveLocationTab] = useState<string | null>(null);
+  const activeRegionTab = existingTab(openRegions, regionTab);
+  const activeLocationTab = existingTab(openLocations, locationTab);
 
   // File upload/project screenshot refs
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -102,7 +140,7 @@ export function useScreenshotAnnotationState(states: State[]) {
         setSelectedScreenshot(screenshot);
       }
     },
-    [screenshots]
+    [screenshots, setSelectedScreenshot]
   );
 
   // Annotation CRUD operations
@@ -110,18 +148,12 @@ export function useScreenshotAnnotationState(states: State[]) {
     states,
     {
       selectedScreenshot,
-      openRegions,
-      openLocations,
       activeRegionTab,
       activeLocationTab,
     },
     {
-      setScreenshots,
-      setSelectedScreenshot,
       setSelectedRegion,
       setSelectedLocation,
-      setOpenRegions,
-      setOpenLocations,
       setActiveRegionTab,
       setActiveLocationTab,
       setShowRegionPanel,
@@ -129,127 +161,39 @@ export function useScreenshotAnnotationState(states: State[]) {
     }
   );
 
-  // Sync local screenshots with project screenshots
+  // Measure the images that are new or changed
   useEffect(() => {
-    const loadScreenshots = async () => {
-      const convertedScreenshots: Screenshot[] = await Promise.all(
-        projectScreenshots.map(
-          (ps) =>
-            new Promise<Screenshot>((resolve) => {
-              const img = new window.Image();
-              img.onload = () => {
-                resolve({
-                  id: ps.id,
-                  name: ps.name,
-                  imageData: ps.url,
-                  width: img.width,
-                  height: img.height,
-                  uploadedAt: ps.uploadedAt,
-                  associatedStates: ps.associatedStates || [],
-                  regions: ps.regions || [],
-                  locations: (ps.locations || []) as ScreenshotLocation[],
-                });
-              };
-              img.onerror = () => {
-                resolve({
-                  id: ps.id,
-                  name: ps.name,
-                  imageData: ps.url,
-                  width: 0,
-                  height: 0,
-                  uploadedAt: ps.uploadedAt,
-                  associatedStates: ps.associatedStates || [],
-                  regions: ps.regions || [],
-                  locations: (ps.locations || []) as ScreenshotLocation[],
-                });
-              };
-              img.src = ps.url;
-            })
-        )
-      );
-      setScreenshots(convertedScreenshots);
-
-      // Auto-select first screenshot if available and restore its open panels
-      if (convertedScreenshots.length > 0 && !selectedScreenshot) {
-        const firstScreenshot = convertedScreenshots[0];
-        if (firstScreenshot) {
-          setSelectedScreenshot(firstScreenshot);
-
-          // Restore open regions if any exist
-          if (firstScreenshot.regions?.length > 0) {
-            setOpenRegions(firstScreenshot.regions);
-            const firstRegion = firstScreenshot.regions[0];
-            if (firstRegion) {
-              setActiveRegionTab(firstRegion.id);
-            }
-            setShowRegionPanel(true);
-          }
-
-          // Restore open locations if any exist (only if no regions)
-          if (
-            firstScreenshot.regions?.length === 0 &&
-            firstScreenshot.locations?.length > 0
-          ) {
-            setOpenLocations(firstScreenshot.locations);
-            const firstLocation = firstScreenshot.locations[0];
-            if (firstLocation) {
-              setActiveLocationTab(firstLocation.id);
-            }
-            setShowLocationPanel(true);
-          }
-        }
-      }
-    };
-
-    loadScreenshots();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    for (const { id, url } of projectScreenshots) {
+      if (sizes[id]?.url === url) continue;
+      const img = new window.Image();
+      const measured = () =>
+        setSizes((before) => ({
+          ...before,
+          [id]: { url, width: img.width, height: img.height },
+        }));
+      img.onload = measured;
+      img.onerror = measured;
+      img.src = url;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- each is measured once per list
   }, [projectScreenshots]);
 
-  // Restore open panels when selected screenshot changes
+  // Something is always selected
   useEffect(() => {
-    if (!selectedScreenshot) return;
-
-    // Restore all regions and locations as open panels for the selected screenshot
-    if (selectedScreenshot.regions?.length > 0) {
-      setOpenRegions(selectedScreenshot.regions);
-      // Keep the currently active tab if it exists in this screenshot, otherwise select first
-      const currentTabExists = selectedScreenshot.regions.some(
-        (r) => r.id === activeRegionTab
-      );
-      const firstRegion = selectedScreenshot.regions[0];
-      if ((!currentTabExists || !activeRegionTab) && firstRegion) {
-        setActiveRegionTab(firstRegion.id);
-      }
-      setShowRegionPanel(true);
-    } else {
-      setOpenRegions([]);
-      setActiveRegionTab(null);
-      setShowRegionPanel(false);
+    if (!selectedScreenshot && screenshots[0]) {
+      setSelectedScreenshot(screenshots[0]);
     }
+  }, [selectedScreenshot, screenshots, setSelectedScreenshot]);
 
-    if (selectedScreenshot.locations?.length > 0) {
-      setOpenLocations(selectedScreenshot.locations);
-      // Keep the currently active tab if it exists in this screenshot, otherwise select first
-      const currentTabExists = selectedScreenshot.locations.some(
-        (l) => l.id === activeLocationTab
-      );
-      const firstLocation = selectedScreenshot.locations[0];
-      if ((!currentTabExists || !activeLocationTab) && firstLocation) {
-        setActiveLocationTab(firstLocation.id);
-      }
-      // Only show location panel if no region panel is shown
-      if (selectedScreenshot.regions?.length === 0) {
-        setShowLocationPanel(true);
-      }
-    } else {
-      setOpenLocations([]);
-      setActiveLocationTab(null);
-      if (selectedScreenshot.regions?.length === 0) {
-        setShowLocationPanel(false);
-      }
-    }
+  // Restore the panels when another screenshot is selected
+  const selectedId = selectedScreenshot?.id;
+  useEffect(() => {
+    if (!selectedId) return;
+    setShowRegionPanel(openRegions.length > 0);
+    if (openRegions.length === 0)
+      setShowLocationPanel(openLocations.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedScreenshot?.id]);
+  }, [selectedId]);
 
   return {
     // State

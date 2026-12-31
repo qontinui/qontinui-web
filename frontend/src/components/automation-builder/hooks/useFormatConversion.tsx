@@ -10,6 +10,7 @@ import type { LibraryItem, BuilderMode } from "../types";
 import { FormatConversionDialog } from "@/components/format-conversion-dialog";
 import { toast } from "sonner";
 import { useAutomation } from "@/contexts/automation-context";
+import { useOpenItem } from "@/hooks/automation/use-open-item";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("useFormatConversion");
@@ -19,20 +20,25 @@ interface UseFormatConversionOptions {
 }
 
 export function useFormatConversion(options?: UseFormatConversionOptions) {
-  const { updateWorkflow } = useAutomation();
-  const [conversionItem, setConversionItem] = useState<LibraryItem | null>(
-    null
+  const { workflows, updateWorkflow } = useAutomation();
+  const [conversionItem, setConversionItem] = useOpenItem(
+    workflows,
+    ({ name }) => `The workflow "${name}"`,
+    () => setDialogOpen(false)
   );
   const [dialogOpen, setDialogOpen] = useState(false);
 
   /**
    * Open conversion dialog for an item
    */
-  const openConversion = useCallback((item: LibraryItem) => {
-    log.debug("Opening conversion dialog for:", item.name);
-    setConversionItem(item);
-    setDialogOpen(true);
-  }, []);
+  const openConversion = useCallback(
+    (item: LibraryItem) => {
+      log.debug("Opening conversion dialog for:", item.name);
+      setConversionItem(item);
+      setDialogOpen(true);
+    },
+    [setConversionItem]
+  );
 
   /**
    * Close conversion dialog
@@ -41,7 +47,7 @@ export function useFormatConversion(options?: UseFormatConversionOptions) {
     setDialogOpen(false);
     // Delay clearing item to allow dialog exit animation
     setTimeout(() => setConversionItem(null), 300);
-  }, []);
+  }, [setConversionItem]);
 
   /**
    * Handle successful view mode switch

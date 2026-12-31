@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import type React from "react";
+import { useDraft } from "@/hooks/automation/use-open-item";
 import {
   getSuggestedMode,
   type BuilderMode,
@@ -11,51 +12,44 @@ export function useMetadataEditing(
   onUpdate: (item: LibraryItem) => void
 ) {
   const [isEditing, setIsEditing] = useState(false);
-  const [tempName, setTempName] = useState(item.name);
-  const [tempDescription, setTempDescription] = useState(
-    item.description || ""
-  );
-  const [tempCategory, setTempCategory] = useState(item.category || "Main");
-  const [tempViewMode, setTempViewMode] = useState<BuilderMode>(
-    item.metadata?.viewMode || getSuggestedMode(item)
-  );
+  const {
+    values: { name, description, category, viewMode },
+    change,
+    discard,
+  } = useDraft(item.id, {
+    name: item.name,
+    description: item.description || "",
+    category: item.category || "Main",
+    viewMode: (item.metadata?.viewMode ||
+      getSuggestedMode(item)) as BuilderMode,
+  });
 
-  useEffect(() => {
-    setTempName(item.name);
-    setTempDescription(item.description || "");
-    setTempCategory(item.category || "Main");
-    setTempViewMode(item.metadata?.viewMode || getSuggestedMode(item));
+  useEffect(() => setIsEditing(false), [item.id]);
+
+  const stopEditing = useCallback(() => {
+    discard();
     setIsEditing(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only reset when item.id changes, not on every item property change
-  }, [item.id]);
+  }, [discard]);
 
   const handleSave = useCallback(() => {
-    if (!tempName.trim()) {
+    if (!name.trim()) {
       return;
     }
 
     onUpdate({
       ...item,
-      name: tempName.trim(),
-      description: tempDescription.trim(),
-      category: tempCategory,
+      name: name.trim(),
+      description: description.trim(),
+      category,
       metadata: {
         ...item.metadata,
-        viewMode: tempViewMode,
+        viewMode,
         updated: new Date().toISOString(),
       },
     });
 
-    setIsEditing(false);
-  }, [item, tempName, tempDescription, tempCategory, tempViewMode, onUpdate]);
-
-  const handleCancel = useCallback(() => {
-    setTempName(item.name);
-    setTempDescription(item.description || "");
-    setTempCategory(item.category || "Main");
-    setTempViewMode(item.metadata?.viewMode || getSuggestedMode(item));
-    setIsEditing(false);
-  }, [item]);
+    stopEditing();
+  }, [item, name, description, category, viewMode, onUpdate, stopEditing]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -64,26 +58,26 @@ export function useMetadataEditing(
         handleSave();
       } else if (e.key === "Escape") {
         e.preventDefault();
-        handleCancel();
+        stopEditing();
       }
     },
-    [handleSave, handleCancel]
+    [handleSave, stopEditing]
   );
 
   const startEditing = useCallback(() => setIsEditing(true), []);
 
   return {
     isEditing,
-    tempName,
-    setTempName,
-    tempDescription,
-    setTempDescription,
-    tempCategory,
-    setTempCategory,
-    tempViewMode,
-    setTempViewMode,
+    tempName: name,
+    setTempName: (next: string) => change({ name: next }),
+    tempDescription: description,
+    setTempDescription: (next: string) => change({ description: next }),
+    tempCategory: category,
+    setTempCategory: (next: string) => change({ category: next }),
+    tempViewMode: viewMode,
+    setTempViewMode: (next: BuilderMode) => change({ viewMode: next }),
     handleSave,
-    handleCancel,
+    handleCancel: stopEditing,
     handleKeyDown,
     startEditing,
   };

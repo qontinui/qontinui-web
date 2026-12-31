@@ -21,7 +21,7 @@ import { TransitionAnimationCanvas } from "@/components/workflow-viz/TransitionA
 import { TransitionPlaybackControls } from "@/components/workflow-viz/TransitionPlaybackControls";
 import { TransitionList } from "@/components/workflow-viz/TransitionList";
 import { useTransitionAnimation } from "@/components/workflow-viz/TransitionAnimationController";
-import type { Transition } from "@/contexts/automation-context/types";
+import { useOpenItem } from "@/hooks/automation/use-open-item";
 import {
   Card,
   CardContent,
@@ -281,6 +281,8 @@ function StateVisualizationTab() {
   );
 }
 
+const describeTransition = () => "The transition";
+
 /**
  * Transition Visualization Tab Content
  */
@@ -288,20 +290,23 @@ function TransitionVisualizationTab() {
   const { states, images, transitions, workflows } = useAutomation();
   const { monitors, isRunnerConnected } = useRunnerMonitors();
 
-  const [selectedTransition, setSelectedTransition] =
-    useState<Transition | null>(null);
+  const [selectedTransition, setSelectedTransition] = useOpenItem(
+    transitions,
+    describeTransition
+  );
 
   // Use animation hook directly so state updates trigger re-renders
   const animation = useTransitionAnimation();
 
-  // Load transition when selection changes
+  // Load the transition when another is selected, or this one changed
+  const content = JSON.stringify(selectedTransition);
   useEffect(() => {
     if (selectedTransition) {
       animation.loadTransition(selectedTransition, states, workflows, monitors);
     } else {
       animation.cancel();
     }
-  }, [selectedTransition?.id, monitors]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [content, monitors]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 h-full">
