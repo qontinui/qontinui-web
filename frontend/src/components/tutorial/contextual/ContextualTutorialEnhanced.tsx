@@ -184,7 +184,7 @@ export const ContextualTutorialEnhanced: React.FC<
     onNext: handleNext,
     onPrevious: handlePrevious,
     onClose: handleClose,
-    onComplete: handleStepComplete,
+    onComplete: handleNext,
     enabled: enableKeyboard && isActive && !isWaiting,
     isFirstStep: isFirstStep(),
     isLastStep: isLastStep(),
