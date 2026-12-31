@@ -327,23 +327,24 @@ export const PRESENTED_PARTS: Readonly<Record<string, PartWords>> = {
     sentence: "Whether what the screen shows matches what the database holds.",
   },
   cloud_audit: {
-    name: "Cloud action log",
+    name: "Test copy log",
     sentence:
-      "Every action taken in the local test copy of the cloud, and the session that took it.",
+      "Every action taken in a test copy or a stand-in for a service, and the session that took it.",
   },
   cloud_world: {
-    name: "Cloud copies",
+    name: "Test copies",
     sentence:
-      "Saved and branched copies of the local test cloud, used to try changes out.",
+      "Separate copies of our own systems, and stand-ins for outside services, used to try changes out.",
   },
   rehearsal: {
     name: "Rehearsals",
     sentence:
-      "What an action would do, tried first in a copy of the local test cloud.",
+      "Trying an action in a test copy first, then comparing the result with what really happened.",
   },
   conformance: {
-    name: "Test cloud accuracy",
-    sentence: "How closely the local test cloud behaves like the real one.",
+    name: "Stand-in accuracy",
+    sentence:
+      "How closely a stand-in for an outside service behaves like the real one.",
   },
   authz: {
     name: "Cloud permissions",
