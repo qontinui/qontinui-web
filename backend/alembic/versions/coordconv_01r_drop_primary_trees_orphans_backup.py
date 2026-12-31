@@ -1,7 +1,7 @@
 """web: retire coordconv_01's primary_trees orphan backup, after a read-only guard
 
 Revision ID: coordconv_01r
-Revises: depcensus_01
+Revises: project_proposals_01
 Create Date: 2026-11-06
 
 Retention follow-up of ``coordconv_01`` (qontinui-web#1914), plan
@@ -72,7 +72,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coordconv_01r"
-down_revision: str | None = "depcensus_01"
+down_revision: str | None = "project_proposals_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
