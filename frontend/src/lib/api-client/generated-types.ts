@@ -24013,7 +24013,7 @@ export interface paths {
          * @description Find path between states using multistate pathfinding.
          *
          *     This dispatches pathfinding work to the user's currently-connected
-         *     qontinui-runner over the existing ``runner_command_ws`` WebSocket
+         *     qontinui-runner over the existing ``devices_ws`` WebSocket
          *     relay (command ``state_machine.ui_bridge.pathfind``). The runner
          *     reconstructs a ``UIBridgeRuntime`` from the serialised config
          *     (states + transitions) carried in the request and invokes
@@ -24178,7 +24178,7 @@ export interface paths {
          * @description Discover states from render logs and save to database.
          *
          *     This endpoint dispatches the discovery work to the user's currently-
-         *     connected qontinui-runner over the existing ``runner_command_ws``
+         *     connected qontinui-runner over the existing ``devices_ws``
          *     WebSocket relay (command ``state_machine.ui_bridge.discover``). The
          *     runner runs ``qontinui.discovery.state_discovery.StateDiscoveryService``
          *     against the supplied render-log entries and returns the discovered
@@ -26137,7 +26137,7 @@ export interface paths {
          *
          *     This endpoint dispatches the discovery work to the user's currently-
          *     connected qontinui-runner over the existing
-         *     ``runner_command_ws`` WebSocket relay (command
+         *     ``devices_ws`` WebSocket relay (command
          *     ``state_machine.discover_ui_bridge``). The runner runs
          *     ``qontinui.discovery.state_discovery.StateDiscoveryService`` against
          *     the supplied render-log entries and returns the discovered states +
@@ -26927,7 +26927,7 @@ export interface paths {
          *
          *     This endpoint accepts screenshot URLs and dispatches tuning to the
          *     user's currently-connected qontinui-runner over the
-         *     ``runner_command_ws`` WebSocket relay (command
+         *     ``devices_ws`` WebSocket relay (command
          *     ``click_analysis.tune_profile``). The runner downloads the
          *     screenshots directly from the supplied URLs (typically presigned S3
          *     URLs), runs ``qontinui.discovery.click_analysis.ApplicationTuner``,

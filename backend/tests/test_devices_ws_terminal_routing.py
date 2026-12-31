@@ -27,7 +27,7 @@ class _Manager:
 
     def __init__(self) -> None:
         self.send_terminal_response_to_mobiles = AsyncMock()
-        self.send_response_to_frontends = AsyncMock()
+        self.publish_command_response = AsyncMock()
         self.send_chat_response_to_mobiles = AsyncMock()
         self.get_websocket = lambda _id: None
         self.refresh_ttl = AsyncMock()

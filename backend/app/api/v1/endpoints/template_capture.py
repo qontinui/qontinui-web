@@ -683,7 +683,7 @@ async def tune_profile(
 
     This endpoint accepts screenshot URLs and dispatches tuning to the
     user's currently-connected qontinui-runner over the
-    ``runner_command_ws`` WebSocket relay (command
+    ``devices_ws`` WebSocket relay (command
     ``click_analysis.tune_profile``). The runner downloads the
     screenshots directly from the supplied URLs (typically presigned S3
     URLs), runs ``qontinui.discovery.click_analysis.ApplicationTuner``,

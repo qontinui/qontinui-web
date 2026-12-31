@@ -18,7 +18,7 @@ Enforces the architectural boundary documented in memo
 ``proj_arch_web_runner_websocket_boundary``: the qontinui-web backend (the
 cloud FastAPI tier) MUST NOT import from the ``qontinui`` namespace (torch,
 CV, ML, OCR — runner-side concerns). Communication goes over the WebSocket
-bridge (``runner_command_ws``) plus canonical PG; shared types come from
+bridge (``devices_ws``) plus canonical PG; shared types come from
 ``qontinui-schemas``.
 
 ``qontinui-schemas`` is explicitly NOT covered by this rule — it is a
@@ -191,7 +191,7 @@ def main() -> int:
         )
         err(
             "Communicate with the runner via the WebSocket bridge "
-            "(runner_command_ws) or use qontinui-schemas for shared types."
+            "(devices_ws) or use qontinui-schemas for shared types."
         )
         print("Violations:", file=sys.stderr)
         for hit in hits:
