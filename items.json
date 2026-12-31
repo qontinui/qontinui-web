@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-789bbffd",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "9703f2e757dbf662d7514ca1182f397e8d0dc533",
@@ -221,123 +221,18 @@
    "kind": "conflict",
    "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
    "path": "frontend/src/components/session-repository/SessionArtifactDetail.tsx",
-   "released_commit": "034b88c0207ca750c19e5494d7d14d8a123994ba",
-   "resolved_commit": "78e3f85cdf876add9728e81fb052388ab6a73137",
-   "line": 292,
-   "above": "              <p className=\"max-w-3xl text-xs text-muted-foreground\">\n                Coord still holds a row for this session, so the shipped live\n                surfaces work on it. Two things this view is not: coord&apos;s\n",
-   "below": "              </p>\n              <p className=\"mt-1 text-[11px] text-muted-foreground\">\n                <Link\n",
-   "before": "                transcript stream is <strong>redacted</strong> on the way in\n                and is a different copy from the archived body above, and its\n                rows are deleted 7 days after the session closes. Prefer the\n                archive for anything you need to keep.\n",
-   "landed": "                transcript stream is <strong>redacted</strong> on the way in\n                and is a different copy from the archived body above, and its\n                rows are deleted at most about 7 days after the session closes. Prefer the\n                archive for anything you need to keep.\n",
-   "lane": "                transcript stream is <strong>redacted</strong> on the way in and\n                is a different copy from the archived body above, and its rows\n                are deleted 7 days after the session closes. Prefer the archive\n                for anything you need to keep.\n",
-   "resolved": "                transcript stream is <strong>redacted</strong> on the way in and\n                is a different copy from the archived body above, and its rows\n                are deleted at most about 7 days after the session closes.\n                Prefer the archive for anything you need to keep.\n",
-   "other_side": [
-    {
-     "commit": "845279dbc528847c1403a3a8c7ae860ca8f02bc8",
-     "subject": "fix: read a closed session's terminal output from the archive",
-     "pull_request": null,
-     "plans": [
-      "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "78e3f85cdf876add9728e81fb052388ab6a73137",
+   "state": "accepted",
+   "test": "none: no test renders SessionArtifactDetail (frontend/src/app/(app)/sessions/sessions-routes.test.tsx mocks the whole module), and the wording test 'says how long the warm rows last' in frontend/src/components/sessions/transcriptStores.test.ts reads another text"
   },
   {
    "id": "9aa5dfa639a3f137",
    "kind": "conflict",
    "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "529dcdf90d2ae29384861a4fc315c85426c55438",
-   "resolved_commit": "d9d0826824bdceea753c66e57ba1ce7b9e93c0a8",
-   "line": 107,
-   "above": "#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 725\n",
-   "landed": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 723\n",
-   "lane": "BASELINE = 715\n",
-   "resolved": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count does not read them. That is NOT a conversion: those\n#: refusals are still free text.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 713\n",
-   "other_side": [
-    {
-     "commit": "6d47db76fb7f323a2766f45ee5a9b26124a8126c",
-     "subject": "chore: lane regen refusal ratchet",
-     "pull_request": null,
-     "plans": [
-      "2026-12-28-web-key-cache-survives-coord-outage"
-     ],
-     "side": "landed"
-    },
-    {
-     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
-     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
-     "pull_request": null,
-     "plans": [
-      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "d9d0826824bdceea753c66e57ba1ce7b9e93c0a8",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "original",
-    "line": "BASELINE = 715",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "main",
-    "line": "BASELINE = 723",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/src/components/session-repository/SessionArtifactDetail.tsx",
-    "side": "original",
-    "line": "                are deleted 7 days after the session closes. Prefer the archive",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/src/components/session-repository/SessionArtifactDetail.tsx",
-    "side": "original",
-    "line": "                for anything you need to keep.",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/src/components/session-repository/SessionArtifactDetail.tsx",
-    "side": "main",
-    "line": "                rows are deleted at most about 7 days after the session closes. Prefer the",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "successor",
-    "line": "BASELINE = 713",
-    "why": "glue: a line neither side wrote"
-   },
-   {
-    "file": "frontend/src/components/session-repository/SessionArtifactDetail.tsx",
-    "side": "successor",
-    "line": "                Prefer the archive for anything you need to keep.",
-    "why": "glue: a line neither side wrote"
-   },
-   {
-    "file": "frontend/src/components/session-repository/SessionArtifactDetail.tsx",
-    "side": "successor",
-    "line": "                are deleted at most about 7 days after the session closes.",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
-  }
- }
+ ]
 }
