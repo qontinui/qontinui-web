@@ -433,6 +433,43 @@ describe("<AuditStep> accept — worktree allocation has THREE states", () => {
   });
 });
 
+describe("<AuditStep> accept — CI pool spec", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+  });
+
+  async function accept(extra: Record<string, unknown>) {
+    installAuditFlow(okAccept({ repo: AUDITED_REPO, ...extra }));
+    await reachStarterProfileCards();
+    fireEvent.click(screen.getByRole("button", { name: "Accept & save" }));
+    await screen.findByTestId("accept-result");
+  }
+
+  it("says why the pool spec was not created", async () => {
+    await accept({
+      ci_pool_spec: {
+        outcome: "skipped",
+        code: "trusted_pool_shared",
+        detail: "a trusted pool holds the label",
+      },
+    });
+    const notice = screen.getByTestId("ci-pool-spec");
+    expect(notice.textContent).toContain("not created");
+    expect(notice.textContent).toContain("trusted_pool_shared");
+    expect(notice.textContent).toContain("a trusted pool holds the label");
+  });
+
+  it("reports a created pool spec", async () => {
+    await accept({ ci_pool_spec: { outcome: "created", id: "x" } });
+    expect(screen.getByTestId("ci-pool-spec").textContent).toContain("created");
+  });
+
+  it("renders nothing when coord predates the field", async () => {
+    await accept({});
+    expect(screen.queryByTestId("ci-pool-spec")).toBeNull();
+  });
+});
+
 describe("<AuditStep> accept — provisioning disclosure", () => {
   beforeEach(() => {
     fetchMock.mockReset();
