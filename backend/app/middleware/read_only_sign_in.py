@@ -42,6 +42,9 @@ READ_ONLY_SIGN_IN = "read_only_sign_in"
 
 _READING_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
+#: No signed token is this short: an RS256 signature alone has 342 characters.
+_SHORTEST_TOKEN = 100
+
 
 def _carried_tokens(connection: HTTPConnection) -> Iterator[str]:
     """Every token of the request's headers, cookies and address a route may read.
@@ -63,7 +66,7 @@ def _carried_tokens(connection: HTTPConnection) -> Iterator[str]:
 
 def _named_clients(token: str) -> set[str]:
     """The app clients a token names, unverified; empty for anything not a JWT."""
-    if token.count(".") != 2:
+    if len(token) < _SHORTEST_TOKEN or token.count(".") != 2:
         # A socket handshake may offer tens of thousands of words, and decoding
         # each of them would hold up every other request.
         return set()

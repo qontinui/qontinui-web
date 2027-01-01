@@ -33,7 +33,9 @@ _OTHER_CLIENT = "another-app-client"
 _NO_ROUTE = f"{settings.API_V1_STR}/no-such-route"
 
 
-def _token(client: str, *, kind: str = "id", **claims: Any) -> str:
+def _token(
+    client: str, *, kind: str = "id", key_id: str | None = "test-key", **claims: Any
+) -> str:
     """A token shaped like Cognito's: an ID token names its client in ``aud``, an
     access token in ``client_id``."""
     named = {"aud": client} if kind == "id" else {"client_id": client}
@@ -48,7 +50,7 @@ def _token(client: str, *, kind: str = "id", **claims: Any) -> str:
         },
         _KEY,
         algorithm="RS256",
-        headers={"kid": "test-key"},
+        headers={"kid": key_id} if key_id else None,
     )
 
 
@@ -91,10 +93,14 @@ async def test_a_change_is_refused(
 
 @pytest.mark.asyncio
 async def test_a_route_that_exists_is_refused_before_it_runs() -> None:
-    """Without the filter this one answers 401, because its token is not genuine."""
+    """Past the filter this one answers 401, because its token is not genuine.
+
+    That token names no key, so the check ends before it would fetch the keys of the
+    sign-in service over the network.
+    """
     path = f"{settings.API_V1_STR}/users/me"
     refused = await _ask("PUT", path, _in_header(_token(_READ_ONLY_CLIENT)))
-    passed = await _ask("PUT", path, _in_header(_token(_OTHER_CLIENT)))
+    passed = await _ask("PUT", path, _in_header(_token(_OTHER_CLIENT, key_id=None)))
 
     assert (refused.status_code, passed.status_code) == (403, 401)
     assert refused.json()["error"] == "read_only_sign_in"
@@ -158,7 +164,8 @@ def _unsigned(claims: Any) -> str:
         raw = json.dumps(value).encode()
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
-    return f"{part({'alg': 'RS256', 'kid': 'x'})}.{part(claims)}.c2ln"
+    # As long as an RS256 signature, so that the filter takes it for a token.
+    return f"{part({'alg': 'RS256', 'kid': 'x'})}.{part(claims)}.{'c2ln' * 86}"
 
 
 @pytest.mark.asyncio
