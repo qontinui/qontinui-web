@@ -111,7 +111,7 @@ export const ROLES_KNOWN = {
     {
       device_id: DEVICE_B,
       name: "spaceship",
-      role: { dispatch_role: "bench" },
+      role: { dispatch_role: "testbed" },
       registration: "registered",
     },
   ],

@@ -236,7 +236,7 @@ describe("(a) no enabled control except navigation-only ones", () => {
       <div>
         <input aria-label="cap" />
         <select aria-label="role">
-          <option>Bench</option>
+          <option>Testbed</option>
         </select>
         <textarea aria-label="note" />
         <div contentEditable suppressContentEditableWarning>
