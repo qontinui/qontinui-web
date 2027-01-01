@@ -156,11 +156,12 @@ export function MissingMonitorsDialog({
       }
     });
 
-    onApply(updates);
     toast.success(`Applied monitors to ${updates.length} element(s)`, {
-      description: `Monitors: ${monitors.map((m) => (m === 0 ? "Primary" : m === 1 ? "Left" : m === 2 ? "Right" : `Monitor ${m}`)).join(", ")}`,
+      description: monitors.map((m) => `Display ${m}`).join(", "),
     });
+    // Closed first, because onApply opens it again if something is missing
     onOpenChange(false);
+    onApply(updates);
   }, [selectedErrors, monitors, errors, getErrorKey, onApply, onOpenChange]);
 
   // Get icon for element type

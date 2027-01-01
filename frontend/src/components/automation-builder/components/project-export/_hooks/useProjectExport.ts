@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useKnownMonitors } from "@/hooks/useKnownMonitors";
 import {
   assignMonitors,
@@ -7,11 +7,13 @@ import {
 } from "@/lib/state-image-monitors";
 import {
   assignPlaceMonitors,
+  havePlacesToCheck,
   noPlaceChanges,
   reportPlaceChanges,
 } from "@/lib/state-place-monitors";
 import { toast } from "sonner";
 import { useAutomation } from "@/contexts/automation-context";
+import type { State } from "@/contexts/automation-context/types";
 import { ConfigExporter } from "@/lib/config-exporter";
 import {
   useRAGSetupService,
@@ -69,6 +71,9 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
     MonitorValidationError[]
   >([]);
   const [showMonitorDialog, setShowMonitorDialog] = useState(false);
+  // The export that opened the monitor dialog: what the user asked for, and
+  // whether a display that was given since left something to check
+  const pendingExport = useRef({ loadToRunner: true, toCheck: false });
 
   // RAG processing state
   const [ragStatus, setRagStatus] = useState<RagStatus>("idle");
@@ -250,6 +255,160 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
     ]
   );
 
+  const handleFixIssues = useCallback(async () => {
+    setIsFixing(true);
+    setCleanupResult(null);
+
+    try {
+      const {
+        workflows: cleanedWorkflows,
+        transitions: cleanedTransitions,
+        result,
+      } = cleanAllReferences(workflows, transitions);
+
+      for (const workflow of cleanedWorkflows) {
+        const originalWorkflow = workflows.find((w) => w.id === workflow.id);
+        if (
+          originalWorkflow &&
+          JSON.stringify(originalWorkflow.connections) !==
+            JSON.stringify(workflow.connections)
+        ) {
+          await updateWorkflow(workflow);
+          await workflowRepository.update({ ...workflow, projectName });
+        }
+      }
+
+      for (const transition of cleanedTransitions) {
+        const originalTransition = transitions.find(
+          (t) => t.id === transition.id
+        );
+        if (
+          originalTransition &&
+          JSON.stringify(originalTransition.workflows) !==
+            JSON.stringify(transition.workflows)
+        ) {
+          await updateTransition(transition);
+          await transitionRepository.update({ ...transition, projectName });
+        }
+      }
+
+      setCleanupResult(result);
+      setValidationErrors([]);
+    } catch (error) {
+      console.error("Failed to fix issues:", error);
+      toast.error("Failed to fix issues", {
+        description: error instanceof Error ? error.message : "Unknown error",
+      });
+    } finally {
+      setIsFixing(false);
+    }
+  }, [workflows, transitions, updateWorkflow, updateTransition, projectName]);
+
+  const exportStates = useCallback(
+    async (exported: State[], loadToRunner: boolean) => {
+      const validationResult = validateProject({
+        workflows,
+        states: exported,
+        transitions,
+        images,
+      });
+
+      if (validationResult.monitorErrors.length > 0) {
+        pendingExport.current = { loadToRunner, toCheck: false };
+        setMonitorValidationErrors(validationResult.monitorErrors);
+        setShowMonitorDialog(true);
+        toast.error("Monitor validation failed", {
+          description: `${validationResult.monitorErrors.length} element(s) need monitor assignments`,
+        });
+        return;
+      }
+
+      const nonMonitorErrors = validationResult.issues.filter(
+        (i) => i.severity === "error" && i.category !== "monitor"
+      );
+
+      if (nonMonitorErrors.length > 0) {
+        setValidationErrors(nonMonitorErrors.map((e) => e.message));
+        toast.error("Validation failed", {
+          description: `${nonMonitorErrors.length} error(s) must be fixed before export`,
+        });
+        return;
+      }
+
+      setIsExporting(true);
+      setValidationErrors([]);
+      setRagStatus("idle");
+      setRagProgress(null);
+      setRagError(null);
+
+      try {
+        const exporter = new ConfigExporter();
+
+        const config = await exporter.exportConfiguration(
+          images,
+          workflows,
+          exported,
+          transitions,
+          categories,
+          {
+            name: exportName || projectName,
+            description: description || undefined,
+            created: new Date().toISOString(),
+            projectId: projectId || undefined,
+          },
+          settings,
+          screenshots as unknown as Screenshot[]
+        );
+
+        const warnings = validationResult.issues.filter(
+          (i) => i.severity === "warning"
+        );
+        if (warnings.length > 0) {
+          setValidationErrors(warnings.map((w) => w.message));
+          toast.warning("Export completed with warnings", {
+            description: `${warnings.length} warning(s) found`,
+          });
+        }
+
+        const filename = `${(exportName || projectName).replace(/[^a-zA-Z0-9-_]/g, "_")}_config.json`;
+        exporter.downloadConfiguration(config, filename);
+
+        toast.success("Project exported successfully", {
+          description: `Saved as ${filename}`,
+        });
+
+        if (loadToRunner) {
+          triggerRagProcessing(config);
+        }
+      } catch (error) {
+        console.error("Export failed:", error);
+        toast.error("Export failed", {
+          description: error instanceof Error ? error.message : "Unknown error",
+        });
+      } finally {
+        setIsExporting(false);
+      }
+    },
+    [
+      exportName,
+      description,
+      projectName,
+      projectId,
+      images,
+      workflows,
+      transitions,
+      categories,
+      settings,
+      screenshots,
+      triggerRagProcessing,
+    ]
+  );
+
+  const handleExport = useCallback(
+    (loadToRunner: boolean = true) => exportStates(states, loadToRunner),
+    [exportStates, states]
+  );
+
   const handleApplyMonitorUpdates = useCallback(
     (updates: MonitorUpdate[]) => {
       const regionChanges = noRegionChanges();
@@ -260,9 +419,9 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
         updatesByState.set(update.stateId, [...existing, update]);
       });
 
-      updatesByState.forEach((stateUpdates, stateId) => {
-        const state = states.find((s) => s.id === stateId);
-        if (!state) return;
+      const updatedStates = states.map((state) => {
+        const stateUpdates = updatesByState.get(state.id);
+        if (!stateUpdates) return state;
 
         const updatedState = { ...state };
 
@@ -324,181 +483,52 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
         });
 
         updateState(updatedState);
+        return updatedState;
       });
       reportRegionChanges(regionChanges);
       reportPlaceChanges(placeChanges);
 
-      const validationResult = validateProject({
+      if (
+        regionChanges.elsewhere > 0 ||
+        regionChanges.unconverted > 0 ||
+        havePlacesToCheck(placeChanges)
+      ) {
+        pendingExport.current.toCheck = true;
+      }
+
+      // `states` is still the list from before these updates
+      const { monitorErrors } = validateProject({
         workflows,
-        states,
+        states: updatedStates,
         transitions,
         images,
       });
 
-      if (validationResult.monitorErrors.length === 0) {
-        toast.success("All elements now have monitors assigned");
-        setTimeout(() => {
-          handleExport();
-        }, 100);
-      } else {
-        toast.warning(
-          `${validationResult.monitorErrors.length} element(s) still need monitors`
-        );
-        setMonitorValidationErrors(validationResult.monitorErrors);
+      if (monitorErrors.length > 0) {
+        toast.warning(`${monitorErrors.length} element(s) still need monitors`);
+        setMonitorValidationErrors(monitorErrors);
         setShowMonitorDialog(true);
-      }
-    },
-    // Note: handleExport is intentionally excluded - it's called via setTimeout which uses the current closure
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [states, updateState, workflows, transitions, images, knownMonitors]
-  );
-
-  const handleFixIssues = useCallback(async () => {
-    setIsFixing(true);
-    setCleanupResult(null);
-
-    try {
-      const {
-        workflows: cleanedWorkflows,
-        transitions: cleanedTransitions,
-        result,
-      } = cleanAllReferences(workflows, transitions);
-
-      for (const workflow of cleanedWorkflows) {
-        const originalWorkflow = workflows.find((w) => w.id === workflow.id);
-        if (
-          originalWorkflow &&
-          JSON.stringify(originalWorkflow.connections) !==
-            JSON.stringify(workflow.connections)
-        ) {
-          await updateWorkflow(workflow);
-          await workflowRepository.update({ ...workflow, projectName });
-        }
-      }
-
-      for (const transition of cleanedTransitions) {
-        const originalTransition = transitions.find(
-          (t) => t.id === transition.id
-        );
-        if (
-          originalTransition &&
-          JSON.stringify(originalTransition.workflows) !==
-            JSON.stringify(transition.workflows)
-        ) {
-          await updateTransition(transition);
-          await transitionRepository.update({ ...transition, projectName });
-        }
-      }
-
-      setCleanupResult(result);
-      setValidationErrors([]);
-    } catch (error) {
-      console.error("Failed to fix issues:", error);
-      toast.error("Failed to fix issues", {
-        description: error instanceof Error ? error.message : "Unknown error",
-      });
-    } finally {
-      setIsFixing(false);
-    }
-  }, [workflows, transitions, updateWorkflow, updateTransition, projectName]);
-
-  const handleExport = useCallback(
-    async (loadToRunner: boolean = true) => {
-      const validationResult = validateProject({
-        workflows,
-        states,
-        transitions,
-        images,
-      });
-
-      if (validationResult.monitorErrors.length > 0) {
-        setMonitorValidationErrors(validationResult.monitorErrors);
-        setShowMonitorDialog(true);
-        toast.error("Monitor validation failed", {
-          description: `${validationResult.monitorErrors.length} element(s) need monitor assignments`,
-        });
         return;
       }
 
-      const nonMonitorErrors = validationResult.issues.filter(
-        (i) => i.severity === "error" && i.category !== "monitor"
-      );
-
-      if (nonMonitorErrors.length > 0) {
-        setValidationErrors(nonMonitorErrors.map((e) => e.message));
-        toast.error("Validation failed", {
-          description: `${nonMonitorErrors.length} error(s) must be fixed before export`,
+      setShowMonitorDialog(false);
+      if (pendingExport.current.toCheck) {
+        toast.warning("Displays set. Not exported yet", {
+          description: "Check these places, then export.",
         });
         return;
       }
-
-      setIsExporting(true);
-      setValidationErrors([]);
-      setRagStatus("idle");
-      setRagProgress(null);
-      setRagError(null);
-
-      try {
-        const exporter = new ConfigExporter();
-
-        const config = await exporter.exportConfiguration(
-          images,
-          workflows,
-          states,
-          transitions,
-          categories,
-          {
-            name: exportName || projectName,
-            description: description || undefined,
-            created: new Date().toISOString(),
-            projectId: projectId || undefined,
-          },
-          settings,
-          screenshots as unknown as Screenshot[]
-        );
-
-        const warnings = validationResult.issues.filter(
-          (i) => i.severity === "warning"
-        );
-        if (warnings.length > 0) {
-          setValidationErrors(warnings.map((w) => w.message));
-          toast.warning("Export completed with warnings", {
-            description: `${warnings.length} warning(s) found`,
-          });
-        }
-
-        const filename = `${(exportName || projectName).replace(/[^a-zA-Z0-9-_]/g, "_")}_config.json`;
-        exporter.downloadConfiguration(config, filename);
-
-        toast.success("Project exported successfully", {
-          description: `Saved as ${filename}`,
-        });
-
-        if (loadToRunner) {
-          triggerRagProcessing(config);
-        }
-      } catch (error) {
-        console.error("Export failed:", error);
-        toast.error("Export failed", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
-      } finally {
-        setIsExporting(false);
-      }
+      toast.success("All elements now have monitors assigned");
+      void exportStates(updatedStates, pendingExport.current.loadToRunner);
     },
     [
-      exportName,
-      description,
-      projectName,
-      projectId,
-      images,
-      workflows,
       states,
+      updateState,
+      workflows,
       transitions,
-      categories,
-      settings,
-      screenshots,
-      triggerRagProcessing,
+      images,
+      knownMonitors,
+      exportStates,
     ]
   );
 
