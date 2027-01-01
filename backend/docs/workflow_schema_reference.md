@@ -54,8 +54,8 @@
     }
   },
   "base": {
-    "enabled": true,
-    "notes": "Optional notes"
+    "pauseBeforeBegin": 500,
+    "pauseAfterEnd": 250
   },
   "execution": {
     "timeout": 5000,
@@ -73,8 +73,8 @@
 
 ### Action Optional Fields
 - `name` (string): Human-readable action name
-- `base` (object): Base settings (enabled, notes)
-- `execution` (object): Execution settings (timeout, retryCount, continueOnError)
+- `base` (object): Base settings (pauseBeforeBegin and pauseAfterEnd in milliseconds, illustrate, loggingOptions)
+- `execution` (object): Execution settings (timeout in milliseconds, retryCount, continueOnError, repetition)
 - `position` (array): [x, y] coordinates for graph layout
 
 ## Connections Schema

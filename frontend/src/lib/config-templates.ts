@@ -68,15 +68,13 @@ export class ConfigTemplates {
                   threshold: 0.9,
                 },
               },
-              timeout: 5000,
-              retryCount: 3,
+              execution: { timeout: 5000, retryCount: 3 },
             },
             {
               id: "click-play-btn",
               type: "CLICK",
               config: {},
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
           ],
           connections: {
@@ -98,8 +96,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["i"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
           ],
           connections: {},
@@ -221,15 +218,13 @@ export class ConfigTemplates {
                   threshold: 0.95,
                 },
               },
-              timeout: 5000,
-              retryCount: 3,
+              execution: { timeout: 5000, retryCount: 3 },
             },
             {
               id: "click-username",
               type: "CLICK",
               config: {},
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
             {
               id: "type-username",
@@ -237,8 +232,7 @@ export class ConfigTemplates {
               config: {
                 text: "${username}",
               },
-              timeout: 2000,
-              retryCount: 1,
+              execution: { timeout: 2000, retryCount: 1 },
             },
             {
               id: "tab-to-password",
@@ -246,8 +240,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["tab"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
             {
               id: "type-password",
@@ -255,8 +248,7 @@ export class ConfigTemplates {
               config: {
                 text: "${password}",
               },
-              timeout: 2000,
-              retryCount: 1,
+              execution: { timeout: 2000, retryCount: 1 },
             },
             {
               id: "submit-login",
@@ -264,8 +256,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["enter"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
           ],
           connections: {
@@ -302,15 +293,13 @@ export class ConfigTemplates {
                   threshold: 0.9,
                 },
               },
-              timeout: 3000,
-              retryCount: 2,
+              execution: { timeout: 3000, retryCount: 2 },
             },
             {
               id: "click-field1",
               type: "CLICK",
               config: {},
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
             {
               id: "type-field1",
@@ -318,8 +307,7 @@ export class ConfigTemplates {
               config: {
                 text: "${field1_value}",
               },
-              timeout: 2000,
-              retryCount: 1,
+              execution: { timeout: 2000, retryCount: 1 },
             },
           ],
           connections: {
@@ -442,8 +430,7 @@ export class ConfigTemplates {
                   threshold: 0.9,
                 },
               },
-              timeout: 5000,
-              retryCount: 3,
+              execution: { timeout: 5000, retryCount: 3 },
             },
             {
               id: "double-click-icon",
@@ -451,8 +438,7 @@ export class ConfigTemplates {
               config: {
                 numberOfClicks: 2,
               },
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
             {
               id: "wait-for-launch",
@@ -464,8 +450,7 @@ export class ConfigTemplates {
                 },
                 searchOptions: { timeout: 3000 },
               },
-              timeout: 3000,
-              retryCount: 1,
+              execution: { timeout: 3000, retryCount: 1 },
             },
           ],
           connections: {
@@ -490,8 +475,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["ctrl", "o"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
           ],
           connections: {},
@@ -509,8 +493,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["ctrl", "s"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
           ],
           connections: {},
@@ -631,15 +614,13 @@ export class ConfigTemplates {
                   threshold: 0.85,
                 },
               },
-              timeout: 3000,
-              retryCount: 2,
+              execution: { timeout: 3000, retryCount: 2 },
             },
             {
               id: "click-item",
               type: "CLICK",
               config: {},
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
           ],
           connections: {
@@ -669,8 +650,7 @@ export class ConfigTemplates {
                   },
                 },
               },
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
             {
               id: "select-all",
@@ -678,8 +658,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["ctrl", "a"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
             {
               id: "copy-data",
@@ -687,8 +666,7 @@ export class ConfigTemplates {
               config: {
                 keys: ["ctrl", "c"],
               },
-              timeout: 500,
-              retryCount: 1,
+              execution: { timeout: 500, retryCount: 1 },
             },
           ],
           connections: {
@@ -716,15 +694,13 @@ export class ConfigTemplates {
                   threshold: 0.9,
                 },
               },
-              timeout: 3000,
-              retryCount: 2,
+              execution: { timeout: 3000, retryCount: 2 },
             },
             {
               id: "click-next",
               type: "CLICK",
               config: {},
-              timeout: 1000,
-              retryCount: 1,
+              execution: { timeout: 1000, retryCount: 1 },
             },
             {
               id: "wait-for-load",
@@ -736,8 +712,7 @@ export class ConfigTemplates {
                 },
                 searchOptions: { timeout: 2000 },
               },
-              timeout: 2000,
-              retryCount: 1,
+              execution: { timeout: 2000, retryCount: 1 },
             },
           ],
           connections: {

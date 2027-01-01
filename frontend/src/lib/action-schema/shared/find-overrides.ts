@@ -5,6 +5,8 @@
  * so saved projects can still hold the flat form.
  */
 
+import { finiteNumber, wholeNumber } from "./number-fields";
+
 /** `timeout` is in milliseconds, `similarity` is 0 to 1. */
 export type FindOverrideKey = "timeout" | "similarity";
 
@@ -26,12 +28,7 @@ export function getFindOverride(
   key: FindOverrideKey
 ): number | undefined {
   const value = searchOptionsOf(config)[key] ?? config[key];
-  // An imported or hand-edited project can hold the number as text.
-  const number =
-    typeof value === "string" && value.trim() ? Number(value) : value;
-  if (typeof number !== "number" || !Number.isFinite(number)) return undefined;
-  // The library refuses an action whose timeout is negative or has a fraction.
-  return key === "timeout" ? Math.max(0, Math.round(number)) : number;
+  return key === "timeout" ? wholeNumber(value) : finiteNumber(value);
 }
 
 /** The `searchOptions` with the override set, or removed for undefined. */
