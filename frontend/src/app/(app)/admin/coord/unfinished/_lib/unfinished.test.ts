@@ -8,7 +8,10 @@ import {
   unknownReasonText,
   verdictLabel,
 } from "./unfinished";
-import type { UnfinishedSession, UnfinishedSessionsView } from "../types";
+import type {
+  UnfinishedSession,
+  UnfinishedSessionsView,
+} from "@/lib/api/operations/unfinished";
 
 const row = (over: Partial<UnfinishedSession> = {}): UnfinishedSession => ({
   claude_session_id: "c",

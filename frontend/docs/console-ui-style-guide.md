@@ -2042,6 +2042,48 @@ The same strip shows the other half of R1: beside a count that leaves some rows
 out ("11/16"), it names the rows left out, each a press away from its detail,
 from the function that counts them. The names cannot disagree with the number.
 
+### 3.20 Sessions left open — recorded under §6.4
+
+`/admin/coord/unfinished` (plan `2026-12-23-finished-sessions-close-themselves`
+Phase 6) lists the finished sessions whose tab is still open, and after them the
+closed sessions that still have work left. It composes `HealthStrip`,
+`StatusBadge`, `RecordList`/`RecordRow`, `RefreshButton`, `BackendErrorMessage`
+and `ConfirmDestructiveDialog`, and registers one palette in `CONSOLE_PALETTES`
+from `unfinished/_lib/closingStatus.ts`: whether closing works on a computer. It
+adds no primitive. Five things are recorded rather than shipped silently:
+
+- **The strip is made of sentences in a fixed order.** What only the reader can
+  do comes first, then what has stopped, where closing works, what is not known,
+  and the counts. The first one is the headline. Only the first group is red
+  (R3). The light is green only when the strip also says "Nothing needs you",
+  and that takes every read that could say otherwise. The strip carries the time
+  of the read, outside its live region: a new time is no news.
+- **A computer's line has its sessions under it, and is no `RecordRow`.** The
+  line holds a varying number of facts, some of them links, which a row's button
+  cannot hold (R5). Its sessions are the content of the page and not its detail:
+  those that need the reader stand open, three at the most, and one line says
+  how many others there are and what holds them. That line opens them, and an
+  order to close one of them does not move it. The accent comes from
+  `rowAccentProps` (R4). What holds a session is never truncated.
+- **Two columns from a page of 96rem.** The page root is the container
+  (`@container/unfinished`), so a wide screen shows both lists at once and a
+  narrow one stacks them, open tabs first.
+- **"Close anyway" answers on its own line.** The dialog names all that would end
+  with the tab, from every reported reason, and does not change while it is open:
+  the reader agrees to what it names. After the confirmation the session is read
+  once more, and nothing is sent when it has changed since the dialog opened. The
+  line then says closing, closed with the time, or why not and what to do
+  instead. Unless the tab was left as it is, the line stays when coord no longer
+  lists the session. A polite live region says the same. The focus returns to the
+  button, and moves to the outcome when the button goes.
+  `ConfirmDestructiveDialog` returns the focus to the control that opened it, for
+  every caller.
+- **The link to a computer's memory shows what it points at.**
+  `/admin/coord/devops#memory-<hostname>` (`machineMemoryLink.ts`) unfolds
+  "Machine resources" there, brings that machine's rows into view and marks them
+  for a moment. While presenting it waits: no machine may be told apart by its
+  name then.
+
 ---
 
 ## 4. The attention palette

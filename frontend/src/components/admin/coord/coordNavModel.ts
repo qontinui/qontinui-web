@@ -432,8 +432,9 @@ export const GROUPS: NavGroup[] = [
         testId: "coord-nav-agents",
       },
       {
-        // Closed sessions whose work was never declared finished, fleet-wide,
-        // with Resume / Dismiss and the tenant's automatic-resume switch. Plan
+        // Finished sessions whose tab is still open, per computer, and closed
+        // sessions whose work was never declared finished, fleet-wide, with
+        // Resume / Dismiss and the tenant's automatic-resume switch. Plan
         // `2026-10-06-closed-sessions-whose-work-is-unfinished-are-found-fleet-wide-and-resumed`.
         href: "/admin/coord/unfinished",
         label: "Unfinished Sessions",

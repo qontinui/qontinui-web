@@ -1,6 +1,7 @@
 /**
  * `/operations` unfinished-sessions routes: the fleet-wide read, the per-row
- * dismiss and resume, and the tenant `resume_unfinished_enabled` flag.
+ * dismiss and resume, the tenant `resume_unfinished_enabled` flag, and the
+ * finished sessions whose tab is still open.
  *
  * Part of the typed `/operations` client (plan
  * `2026-10-04-web-coord-operator-pages-are-monolith-components-with-hand-typed-urls`,
@@ -14,6 +15,7 @@
  * `session_unfinished.rs`).
  */
 
+import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
@@ -68,9 +70,15 @@ export interface ResumeUnfinishedWriteResult {
 }
 
 /** `GET /unfinished-sessions` — coord's fleet-wide answer, `unknown` included. */
-export async function fetchUnfinishedSessions(): Promise<UnfinishedSessionsView> {
+export async function fetchUnfinishedSessions(
+  options: HttpOptions = {}
+): Promise<UnfinishedSessionsView> {
   const url = `${OPERATIONS_BASE}/unfinished-sessions`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
   return readJson<UnfinishedSessionsView>(res, `GET ${url}`);
 }
 
@@ -105,9 +113,15 @@ export async function resumeUnfinishedSession(
 }
 
 /** `GET /tenant-policy/resume-unfinished` — the tenant's flag. */
-export async function fetchResumeUnfinishedPolicy(): Promise<ResumeUnfinishedView> {
+export async function fetchResumeUnfinishedPolicy(
+  options: HttpOptions = {}
+): Promise<ResumeUnfinishedView> {
   const url = `${OPERATIONS_BASE}/tenant-policy/resume-unfinished`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
   return readJson<ResumeUnfinishedView>(res, `GET ${url}`);
 }
 
@@ -126,4 +140,42 @@ export async function patchResumeUnfinishedPolicy(
     idempotent: false,
   });
   return readJson<ResumeUnfinishedWriteResult>(res, `PATCH ${url}`);
+}
+
+/** Rows per page of the left-open read: the most coord serves in one answer. */
+export const LEFT_OPEN_PAGE_SIZE = 500;
+
+/**
+ * `GET /sessions/fleet?left_open=true&computers=true` (`get_coord_sessions_fleet`):
+ * one page of the sessions that reported finished more than three hours ago and
+ * still have their tab open, with one summary per computer.
+ *
+ * Every page asks for `computers`. A coord that predates the filter ignores it
+ * and answers with every session, and `computers` in the same answer is the
+ * only proof that it did not. Returned `unknown` for that reason: `readLeftOpen`
+ * (`admin/coord/unfinished/_lib/leftOpenRead.ts`) decides whether the rows can
+ * be used.
+ *
+ * `include_closed` adds nothing to the set and keeps it whole. Coord closes the
+ * rows of a computer it no longer hears from, and still counts what was open
+ * there when it last did.
+ */
+export async function fetchLeftOpenPage(
+  cursor: string | null,
+  options: HttpOptions = {}
+): Promise<unknown> {
+  const params = new URLSearchParams({
+    left_open: "true",
+    computers: "true",
+    include_closed: "true",
+    limit: String(LEFT_OPEN_PAGE_SIZE),
+  });
+  if (cursor !== null) params.set("cursor", cursor);
+  const url = `${OPERATIONS_BASE}/sessions/fleet?${params}`;
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
+  return readJson<unknown>(res, `GET ${url}`);
 }

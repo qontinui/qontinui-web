@@ -1,19 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
+import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
+import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import {
   fetchResumeUnfinishedPolicy,
   patchResumeUnfinishedPolicy,
   type ResumeUnfinishedView,
 } from "@/lib/api/operations/unfinished";
 
+/** As often as the closed sessions, which say whether they are resumed. */
+export const RESUME_POLICY_POLL_MS = 60_000;
+
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
 /**
- * The tenant's `resume_unfinished_enabled` flag.
+ * The tenant's `resume_unfinished_enabled` flag, read again every minute:
+ * somebody else can switch it while this page is open.
  *
  * Same honesty properties as `useTenantFleetPolicyDial`: what is shown comes
  * from a READ (the GET or coord's post-write re-read), never the value we
@@ -22,32 +28,32 @@ function message(err: unknown, fallback: string): string {
  */
 export function useResumeUnfinishedPolicy() {
   const [policy, setPolicy] = useState<ResumeUnfinishedView | null>(null);
+  /** True until the first read has ended. */
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [readbackError, setReadbackError] = useState<string | null>(null);
   const writeGeneration = useRef(0);
 
-  const load = useCallback(async () => {
+  const poll = useCallback(async (isCurrent: () => boolean) => {
     const generation = writeGeneration.current;
+    const counts = () => isCurrent() && generation === writeGeneration.current;
     try {
-      setLoading(true);
-      const view = await fetchResumeUnfinishedPolicy();
-      if (generation !== writeGeneration.current) return;
+      const view = await fetchResumeUnfinishedPolicy(
+        COORD_DASHBOARD_POLL_OPTIONS
+      );
+      if (!counts()) return;
       setPolicy(view);
       setError(null);
       setReadbackError(null);
     } catch (err) {
-      if (generation !== writeGeneration.current) return;
+      if (!counts()) return;
       setError(message(err, "Failed to read the automatic-resume setting"));
     } finally {
-      if (generation === writeGeneration.current) setLoading(false);
+      if (counts()) setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const { refresh } = useSingleFlightPoll(poll, RESUME_POLICY_POLL_MS);
 
   const supersedeReads = useCallback(() => {
     writeGeneration.current += 1;
@@ -112,7 +118,7 @@ export function useResumeUnfinishedPolicy() {
     saving,
     error,
     readbackError,
-    reload: load,
+    refresh,
     setEnabled,
   };
 }

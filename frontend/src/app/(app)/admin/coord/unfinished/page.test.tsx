@@ -1,6 +1,6 @@
 /**
- * /admin/coord/unfinished — the states that must not collapse:
- * unknown vs empty, stale vs empty, and the actions' wiring.
+ * /admin/coord/unfinished, "Closed, work left": the states that must not
+ * collapse (unknown vs empty, stale vs empty) and the actions' wiring.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -14,15 +14,15 @@ const patchMock = vi.fn();
 // `Response` (a rejection from a mock stays a rejection).
 vi.mock("@/services/service-factory", () => ({
   httpClient: {
-    fetch: async (url: string, init: { method: string; body?: string }) => {
+    fetch: async (
+      url: string,
+      init: { method?: string; body?: string } = {}
+    ) => {
+      const { method = "GET" } = init;
       const mock =
-        init.method === "GET"
-          ? getMock
-          : init.method === "POST"
-            ? postMock
-            : patchMock;
+        method === "GET" ? getMock : method === "POST" ? postMock : patchMock;
       const out =
-        init.method === "GET"
+        method === "GET"
           ? await mock(url)
           : await mock(url, JSON.parse(init.body ?? "null"));
       return new Response(JSON.stringify(out));
@@ -42,6 +42,7 @@ import {
 const UNFINISHED_API = "/api/v1/operations/unfinished-sessions";
 const RESUME_UNFINISHED_API =
   "/api/v1/operations/tenant-policy/resume-unfinished";
+const LEFT_OPEN_API = "/api/v1/operations/sessions/fleet";
 
 const ROW = {
   claude_session_id: "11111111-1111-1111-1111-111111111111",
@@ -72,6 +73,9 @@ function route(
       return list;
     }
     if (url === RESUME_UNFINISHED_API) return policy;
+    // The other column; `page.leftOpen.test.tsx` covers it.
+    if (url.startsWith(LEFT_OPEN_API)) return { sessions: [], computers: [] };
+    if (url === "/api/v1/devices") return [];
     throw new Error(`unexpected GET ${url}`);
   });
 }
@@ -111,6 +115,22 @@ describe("UnfinishedSessionsPage", () => {
     expect(msg.textContent).toMatch(/query for closed sessions failed/);
     expect(screen.getByTestId("unfinished-unknown-detail").textContent).toMatch(
       /relation does not exist/
+    );
+  });
+
+  it("an ok without a list is unknown, in the count and in its place", async () => {
+    route({
+      state: "ok",
+      reason: null,
+      detail: null,
+      sessions: null,
+      truncated: false,
+    });
+    render(<UnfinishedSessionsPage />);
+    await screen.findByTestId("unfinished-unknown");
+    expect(screen.queryByTestId("unfinished-empty")).toBeNull();
+    expect(screen.getByTestId("unfinished-health").textContent).toMatch(
+      /UNKNOWN/
     );
   });
 
