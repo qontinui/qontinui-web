@@ -137,6 +137,8 @@ import {
   useClock,
 } from "../_shared/agoClock";
 import { useClearanceRuleSet } from "../_shared/useClearanceRuleSet";
+import { AWAITING_REASON, useActedGates } from "./_hooks/useActedGates";
+import { useConfirmedRows } from "./_hooks/useConfirmedRows";
 import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
 import { RunSweepDialog } from "./_components/RunSweepDialog";
@@ -145,6 +147,7 @@ import {
   MUTED_APPROVALS_FILTERS,
   NEEDS_OPERATOR_FILTERS,
   PAGE_SIZE,
+  RECONNECT_REFRESH_MS,
   SEARCH_DEBOUNCE_MS,
   VERDICT_ALL,
   WALK_CAP,
@@ -161,21 +164,17 @@ import {
   isDecisionView,
   isIdShaped,
   isUnprocessable,
-  linkedNeedsReread,
   matchingTotalOf,
   mergeQuietLinked,
-  overlayConfirmed,
   parseView,
   patchRow,
   qApplied,
-  readAt,
   readChipCount,
   readLinked,
   readLinkedError,
   unappliedFilters,
   walkStaleness,
   type ChipCount,
-  type ConfirmedRow,
   type GatesView,
   type LinkedReading,
   type ListFilters,
@@ -185,30 +184,10 @@ import {
 // Auto-refresh cadence. Slightly above the backend's ~30s cache TTL so a
 // poll usually lands a fresh server-side eval rather than a cache hit.
 const AUTO_REFRESH_MS = 45_000;
-// Faster cadence while the backend is serving stale-while-revalidate data
-// (`coord_reconnecting`): poll every ~5s so the page recovers promptly the
-// moment coord is back, then drops back to AUTO_REFRESH_MS on a fresh success.
-const RECONNECT_REFRESH_MS = 5_000;
-// A gate acted on whose by-id re-read did not come back fresh is re-read at
-// this cadence, at most ACTED_REREAD_CAP times (about two minutes) before the
-// page stops and asks for a Refresh. Its decisions stay withheld meanwhile.
-const ACTED_REREAD_MS = RECONNECT_REFRESH_MS;
-const ACTED_REREAD_CAP = 24;
-const AWAITING_REASON = "Waiting for a fresh read";
-const AWAITING_GAVE_UP_REASON = "No fresh read yet; Refresh to retry";
 // The Archived and Would-reap toggles do not apply in the chip views, which
 // are coord's `needs_me` set exactly (`gatesList.ts` `filtersForView`).
 const NOT_IN_DECISION_VIEW =
   "Not applied in this view: it is coord's needs_me set (open, unarchived operator approvals), the same set as Home's “Needs you”";
-
-/** A gate acted on whose re-read has not yet answered fresh. */
-interface AwaitingRead {
-  /** `reqSeq` when the action was taken: a manual Refresh started after it
-   *  speaks for the gate's new state too. */
-  sinceSeq: number;
-  /** Re-reads that did not come back fresh. */
-  tries: number;
-}
 
 function generatedAtLabel(iso: string | null): string {
   if (!iso) return "";
@@ -533,36 +512,10 @@ function CoordGatesPageInner() {
   const refreshInFlight = () =>
     refreshSeq.current !== null && inFlight.current === refreshSeq.current;
 
-  // Gates acted on whose re-read has not answered fresh (a reconnecting
-  // last-known-good copy predates the action, coord was down, the read
-  // failed): their rows' decisions are withheld and they are re-read until
-  // fresh, whether or not the list poll is running.
-  const [awaiting, setAwaiting] = useState<ReadonlyMap<string, AwaitingRead>>(
-    () => new Map()
-  );
-  const awaitingRef = useRef(awaiting);
-  awaitingRef.current = awaiting;
-  const rereading = useRef(new Set<string>());
-  // Rows a fresh by-id re-read confirmed after an action, with when it read
-  // them. A list or by-id answer read BEFORE that (the backend's ~30 s cache
-  // replays the pre-action page; a poll may have been in flight at the click)
-  // keeps the confirmed row; an answer read after it speaks for itself. One
-  // caught-up answer never ends the overlay for the other read paths (another
-  // tab may have written the cached list page): it ends by time only, once no
-  // backend cache can still hold the pre-action row.
-  const confirmedRef = useRef(new Map<string, ConfirmedRow>());
-  const withConfirmed = (
-    rows: readonly GateOverviewRow[],
-    o: DevOverview
-  ): GateOverviewRow[] => {
-    const { rows: out, expired } = overlayConfirmed(
-      rows,
-      readAt(o),
-      confirmedRef.current
-    );
-    for (const id of expired) confirmedRef.current.delete(id);
-    return out;
-  };
+  const { overlay, confirm } = useConfirmedRows();
+  const newestSeq = useCallback(() => reqSeq.current, []);
+  // The seq of the newest manual Refresh that answered fresh.
+  const [freshRefreshSeq, setFreshRefreshSeq] = useState<number | null>(null);
 
   const loadFirst = useCallback(
     async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
@@ -581,7 +534,7 @@ function CoordGatesPageInner() {
           })
         );
         if (seq !== reqSeq.current) return;
-        let rows = withConfirmed(data.gates, data);
+        let rows = overlay(data.gates, data);
         // Every page the walk read, raw: see the overlay after the walk.
         const pagesRead: DevOverview[] = [data];
         let pages = 1;
@@ -639,7 +592,7 @@ function CoordGatesPageInner() {
               stopped = true;
               break;
             }
-            rows = appendRows(rows, withConfirmed(next.gates, next));
+            rows = appendRows(rows, overlay(next.gates, next));
             pagesRead.push(next);
             pages += 1;
             data = {
@@ -668,21 +621,18 @@ function CoordGatesPageInner() {
           // puts that row's pre-action state back.
           if (pagesRead.length > 1)
             rows = pagesRead.reduce<GateOverviewRow[]>(
-              (acc, p) => appendRows(acc, withConfirmed(p.gates, p)),
+              (acc, p) => appendRows(acc, overlay(p.gates, p)),
               []
             );
         }
-        // A manual Refresh (it bypasses the backend cache) that started after
-        // an action and answered fresh holds that gate's new state.
+        // A manual Refresh bypasses the backend cache: answered fresh, it holds
+        // the new state of every gate acted on before it started.
         if (
           opts.refresh &&
           data.coord_error == null &&
           !data.coord_reconnecting
         )
-          setAwaiting((cur) => {
-            const keep = new Map([...cur].filter(([, a]) => a.sinceSeq >= seq));
-            return keep.size === cur.size ? cur : keep;
-          });
+          setFreshRefreshSeq(seq);
         setList({
           overview: data,
           rows,
@@ -722,8 +672,8 @@ function CoordGatesPageInner() {
         }
       }
     },
-    // startRequest / finishRequest / withConfirmed only touch refs.
-    []
+    // startRequest / finishRequest only touch refs.
+    [overlay]
   );
 
   const loadMore = useCallback(async () => {
@@ -756,7 +706,7 @@ function CoordGatesPageInner() {
       }
       // Both updates apply to the list as it is NOW, not to the snapshot taken
       // before the await: a row an action's re-read patched meanwhile
-      // (`rereadActed`) keeps its new verdict, and its decisions stay
+      // (`useActedGates`) keeps its new verdict, and its decisions stay
       // withdrawn.
       if (!continuedFromCursor(current.rows, data)) {
         // An older backend dropped the cursor and answered page 1 again: keep
@@ -764,7 +714,7 @@ function CoordGatesPageInner() {
         setList((cur) => ({ ...cur, nextCursor: null, pagingStopped: true }));
         return;
       }
-      const page = withConfirmed(data.gates, data);
+      const page = overlay(data.gates, data);
       setList((cur) => ({
         ...cur,
         // A page whose count failed keeps the count page 1 made, as the
@@ -803,8 +753,7 @@ function CoordGatesPageInner() {
       finishRequest(seq);
       if (seq === reqSeq.current) setLoadingMore(false);
     }
-    // withConfirmed only touches a ref.
-  }, [loadFirst]);
+  }, [loadFirst, overlay]);
 
   // ---- The Needs-operator chip counts (independent of the search) ---------
   const [chip, setChip] = useState<ChipCount>({ count: null, stale: false });
@@ -849,14 +798,13 @@ function CoordGatesPageInner() {
         });
         const reading = readLinked(id, o);
         return reading.kind === "found"
-          ? { ...reading, rows: withConfirmed(reading.rows, o) }
+          ? { ...reading, rows: overlay(reading.rows, o) }
           : reading;
       } catch (e) {
         return readLinkedError(e);
       }
     },
-    // withConfirmed only touches a ref.
-    []
+    [overlay]
   );
   const loadLinked = useCallback(
     async (raw: string | null, refresh = false, quiet = false) => {
@@ -933,14 +881,8 @@ function CoordGatesPageInner() {
     void loadChips(false);
   }, [loadChips]);
 
-  const refreshAll = useCallback(() => {
+  const refreshReads = useCallback(() => {
     setRestarted(false);
-    // A Refresh restarts the re-reads of acted gates the page had given up on.
-    setAwaiting((cur) =>
-      [...cur.values()].some((a) => a.tries > 0)
-        ? new Map([...cur].map(([id, a]) => [id, { ...a, tries: 0 }]))
-        : cur
-    );
     void loadFirst({ refresh: true, f: filters, decision: decisionView });
     void loadChips(true);
     // A Linked gate already on screen is re-read quietly, as the poll does:
@@ -960,115 +902,51 @@ function CoordGatesPageInner() {
     debouncedQ,
   ]);
 
-  // After Approve / Reject / …: re-read the acted gate by id and patch it in
-  // place, keeping the loaded depth and the scroll position. Until a re-read
-  // answers fresh the gate is AWAITING: its decisions are withheld (a second
-  // click would send a duplicate decision against a row that still reads
-  // open) and it is re-read every ACTED_REREAD_MS.
-  const rereadActed = useCallback(
-    async (gateId: string) => {
-      if (rereading.current.has(gateId)) return;
-      rereading.current.add(gateId);
-      let reading: LinkedReading;
-      let o: DevOverview | null = null;
-      try {
-        o = await adminDevService.getOverview({
-          gateId,
-          includeArchived: true,
-          refresh: true,
-        });
-        reading = readLinked(gateId, o);
-      } catch (e) {
-        reading = readLinkedError(e);
-      } finally {
-        rereading.current.delete(gateId);
-      }
-      const settle = () =>
-        setAwaiting((cur) => {
-          if (!cur.has(gateId)) return cur;
-          const next = new Map(cur);
-          next.delete(gateId);
-          return next;
-        });
-      const fresh =
-        reading.kind === "found"
-          ? reading.rows.find((g) => g.gate_id === gateId)
-          : undefined;
-      // A last-good (`coord_reconnecting`) answer predates the action, and a
-      // down coord, a timeout or a failure says nothing: keep waiting.
-      const stale = reading.kind === "found" && reading.stale;
-      if (linkedNeedsReread(reading) || (fresh && stale)) {
-        setAwaiting((cur) => {
-          const a = cur.get(gateId);
-          if (!a) return cur;
-          return new Map(cur).set(gateId, { ...a, tries: a.tries + 1 });
-        });
-      } else if (!fresh || !o || o.filters_applied?.gate_id == null) {
-        // An older coord cannot read one gate (or the gate is gone): fall
-        // back to a full reload, which speaks for it.
-        settle();
-        refreshAll();
-        return;
-      } else {
-        settle();
-        const at = readAt(o);
-        if (at) confirmedRef.current.set(gateId, { row: fresh, at });
-        setList((cur) => ({
-          ...cur,
-          rows: patchRow(cur.rows, fresh),
-          overview:
-            cur.overview && !o.coord_error
-              ? { ...cur.overview, counts: o.counts }
-              : cur.overview,
-        }));
-      }
-      if (!fresh) return;
-      // The re-read speaks only for the gate acted on: a Linked gate that is
-      // a different gate keeps its own staleness (and its withheld or offered
-      // decisions) until its own re-read answers.
+  // ---- Gates acted on ------------------------------------------------------
+  const patchList = useCallback(
+    (row: GateOverviewRow, counts: DevOverview["counts"] | null) =>
+      setList((cur) => ({
+        ...cur,
+        rows: patchRow(cur.rows, row),
+        overview:
+          cur.overview && counts ? { ...cur.overview, counts } : cur.overview,
+      })),
+    []
+  );
+  const patchLinked = useCallback(
+    (row: GateOverviewRow, stale: boolean) =>
       setLinked((cur) =>
         cur &&
         cur.kind === "found" &&
-        cur.rows.some((g) => g.gate_id === fresh.gate_id)
-          ? {
-              ...cur,
-              rows: patchRow(cur.rows, fresh),
-              stale,
-            }
+        cur.rows.some((g) => g.gate_id === row.gate_id)
+          ? { ...cur, rows: patchRow(cur.rows, row), stale }
           : cur
-      );
-    },
-    [refreshAll]
+      ),
+    []
   );
+  const {
+    act,
+    disabledReason: rowActionsDisabledReason,
+    retryGivenUp,
+  } = useActedGates({
+    confirm,
+    newestSeq,
+    freshRefreshSeq,
+    patchList,
+    patchLinked,
+    refreshReads,
+  });
   const onActed = useCallback(
     async (gateId: string) => {
       void loadChips(true);
-      setAwaiting((cur) =>
-        new Map(cur).set(gateId, { sinceSeq: reqSeq.current, tries: 0 })
-      );
-      await rereadActed(gateId);
+      await act(gateId);
     },
-    [loadChips, rereadActed]
+    [act, loadChips]
   );
-  const anyAwaiting = awaiting.size > 0;
-  useEffect(() => {
-    if (!anyAwaiting) return;
-    const id = setInterval(() => {
-      for (const [gateId, a] of awaitingRef.current)
-        if (a.tries < ACTED_REREAD_CAP) void rereadActed(gateId);
-    }, ACTED_REREAD_MS);
-    return () => clearInterval(id);
-  }, [anyAwaiting, rereadActed]);
-  const rowActionsDisabledReason = useCallback(
-    (gateId: string): string | undefined => {
-      const a = awaiting.get(gateId);
-      if (!a) return undefined;
-      return a.tries >= ACTED_REREAD_CAP
-        ? AWAITING_GAVE_UP_REASON
-        : AWAITING_REASON;
-    },
-    [awaiting]
-  );
+  const refreshAll = useCallback(() => {
+    retryGivenUp();
+    refreshReads();
+  }, [refreshReads, retryGivenUp]);
 
   // ---- Auto-refresh --------------------------------------------------------
   const overview = list.overview;

@@ -32,6 +32,10 @@ export const WALK_PAGE_SIZE = 500;
  *  predicate (coord finding 280105bb, 2026-12-07: 193 open operator_approval
  *  gates addressed to the operator, 2 of them muted). */
 export const WALK_CAP = 2000;
+/** The cadence that waits for a fresh answer: the list poll while the backend
+ *  serves a kept copy (`coord_reconnecting`), and the re-reads of a gate acted
+ *  on. */
+export const RECONNECT_REFRESH_MS = 5_000;
 /** Debounce for the server-side search box. */
 export const SEARCH_DEBOUNCE_MS = 300;
 /** The longest search text the web backend accepts (`q` max_length=200 on
