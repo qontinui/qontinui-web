@@ -2,7 +2,6 @@
 API endpoints for discoveries.
 
 This module provides REST API endpoints for:
-- Runner -> Backend: Submitting discoveries from automation runs
 - Web Frontend -> Backend: Reviewing and managing discoveries
 """
 
@@ -10,16 +9,13 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
 from app.crud import discovery as discovery_crud
-from app.models.project import Project
 from app.models.user import User
 from app.schemas.discovery import (
     DiscoveryAcceptRequest,
-    DiscoveryFromRunner,
     DiscoveryListResponse,
     DiscoveryRejectRequest,
     DiscoveryResponse,
@@ -135,53 +131,6 @@ async def get_discovery(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Discovery not found",
         )
-
-    return DiscoveryResponse.model_validate(discovery)
-
-
-@router.post(
-    "",
-    response_model=DiscoveryResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create a discovery from runner",
-    description="Submit a new discovery from the runner. Looks up user from project.",
-)
-async def create_discovery_from_runner(
-    discovery_data: DiscoveryFromRunner,
-    db: AsyncSession = Depends(get_async_db),
-) -> DiscoveryResponse:
-    """
-    Create a discovery from runner submission.
-
-    The runner doesn't have user auth, so we look up the project owner.
-    """
-    # Look up the project to get the owner
-    result = await db.execute(
-        select(Project).filter(Project.id == discovery_data.project_id)
-    )
-    project = result.scalar_one_or_none()
-
-    if not project:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found",
-        )
-
-    # Create discovery with project owner as user
-    discovery = await discovery_crud.create_discovery_from_runner(
-        db=db,
-        user_id=project.owner_id,  # type: ignore[arg-type]
-        runner_data=discovery_data,
-    )
-
-    logger.info(
-        "Created discovery from runner",
-        discovery_id=str(discovery.id),
-        project_id=str(project.id),
-        runner_id=discovery_data.runner_id,
-        discovery_type=discovery_data.discovery_type,
-        title=discovery_data.title,
-    )
 
     return DiscoveryResponse.model_validate(discovery)
 

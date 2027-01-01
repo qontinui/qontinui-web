@@ -7197,11 +7197,7 @@ export interface paths {
          */
         get: operations["api_v1_discoveries_get"];
         put?: never;
-        /**
-         * Create a discovery from runner
-         * @description Submit a new discovery from the runner. Looks up user from project.
-         */
-        post: operations["api_v1_discoveries_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -36999,55 +36995,6 @@ export interface components {
              * @description Y coordinate of top-left corner
              */
             y: number;
-        };
-        /**
-         * DiscoveryFromRunner
-         * @description Schema for runner submissions.
-         *
-         *     The runner POSTs discoveries with project_id and runner_id.
-         *     The backend looks up the user from the project.
-         */
-        DiscoveryFromRunner: {
-            /**
-             * Confidence
-             * @default 0
-             */
-            confidence: number;
-            /** Config Id */
-            config_id: string;
-            /** Config Name */
-            config_name?: string | null;
-            /** Description */
-            description?: string | null;
-            /** Discovery Data */
-            discovery_data?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Discovery Type
-             * @enum {string}
-             */
-            discovery_type: "new_element" | "new_transition" | "timing_update" | "flaky_detection" | "unexpected_element";
-            /** Evidence */
-            evidence?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Project Id
-             * Format: uuid
-             */
-            project_id: string;
-            /** Runner Id */
-            runner_id: string;
-            /** Runner Name */
-            runner_name?: string | null;
-            /**
-             * Runs Observed
-             * @default 0
-             */
-            runs_observed: number;
-            /** Title */
-            title: string;
         };
         /**
          * DiscoveryListResponse
@@ -74639,39 +74586,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscoveryListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_discoveries_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DiscoveryFromRunner"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiscoveryResponse"];
                 };
             };
             /** @description Validation Error */

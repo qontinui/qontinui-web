@@ -38,23 +38,6 @@ class DiscoveryBase(BaseModel):
     runs_observed: int = Field(0, ge=0)
 
 
-class DiscoveryCreate(DiscoveryBase):
-    """Schema for creating a discovery."""
-
-    project_id: UUID
-
-
-class DiscoveryFromRunner(DiscoveryBase):
-    """
-    Schema for runner submissions.
-
-    The runner POSTs discoveries with project_id and runner_id.
-    The backend looks up the user from the project.
-    """
-
-    project_id: UUID
-
-
 class DiscoveryUpdate(BaseModel):
     """Schema for updating a discovery."""
 
