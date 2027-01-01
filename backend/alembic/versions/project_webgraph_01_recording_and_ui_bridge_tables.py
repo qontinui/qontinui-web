@@ -1,7 +1,7 @@
 """project: web's recordings and UI Bridge states get tables of their own
 
 Revision ID: project_webgraph_01
-Revises: coord_ci_runs_head_sha_idx_02
+Revises: coord_regflow_01_register_flow_tables
 Create Date: 2026-12-24
 
 Phase 2 of plan
@@ -47,7 +47,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "project_webgraph_01"
-down_revision: str | None = "coord_ci_runs_head_sha_idx_02"
+down_revision: str | None = "coord_regflow_01_register_flow_tables"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
