@@ -9,6 +9,7 @@ tables came from ``Base.metadata.create_all``.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -338,13 +339,17 @@ async def test_ids_are_accepted_in_any_uuid_spelling_and_refused_otherwise(
 
 
 def _fake_bucket(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """Object storage whose bucket lists two pages of one file, then an empty one."""
+    """Object storage whose bucket lists two pages of one file, then an empty one.
+
+    ``listed_by`` is the thread that listed it.
+    """
     client = Mock()
-    client.get_paginator.return_value.paginate.return_value = [
-        {"Contents": [{"Key": "one"}]},
-        {"Contents": [{"Key": "two"}]},
-        {},
-    ]
+
+    def paginate(**_: str) -> list[dict[str, Any]]:
+        client.listed_by = threading.current_thread()
+        return [{"Contents": [{"Key": "one"}]}, {"Contents": [{"Key": "two"}]}, {}]
+
+    client.get_paginator.return_value.paginate.side_effect = paginate
     client.delete_objects.return_value = {}
     backend = Mock(spec=S3Backend, bucket_name="b", client=client)
     monkeypatch.setattr(storage_manager, "object_storage", Mock(backend=backend))
@@ -364,6 +369,8 @@ async def test_deleting_a_recording_deletes_its_files(
     bucket.get_paginator.return_value.paginate.assert_called_once_with(
         Bucket="b", Prefix=f"recordings/{project}/{recording}/"
     )
+    # The storage client blocks, so it must not run on the event loop's thread.
+    assert bucket.listed_by is not threading.current_thread()
 
 
 @pytest.mark.asyncio
@@ -382,13 +389,28 @@ async def test_a_recording_that_cannot_be_deleted_keeps_its_files(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("page", [{"limit": 0}, {"limit": 1001}, {"skip": -1}])
+@pytest.mark.parametrize(
+    ("route", "name", "value"),
+    [
+        ("recordings", "limit", 0),
+        ("recordings", "limit", 1001),
+        ("recordings", "skip", -1),
+        (f"recordings/{uuid.UUID(int=0)}/frames", "limit", 0),
+        (f"recordings/{uuid.UUID(int=0)}/frames", "limit", 1001),
+        (f"recordings/{uuid.UUID(int=0)}/frames", "skip", -1),
+        ("recording-pipeline/experiences", "limit", 0),
+        ("recording-pipeline/experiences", "limit", 101),
+    ],
+)
 async def test_a_page_out_of_bounds_is_refused(
-    client: httpx.AsyncClient, page: dict[str, int]
+    client: httpx.AsyncClient, project: uuid.UUID, route: str, name: str, value: int
 ) -> None:
-    response = await client.get("/api/v1/recordings", params=page)
+    response = await client.get(
+        f"/api/v1/{route}", params={"project_id": str(project), name: value}
+    )
 
     assert response.status_code == 422, response.text
+    assert [e["field"] for e in response.json()["details"]] == [f"query.{name}"]
 
 
 @pytest.mark.parametrize(
@@ -422,6 +444,7 @@ async def test_deleting_a_project_deletes_its_recordings_and_their_files(
     bucket.get_paginator.return_value.paginate.assert_called_once_with(
         Bucket="b", Prefix=f"recordings/{project}/"
     )
+    assert bucket.listed_by is not threading.current_thread()
     assert [
         c.kwargs["Delete"]["Objects"] for c in bucket.delete_objects.call_args_list
     ] == [
