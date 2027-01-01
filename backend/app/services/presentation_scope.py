@@ -40,6 +40,7 @@ from fastapi import HTTPException
 from app.api.coord_proxy import _proxy_coord_get
 from app.api.v1.endpoints.operations import CoordTransportUnavailable
 from app.services.coord_identity import CoordIdentity
+from app.services.coord_tenant_repos import REGISTERED_REPOS_PATH, owner_rows
 
 logger = structlog.get_logger(__name__)
 
@@ -62,19 +63,6 @@ UnknownReason = Literal[
 
 #: Where the effective first-party owners came from.
 OwnersSource = Literal["configured", "registered_repos"]
-
-#: coord's tenant-scoped repository list (``coord.tenant_repos``): ``{"repos":
-#: [{"repo": "owner/name", "role": "owner" | "observer", ...}], "total": n}``
-#: (qontinui-coord ``pr_merge/settings_wire.rs`` ``TenantRepoRow``). Deliberately
-#: NOT ``/coord/canonical-repos``, which is a fleet-wide view whose rows mostly
-#: carry no tenant at all.
-REGISTERED_REPOS_PATH = "/pr-merge/repos"
-
-#: The ``coord.tenant_repos.role`` of a repository the tenant itself owns. The
-#: column's CHECK allows ``owner`` and ``observer``; ``observer`` is reserved
-#: for one tenant auditing ANOTHER's repository read-only, so only ``owner``
-#: makes a repository's GitHub owner first-party.
-OWNER_ROLE = "owner"
 
 #: How much of coord's error detail a log line keeps.
 _LOGGED_DETAIL_CHARS = 200
@@ -153,25 +141,15 @@ def registered_repo_owners(payload: Any) -> list[str]:
 
     Raises :class:`ValueError` when ``payload`` is not coord's list shape — a
     shape this build cannot read is UNKNOWN, not "no repositories". A row is
-    counted only when its ``role`` is exactly :data:`OWNER_ROLE`: an
+    counted only when its ``role`` is exactly ``owner``: an
     ``observer`` row is another tenant's repository, and a missing or unknown
     role cannot prove the repository is this tenant's, so either fails closed
     (its owner is not made first-party). A row whose ``repo`` names no
     parseable owner is skipped the same way; the rest of the list is still a
     real answer.
     """
-    if not isinstance(payload, dict) or not isinstance(payload.get("repos"), list):
-        raise ValueError("not a repository list")
-    owners: set[str] = set()
-    for row in payload["repos"]:
-        if not isinstance(row, dict):
-            raise ValueError("a repository row is not an object")
-        if row.get("role") != OWNER_ROLE:
-            continue
-        owner = owner_of_repo(row.get("repo"))
-        if owner is not None:
-            owners.add(owner)
-    return sorted(owners)
+    owners = (owner_of_repo(row.get("repo")) for row in owner_rows(payload))
+    return sorted({owner for owner in owners if owner is not None})
 
 
 def viewer_other_tenant_names(identity: CoordIdentity, tenant_id: UUID) -> list[str]:

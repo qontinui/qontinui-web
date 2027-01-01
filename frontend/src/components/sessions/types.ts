@@ -274,12 +274,48 @@ export interface SessionRestoreRecordResponse {
   handoff_request: SessionEventRow | null;
 }
 
-/** A registered canonical repo from `GET /api/v1/operations/repos`. */
+/** How a registered repo's coord mirror stands (`mirror_status` in the backend). */
+export type MirrorStatus =
+  | "synced"
+  | "drifting"
+  | "stale"
+  | "error"
+  | "deleted"
+  | "unknown";
+
+/**
+ * Why a repo is the caller tenant's: its registry entry carries the tenant, or
+ * it carries none and the tenant owns the repo.
+ */
+export type OwnerSource = "registration" | "tenant_repos";
+
+/** The part of coord's `mirror_state` bag the backend passes on. */
+export interface MirrorState {
+  drift?: boolean;
+  error?: string | null;
+  repo_deleted?: boolean;
+  coord_main_sha?: string | null;
+  github_main_sha?: string | null;
+  github_fetched_at?: string | null;
+  main_relation?: string | null;
+  fetch_error?: string | null;
+}
+
+/**
+ * A registered canonical repo from `GET /api/v1/operations/repos`.
+ *
+ * This interface is the wire contract: a backend test and
+ * `registeredRepos.wire.test.ts` both read it as text, so keep each property on
+ * its own line. `mirror_state` and `owner_source` admit any string because a
+ * newer backend may send a value this build does not know.
+ */
 export interface RegisteredRepo {
   repo: string;
-  mirror_state?: string | null;
-  last_reconciled_at?: string | null;
-  created_at?: string | null;
+  mirror_state: MirrorStatus | (string & {});
+  mirror: MirrorState | null;
+  last_reconciled_at: string | null;
+  created_at: string | null;
+  owner_source: OwnerSource | (string & {});
 }
 
 /** Wire shape from `GET /api/v1/operations/repos`. */

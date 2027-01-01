@@ -66,10 +66,15 @@ import {
   subscribeSessionEvents,
 } from "@/lib/api/operations/sessions";
 import {
-  listRegisteredRepos,
-  findRegisteredRepo,
-  registeredRepoSlugs,
-} from "@/lib/api/operations/tenants";
+  matchRegisteredRepo,
+  type RegisteredRepoMatch,
+} from "@/lib/api/operations/registeredRepos";
+import { listRegisteredRepos } from "@/lib/api/operations/tenants";
+import {
+  mirrorStatusView,
+  mirrorTitle,
+  mirrorToneClass,
+} from "@/components/operations/mirrorStatus";
 import { LineageTimeline } from "./LineageTimeline";
 import {
   isRevalidatingEvent,
@@ -90,7 +95,6 @@ import type {
   SessionIntent,
   SessionClaim,
   AgentStatus,
-  RegisteredRepo,
   LineageAction,
 } from "./types";
 
@@ -132,19 +136,6 @@ function getIntent(intent: SessionRow["intent"]): SessionIntent {
   return { purpose: "" };
 }
 
-function mirrorStateBadgeClass(state: string): string {
-  switch (state) {
-    case "synced":
-      return "border-green-500/40 text-green-400 bg-green-500/5";
-    case "drifting":
-      return "border-yellow-500/40 text-yellow-300 bg-yellow-500/5";
-    case "error":
-      return "border-red-500/40 text-red-300 bg-red-500/5";
-    default:
-      return "border-border text-muted-foreground bg-muted/10";
-  }
-}
-
 export function SessionDetail({
   sessionId,
   hostnameFor,
@@ -164,11 +155,10 @@ export function SessionDetail({
   const [agentStatuses, setAgentStatuses] = useState<AgentStatus[]>([]);
   const [lineageActions, setLineageActions] = useState<LineageAction[]>([]);
   const [coordLoading, setCoordLoading] = useState(true);
-  const [repoRegistration, setRepoRegistration] =
-    useState<RegisteredRepo | null>(null);
-  const [repoIsCoordinated, setRepoIsCoordinated] = useState<boolean | null>(
-    null
-  );
+  // `null` until the repo list is read: whether the repo is coordinated is then
+  // unknown, and nothing is said about it.
+  const [repoMatch, setRepoMatch] = useState<RegisteredRepoMatch | null>(null);
+  const registration = repoMatch?.kind === "registered" ? repoMatch.repo : null;
 
   const dashboardMachineId = useMemo(() => getDashboardMachineId(), []);
 
@@ -249,11 +239,7 @@ export function SessionDetail({
     if (!session?.repo) return;
     const ctrl = new AbortController();
     void listRegisteredRepos(ctrl.signal)
-      .then((repos) => {
-        const match = findRegisteredRepo(repos, session.repo!);
-        setRepoIsCoordinated(registeredRepoSlugs(repos).has(session.repo!));
-        setRepoRegistration(match ?? null);
-      })
+      .then((repos) => setRepoMatch(matchRegisteredRepo(repos, session.repo!)))
       .catch(() => {});
     return () => ctrl.abort();
   }, [session?.repo]);
@@ -469,7 +455,7 @@ export function SessionDetail({
                     {session.repo ?? "(no repo)"}
                     {session.branch ? ` · ${session.branch}` : ""}
                   </p>
-                  {session.repo && repoIsCoordinated === true && (
+                  {session.repo && registration && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge
                         variant="outline"
@@ -479,24 +465,34 @@ export function SessionDetail({
                         <Check className="h-2.5 w-2.5" />
                         Coordinated
                       </Badge>
-                      {repoRegistration?.mirror_state && (
-                        <Badge
-                          variant="outline"
-                          className={`text-[10px] px-1.5 py-0 ${mirrorStateBadgeClass(repoRegistration.mirror_state)}`}
-                          data-ui-bridge-id="sessions.detail-repo-mirror"
-                        >
-                          {repoRegistration.mirror_state}
-                        </Badge>
-                      )}
-                      {repoRegistration?.last_reconciled_at && (
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] px-1.5 py-0 ${mirrorToneClass(mirrorStatusView(registration.mirror_state).tone)}`}
+                        title={mirrorTitle(registration.mirror)}
+                        data-ui-bridge-id="sessions.detail-repo-mirror"
+                      >
+                        {mirrorStatusView(registration.mirror_state).label}
+                      </Badge>
+                      {registration.last_reconciled_at && (
                         <span className="text-[10px] text-muted-foreground">
                           Reconciled{" "}
-                          {relativeTime(repoRegistration.last_reconciled_at)}
+                          {relativeTime(registration.last_reconciled_at)}
                         </span>
                       )}
                     </div>
                   )}
-                  {session.repo && repoIsCoordinated === false && (
+                  {session.repo && repoMatch?.kind === "ambiguous" && (
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] px-1.5 py-0 gap-0.5 border-yellow-500/40 text-yellow-300 bg-yellow-500/5"
+                      title={`Registered repos with this name: ${repoMatch.repos.join(", ")}`}
+                      data-ui-bridge-id="sessions.detail-repo-ambiguous"
+                    >
+                      <AlertTriangle className="h-2.5 w-2.5" />
+                      Coordination ambiguous
+                    </Badge>
+                  )}
+                  {session.repo && repoMatch?.kind === "unregistered" && (
                     <Badge
                       variant="outline"
                       className="text-[10px] px-1.5 py-0 gap-0.5 border-yellow-500/40 text-yellow-300 bg-yellow-500/5"
@@ -506,7 +502,7 @@ export function SessionDetail({
                       Uncoordinated
                     </Badge>
                   )}
-                  {session.repo && repoIsCoordinated !== null && (
+                  {session.repo && repoMatch !== null && (
                     <Link
                       href="/settings/repos"
                       className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"

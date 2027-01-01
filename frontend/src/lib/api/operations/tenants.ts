@@ -23,7 +23,6 @@
 
 import type {
   RegisteredRepo,
-  RegisteredReposResponse,
   TenantCreateRequest,
   TenantCreateResponse,
   TenantListResponse,
@@ -31,6 +30,7 @@ import type {
   TenantRenameResponse,
 } from "@/components/sessions/types";
 import { httpClient } from "@/services/service-factory";
+import { parseRegisteredRepos } from "./registeredRepos";
 import { OPERATIONS_BASE } from "./base";
 import { tenantsListFailureMessage } from "./tenantsListFailure";
 import {
@@ -421,8 +421,7 @@ export async function listRegisteredRepos(
           res.status
         );
       }
-      const data = (await res.json()) as RegisteredReposResponse;
-      const repos = data.repos ?? [];
+      const { repos } = parseRegisteredRepos(await res.json(), `GET ${url}`);
       _repoCache = { repos, fetchedAt: Date.now() };
       return repos;
     } finally {
@@ -431,15 +430,4 @@ export async function listRegisteredRepos(
   })();
 
   return _repoInflight;
-}
-
-export function registeredRepoSlugs(repos: RegisteredRepo[]): Set<string> {
-  return new Set(repos.map((r) => r.repo));
-}
-
-export function findRegisteredRepo(
-  repos: RegisteredRepo[],
-  slug: string
-): RegisteredRepo | undefined {
-  return repos.find((r) => r.repo === slug);
 }

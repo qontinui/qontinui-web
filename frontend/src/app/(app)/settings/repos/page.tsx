@@ -23,27 +23,13 @@ import {
   fetchRepos as fetchReposRequest,
   registerRepo,
   removeRepo,
-  type CanonicalRepo,
 } from "@/lib/api/operations/repos";
 import { operationsErrorMessage } from "@/lib/api/operations/base";
-
-function mirrorBadgeVariant(state: string | null | undefined) {
-  switch (state) {
-    case "synced":
-      return "success" as const;
-    case "drifting":
-      return "warning" as const;
-    case "error":
-      return "destructive" as const;
-    default:
-      return "secondary" as const;
-  }
-}
-
-function mirrorLabel(state: string | null | undefined) {
-  if (!state) return "unknown";
-  return state;
-}
+import {
+  mirrorStatusView,
+  mirrorTitle,
+} from "@/components/operations/mirrorStatus";
+import type { RegisteredRepo } from "@/components/sessions/types";
 
 function isValidRepoSlug(slug: string): boolean {
   const parts = slug.split("/");
@@ -52,8 +38,21 @@ function isValidRepoSlug(slug: string): boolean {
   return (owner ?? "").length > 0 && (name ?? "").length > 0;
 }
 
+/** What removing `repo` does to its entry in coord's shared registry. */
+function registryConsequence(repo: RegisteredRepo): string {
+  switch (repo.owner_source) {
+    case "registration":
+      return `Its registry entry is this tenant's, so it is deleted too, and coord stops serving ${repo.repo}.`;
+    case "tenant_repos":
+      return `Its registry entry carries no tenant and is shared by every tenant. If another tenant has ${repo.repo} enrolled, the entry stays and coord keeps serving it. Otherwise the entry is deleted, and coord stops serving ${repo.repo} for every tenant.`;
+    default:
+      return "Whether its registry entry is deleted too is unknown: the list did not say whose entry it is.";
+  }
+}
+
 export default function ReposSettingsPage() {
-  const [repos, setRepos] = useState<CanonicalRepo[]>([]);
+  const [repos, setRepos] = useState<RegisteredRepo[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [slug, setSlug] = useState("");
   const [adding, setAdding] = useState(false);
@@ -61,8 +60,10 @@ export default function ReposSettingsPage() {
   const fetchRepos = useCallback(async () => {
     try {
       const data = await fetchReposRequest();
-      setRepos(data.repos ?? []);
-    } catch {
+      setRepos(data.repos);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(operationsErrorMessage(err));
       toast.error("Failed to load repositories");
     } finally {
       setLoading(false);
@@ -99,9 +100,14 @@ export default function ReposSettingsPage() {
       await removeRepo(repo);
       toast.success(`Removed ${repo}`);
       await fetchRepos();
-    } catch {
-      toast.error(`Failed to remove ${repo}`);
+    } catch (err) {
+      toast.error(`Failed to remove ${repo}: ${operationsErrorMessage(err)}`);
     }
+  };
+
+  const reload = () => {
+    setLoading(true);
+    fetchRepos();
   };
 
   if (loading) {
@@ -128,10 +134,7 @@ export default function ReposSettingsPage() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => {
-            setLoading(true);
-            fetchRepos();
-          }}
+          onClick={reload}
           className="text-muted-foreground hover:text-foreground"
         >
           <RefreshCw className="size-4" />
@@ -191,13 +194,27 @@ export default function ReposSettingsPage() {
                 Repositories tracked by the coordinator
               </p>
             </div>
-            {repos.length > 0 && (
+            {loadError === null && repos.length > 0 && (
               <Badge variant="secondary">{repos.length}</Badge>
             )}
           </div>
         </div>
         <div className="p-4">
-          {repos.length === 0 ? (
+          {loadError !== null ? (
+            <div
+              role="alert"
+              className="text-center py-12 space-y-3"
+              data-testid="settings-repos-load-error"
+              data-ui-bridge-id="settings-repos-load-error"
+            >
+              <p className="text-sm text-destructive">
+                Couldn&apos;t load this tenant&apos;s repositories: {loadError}
+              </p>
+              <Button variant="outline" size="sm" onClick={reload}>
+                Try again
+              </Button>
+            </div>
+          ) : repos.length === 0 ? (
             <div className="text-center py-12">
               <GitBranch className="size-10 mx-auto mb-3 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
@@ -233,12 +250,19 @@ export default function ReposSettingsPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <Badge variant={mirrorBadgeVariant(repo.mirror_state)}>
-                      {mirrorLabel(repo.mirror_state)}
+                    <Badge
+                      variant={mirrorStatusView(repo.mirror_state).tone}
+                      title={mirrorTitle(repo.mirror)}
+                    >
+                      {mirrorStatusView(repo.mirror_state).label}
                     </Badge>
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="sm">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Remove ${repo.repo}`}
+                        >
                           <Trash2 className="size-4 text-muted-foreground" />
                         </Button>
                       </AlertDialogTrigger>
@@ -247,12 +271,18 @@ export default function ReposSettingsPage() {
                           <AlertDialogTitle>
                             Remove repository?
                           </AlertDialogTitle>
-                          <AlertDialogDescription>
-                            This will deregister{" "}
-                            <span className="font-mono font-medium">
-                              {repo.repo}
-                            </span>{" "}
-                            from coordination. You can re-add it later.
+                          <AlertDialogDescription asChild>
+                            <div className="space-y-2">
+                              <p>
+                                {`This un-enrolls ${repo.repo} from coordination for this tenant: its enrollment and repo profile, if it has them, are deleted. A repo un-enrolled here is not enrolled for this tenant again automatically.`}
+                              </p>
+                              <p>{registryConsequence(repo)}</p>
+                              <p>
+                                coord may register a deleted entry again when it
+                                starts. Adding the repo here again registers it
+                                but does not re-enroll it.
+                              </p>
+                            </div>
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>

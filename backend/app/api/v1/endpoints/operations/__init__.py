@@ -141,6 +141,7 @@ from app.services.coord_identity import (
     get_coord_identity,
     get_coord_identity_for_token,
 )
+from app.services.coord_tenant_repos import REGISTERED_REPOS_PATH
 from app.services.dev_dashboard_service import (
     CoLocatedRunnerRefused,
     get_fleet_registry,
@@ -155,6 +156,12 @@ from app.services.plan_body_signal import (
     CaptureDial,
     derive_body_provenance,
     resolve_body_knowledge,
+)
+from app.services.tenant_registered_repos import (
+    canonical_rows,
+    needs_ownership,
+    owned_repo_keys,
+    tenant_registered_repos,
 )
 from app.websockets.safe_send import safe_close, safe_send_json
 
@@ -519,8 +526,9 @@ async def require_coord_tenant_admin_target(
 def _tenant_headers(tenant_id: UUID | None) -> dict[str, str]:
     """Build the request-headers dict forwarded to coord.
 
-    Phase T2b — forwards ONLY the caller's Cognito bearer
-    (``Authorization: Bearer <token>``) when present. After T3 every caller
+    Phase T2b — forwards the caller's Cognito bearer (``Authorization: Bearer
+    <token>``) and the tenant-switcher selection
+    (``X-Qontinui-Active-Tenant``), each when present. After T3 every caller
     presents a Cognito token and coord resolves the operator/tenant from it
     (the ``resolve_operator_optional`` middleware), so the legacy
     ``X-Qontinui-Tenant-Id`` email-bridge header is no longer sent. The
@@ -13048,7 +13056,74 @@ async def list_repos(
     tenant_id: UUID = Depends(get_tenant_id),
 ) -> Any:
     """List registered canonical repositories for the caller's tenant."""
-    return await _proxy_coord_get("/coord/canonical-repos", tenant_id=tenant_id)
+    # coord's list is fleet-wide, so the caller's rows are picked out here. A
+    # body or a read that cannot be trusted is a 502 naming its door, never a
+    # shorter 200. `httpx.HTTPError` is caught because `_proxy_coord_get`
+    # classifies only connect and timeout errors.
+    try:
+        rows = canonical_rows(
+            await _proxy_coord_get(COORD_CANONICAL_REPOS_PATH, tenant_id=tenant_id)
+        )
+    except httpx.HTTPError as exc:
+        raise _repos_unreadable(
+            f"coord {COORD_CANONICAL_REPOS_PATH} could not be read: "
+            f"{type(exc).__name__}",
+            discriminator="canonical_repos_unread",
+        ) from exc
+    except ValueError as exc:
+        raise _repos_unreadable(
+            f"coord {COORD_CANONICAL_REPOS_PATH} answered without a usable "
+            f"canonical_repos list: {exc}",
+            discriminator="canonical_repos_unusable",
+            next_action=NextActionKind.report_defect,
+        ) from exc
+    owned = await _owned_repo_keys(tenant_id) if needs_ownership(rows) else None
+    return {"repos": tenant_registered_repos(rows, tenant_id, owned)}
+
+
+def _repos_unreadable(
+    message: str,
+    *,
+    discriminator: str,
+    next_action: NextActionKind = NextActionKind.retry_later,
+) -> RefusalHTTPException:
+    """The 502 for a repository list this build could not put together.
+
+    A body in a shape this build cannot read is ``report_defect``: asking again
+    brings the same body.
+    """
+    return refusal_error(
+        502,
+        RefusalCode.upstream_unavailable,
+        next_action,
+        message,
+        discriminator=discriminator,
+        glossary_terms=[GlossaryTerm.coord],
+    )
+
+
+async def _owned_repo_keys(tenant_id: UUID) -> frozenset[str]:
+    """The repositories the caller tenant owns, or a 502 naming the door."""
+    next_action = NextActionKind.retry_later
+    try:
+        return owned_repo_keys(
+            await _proxy_coord_get(REGISTERED_REPOS_PATH, tenant_id=tenant_id)
+        )
+    except CoordTransportUnavailable:
+        raise
+    except HTTPException as exc:
+        why = f"status {exc.status_code}"
+    except httpx.HTTPError as exc:
+        why = type(exc).__name__
+    except ValueError as exc:
+        why = str(exc)
+        next_action = NextActionKind.report_defect
+    raise _repos_unreadable(
+        "the tenant's owned repositories could not be read "
+        f"(coord {REGISTERED_REPOS_PATH}: {why})",
+        discriminator="owned_repos_unread",
+        next_action=next_action,
+    )
 
 
 @router.post("/repos")

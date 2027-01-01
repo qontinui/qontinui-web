@@ -6,6 +6,7 @@
  * reads, coord's drain map and the session run record's concurrency read.
  */
 
+import type { RegisteredReposResponse } from "@/components/sessions/types";
 import type {
   AdminAgentRegistryRow,
   AgentRegistryEntry,
@@ -193,8 +194,19 @@ export function mergeSettingsRead(
 
 export const REPOS = ["acme/widgets", "acme/gadgets"];
 
-export function reposBody(repos: readonly string[] = REPOS) {
-  return { repos: repos.map((repo) => ({ repo })) };
+export function reposBody(
+  repos: readonly string[] = REPOS
+): RegisteredReposResponse {
+  return {
+    repos: repos.map((repo) => ({
+      repo,
+      mirror_state: "synced",
+      mirror: null,
+      last_reconciled_at: null,
+      created_at: null,
+      owner_source: "registration",
+    })),
+  };
 }
 
 export function scopeBody(

@@ -17,8 +17,8 @@ export interface UseTenantDefaultRepoResult {
 
 /**
  * Resolve a sensible default repo for the ACTIVE tenant — the first repo in
- * `GET /api/v1/operations/repos` (the tenant's registered `coord.tenant_repos`
- * set, tenant-scoped server-side via the operator bearer + the
+ * `GET /api/v1/operations/repos` (coord's canonical-repo registry, which the
+ * backend narrows to the tenant selected by the operator bearer + the
  * `X-Qontinui-Active-Tenant` header the shared `httpClient` attaches).
  *
  * Used to seed the repo inputs on the coord-console tiles instead of the

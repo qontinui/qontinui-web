@@ -16,7 +16,6 @@ vi.mock("@/services/service-factory", () => ({
 
 const {
   createTenant,
-  listRegisteredRepos,
   listTenants,
   renameTenant,
   TenantRenameError,
@@ -177,12 +176,38 @@ describe("tenants client", () => {
     );
   });
 
-  it("listRegisteredRepos GETs /repos and unwraps the list", async () => {
-    fetchMock.mockResolvedValueOnce(json({ repos: [{ repo: "o/r" }] }));
-    await expect(listRegisteredRepos()).resolves.toEqual([{ repo: "o/r" }]);
-    expect(fetchMock.mock.calls[0]).toEqual([
-      "/api/v1/operations/repos",
-      { signal: undefined, idempotent: true },
-    ]);
+  describe("listRegisteredRepos", () => {
+    const row = {
+      repo: "o/r",
+      mirror_state: "synced",
+      mirror: null,
+      last_reconciled_at: null,
+      created_at: null,
+      owner_source: "registration",
+    };
+
+    // The list is cached in the module, so each case loads its own copy.
+    async function freshList() {
+      vi.resetModules();
+      return (await import("./tenants")).listRegisteredRepos;
+    }
+
+    it("GETs /repos, unwraps the list and caches it", async () => {
+      const list = await freshList();
+      fetchMock.mockResolvedValueOnce(json({ repos: [row] }));
+      await expect(list()).resolves.toEqual([row]);
+      await expect(list()).resolves.toEqual([row]);
+      expect(fetchMock.mock.calls).toEqual([
+        ["/api/v1/operations/repos", { signal: undefined, idempotent: true }],
+      ]);
+    });
+
+    it("rejects a body without repos, and asks again on the next call", async () => {
+      const list = await freshList();
+      fetchMock.mockResolvedValueOnce(json({ canonical_repos: [row] }));
+      await expect(list()).rejects.toThrow("it has no repos array");
+      fetchMock.mockResolvedValueOnce(json({ repos: [row] }));
+      await expect(list()).resolves.toEqual([row]);
+    });
   });
 });

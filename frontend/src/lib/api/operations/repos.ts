@@ -9,26 +9,16 @@
  */
 
 import { httpClient } from "@/services/service-factory";
+import type { RegisteredReposResponse } from "@/components/sessions/types";
 import { OPERATIONS_BASE, readJson } from "./base";
-
-/** One registered repository of `ReposResponse.repos`. */
-export interface CanonicalRepo {
-  repo: string;
-  mirror_state?: string | null;
-  last_reconciled_at?: string | null;
-  created_at?: string | null;
-}
-
-/** `GET /repos` body. */
-export interface ReposResponse {
-  repos: CanonicalRepo[];
-}
+import { parseRegisteredRepos } from "./registeredRepos";
 
 /** `GET /repos` — the tenant's registered repositories. */
-export async function fetchRepos(): Promise<ReposResponse> {
+export async function fetchRepos(): Promise<RegisteredReposResponse> {
   const url = `${OPERATIONS_BASE}/repos`;
   const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
-  return readJson<ReposResponse>(res, `GET ${url}`);
+  const what = `GET ${url}`;
+  return parseRegisteredRepos(await readJson<unknown>(res, what), what);
 }
 
 /**

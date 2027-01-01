@@ -18,13 +18,33 @@ describe("repos", () => {
   });
 
   it("fetchRepos GETs /repos, idempotent, and parses the body", async () => {
-    const body = { repos: [{ repo: "a/b" }] };
+    const body = {
+      repos: [
+        {
+          repo: "a/b",
+          mirror_state: "synced",
+          mirror: null,
+          last_reconciled_at: null,
+          created_at: null,
+          owner_source: "registration",
+        },
+      ],
+    };
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body)));
     await expect(fetchRepos()).resolves.toEqual(body);
     expect(fetchMock.mock.calls[0]).toEqual([
       "/api/v1/operations/repos",
       { method: "GET", idempotent: true },
     ]);
+  });
+
+  it("fetchRepos refuses coord's own shape rather than reading no repos", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ canonical_repos: [] }))
+    );
+    await expect(fetchRepos()).rejects.toThrow(
+      "GET /api/v1/operations/repos answered with an unreadable repo list"
+    );
   });
 
   it("registerRepo POSTs the slug and is never retried", async () => {
