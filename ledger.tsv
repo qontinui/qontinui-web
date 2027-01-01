@@ -91,3 +91,4 @@
 2027-01-01T12:10:44Z	guard	2						needs_the_lane.sh_of_origin/main	
 2027-01-01T12:53:44Z	release	2	2026-12-28-two-companies-side-by-side-game	cd5d748a9932276fcafdc8b9b401e25756de2aa7	a59f6adc50f3136b8ae4dc06055c44fa1ef7b25f	review-arm:15b91181-d53e-4558-b80f-a9739a2d28de@a59f6adc50f3136b8ae4dc06055c44fa1ef7b25f	Tests  23412 passed | 8 skipped (23420)	a59f6adc50f3136b8ae4dc06055c44fa1ef7b25f	commits=1
 2027-01-01T12:53:44Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-01T12:55:02Z	gates	2							close_gate=1ab94d28-b0b8-41c7-b64b-86e4a41e6631 backstop_gate=15fb5df3-9ef2-454d-91b4-2982e49c9e9a pr_gate=none
