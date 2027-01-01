@@ -90,6 +90,17 @@ async def test_a_change_is_refused(
 
 
 @pytest.mark.asyncio
+async def test_a_route_that_exists_is_refused_before_it_runs() -> None:
+    """Without the filter this one answers 401, because its token is not genuine."""
+    path = f"{settings.API_V1_STR}/users/me"
+    refused = await _ask("PUT", path, _in_header(_token(_READ_ONLY_CLIENT)))
+    passed = await _ask("PUT", path, _in_header(_token(_OTHER_CLIENT)))
+
+    assert (refused.status_code, passed.status_code) == (403, 401)
+    assert refused.json()["error"] == "read_only_sign_in"
+
+
+@pytest.mark.asyncio
 async def test_every_configured_read_only_client_is_refused() -> None:
     assert settings.cognito_read_only_audiences_list
     for client in settings.cognito_read_only_audiences_list:
@@ -236,6 +247,13 @@ def test_what_is_accepted_as_read_only_is_what_is_refused() -> None:
         "looker",
         "second-looker",
     ]
+
+    # An empty list means "accept every client" to the verifier, so it stays empty:
+    # with the read-only clients alone on it, nobody else could sign in.
+    for unset in ("", " , "):
+        open_to_all = Settings(COGNITO_ALLOWED_AUDIENCES=unset)
+        assert open_to_all.cognito_read_only_audiences_list
+        assert open_to_all.cognito_allowed_audiences_list == []
 
     [filter_] = [m for m in app.user_middleware if m.cls is ReadOnlySignInMiddleware]
     assert (

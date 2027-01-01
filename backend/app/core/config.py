@@ -463,13 +463,17 @@ class Settings(BaseSettings):
         COGNITO_ALLOWED_AUDIENCES, and the read-only clients after it: they are
         listed once, in COGNITO_READ_ONLY_AUDIENCES, so that none of them can be
         accepted without also being refused every change.
+
+        Empty when COGNITO_ALLOWED_AUDIENCES is. The verifier reads an empty list as
+        "accept every client" (development, or a pool with a single client), and a
+        list that held only the read-only clients would lock everybody else out.
         """
         allowed = [
             a.strip()
             for a in (self.COGNITO_ALLOWED_AUDIENCES or "").split(",")
             if a.strip()
         ]
-        return [*allowed, *self.cognito_read_only_audiences_list]
+        return [*allowed, *self.cognito_read_only_audiences_list] if allowed else []
 
     # Dev-local-auth on-ramp (local web UI-Bridge verification on-ramp, Phase 1).
     # Master gate for the hermetic local-IdP login flow. When set, the backend is

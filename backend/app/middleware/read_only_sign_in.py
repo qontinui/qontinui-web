@@ -44,7 +44,11 @@ _READING_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def _carried_tokens(connection: HTTPConnection) -> Iterator[str]:
-    """Every token the request carries, in any place a route may read one from."""
+    """Every token of the request's headers, cookies and address a route may read.
+
+    Not its body: one route takes a second token there (``POST
+    /auth/identities/link``), and only from a caller who is signed in with a first.
+    """
     for value in connection.headers.getlist("authorization"):
         scheme, _, token = value.strip().partition(" ")
         if scheme.lower() == "bearer":
@@ -59,6 +63,10 @@ def _carried_tokens(connection: HTTPConnection) -> Iterator[str]:
 
 def _named_clients(token: str) -> set[str]:
     """The app clients a token names, unverified; empty for anything not a JWT."""
+    if token.count(".") != 2:
+        # A socket handshake may offer tens of thousands of words, and decoding
+        # each of them would hold up every other request.
+        return set()
     try:
         claims = jwt.decode(token, options={"verify_signature": False})
     except (jwt.PyJWTError, ValueError, RecursionError):
