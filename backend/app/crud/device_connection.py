@@ -13,8 +13,11 @@ from datetime import timedelta
 from uuid import UUID
 
 from qontinui_schemas.common import utc_now
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, cast, func, literal_column, or_, select, true, update
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.models.device_connection import DeviceConnection
 
@@ -33,6 +36,7 @@ __all__ = [
     "close_connection_records",
     "touch_connection",
     "list_live_instance_rows",
+    "list_newest_primary_rows",
 ]
 
 INSTANCE_ROLE_PRIMARY = "primary"
@@ -58,6 +62,7 @@ async def create_connection_record(
     instance_key: str | None = None,
     instance_role: str | None = None,
     port: int | None = None,
+    runner_version: str | None = None,
 ) -> DeviceConnection:
     """Log the start of a device WebSocket connection.
 
@@ -66,7 +71,8 @@ async def create_connection_record(
     machine's ``device_id``). Raises ``IntegrityError`` when another OPEN row
     on the same device already holds ``instance_key`` — the partial unique
     index ``uq_device_connections_live_instance_key`` — which the WS handshake
-    treats as a duplicate-instance conflict.
+    treats as a duplicate-instance conflict. ``runner_version`` is stored as
+    given; the WS handshake validates the client's claim first.
     """
     record = DeviceConnection(
         device_id=device_id,
@@ -77,6 +83,7 @@ async def create_connection_record(
         instance_key=instance_key,
         instance_role=instance_role,
         port=port,
+        runner_version=runner_version,
     )
 
     db.add(record)
@@ -333,3 +340,47 @@ async def list_live_instance_rows(
     for record in result.scalars().all():
         grouped.setdefault(record.device_id, []).append(record)
     return grouped
+
+
+async def list_newest_primary_rows(
+    db: AsyncSession,
+    device_ids: Sequence[UUID],
+    *,
+    user_id: UUID,
+) -> dict[UUID, DeviceConnection]:
+    """Each device's newest primary connection of ``user_id``, in ONE query.
+
+    Open or closed. A device with none is absent from the result. "Primary"
+    means not ``secondary``: a NULL role (a row written before the column) is
+    unknown and reads as the primary's.
+    ``user_id`` keeps out the rows a device left behind under a previous owner.
+
+    One index probe per device on ``ix_device_connections_newest_non_secondary``.
+    The role is a SQL literal, not a bind: the planner cannot match a partial
+    index against a parameter in a generic plan.
+    """
+    if not device_ids:
+        return {}
+    wanted = select(
+        func.unnest(cast(list(device_ids), ARRAY(PGUUID(as_uuid=True)))).label(
+            "device_id"
+        )
+    ).subquery()
+    newest = (
+        select(DeviceConnection)
+        .where(
+            DeviceConnection.device_id == wanted.c.device_id,
+            DeviceConnection.user_id == user_id,
+            DeviceConnection.instance_role.is_distinct_from(
+                literal_column("'secondary'")
+            ),
+        )
+        .order_by(DeviceConnection.id.desc())
+        .limit(1)
+        .lateral()
+    )
+    connection = aliased(DeviceConnection, newest)
+    result = await db.execute(
+        select(connection).select_from(wanted).join(newest, true())
+    )
+    return {record.device_id: record for record in result.scalars().all()}

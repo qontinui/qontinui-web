@@ -11,14 +11,18 @@ import { HttpClient } from "./http-client";
 import { deviceApiErrorMessage } from "@/lib/api/device-error";
 
 /**
- * A device row as it arrives off the wire. `tenant_bindings` may be absent
- * (a web backend that predates the field) as well as `null` or an array.
+ * A device row as it arrives off the wire. The web's own fields may be absent
+ * (a web backend that predates them) as well as `null`.
  */
-type DeviceRow = Runner & Partial<Pick<RegisteredDevice, "tenant_bindings">>;
+type DeviceRow = Runner &
+  Partial<
+    Pick<RegisteredDevice, "tenant_bindings" | "last_primary_connection">
+  >;
 
 /**
  * Normalize a wire row into a {@link RegisteredDevice}: an absent or
- * non-array `tenant_bindings` is UNKNOWN (`null`), never an empty set.
+ * non-array `tenant_bindings` is UNKNOWN (`null`), never an empty set, and an
+ * absent `last_primary_connection` is `null`.
  */
 function toRegisteredDevice(row: DeviceRow): RegisteredDevice {
   return {
@@ -26,6 +30,7 @@ function toRegisteredDevice(row: DeviceRow): RegisteredDevice {
     tenant_bindings: Array.isArray(row.tenant_bindings)
       ? row.tenant_bindings
       : null,
+    last_primary_connection: row.last_primary_connection ?? null,
   };
 }
 

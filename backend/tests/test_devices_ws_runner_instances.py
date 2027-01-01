@@ -31,7 +31,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncGenerator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -42,6 +42,7 @@ import pytest_asyncio
 from fastapi import WebSocketDisconnect
 from qontinui_schemas.common import utc_now
 from sqlalchemy import select, text
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.websockets import WebSocketState
@@ -793,7 +794,7 @@ async def test_wire_keys_a_keyless_pointer_row_by_its_connection(env) -> None:
     assert inst.instanceRole.value == "primary"
 
 
-async def test_coord_row_wire_path_batches_one_query(env) -> None:
+async def test_coord_row_wire_path_batches_its_queries(env) -> None:
     await _seed_rows(env)
     rows = [
         {"device_id": str(env.device_id), "ws_session_id": None, "name": "box"},
@@ -804,9 +805,213 @@ async def test_coord_row_wire_path_batches_one_query(env) -> None:
         pointer = (await device_crud.get_device(db, env.device_id)).ws_session_id  # type: ignore[union-attr]
         rows[0]["ws_session_id"] = pointer
         with patch.object(db, "execute", wraps=db.execute) as spy:
-            wire = await devices_ep.device_rows_to_wire(db, rows)
-    assert spy.await_count == 1, "instances must be batch-loaded, not per device"
+            wire = await devices_ep.device_rows_to_wire(db, rows, user_id=env.user_id)
+    assert spy.await_count == 2, (
+        "instances and newest primaries must each be batch-loaded, not per device"
+    )
     assert [len(w.instances) for w in wire] == [3, 0, 0]
+
+
+# ---------------------------------------------------------------------------
+# The reported runner version (plan
+# ``2026-12-29-the-download-pages-carry-a-visitor-to-a-connected-runner``)
+# ---------------------------------------------------------------------------
+
+
+async def _last_primary(env: SimpleNamespace) -> Any:
+    """``last_primary_connection`` as ``GET /api/v1/devices`` serves it."""
+    pointer = (await _device(env)).ws_session_id
+    row = {"device_id": str(env.device_id), "ws_session_id": pointer, "name": "box"}
+    with patch.object(
+        devices_ep.coord_device, "list_devices_for_user", AsyncMock(return_value=[row])
+    ):
+        async with env.maker() as db:
+            (wire,) = await devices_ep.list_devices_endpoint(
+                request=MagicMock(),
+                db=db,
+                current_user=SimpleNamespace(id=env.user_id),
+                status_filter=None,
+            )
+    return wire.last_primary_connection
+
+
+async def test_the_handshake_stores_the_version_on_its_connection(env) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _connect(env, info | {"runnerVersion": "1.0.14"})
+    (row,) = await _rows(env)
+    assert row.runner_version == "1.0.14"
+
+
+async def test_the_device_list_serves_a_stored_version(env) -> None:
+    seen = datetime(2026, 12, 3, tzinfo=UTC)
+    async with env.maker() as db:
+        await device_crud.register_device(
+            db,
+            device_id=env.device_id,
+            user_id=env.user_id,
+            name="box",
+            hostname="box",
+            port=9876,
+            capabilities=[],
+            restate_enabled=False,
+            restate_healthy=False,
+        )
+        db.add(
+            DeviceConnection(
+                device_id=env.device_id,
+                user_id=env.user_id,
+                instance_key="primary",
+                instance_role="primary",
+                connected_at=seen,
+                last_seen_at=seen,
+                runner_version="1.0.14",
+            )
+        )
+        await db.commit()
+    served = await _last_primary(env)
+    assert (served.runner_version, served.last_seen_at) == ("1.0.14", seen)
+    assert served.connected is False
+
+
+@pytest.mark.parametrize("version", ["1.0.14", "1.1.0-rc.1", "2.0.0+build.7"])
+async def test_a_reported_version_is_stored_and_served(env, version: str) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _connect(env, info | {"runnerVersion": version})
+
+    (row,) = await _rows(env)
+    assert row.runner_version == version
+    served = await _last_primary(env)
+    assert (served.runner_version, served.connected) == (version, True)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["", "1.0", "v1.0.14", "1.0.14\n", "<b>1.0.14</b>", "1.0.0-" + "a" * 64, 14, {}],
+)
+async def test_a_malformed_version_is_dropped_and_logged(env, bad: Any) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    with patch.object(devices_ws, "logger") as log:
+        sock = await _connect(env, info | {"runnerVersion": bad})
+
+    assert sock.closed is None, "a bad version must never refuse the socket"
+    (row,) = await _rows(env)
+    assert row.runner_version is None
+    events = [c.args[0] for c in log.warning.call_args_list]
+    assert events.count("devices_ws_runner_version_invalid") == 1
+
+
+async def test_a_runner_that_sends_no_version_is_served_as_null(env) -> None:
+    with patch.object(devices_ws, "logger") as log:
+        await _connect(env, _info(port=9876))
+    served = await _last_primary(env)
+    assert served is not None, "a connected primary exists"
+    assert served.runner_version is None
+    events = [c.args[0] for c in log.warning.call_args_list]
+    assert "devices_ws_runner_version_invalid" not in events
+
+
+async def test_a_secondarys_version_is_never_the_computers(env) -> None:
+    secondary = _info(port=9877, key="runner:t", role="secondary")
+    await _connect(env, secondary | {"runnerVersion": "9.9.9"})
+    assert await _last_primary(env) is None, "no primary has ever connected"
+
+    primary = _info(port=9876, key="primary", role="primary")
+    await _connect(env, primary | {"runnerVersion": "1.0.12"})
+    again = _info(port=9878, key="runner:u", role="secondary")
+    await _connect(env, again | {"runnerVersion": "9.9.9"})
+    assert (await _last_primary(env)).runner_version == "1.0.12"
+
+
+async def test_the_newest_connection_wins(env) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _disconnect(env, await _connect(env, info | {"runnerVersion": "1.0.12"}))
+    await _disconnect(env, await _connect(env, info | {"runnerVersion": "1.0.13"}))
+
+    served = await _last_primary(env)
+    assert (served.runner_version, served.connected) == ("1.0.13", False)
+
+
+async def test_a_closed_primary_is_not_connected_while_a_secondary_holds_the_pointer(
+    env,
+) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _disconnect(env, await _connect(env, info | {"runnerVersion": "1.0.12"}))
+    await _connect(env, _info(port=9877, key="runner:t", role="secondary"))
+
+    assert (await _device(env)).ws_session_id is not None
+    served = await _last_primary(env)
+    assert (served.runner_version, served.connected) == ("1.0.12", False)
+
+
+async def test_last_seen_prefers_seen_then_closed_then_opened(env) -> None:
+    await _connect(env, _info(port=9876, key="primary", role="primary"))
+    (row,) = await _rows(env)
+    opened, closed, seen = (datetime(2026, 12, d, tzinfo=UTC) for d in (1, 2, 3))
+    for last_seen, disconnected, expected in (
+        (seen, closed, seen),
+        (None, closed, closed),
+        (None, None, opened),
+    ):
+        async with env.maker() as db:
+            await db.execute(
+                text(
+                    "UPDATE coord.device_connections SET connected_at = :o, "
+                    "disconnected_at = :c, last_seen_at = :s WHERE id = :i"
+                ),
+                {"o": opened, "c": disconnected, "s": last_seen, "i": row.id},
+            )
+            await db.commit()
+        assert (await _last_primary(env)).last_seen_at == expected
+
+
+async def test_an_open_orphan_row_is_not_connected(env) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _connect(env, info | {"runnerVersion": "1.0.12"})
+    async with env.maker() as db:
+        await db.execute(
+            text("UPDATE coord.devices SET ws_session_id = NULL WHERE device_id = :d"),
+            {"d": str(env.device_id)},
+        )
+        await db.commit()
+    assert _open(await _rows(env)), "the row itself is still open"
+    served = await _last_primary(env)
+    assert (served.runner_version, served.connected) == ("1.0.12", False)
+
+
+async def test_a_previous_owners_row_is_never_served(env) -> None:
+    info = _info(port=9876, key="primary", role="primary")
+    await _connect(env, info | {"runnerVersion": "1.0.12"})
+    row = {"device_id": str(env.device_id), "ws_session_id": None, "name": "box"}
+    async with env.maker() as db:
+        (wire,) = await devices_ep.device_rows_to_wire(db, [row], user_id=uuid4())
+    assert wire.last_primary_connection is None
+
+
+async def test_the_newest_primary_read_can_use_its_index(env) -> None:
+    """The partial index matches the query's own predicate."""
+    captured: list[Any] = []
+    async with env.maker() as db:
+        real = db.execute
+
+        async def _spy(statement: Any, *a: Any, **k: Any) -> Any:
+            captured.append(statement)
+            return await real(statement, *a, **k)
+
+        with patch.object(db, "execute", _spy):
+            await device_connection_crud.list_newest_primary_rows(
+                db, [env.device_id], user_id=env.user_id
+            )
+        (statement,) = captured
+        # A bound role could not match the partial index in a generic plan.
+        sql = str(statement.compile(dialect=postgresql.dialect()))
+        assert "IS DISTINCT FROM 'secondary'" in sql
+        compiled = statement.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+        await db.execute(text("SET LOCAL enable_seqscan = off"))
+        await db.execute(text("SET LOCAL enable_sort = off"))
+        plan = (await db.execute(text(f"EXPLAIN {compiled}"))).scalars().all()
+    assert "ix_device_connections_newest_non_secondary" in "\n".join(plan)
 
 
 # ---------------------------------------------------------------------------
