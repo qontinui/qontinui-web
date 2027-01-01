@@ -2,12 +2,18 @@
  * PlanOfAttackPanel — coord's ranked work list at the top of the pipeline page
  * (plan `2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack`,
  * D2/D3). The contract pinned hardest is the one the plan names: a coord that
- * does not serve the route is UNAVAILABLE, said in words, and never rendered
+ * does not serve the route is UNAVAILABLE, draws nothing, and is never rendered
  * as an empty plan; a failed read is UNREADABLE, never empty either.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 const fetchMock = vi.fn();
 vi.mock("@/services/service-factory", () => ({
@@ -86,25 +92,25 @@ describe("PlanOfAttackPanel", () => {
     window.localStorage.clear();
   });
 
-  it("UNAVAILABLE (coord 404 marker): one line saying so, no empty plan", async () => {
-    fetchMock.mockResolvedValue(
-      answer({ plan_of_attack_unavailable: true, reason: "coord_route_absent" })
-    );
-    render(<PlanOfAttackPanel />);
-
-    const note = await screen.findByTestId("plan-of-attack-unavailable");
-    expect(note).toHaveTextContent("coord does not serve a plan of attack yet");
-    expect(note.dataset.reason).toBe("coord_route_absent");
-    expect(screen.queryByTestId("plan-of-attack-body")).not.toBeInTheDocument();
-    expect(screen.queryByText(/ranked no work items/)).not.toBeInTheDocument();
-  });
-
-  it("UNAVAILABLE (web 404): the same line", async () => {
-    fetchMock.mockResolvedValue(new Response("Not Found", { status: 404 }));
-    render(<PlanOfAttackPanel />);
-    const note = await screen.findByTestId("plan-of-attack-unavailable");
-    expect(note.dataset.reason).toBe("web_route_absent");
-  });
+  it.each([
+    [
+      "coord 404 marker",
+      () =>
+        answer({
+          plan_of_attack_unavailable: true,
+          reason: "coord_route_absent",
+        }),
+    ],
+    ["web 404", () => new Response("Not Found", { status: 404 })],
+  ])(
+    "UNAVAILABLE (%s): draws nothing, never an empty plan",
+    async (_, reply) => {
+      fetchMock.mockResolvedValue(reply());
+      const { container } = render(<PlanOfAttackPanel />);
+      expect(screen.getByTestId("plan-of-attack")).toBeInTheDocument();
+      await waitFor(() => expect(container).toBeEmptyDOMElement());
+    }
+  );
 
   it("UNREADABLE: a failed read says so and never reads as an empty plan", async () => {
     fetchMock.mockResolvedValue(new Response("gateway", { status: 502 }));

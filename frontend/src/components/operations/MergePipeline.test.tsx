@@ -99,6 +99,12 @@ vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ isCoordAdmin: true }),
 }));
 
+// Most of this file is about the full list, so it opens All PRs by its link.
+// What the page shows without one is "MergePipeline as it opens".
+beforeEach(() => {
+  window.history.replaceState(null, "", "/?tab=all");
+});
+
 import {
   AUTHOR_GLYPH_KINDS,
   MergePipeline,
@@ -220,7 +226,9 @@ describe("MergePipeline", () => {
       "amber"
     );
     expect(screen.queryByText("Pipeline stuck")).not.toBeInTheDocument();
-    expect(screen.getByText(/2 PRs need an author rebase/)).toBeInTheDocument();
+    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
+      "needs someone 2"
+    );
   });
 
   it("filters to needs-attention rows", () => {
@@ -345,9 +353,9 @@ describe("MergePipeline", () => {
       "href",
       "/admin/coord/migrations"
     );
-    // coord's queue read carries no PR number, so the copy must offer a place
-    // to look rather than assert a join this surface cannot make.
-    expect(note.textContent).toMatch(/place to look/i);
+    // coord's queue read carries no PR number, so the copy must stay
+    // conditional rather than assert a join this surface cannot make.
+    expect(note.textContent).toMatch(/^If this change carries a database/);
     expect(note.textContent).not.toMatch(/this PR is waiting on/i);
   });
 
@@ -815,21 +823,25 @@ describe("MergePipeline", () => {
   // The merged read is expensive — it must stay off the 2s hot poll
   // --------------------------------------------------------------------------
 
-  it("asks for merged rows ONLY on the tabs that list landed PRs", () => {
+  it("asks for merged rows ONLY on the tabs that show lands", () => {
     hookData.current.prs = [pr()];
     hookCalls.length = 0;
 
     render(<MergePipeline />);
-    // Default tab is All PRs, which lists landed rows alongside open ones.
+    // All PRs lists landed rows alongside open ones.
     expect(hookCalls.length).toBeGreaterThan(0);
     expect(hookCalls.every((c) => c.includeMerged === true)).toBe(true);
 
-    // A tab that shows no landed PRs must switch the costly read back off —
-    // otherwise it keeps running for the rest of the session.
+    // The opening tab shows when each repository last landed something.
     fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
+    expect(hookCalls.at(-1)?.includeMerged).toBe(true);
+
+    // A tab that shows no lands must switch the costly read back off —
+    // otherwise it keeps running for the rest of the session.
+    fireEvent.click(screen.getByTestId("pipeline-filter-train"));
     expect(hookCalls.at(-1)?.includeMerged).toBe(false);
     fireEvent.click(screen.getByTestId("pipeline-filter-in-flight"));
-    expect(hookCalls.at(-1)?.includeMerged).toBe(false);
+    expect(hookCalls.at(-1)?.includeMerged).toBe(true);
 
     fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
     expect(hookCalls.at(-1)?.includeMerged).toBe(true);
@@ -971,9 +983,10 @@ describe("MergePipeline", () => {
     expect(
       screen.getByTestId("pipeline-filter-in-flight")
     ).not.toHaveTextContent("0");
-    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
-      "in flight –"
+    expect(screen.getByTestId("pipeline-filter-attention")).toHaveTextContent(
+      "–"
     );
+    expect(screen.queryByTestId("merge-by-repo")).toBeNull();
   });
 
   it("shows no PR-read notice when the last read succeeded", () => {
@@ -1060,12 +1073,11 @@ describe("MergePipeline", () => {
       within(rows[3]).getByTestId("row-time").getAttribute("title")
     ).toContain("did not report when this PR was opened");
 
-    // The working tabs keep their triage order (needs-the-author first) and
-    // their activity clock.
+    // What needs someone is read by how long it has been open.
     fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
     const attention = screen.getAllByTestId("pipeline-row");
     expect(attention[0]).toHaveTextContent("qontinui-web#1");
-    expect(within(attention[0]).getByTestId("row-time")).not.toHaveTextContent(
+    expect(within(attention[0]).getByTestId("row-time")).toHaveTextContent(
       /opened/
     );
   });
@@ -1249,8 +1261,8 @@ describe("MergePipeline", () => {
       .getAllByTestId(/^pipeline-filter-/)
       .map((el) => el.dataset.testid ?? el.getAttribute("data-testid"));
     expect(tabs).toEqual([
-      "pipeline-filter-all",
       "pipeline-filter-attention",
+      "pipeline-filter-all",
       "pipeline-filter-in-flight",
       "pipeline-filter-merged",
       "pipeline-filter-train",
@@ -1624,6 +1636,7 @@ describe("MergePipeline green-CI-discarded badge", () => {
   };
 
   beforeEach(() => {
+    window.localStorage.setItem("fleet:coord-internals", "1");
     hookData.current = { ...hookData.current, economicsByRepo: {} };
   });
 
@@ -1638,7 +1651,7 @@ describe("MergePipeline green-CI-discarded badge", () => {
     expect(badge).toHaveAttribute("title", "green candidates discarded in 24h");
     expect(badge.className).toContain("text-red-200");
     expect(
-      within(screen.getByTestId("pipeline-health")).getByTestId(
+      within(screen.getByTestId("pipeline-system-counts")).getByTestId(
         "pipeline-green-discarded"
       )
     ).toBeInTheDocument();
@@ -1658,7 +1671,7 @@ describe("MergePipeline green-CI-discarded badge", () => {
     );
   });
 
-  it("all unknown: reads 'unknown', muted, and is still on the strip", () => {
+  it("all unknown: reads 'unknown', muted, and is still shown", () => {
     hookData.current.economicsByRepo = { [RUNNER]: unknown };
     render(<MergePipeline />);
     const badge = screen.getByTestId("pipeline-green-discarded");
@@ -1843,7 +1856,7 @@ describe("MergePipeline gate decisions as row evidence", () => {
 
     render(<MergePipeline />);
     expect(screen.getByTestId("gate-decisions")).toHaveTextContent(
-      /belongs to a PR in the list above/i
+      /belongs to a PR this page holds/i
     );
   });
 });
@@ -1851,6 +1864,7 @@ describe("MergePipeline gate decisions as row evidence", () => {
 describe("MergePipeline gate-holds health badge", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.localStorage.setItem("fleet:coord-internals", "1");
     fetchMock.mockReset();
     hookData.current = {
       ...hookData.current,
@@ -1866,7 +1880,7 @@ describe("MergePipeline gate-holds health badge", () => {
     };
   });
 
-  it("carries the deleted section's signal onto the strip (R7)", () => {
+  it("shows the gate's count among the merge system's own counts", () => {
     render(<MergePipeline />);
     const badge = screen.getByTestId("pipeline-gate-holds");
     expect(badge).toHaveTextContent("gate holds 3");
@@ -2136,7 +2150,7 @@ describe("MergePipeline gate join across row shapes", () => {
     render(<MergePipeline />);
     // Not residue…
     expect(screen.getByTestId("gate-decisions")).toHaveTextContent(
-      /belongs to a PR in the list above/i
+      /belongs to a PR this page holds/i
     );
     expect(
       screen.queryByTestId("coord-internals-orphan-gates")
@@ -2189,7 +2203,7 @@ describe("MergePipeline BEHIND count badge", () => {
       ...overrides,
     });
 
-  it("renders the per-state count on the strip, red when coord refused one", () => {
+  it("renders the per-state count, red when coord refused one", () => {
     hookData.current = {
       ...hookData.current,
       proposals: [],
@@ -2219,9 +2233,9 @@ describe("MergePipeline BEHIND count badge", () => {
       ],
     };
     render(<MergePipeline />);
-    const badge = within(screen.getByTestId("pipeline-health")).getByTestId(
-      "pipeline-behind"
-    );
+    const badge = within(
+      screen.getByTestId("pipeline-system-counts")
+    ).getByTestId("pipeline-behind");
     expect(badge).toHaveTextContent(
       /^behind 4 · in progress 1 · exhausted 1 · held 1 · unknown 1$/
     );
@@ -2487,5 +2501,296 @@ describe("MergePipeline next-step column", () => {
       "https://github.com/qontinui/qontinui-coord/pull/5250"
     );
     expect(detail).toHaveTextContent("Page's own read");
+  });
+});
+
+// ----------------------------------------------------------------------------
+// The page as it opens: what is not in main, per repository, and what needs
+// somebody, oldest first.
+// ----------------------------------------------------------------------------
+
+describe("MergePipeline as it opens", () => {
+  const WEB = "qontinui/qontinui-web";
+  const CORE = "qontinui/qontinui";
+  const daysAgo = (d: number) =>
+    new Date(Date.now() - d * 86_400_000).toISOString();
+  const conflicted = (n: number, repo: string, days: number) =>
+    pr({
+      repo,
+      pr_number: n,
+      branch: `agent/bcf4751acd29-01a2d0684f46/change-${n}`,
+      mergeable: false,
+      merge_state_status: "DIRTY",
+      opened_at: daysAgo(days),
+    });
+  const failing = (n: number, repo: string, days: number) =>
+    pr({
+      repo,
+      pr_number: n,
+      branch: `b-${n}`,
+      merge_state_status: "UNSTABLE",
+      ci_conclusion: "failure",
+      failing_contexts: ["lint"],
+      opened_at: daysAgo(days),
+    });
+  const writeText = vi.fn();
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
+    writeText.mockReset().mockResolvedValue(undefined);
+    toastSuccess.mockReset();
+    toastError.mockReset();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    hookData.current = {
+      ...hookData.current,
+      proposals: [],
+      prs: [
+        conflicted(1, WEB, 3),
+        conflicted(2, WEB, 9),
+        failing(3, WEB, 5),
+        pr({ repo: WEB, pr_number: 4, branch: "b-4", opened_at: daysAgo(1) }),
+        pr({ repo: CORE, pr_number: 5, branch: "b-5", opened_at: daysAgo(2) }),
+      ],
+      mergedPrs: [
+        pr({
+          repo: WEB,
+          pr_number: 9,
+          branch: "b-9",
+          pr_state: "merged",
+          merged_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        }),
+      ],
+      mergedError: null,
+      prsError: null,
+      prsLoaded: true,
+      mergedCount: 1,
+      economicsByRepo: {},
+      gateBlocks: [],
+      gateTotalBlocks: 0,
+      error: null,
+      suggestions: [],
+    };
+  });
+
+  const rowNames = () =>
+    screen
+      .queryAllByTestId("pipeline-row")
+      .map((r) => /#\d+/.exec(r.textContent ?? "")?.[0]);
+  const repoRow = (repo: string) =>
+    screen
+      .getAllByTestId("merge-by-repo-row")
+      .find((r) => r.dataset.repo === repo)!;
+  const cells = (repo: string) =>
+    within(repoRow(repo))
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+
+  it("lists only what needs someone, oldest first, and counts it once", () => {
+    render(<MergePipeline />);
+    expect(rowNames()).toEqual(["#2", "#3", "#1"]);
+    expect(screen.getByTestId("pipeline-filter-attention")).toHaveTextContent(
+      "3"
+    );
+    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
+      "needs someone 3"
+    );
+    expect(cells(WEB)).toEqual(["qontinui-web", "4", "3", "0", "9d", "3h"]);
+    expect(cells(CORE)).toEqual(["qontinui", "1", "0", "0", "2d", ">48h"]);
+    expect(screen.getByTestId("merge-by-repo-oldest")).toHaveTextContent(
+      "oldest opened 9d ago in qontinui-web"
+    );
+  });
+
+  it("names the change, not the ids of the agent's branch", () => {
+    render(<MergePipeline />);
+    const row = screen.getAllByTestId("pipeline-row")[0]!;
+    expect(row).toHaveTextContent("change-2");
+    expect(row).not.toHaveTextContent("bcf4751acd29");
+    fireEvent.click(within(row).getByRole("button"));
+    expect(screen.getByTestId("row-branch")).toHaveTextContent(
+      "agent/bcf4751acd29-01a2d0684f46/change-2 → main"
+    );
+  });
+
+  it("never says 'not landed' before the lands were read", () => {
+    hookData.current.mergedPrs = null;
+    const { unmount } = render(<MergePipeline />);
+    expect(cells(WEB).at(-1)).toBe("–");
+    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
+      "last landed –"
+    );
+    unmount();
+    hookData.current.mergedError = "HTTP 504";
+    render(<MergePipeline />);
+    expect(cells(WEB).at(-1)).toBe("not read");
+  });
+
+  it("says how far back it looked when nothing landed, never 'never'", () => {
+    hookData.current.mergedPrs = [];
+    render(<MergePipeline />);
+    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
+      "last landed >48h ago"
+    );
+  });
+
+  it("does not date a land coord gave no time for", () => {
+    hookData.current.mergedPrs = [
+      pr({ repo: WEB, pr_number: 9, branch: "b-9", pr_state: "merged" }),
+    ];
+    render(<MergePipeline />);
+    expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
+      "last landed at an unknown time"
+    );
+    expect(cells(WEB).at(-1)).toBe("?");
+  });
+
+  it("has no oldest where only a multi-repo attempt is open", () => {
+    hookData.current.prs = [];
+    hookData.current.proposals = [
+      proposal({
+        status: "conflict",
+        repos: [
+          { ...proposal().repos[0]!, repo: WEB, branch: "x" },
+          { ...proposal().repos[0]!, repo: CORE, branch: "x" },
+        ],
+      }),
+    ];
+    render(<MergePipeline />);
+    expect(cells(CORE).slice(1, 5)).toEqual(["0", "1", "0", "–"]);
+  });
+
+  it("says that an old reading of the lands is old", () => {
+    hookData.current.mergedError = "HTTP 504";
+    render(<MergePipeline />);
+    expect(screen.getByTestId("merged-read-failed")).toHaveTextContent(
+      /may be out of date/
+    );
+  });
+
+  it("keeps red counts on the closed panel's header", () => {
+    hookData.current.gateTotalBlocks = 3;
+    render(<MergePipeline />);
+    expect(screen.queryByTestId("pipeline-system-counts")).toBeNull();
+    expect(screen.getByTestId("coord-internals")).toHaveTextContent(
+      "gate holds 3"
+    );
+  });
+
+  it("the strip's count opens all it counts, whatever was filtered", () => {
+    render(<MergePipeline />);
+    fireEvent.click(within(repoRow(CORE)).getByRole("button"));
+    fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
+    expect(screen.getByTestId("pipeline-empty")).toHaveTextContent(
+      "Nothing needs someone in qontinui."
+    );
+    fireEvent.click(screen.getByText("needs someone 3"));
+    expect(rowNames()).toEqual(["#2", "#3", "#1"]);
+  });
+
+  it("Train shows every repository, so it drops the chosen one", () => {
+    render(<MergePipeline />);
+    fireEvent.click(within(repoRow(CORE)).getByRole("button"));
+    fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
+    expect(screen.getByTestId("pipeline-empty")).toHaveTextContent(
+      "Nothing merged in qontinui in the last 48 hours."
+    );
+    fireEvent.click(screen.getByTestId("pipeline-filter-train"));
+    expect(screen.getByTestId("pipeline-filter-attention")).toHaveTextContent(
+      "3"
+    );
+  });
+
+  it("keeps a chosen reason's chip when its last row goes", () => {
+    const { rerender } = render(<MergePipeline />);
+    fireEvent.click(screen.getByTestId("stuck-reason-checks"));
+    hookData.current = {
+      ...hookData.current,
+      prs: [conflicted(1, WEB, 3)],
+    };
+    rerender(<MergePipeline />);
+    expect(rowNames()).toEqual([]);
+    fireEvent.click(screen.getByTestId("stuck-reason-checks"));
+    expect(rowNames()).toEqual(["#1"]);
+  });
+
+  it("does not call the pipeline stuck while the lands are unread", () => {
+    hookData.current.proposals = [
+      proposal({ updated_at: daysAgo(1), created_at: daysAgo(1) }),
+    ];
+    hookData.current.mergedPrs = null;
+    const { unmount } = render(<MergePipeline />);
+    expect(screen.queryByText("Pipeline stuck")).toBeNull();
+    unmount();
+    hookData.current.mergedPrs = [];
+    render(<MergePipeline />);
+    expect(screen.getByText("Pipeline stuck")).toBeInTheDocument();
+  });
+
+  it("narrows to one repository, exactly, and back", () => {
+    render(<MergePipeline />);
+    // `qontinui/qontinui` is a prefix of the other name: no substring match.
+    fireEvent.click(within(repoRow(CORE)).getByRole("button"));
+    // Nothing needs someone there, so its whole list opens instead.
+    expect(rowNames()).toEqual(["#5"]);
+    expect(screen.getByTestId("pipeline-filter-all")).toHaveTextContent("1");
+    fireEvent.click(within(repoRow(WEB)).getByRole("button"));
+    expect(rowNames()).toEqual(["#2", "#3", "#1"]);
+    fireEvent.click(screen.getByTestId("merge-by-repo-clear"));
+    fireEvent.click(screen.getByTestId("pipeline-filter-all"));
+    expect(rowNames()).toHaveLength(6);
+  });
+
+  it("filters by reason and copies what is listed for an agent", async () => {
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByTestId("stuck-reason-conflict"));
+    expect(rowNames()).toEqual(["#2", "#1"]);
+    fireEvent.click(screen.getByTestId("stuck-copy"));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    const text = String(writeText.mock.calls[0]?.[0]);
+    expect(text).toContain("https://github.com/qontinui/qontinui-web/pull/2");
+    expect(text).toContain("no other session already works on it");
+    expect(text).not.toContain("/pull/3");
+  });
+
+  it("says so when the browser refuses to copy", async () => {
+    writeText.mockRejectedValue(new Error("denied"));
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByTestId("stuck-copy"));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("a search that misses on this tab points to where it hits", () => {
+    render(<MergePipeline />);
+    fireEvent.change(screen.getByTestId("pipeline-search"), {
+      target: { value: "#4" },
+    });
+    expect(rowNames()).toEqual([]);
+    fireEvent.click(screen.getByTestId("pipeline-search-all"));
+    expect(rowNames()).toEqual(["#4"]);
+    expect(screen.getByTestId("pipeline-filter-all")).toHaveFocus();
+  });
+
+  it("draws 50 rows, then all of them on request", () => {
+    hookData.current.prs = Array.from({ length: 60 }, (_, i) =>
+      conflicted(i + 1, WEB, i + 1)
+    );
+    render(<MergePipeline />);
+    expect(rowNames()).toHaveLength(50);
+    expect(screen.getByTestId("stuck-copy")).toHaveTextContent("Copy 60");
+    fireEvent.click(screen.getByTestId("pipeline-show-all"));
+    expect(rowNames()).toHaveLength(60);
+  });
+
+  it("says that nothing needs someone, when nothing does", () => {
+    hookData.current.prs = [pr()];
+    render(<MergePipeline />);
+    expect(screen.getByTestId("pipeline-empty")).toHaveTextContent(
+      "Nothing needs someone"
+    );
   });
 });

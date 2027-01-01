@@ -90,6 +90,7 @@ import {
   CollapsiblePanel,
   FilterTabs,
   HealthStrip,
+  NAVIGATION_ONLY_PROPS,
   RecordDetail,
   RecordList,
   RecordRow,
@@ -118,6 +119,19 @@ import {
 } from "./gateDecision";
 import { PrHoldControl } from "./PrHoldControl";
 import { MergeTrainActivity } from "./MergeTrainActivity";
+import { MergeByRepo } from "./MergeByRepo";
+import { StuckToolbar } from "./StuckToolbar";
+import {
+  compareOldestFirst,
+  countStuckReasons,
+  deriveRepoBacklog,
+  rowRepos,
+  isDefaultBranchName,
+  readableBranch,
+  stuckReasonOf,
+  type LandedRead,
+  type StuckReason,
+} from "./repoBacklog";
 import { MergeDependencyGraph } from "./MergeDependencyGraph";
 import { relativeTime } from "./utils";
 import {
@@ -276,14 +290,25 @@ function PipelineHealthStrip({
   loaded,
   gateTotalBlocks,
   gateTotalEvals,
+  landed,
   onShowAttention,
+  part,
 }: {
   rows: PipelineRow[];
   economicsByRepo: Record<string, MergeEconomics>;
   loaded: boolean;
   gateTotalBlocks: number | null;
   gateTotalEvals: number | null;
+  /** What was read of recent lands: no time is not "never". */
+  landed: LandedRead;
   onShowAttention: () => void;
+  /**
+   * `verdict` is the strip at the top: is it moving, and how many need
+   * somebody. `details` is the merge system's own counts, in the closed panel
+   * at the bottom; `alerts` is the red ones among them, on that panel's closed
+   * header, because a red state never hides behind a click (R7).
+   */
+  part: "verdict" | "details" | "alerts";
 }) {
   const health = useMemo(
     () => derivePipelineHealth(rows, Date.now(), economicsByRepo),
@@ -295,23 +320,15 @@ function PipelineHealthStrip({
   );
   // Before the first good read these are counts of rows nobody has fetched:
   // a dash, not a 0 that would read as an idle pipeline.
-  const badges: HealthBadge[] = [
+  const details: HealthBadge[] = [
     { key: "queue", label: `queue ${loaded ? health.queueDepth : "–"}` },
     { key: "in-flight", label: `in flight ${loaded ? health.inFlight : "–"}` },
   ];
-  if (health.needsAttention > 0) {
-    badges.push({
-      key: "needs-attention",
-      label: `needs attention ${health.needsAttention}`,
-      tone: "attention",
-      onClick: onShowAttention,
-    });
-  }
   // How many BEHIND PRs coord is actually bringing current (plan
   // 2026-10-27-behind-main-no-action-needed-is-promised-without-reading-whether-coord-will-act,
   // D4). Always rendered: a measured zero is a fact. Red only for what coord
   // refused, which those rows' own needs-attention count already carries.
-  badges.push({
+  details.push({
     key: "behind",
     label: loaded ? behindCountsBadgeLabel(health.behind) : "behind –",
     tone: !loaded
@@ -332,7 +349,7 @@ function PipelineHealthStrip({
   // about waste reads as "no waste", which is the failure mode the plan
   // documented. `attention` only when there IS measured waste; unknown is not
   // an alarm, it is an admission.
-  badges.push({
+  details.push({
     key: "green-discarded",
     label: candidateChurnBadgeLabel(churn),
     tone:
@@ -355,7 +372,7 @@ function PipelineHealthStrip({
   // rather than a count of held PRs, and the hover says so rather than the
   // label asserting "decisions" it cannot substantiate.
   if (gateTotalBlocks !== null) {
-    badges.push({
+    details.push({
       key: "gate-holds",
       label: `gate holds ${gateTotalBlocks}`,
       tone: gateTotalBlocks > 0 ? "attention" : "muted",
@@ -363,18 +380,87 @@ function PipelineHealthStrip({
       "data-testid": "pipeline-gate-holds",
     });
   }
+  const badges: HealthBadge[] = [];
+  if (health.needsAttention > 0) {
+    badges.push({
+      key: "needs-attention",
+      label: `needs someone ${health.needsAttention}`,
+      tone: "attention",
+      onClick: onShowAttention,
+      navigationOnly: true,
+    });
+  }
   badges.push({
     key: "last-merged",
-    label: `last merged ${relativeTime(health.lastMergedAt)}`,
+    label:
+      health.lastMergedAt === null
+        ? `last landed ${
+            landed.loaded
+              ? rows.some((r) => r.status.kind === "merged")
+                ? "at an unknown time"
+                : `>${landed.lookbackHours}h ago`
+              : landed.failed
+                ? "not read"
+                : "–"
+          }`
+        : `last landed ${relativeTime(health.lastMergedAt)}`,
     tone: "muted",
   });
+
+  if (part !== "verdict") {
+    const listed =
+      part === "details"
+        ? details
+        : details.filter((b) => b.tone === "attention");
+    if (listed.length === 0) return null;
+    return (
+      <span
+        className="flex flex-wrap items-center gap-2"
+        data-testid={
+          part === "details"
+            ? "pipeline-system-counts"
+            : "pipeline-system-alerts"
+        }
+      >
+        {listed.map((b) => (
+          <Badge
+            key={b.key}
+            variant="outline"
+            className={`font-mono text-[11px] whitespace-normal ${
+              b.tone === "attention"
+                ? "text-red-200"
+                : b.tone === "waiting"
+                  ? "text-amber-200"
+                  : "text-muted-foreground"
+            }`}
+            title={b.title}
+            // Once per page: the closed header repeats the red ones.
+            data-testid={part === "details" ? b["data-testid"] : undefined}
+          >
+            {b.label}
+          </Badge>
+        ))}
+      </span>
+    );
+  }
 
   return (
     <HealthStrip
       data-testid="pipeline-health"
       level={health.level}
-      headline={loaded ? health.headline : "Connecting…"}
-      detail={health.detail}
+      headline={
+        !loaded
+          ? "Connecting…"
+          : health.headline === "Pipeline stuck" &&
+              !landed.loaded &&
+              health.lastMergedAt === null
+            ? // "Stuck" means that nothing lands, and that was not seen.
+              landed.failed
+              ? "Merging is delayed; recent lands could not be read"
+              : "Merging is delayed; recent lands are still being read"
+            : health.headline
+      }
+      detail={health.trainDetail}
       badges={badges}
     />
   );
@@ -634,6 +720,13 @@ function RowDetail({
     <RecordDetail
       why={
         <>
+          <p
+            className="m-0 font-mono text-xs text-muted-foreground break-all"
+            data-testid="row-branch"
+          >
+            {row.branch}
+            {row.baseBranch && ` → ${row.baseBranch}`}
+          </p>
           {/* coord's own next step, first: it is the answer to "what happens
               to this PR next", and the derived reason below is the page's
               second opinion. */}
@@ -717,9 +810,8 @@ function RowDetail({
               className="text-[11px] text-muted-foreground m-0"
               data-testid="pipeline-migration-queue-link"
             >
-              A PR carrying an alembic migration also waits for a reservation
-              slot, and coord&rsquo;s queue carries no PR number — so this is a
-              place to look, not a verdict on this PR:{" "}
+              If this change carries a database migration, it may also wait for
+              its turn in the{" "}
               <Link
                 href="/admin/coord/migrations"
                 className="underline hover:text-foreground"
@@ -886,8 +978,10 @@ function PipelineRowDisplay({
       }
       label={
         <>
-          <span className="text-foreground/90">{row.branch}</span>
-          {row.baseBranch && (
+          <span className="text-foreground/90" title={row.branch}>
+            {readableBranch(row.branch)}
+          </span>
+          {row.baseBranch && !isDefaultBranchName(row.baseBranch) && (
             <span className="text-muted-foreground"> → {row.baseBranch}</span>
           )}
           {row.members && (
@@ -925,8 +1019,9 @@ function PipelineRowDisplay({
 // ----------------------------------------------------------------------------
 
 const FILTERS: Array<{ id: PipelineFilter; label: string }> = [
+  // First, and the tab the page opens on: what does not land by itself.
+  { id: "attention", label: "Needs someone" },
   { id: "all", label: "All PRs" },
-  { id: "attention", label: "Needs attention" },
   { id: "in-flight", label: "In flight" },
   // Landing history, newest-merge-first. Populated from coord's
   // `?include_merged=<hours>` rows (see MERGED_LOOKBACK_HOURS).
@@ -939,15 +1034,22 @@ const FILTERS: Array<{ id: PipelineFilter; label: string }> = [
 // A "My PRs" tab needs pr_author from coord's /pr-merge/prs join (today the
 // queue only carries agent_id) — backend follow-up per the redesign report §4.
 
+/** Rows drawn before "Show all": the list can hold over a thousand. */
+const PAGE_ROWS = 50;
+
+function isPipelineFilter(value: string | null): value is PipelineFilter {
+  return FILTERS.some((f) => f.id === value);
+}
+
 // ----------------------------------------------------------------------------
 // The panel
 // ----------------------------------------------------------------------------
 
 export function MergePipeline() {
   // Declared before the data hook: the merged rows are an expensive read, so
-  // the hook only fetches them while a tab that lists landed PRs (All PRs or
-  // Merged) is the visible one.
-  const [filter, setFilter] = useState<PipelineFilter>("all");
+  // the hook only fetches them while something on screen shows lands (every tab
+  // but Train).
+  const [filter, setFilter] = useState<PipelineFilter>("attention");
 
   const {
     proposals,
@@ -969,13 +1071,19 @@ export function MergePipeline() {
   } = useMergePipelineData({
     // Merged rows feed both the Merged tab and the All PRs tab (which lists
     // landed PRs alongside open ones), so either being open turns the read on.
-    includeMerged: filter === "merged" || filter === "all",
+    // The table above the list says when each repository last landed something,
+    // so every tab that shows it reads them.
+    includeMerged: filter !== "train",
   });
 
   const [query, setQuery] = useState("");
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  /** Full `owner/name` of the one repository shown, or null for all. */
+  const [repoFilter, setRepoFilter] = useState<string | null>(null);
+  const [reasonFilter, setReasonFilter] = useState<StuckReason | null>(null);
+  const [showAllRows, setShowAllRows] = useState(false);
 
-  // Deep link `?tab=train&repo=<owner/name>` — how `/admin/coord/ci`'s repo
+  // `?tab=<id>` opens any tab. Deep link `?tab=train&repo=<owner/name>` — how `/admin/coord/ci`'s repo
   // rows hand the operator to the train blockers this page owns (plan
   // `2026-10-04-ci-dashboard-in-the-dev-ops-console` D2: link, never
   // re-render). Read once after mount rather than in the state initialisers,
@@ -983,7 +1091,8 @@ export function MergePipeline() {
   // `useSearchParams` (which would demand a Suspense boundary on the route).
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("tab") === "train") setFilter("train");
+    const tab = params.get("tab");
+    if (isPipelineFilter(tab)) setFilter(tab);
     const repo = params.get("repo");
     if (repo) setQuery(repo);
   }, []);
@@ -1043,6 +1152,55 @@ export function MergePipeline() {
     [trainHealth, trainRows, economicsByRepo]
   );
 
+  const backlog = useMemo(() => deriveRepoBacklog(rows), [rows]);
+  // The chosen repository narrows the tabs, their counts and the list. The
+  // strip and the table keep speaking about all of them.
+  const scopedRows = useMemo(
+    () =>
+      repoFilter === null
+        ? rows
+        : rows.filter((r) => rowRepos(r).includes(repoFilter)),
+    [rows, repoFilter]
+  );
+  const stuckReasons = useMemo(
+    () =>
+      countStuckReasons(
+        scopedRows.filter((r) => matchesFilter(r, "attention"))
+      ),
+    [scopedRows]
+  );
+  const inChosenRepo =
+    repoFilter === null ? "" : ` in ${repoFilter.split("/").pop()}`;
+  const landed: LandedRead = {
+    loaded: mergedPrs !== null,
+    failed: mergedError !== null,
+    lookbackHours: MERGED_LOOKBACK_HOURS,
+  };
+  const chooseRepo = (repo: string | null) => {
+    setRepoFilter(repo);
+    setReasonFilter(null);
+    setShowAllRows(false);
+    if (repo === null) return;
+    // Land on a list that holds something: the stuck ones, else all of them.
+    const stuck = backlog.find((b) => b.repo === repo)?.stuck ?? 0;
+    setFilter(stuck > 0 ? "attention" : "all");
+  };
+  /** The strip counts every repository, so its button shows every one. */
+  const showEverythingStuck = () => {
+    setRepoFilter(null);
+    setReasonFilter(null);
+    setQuery("");
+    setFilter("attention");
+    setShowAllRows(false);
+  };
+  const chooseFilter = (next: PipelineFilter) => {
+    setFilter(next);
+    setShowAllRows(false);
+    // Train lists every repository, so the choice would only narrow the other
+    // tabs' counts with nothing on screen to say so.
+    if (next === "train") setRepoFilter(null);
+  };
+
   const counts = useMemo(
     () =>
       Object.fromEntries(
@@ -1052,20 +1210,35 @@ export function MergePipeline() {
           // — a PR count there would be meaningless against a per-repo list.
           f.id === "train"
             ? trainRows.filter((r) => r.activity.kind !== "idle").length
-            : rows.filter((r) => matchesFilter(r, f.id)).length,
+            : scopedRows.filter((r) => matchesFilter(r, f.id)).length,
         ])
       ) as Record<PipelineFilter, number>,
-    [rows, trainRows]
+    [scopedRows, trainRows]
   );
   const visible = useMemo(() => {
-    const matched = rows.filter(
-      (r) => matchesFilter(r, filter) && matchesQuery(r, query)
+    const matched = scopedRows.filter(
+      (r) =>
+        matchesFilter(r, filter) &&
+        matchesQuery(r, query) &&
+        (filter !== "attention" ||
+          reasonFilter === null ||
+          stuckReasonOf(r) === reasonFilter)
     );
     // `rows` arrives in triage order (status band, then time within the band).
     // That is what the working tabs want; All PRs is a chronological list, so
-    // it re-sorts across the bands by time submitted, newest first.
-    return filter === "all" ? [...matched].sort(compareBySubmitted) : matched;
-  }, [rows, filter, query]);
+    // it re-sorts across the bands by time submitted, newest first. What needs
+    // somebody is read oldest first: the longest wait is the first to end.
+    if (filter === "all") return [...matched].sort(compareBySubmitted);
+    if (filter === "attention") return [...matched].sort(compareOldestFirst);
+    return matched;
+  }, [scopedRows, filter, query, reasonFilter]);
+  const shown = showAllRows ? visible : visible.slice(0, PAGE_ROWS);
+  // A search looks in the open tab. When it finds nothing there, say where it
+  // would: a healthy PR is not on the tab the page opens on.
+  const elsewhere =
+    visible.length === 0 && filter !== "all" && query.trim() !== ""
+      ? scopedRows.filter((r) => matchesQuery(r, query)).length
+      : 0;
 
   // The gate join (see gateDecision.ts). Built over EVERY row the page holds,
   // never the FILTERED ones — `matchesFilter` must not move a decision between
@@ -1114,8 +1287,22 @@ export function MergePipeline() {
         loaded={loaded}
         gateTotalBlocks={gateTotalBlocks}
         gateTotalEvals={gateTotalEvals}
-        onShowAttention={() => setFilter("attention")}
+        landed={landed}
+        onShowAttention={showEverythingStuck}
+        part="verdict"
       />
+
+      {/* The Train tab is a list of repositories itself. */}
+      {loaded &&
+        filter !== "train" &&
+        (backlog.length > 0 || repoFilter !== null) && (
+          <MergeByRepo
+            repos={backlog}
+            landed={landed}
+            selected={repoFilter}
+            onSelect={chooseRepo}
+          />
+        )}
 
       {/* tabs + search (R6). The `–`-not-`0` rule lives in `<FilterTabs>`:
           pass `null` for a count nobody has fetched and the primitive renders
@@ -1142,18 +1329,32 @@ export function MergePipeline() {
           count: !loaded
             ? null
             : f.id === "merged" && mergedPrs === null
-              ? mergedCount
+              ? repoFilter === null
+                ? mergedCount
+                : null
               : counts[f.id],
           attention: f.id === "attention" && counts[f.id] > 0,
         }))}
         active={filter}
-        onChange={setFilter}
+        onChange={chooseFilter}
         testIdPrefix="pipeline-filter"
         query={query}
         onQueryChange={setQuery}
         queryPlaceholder="filter: repo, branch, #number…"
         queryTestId="pipeline-search"
       />
+
+      {filter === "attention" && loaded && (
+        <StuckToolbar
+          reasons={stuckReasons}
+          reason={reasonFilter}
+          onReason={(next) => {
+            setReasonFilter(next);
+            setShowAllRows(false);
+          }}
+          rows={visible}
+        />
+      )}
 
       {error && <p className="text-xs text-red-300">{error}</p>}
 
@@ -1193,17 +1394,22 @@ export function MergePipeline() {
             Loading merge history…
           </p>
         )}
-      {mergedError && (filter === "all" || filter === "merged") && (
-        <p
-          className="text-xs text-amber-300"
-          role="status"
-          data-testid="merged-read-failed"
-        >
-          {mergedPrs === null
-            ? `Merge history could not be loaded (${mergedError}). The landed PRs listed here are only those coord still reports as open, so their merge times are unknown and PRs that have already closed are missing.`
-            : `Merge history could not be refreshed (${mergedError}). Showing the last successful read, which may be out of date.`}
-        </p>
-      )}
+      {mergedError &&
+        (filter === "all" ||
+          filter === "merged" ||
+          // With nothing read the table itself says "not read"; with an old
+          // reading it looks current, so say it is not.
+          (filter !== "train" && mergedPrs !== null)) && (
+          <p
+            className="text-xs text-amber-300"
+            role="status"
+            data-testid="merged-read-failed"
+          >
+            {mergedPrs === null
+              ? `Merge history could not be loaded (${mergedError}). The landed PRs listed here are only those coord still reports as open, so their merge times are unknown and PRs that have already closed are missing.`
+              : `Merge history could not be refreshed (${mergedError}). Showing the last successful read, which may be out of date.`}
+          </p>
+        )}
 
       {/* The Train tab is a row-per-REPO view of the merge train itself, not a
           filter over the PR rows — so it replaces the list entirely. */}
@@ -1218,7 +1424,7 @@ export function MergePipeline() {
         />
       ) : (
         <RecordList
-          items={visible}
+          items={shown}
           itemKey={(row) => row.key}
           loaded={loaded}
           // The empty state names WHICH question came back empty — "nothing
@@ -1231,10 +1437,34 @@ export function MergePipeline() {
               data-testid="pipeline-empty"
             >
               {filter === "merged"
-                ? `Nothing merged in the last ${MERGED_LOOKBACK_HOURS} hours.`
+                ? `Nothing merged${inChosenRepo} in the last ${MERGED_LOOKBACK_HOURS} hours.`
                 : rows.length === 0
                   ? "No open PRs or merge activity."
-                  : "No PRs match this filter."}
+                  : filter === "attention" &&
+                      query.trim() === "" &&
+                      reasonFilter === null
+                    ? `Nothing needs someone${inChosenRepo}.`
+                    : "No PRs match this filter."}
+              {elsewhere > 0 && (
+                <Button
+                  {...NAVIGATION_ONLY_PROPS}
+                  type="button"
+                  size="sm"
+                  variant="link"
+                  onClick={() => {
+                    chooseFilter("all");
+                    // This button goes away; keep the keyboard on the tabs.
+                    document
+                      .querySelector<HTMLElement>(
+                        '[data-testid="pipeline-filter-all"]'
+                      )
+                      ?.focus();
+                  }}
+                  data-testid="pipeline-search-all"
+                >
+                  {elsewhere} in All PRs
+                </Button>
+              )}
             </p>
           }
           // Hoisted rather than left internal: the Train tab REPLACES the
@@ -1253,10 +1483,29 @@ export function MergePipeline() {
               expanded={expanded}
               onToggle={onToggle}
               onActed={refetch}
-              timeBasis={filter === "all" ? "submitted" : "activity"}
+              timeBasis={
+                filter === "all" || filter === "attention"
+                  ? "submitted"
+                  : "activity"
+              }
             />
           )}
         />
+      )}
+      {filter !== "train" && loaded && visible.length > PAGE_ROWS && (
+        <Button
+          {...NAVIGATION_ONLY_PROPS}
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={showAllRows}
+          onClick={() => setShowAllRows((v) => !v)}
+          data-testid="pipeline-show-all"
+        >
+          {showAllRows
+            ? `Show the first ${PAGE_ROWS}`
+            : `Show all ${visible.length}`}
+        </Button>
       )}
 
       {/* actionable side-channels — visible only when non-empty */}
@@ -1296,16 +1545,28 @@ export function MergePipeline() {
           Collapsed by default and `CollapsiblePanel` unmounts its children,
           so on a normal day this costs one line of chrome and nothing else.
           R7's signal rule is satisfied by the summary badges, which stay
-          visible while closed, and by the health strip's `gate holds N`.
+          visible while closed and repeat every red count inside.
           ------------------------------------------------------------------ */}
       <CollapsiblePanel
         storageKey="fleet:coord-internals"
         defaultOpen={false}
         icon={<GitMerge className="h-4 w-4" />}
-        title="Coord internals"
+        title="Merge system details"
         data-testid="coord-internals"
         summary={
           <>
+            {loaded && (
+              <PipelineHealthStrip
+                rows={rows}
+                economicsByRepo={economicsByRepo}
+                loaded={loaded}
+                gateTotalBlocks={gateTotalBlocks}
+                gateTotalEvals={gateTotalEvals}
+                landed={landed}
+                onShowAttention={showEverythingStuck}
+                part="alerts"
+              />
+            )}
             {orphanGateBlocks.length > 0 && (
               <Badge
                 variant="outline"
@@ -1328,6 +1589,16 @@ export function MergePipeline() {
         }
       >
         <div className="space-y-4">
+          <PipelineHealthStrip
+            rows={rows}
+            economicsByRepo={economicsByRepo}
+            loaded={loaded}
+            gateTotalBlocks={gateTotalBlocks}
+            gateTotalEvals={gateTotalEvals}
+            landed={landed}
+            onShowAttention={showEverythingStuck}
+            part="details"
+          />
           {/* ---- gate decisions with no row above -------------------------
               The counts are tenant-wide and belong with the honesty copy that
               qualifies them, which is why `GateDecisionCounts` stays here
@@ -1354,8 +1625,8 @@ export function MergePipeline() {
               </div>
             ) : (
               <p className="text-[11px] text-muted-foreground m-0">
-                Every gate decision coord returned belongs to a PR in the list
-                above, and is shown inside that PR&rsquo;s row.
+                Every gate decision coord returned belongs to a PR this page
+                holds, and is shown inside that PR&rsquo;s row.
               </p>
             )}
             {/* What these records ARE, said once rather than left to be

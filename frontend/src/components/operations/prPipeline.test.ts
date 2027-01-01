@@ -2083,7 +2083,7 @@ describe("filters + search", () => {
     ]
   );
 
-  it("attention = rows needing anyone; in-flight = live proposals only", () => {
+  it("attention = rows somebody must act on; in-flight = live proposals only", () => {
     const attention = rows.filter((r) => matchesFilter(r, "attention"));
     expect(attention.map((r) => r.prNumber)).toEqual([1]);
     const inFlight = rows.filter((r) => matchesFilter(r, "in-flight"));

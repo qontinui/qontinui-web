@@ -1822,8 +1822,10 @@ export function matchesFilter(row: PipelineRow, f: PipelineFilter): boolean {
     // by the triage bands — see `compareBySubmitted`.
     case "all":
       return true;
+    // Only what somebody has to act on, so the tab and the health strip's count
+    // are one number. A row that waits and will clear itself is in All PRs.
     case "attention":
-      return rowAttention(row) !== "none";
+      return rowAttention(row) === "author";
     case "in-flight": {
       // A landed PR is never in flight, whatever its proposal still says. The
       // proposal can lag the land — a PR merged by the merge button leaves
@@ -1873,6 +1875,11 @@ export interface PipelineHealth {
   headline: string;
   /** The signals behind the verdict, plain language, comma-joined. */
   detail: string;
+  /**
+   * `detail` without the author-side backlog, for a surface that already shows
+   * that backlog as a count of its own.
+   */
+  trainDetail: string;
   /** Active (non-terminal) proposals. */
   queueDepth: number;
   /** Proposals past the queue: rebasing / awaiting CI / landing. */
@@ -2227,7 +2234,7 @@ export function derivePipelineHealth(
     amberReasons.push(
       `queue quiet for ${formatDurationShort(newestActivityAgoMs)}`
     );
-  if (churning) amberReasons.push("repeated requeues (leader churn)");
+  if (churning) amberReasons.push("some changes are tested again and again");
 
   const level: HealthLevel =
     redReasons.length > 0 ? "red" : amberReasons.length > 0 ? "amber" : "green";
@@ -2262,6 +2269,9 @@ export function derivePipelineHealth(
       ...authorReasons,
       ...coverageReasons,
     ].join(" · "),
+    trainDetail: [...redReasons, ...amberReasons, ...coverageReasons].join(
+      " · "
+    ),
     queueDepth: active.length,
     inFlight,
     needsAttention,

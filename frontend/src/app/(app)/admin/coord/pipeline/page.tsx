@@ -104,8 +104,8 @@ export default function CoordPipelinePage() {
       {/* coord's ranked answer to "which PR do I work on first" (plan
           2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack,
           D3). It is about ALL the PRs, so it sits above the list rather than
-          inside a row; on a coord that does not serve it, it shrinks to one
-          line saying so. */}
+          inside a row; on a coord that does not serve it, it draws
+          nothing. */}
       <PlanOfAttackPanel />
 
       {/* The hero, and the page: unified PR pipeline (health strip + one row

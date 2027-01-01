@@ -13,8 +13,8 @@
  * ## Three states, never conflated (R6, `silent-empty-is-unknown`)
  *
  * - **unavailable** — coord (or this web backend) does not serve the route
- *   yet. One muted line says so. It is NOT "nothing to do", and the page's
- *   per-PR derivation below is unaffected.
+ *   yet. Nothing is drawn, so it can never pass for "nothing to do"; the
+ *   page's per-PR derivation below is unaffected.
  * - **unreadable** — the read failed. Said in words, in the ignorance amber.
  * - **loaded** — the plan, even when empty (an empty served list IS a reading).
  *
@@ -348,16 +348,9 @@ export function PlanOfAttackPanel() {
   const state = usePlanOfAttack();
 
   if (state.phase === "read" && !state.read.available) {
-    return (
-      <p
-        className="text-xs text-muted-foreground m-0"
-        data-testid="plan-of-attack-unavailable"
-        data-reason={state.read.reason}
-      >
-        Plan of attack: coord does not serve a plan of attack yet. Each PR below
-        shows the page&apos;s own reading of its status instead.
-      </p>
-    );
+    // A list coord does not offer yet is no news to the reader, and every row
+    // below carries its own status. A FAILED read is said, further down.
+    return null;
   }
 
   const plan =
