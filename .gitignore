@@ -78,6 +78,7 @@ frontend/scripts/*
 !frontend/scripts/vercel-install.sh
 !frontend/scripts/check-browser-safe-imports.mjs
 !frontend/scripts/check-doc-code-refs.mjs
+!frontend/scripts/check-doc-code-refs.test.mjs
 !frontend/scripts/export-test-coverage.mjs
 !frontend/scripts/export-test-coverage.test.mjs
 !frontend/scripts/generate-api-types.ts

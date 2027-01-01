@@ -2,6 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { stripComments } from "@/test/stripComments";
+
 /**
  * The migration ratchet for the typed `/operations` client (plan
  * `2026-10-04-web-coord-operator-pages-are-monolith-components-with-hand-typed-urls`,
@@ -64,9 +66,9 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** A line that is only a comment (`//`, `/*`, or a block comment body). */
-function isCommentLine(line: string): boolean {
-  return /^\s*(\*|\/\/|\/\*)/.test(line);
+/** Whether the module's code, comments aside, names the URL. Parsed only on a raw hit. */
+function handTypesOperationsUrl(file: string, text: string): boolean {
+  return NEEDLE.test(text) && NEEDLE.test(stripComments(file, text));
 }
 
 /** Repo-relative (to `src/`), forward-slash paths of the files still hand-typing a URL. */
@@ -75,8 +77,8 @@ function filesStillHandTypingOperationsUrls(root = SRC_ROOT): string[] {
   for (const file of sourceFiles(root)) {
     const rel = path.relative(root, file).split(path.sep).join("/");
     if (isTestOrExcluded(rel)) continue;
-    const lines = readFileSync(file, "utf8").split(/\r?\n/);
-    if (lines.some((l) => NEEDLE.test(l) && !isCommentLine(l))) hits.push(rel);
+    if (handTypesOperationsUrl(file, readFileSync(file, "utf8")))
+      hits.push(rel);
   }
   return hits.sort();
 }
@@ -95,9 +97,19 @@ describe("/operations URL ratchet", () => {
     expect(filesStillHandTypingOperationsUrls().length).toBe(PINNED_COUNT);
   });
 
-  it("a comment line is not a hand-typed URL", () => {
-    expect(isCommentLine(" * see /api/v1/operations/fleet")).toBe(true);
-    expect(isCommentLine("  // /api/v1/operations")).toBe(true);
-    expect(isCommentLine('const u = "/api/v1/operations/x";')).toBe(false);
+  it.each([
+    "// /api/v1/operations",
+    "/** see /api/v1/operations/fleet */",
+    "const a = 1; // was OPERATIONS_API",
+  ])("a comment is not a hand-typed URL: %s", (text) => {
+    expect(handTypesOperationsUrl("a.ts", text)).toBe(false);
+  });
+
+  it.each([
+    'const u = "/api/v1/operations/x";',
+    '/* note */ const u = "/api/v1/operations/x";',
+    "const n = 2\n  * OPERATIONS_BASE.length;",
+  ])("code is, wherever it sits on its line: %s", (text) => {
+    expect(handTypesOperationsUrl("a.ts", text)).toBe(true);
   });
 });
