@@ -1,7 +1,10 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import type { ImageAsset } from "@/contexts/automation-context/types";
 import type { Monitor } from "@/lib/schemas/geometry";
-import { getMonitorsWithElements } from "../monitors-with-elements";
+import {
+  getMonitorsWithElements,
+  getMonitorsWithPlaces,
+} from "../monitors-with-elements";
 import type { UseTransitionAnimationResult } from "../TransitionAnimationController";
 
 export function useTransitionCanvasData(
@@ -18,10 +21,13 @@ export function useTransitionCanvasData(
 
     if (!data) return [];
 
-    return getMonitorsWithElements(
-      [...data.originStates, ...data.targetStates],
-      monitors
-    );
+    const shown = [...data.originStates, ...data.targetStates];
+    return [
+      ...new Set([
+        ...getMonitorsWithElements(shown, monitors),
+        ...getMonitorsWithPlaces(shown, monitors),
+      ]),
+    ];
   }, [animation.data, monitors]);
 
   // Loaded images cache

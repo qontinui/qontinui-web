@@ -38,12 +38,10 @@ export const noPlaceChanges = (): PlaceChanges => ({
   unconverted: [],
 });
 
-/** Whether the user has to look at some of the places again. */
-export function havePlacesToCheck(changes: PlaceChanges): boolean {
-  return (
-    changes.first.length > 0 ||
-    changes.elsewhere.length > 0 ||
-    changes.unconverted.length > 0
+/** The names of the places that the user has to look at again. */
+export function placesToCheck(changes: PlaceChanges): string[] {
+  return [...changes.first, ...changes.elsewhere, ...changes.unconverted].map(
+    (place) => place.name
   );
 }
 
@@ -69,14 +67,16 @@ export function assignPlaceMonitors<T extends StatePlace>(
   known: MonitorRect[],
   changes: PlaceChanges
 ): T {
-  const assigned = { ...place, monitors };
+  // Saved regions can have their numbers in `bounds` only
+  const bounds = "bounds" in place ? place.bounds : undefined;
+  const assigned = { ...bounds, ...place, monitors };
   const display = frameOf(monitors);
   if (frameOf(place.monitors) === display || isLinkedPlace(place)) {
     return assigned;
   }
 
   const changed: ChangedPlace = {
-    kind: "width" in place ? "region" : "location",
+    kind: "width" in assigned ? "region" : "location",
     name: place.name || "Unnamed",
   };
   if (!place.monitors && display !== null) {
@@ -131,7 +131,7 @@ export function reportPlaceChanges(changes: PlaceChanges): void {
     toast.warning(`${count(first)} given a display for the first time`, {
       description:
         `The numbers now count from Display ${displays.join(" or ")}, ` +
-        `because no display was set before. Check the place of ${names(first)}.`,
+        `because no display was set before. Check the place of ${listNames(first.map((place) => place.name))}.`,
     });
   }
   if (elsewhere.length > 0) {
@@ -167,11 +167,11 @@ function count(places: ChangedPlace[]): string {
 }
 
 /** The first three places by name, and how many more there are. */
-function names(places: ChangedPlace[]): string {
-  const shown = places.slice(0, 3).map((place) => place.name);
+export function listNames(places: string[]): string {
+  const shown = places.slice(0, 3);
   const more = places.length - shown.length;
   return shown.join(", ") + (more > 0 ? `, and ${more} more` : "");
 }
 
 const setAgain = (places: ChangedPlace[]) =>
-  `Set again in Create Regions & Locations: ${names(places)}`;
+  `Set again in Create Regions & Locations: ${listNames(places.map((place) => place.name))}`;

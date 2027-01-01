@@ -4,11 +4,13 @@ import {
   assignMonitors,
   noRegionChanges,
   reportRegionChanges,
+  type RegionChanges,
 } from "@/lib/state-image-monitors";
 import {
   assignPlaceMonitors,
-  havePlacesToCheck,
+  listNames,
   noPlaceChanges,
+  placesToCheck,
   reportPlaceChanges,
 } from "@/lib/state-place-monitors";
 import { toast } from "sonner";
@@ -35,6 +37,9 @@ import type {
   RagStatus,
   UseProjectExportReturn,
 } from "../project-export-types";
+
+const regionsToCheck = (changes: RegionChanges) =>
+  changes.elsewhere + changes.unconverted;
 
 export function useProjectExport(open: boolean): UseProjectExportReturn {
   const ragSetupService = useRAGSetupService();
@@ -71,9 +76,12 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
     MonitorValidationError[]
   >([]);
   const [showMonitorDialog, setShowMonitorDialog] = useState(false);
-  // The export that opened the monitor dialog: what the user asked for, and
-  // whether a display that was given since left something to check
-  const pendingExport = useRef({ loadToRunner: true, toCheck: false });
+  // What the user asked for with the export that opened the monitor dialog
+  const loadAfterMonitors = useRef(true);
+  // The names of what is to be checked because of a display that was given in
+  // the dialog. Kept when the user cancels, until they were told all of them.
+  const toCheck = useRef(new Set<string>());
+  useEffect(() => toCheck.current.clear(), [projectName]);
 
   // RAG processing state
   const [ragStatus, setRagStatus] = useState<RagStatus>("idle");
@@ -314,7 +322,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       });
 
       if (validationResult.monitorErrors.length > 0) {
-        pendingExport.current = { loadToRunner, toCheck: false };
+        loadAfterMonitors.current = loadToRunner;
         setMonitorValidationErrors(validationResult.monitorErrors);
         setShowMonitorDialog(true);
         toast.error("Monitor validation failed", {
@@ -335,6 +343,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
         return;
       }
 
+      toCheck.current.clear();
       setIsExporting(true);
       setValidationErrors([]);
       setRagStatus("idle");
@@ -430,15 +439,20 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
             case "image":
               if (updatedState.stateImages) {
                 updatedState.stateImages = updatedState.stateImages.map(
-                  (img) =>
-                    img.id === update.elementId
-                      ? assignMonitors(
-                          img,
-                          update.monitors,
-                          knownMonitors,
-                          regionChanges
-                        )
-                      : img
+                  (img) => {
+                    if (img.id !== update.elementId) return img;
+                    const before = regionsToCheck(regionChanges);
+                    const assigned = assignMonitors(
+                      img,
+                      update.monitors,
+                      knownMonitors,
+                      regionChanges
+                    );
+                    if (regionsToCheck(regionChanges) > before) {
+                      toCheck.current.add(img.name);
+                    }
+                    return assigned;
+                  }
                 );
               }
               break;
@@ -488,13 +502,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       reportRegionChanges(regionChanges);
       reportPlaceChanges(placeChanges);
 
-      if (
-        regionChanges.elsewhere > 0 ||
-        regionChanges.unconverted > 0 ||
-        havePlacesToCheck(placeChanges)
-      ) {
-        pendingExport.current.toCheck = true;
-      }
+      placesToCheck(placeChanges).forEach((name) => toCheck.current.add(name));
 
       // `states` is still the list from before these updates
       const { monitorErrors } = validateProject({
@@ -512,14 +520,17 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       }
 
       setShowMonitorDialog(false);
-      if (pendingExport.current.toCheck) {
+      if (toCheck.current.size > 0) {
         toast.warning("Displays set. Not exported yet", {
-          description: "Check these places, then export.",
+          description: `Check ${listNames([...toCheck.current])}, then export.`,
+          duration: Infinity,
+          closeButton: true,
         });
+        toCheck.current.clear();
         return;
       }
       toast.success("All elements now have monitors assigned");
-      void exportStates(updatedStates, pendingExport.current.loadToRunner);
+      void exportStates(updatedStates, loadAfterMonitors.current);
     },
     [
       states,

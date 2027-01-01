@@ -1,4 +1,5 @@
 import type { State } from "@/contexts/automation-context/types";
+import { onDesktop, overlap } from "@/lib/extraction-placement";
 import type { Monitor } from "@/lib/schemas/geometry";
 
 /**
@@ -25,4 +26,23 @@ export function getMonitorsWithElements(
     indices.add(index);
   }
   return Array.from(indices);
+}
+
+/** The indices of the monitors on which the states have a region or location. */
+export function getMonitorsWithPlaces(
+  states: State[],
+  monitors: Monitor[]
+): number[] {
+  const places = states.flatMap((state) => [
+    ...(state.regions ?? []).map((region) => onDesktop(region, monitors)),
+    // A location is a point
+    ...(state.locations ?? []).map((location) => ({
+      ...onDesktop(location, monitors),
+      width: 1,
+      height: 1,
+    })),
+  ]);
+  return monitors
+    .filter((monitor) => places.some((place) => overlap(place, monitor)))
+    .map((monitor) => monitor.index);
 }

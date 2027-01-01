@@ -11,7 +11,7 @@ import { onDesktop } from "./extraction-placement";
 import {
   assignPlaceMonitors,
   describePlaceFrame,
-  havePlacesToCheck,
+  placesToCheck,
   noPlaceChanges,
   reportPlaceChanges,
 } from "./state-place-monitors";
@@ -86,7 +86,7 @@ describe.each([
   it("keeps the numbers of a place that had no display, and says so", () => {
     const { after, changes } = assign(make({ name: "Spot" }), [1]);
     expect(after).toEqual(make({ name: "Spot", monitors: [1] }));
-    expect(havePlacesToCheck(changes)).toBe(true);
+    expect(placesToCheck(changes)).toHaveLength(1);
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(
       `1 ${kind} was given a display for the first time`,
@@ -101,7 +101,7 @@ describe.each([
   it("says that a converted place is where it was", () => {
     const { after, changes } = assign(make({ monitors: [0] }), [1]);
     expect(after).toMatchObject({ x: 10, y: 20, monitors: [1] });
-    expect(havePlacesToCheck(changes)).toBe(false);
+    expect(placesToCheck(changes)).toEqual([]);
     expect(toast.warning).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(
       `1 ${kind} was converted to the new display setting`,
@@ -112,7 +112,7 @@ describe.each([
   it("warns if a converted place is not on the new display", () => {
     const { after, changes } = assign(make({ x: 5, y: 5, monitors: [0] }), [1]);
     expect(after).toMatchObject({ x: -1915, y: -95 });
-    expect(havePlacesToCheck(changes)).toBe(true);
+    expect(placesToCheck(changes)).toHaveLength(1);
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(
       `1 ${kind} was not on the new display`,
@@ -127,7 +127,7 @@ describe.each([
   it("keeps the numbers and warns if it is not known where a display is", () => {
     const { after, changes } = assign(make({ monitors: [0] }), [1], []);
     expect(after).toEqual(make({ monitors: [1] }));
-    expect(havePlacesToCheck(changes)).toBe(true);
+    expect(placesToCheck(changes)).toHaveLength(1);
     expect(toast.warning).toHaveBeenCalledWith(`1 ${kind} was not converted`, {
       description: expect.stringMatching(
         /not known where the displays are.*now mean another place.*Set again in Create Regions & Locations/
@@ -196,4 +196,19 @@ it("makes one report for all places, and names at most three of them", () => {
       description: expect.stringContaining("the place of A, B, C, and 2 more."),
     }
   );
+});
+
+it("converts a saved region that has its numbers in its bounds only", () => {
+  const changes = noPlaceChanges();
+  const { x, y, width, height, ...saved } = region({});
+  const bounds = { x, y, width, height };
+  const after = assignPlaceMonitors(
+    { ...saved, bounds, monitors: [] } as unknown as StateRegion,
+    [1],
+    known,
+    changes
+  );
+  const moved = { ...bounds, x: x - 1920, y: y - 100 };
+  expect(after).toMatchObject({ ...moved, bounds: moved });
+  expect(changes.converted).toEqual([{ kind: "region", name: after.name }]);
 });

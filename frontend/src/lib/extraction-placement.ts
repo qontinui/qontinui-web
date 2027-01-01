@@ -164,7 +164,8 @@ function relativeTo(monitor: MonitorRect, bounds: Rect): Area {
   return { ...bounds, x: bounds.x - monitor.x, y: bounds.y - monitor.y };
 }
 
-function overlap(a: Rect, b: Rect): boolean {
+/** Whether two areas have a part in common. */
+export function overlap(a: Rect, b: Rect): boolean {
   return (
     a.x < b.x + b.width &&
     b.x < a.x + a.width &&

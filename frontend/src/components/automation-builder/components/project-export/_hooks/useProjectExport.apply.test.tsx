@@ -203,20 +203,27 @@ it("does not export a project with another error", async () => {
 });
 
 describe("a place that is to be checked first", () => {
-  const notExported = async (applied: MonitorUpdate[][]) => {
-    const result = await exportAndApply(applied);
-    expect(result.current.showMonitorDialog).toBe(false);
-    expect(toast.warning).toHaveBeenCalledWith(
+  const expectHeldBack = (named: string) => {
+    expect(toast.warning).toHaveBeenLastCalledWith(
       "Displays set. Not exported yet",
-      { description: "Check these places, then export." }
+      {
+        description: `Check ${named}, then export.`,
+        duration: Infinity,
+        closeButton: true,
+      }
     );
     expect(exporter.exportConfiguration).not.toHaveBeenCalled();
+  };
+  const notExported = async (applied: MonitorUpdate[][], named: string) => {
+    const result = await exportAndApply(applied);
+    expect(result.current.showMonitorDialog).toBe(false);
+    expectHeldBack(named);
     return result;
   };
 
   it("is named and not exported after its first display", async () => {
     project({ regions: [region()] });
-    const result = await notExported([[assign("region", "menu")]]);
+    const result = await notExported([[assign("region", "menu")]], "Menu");
     expect(toast.warning).toHaveBeenCalledWith(
       "1 region was given a display for the first time",
       { description: expect.stringContaining("Check the place of Menu.") }
@@ -229,7 +236,24 @@ describe("a place that is to be checked first", () => {
 
   it("is not forgotten when another display is given last", async () => {
     project({ regions: [region()], strings: [text("a")] });
-    await notExported([[assign("region", "menu")], [assign("string", "a")]]);
+    await notExported(
+      [[assign("region", "menu")], [assign("string", "a")]],
+      "Menu"
+    );
+  });
+
+  it("is not forgotten when the user cancels in between", async () => {
+    project({ regions: [region()], strings: [text("a")] });
+    const result = await exportAndApply([[assign("region", "menu")]]);
+    act(() => result.current.setShowMonitorDialog(false));
+    await act(() => result.current.handleExport());
+    await act(async () =>
+      result.current.handleApplyMonitorUpdates([assign("string", "a")])
+    );
+    expectHeldBack("Menu");
+
+    await act(() => result.current.handleExport());
+    expect(exporter.exportConfiguration).toHaveBeenCalledTimes(1);
   });
 
   it("holds back the export for a search region off its display", async () => {
@@ -243,7 +267,7 @@ describe("a place that is to be checked first", () => {
         },
       ],
     });
-    await notExported([[assign("image", "image")]]);
+    await notExported([[assign("image", "image")]], "Image");
   });
 
   it("does not hold back a place that was converted", async () => {
