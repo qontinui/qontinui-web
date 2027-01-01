@@ -8,18 +8,20 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 
 from tests._alembic_harness import (
     admin_url_or_skip,
     backend_root,
     ephemeral_database,
     load_revision_module,
+    table_exists,
 )
 
 _MODULE = load_revision_module(
@@ -56,9 +58,30 @@ def engine() -> Iterator[Engine]:
 
 def _run(engine: Engine, step: Callable[[], None]) -> None:
     with engine.connect() as conn:
+        # A lock wait that nothing else ends fails the test instead of hanging it.
+        conn.execute(text("SET statement_timeout = '30s'"))
+        conn.commit()
         context = MigrationContext.configure(conn)
         with context.begin_transaction(), Operations.context(context):
             step()
+
+
+@contextmanager
+def _held(engine: Engine, lock: str) -> Iterator[None]:
+    """Another session holds ``lock`` while the body runs."""
+    with engine.begin() as other:
+        other.execute(text(f"LOCK TABLE {lock} MODE"))
+        yield
+
+
+@contextmanager
+def _stopped_by(engine: Engine, lock: str) -> Iterator[None]:
+    """What runs inside gives up waiting for ``lock``, which another session holds."""
+    with (
+        _held(engine, lock),
+        pytest.raises(OperationalError, match="due to lock timeout"),
+    ):
+        yield
 
 
 def _validated(engine: Engine) -> dict[str, bool]:
@@ -132,3 +155,63 @@ def test_a_second_run_keeps_the_rows_and_a_downgrade_removes_only_its_own_tables
         )
     assert left == {"projects", "ui_bridge_state_configs", *_CHILDREN}
     assert types == 2
+
+
+def test_an_open_write_to_users_stops_it_and_nothing_changes(engine: Engine) -> None:
+    with _stopped_by(engine, "auth.users IN ROW EXCLUSIVE"):
+        _run(engine, _MODULE.upgrade)
+    assert not table_exists(engine, "project", "state_discovery_recordings")
+
+    _run(engine, _MODULE.upgrade)
+    with _stopped_by(engine, "auth.users IN ROW EXCLUSIVE"):
+        _run(engine, _MODULE.downgrade)
+    assert _validated(engine) == dict.fromkeys(_CHILDREN, True)
+
+
+def test_an_open_write_to_a_child_stops_it_after_the_tables_are_committed(
+    engine: Engine,
+) -> None:
+    """So no write to users or projects waits for that one."""
+    with _stopped_by(engine, f"project.{list(_CHILDREN)[-1]} IN ROW EXCLUSIVE"):
+        _run(engine, _MODULE.upgrade)
+    assert table_exists(engine, "project", "state_discovery_recordings")
+
+    _run(engine, _MODULE.upgrade)
+    assert _validated(engine) == dict.fromkeys(_CHILDREN, True)
+
+
+def test_open_reads_of_the_children_do_not_stop_it(engine: Engine) -> None:
+    children = ", ".join(f"project.{child}" for child in _CHILDREN)
+    with _held(engine, f"{children} IN ACCESS SHARE"):
+        _run(engine, _MODULE.upgrade)
+    assert _validated(engine) == dict.fromkeys(_CHILDREN, True)
+
+
+def test_a_key_that_a_crash_left_unvalidated_is_validated_by_the_next_run(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def crash(*_: str) -> None:
+        raise RuntimeError("crash")
+
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError, match="crash"):
+        patch.setattr(_MODULE, "_validate_unless_orphaned", crash)
+        _run(engine, _MODULE.upgrade)
+    assert _validated(engine) == {"recording_frames": False}
+
+    _run(engine, _MODULE.upgrade)
+    assert _validated(engine) == dict.fromkeys(_CHILDREN, True)
+
+
+def test_a_key_of_that_name_to_another_table_is_not_taken_for_its_own(
+    engine: Engine,
+) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "ALTER TABLE project.recording_frames "
+                "ADD CONSTRAINT recording_frames_recording_id_fkey "
+                "FOREIGN KEY (recording_id) REFERENCES project.projects (id)"
+            )
+        )
+    with pytest.raises(ProgrammingError, match="already exists"):
+        _run(engine, _MODULE.upgrade)
