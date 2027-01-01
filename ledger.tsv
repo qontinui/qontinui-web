@@ -71,3 +71,5 @@
 2027-01-01T04:35:19Z	evict	2	2027-01-01-followup-qontinui-web-clock-dependent-backend-tests	e2887e4336ab6e631f7b37fbc08b9209ad1fb4ba				e2887e4336ab6e631f7b37fbc08b9209ad1fb4ba	ref= evicted_session=617cdbd2-3876-4591-a45f-74190df91130 left_on=none device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2b09c-876b-72b1-bcc4-2a164945f66e/qontinui-web
 2027-01-01T04:35:36Z	drop	2	2027-01-01-followup-qontinui-web-telemetry-limit-tests	d8bac89c648d492d920224a6530ec722437e0e8b	e2887e4336ab6e631f7b37fbc08b9209ad1fb4ba				ref=lane-evict/2027-01-01-followup-qontinui-web-telemetry-limit-tests/e2887e43 session=617cdbd2-3876-4591-a45f-74190df91130 conflicts_with=none reason=withdrawn_by_agreement_of_both_authors_(finding_357416b2-23c3-4bdb-8b85-3166391e2cc8):_89
 2027-01-01T04:35:36Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-01T04:38:33Z	drop	2	2027-01-01-followup-qontinui-web-telemetry-limit-tests						gate=c4a3d509-0f73-474d-bd03-5035b233dd0b
+2027-01-01T04:38:33Z	guard	2						needs_the_lane.sh_of_origin/main	
