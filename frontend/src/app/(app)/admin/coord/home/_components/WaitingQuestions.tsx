@@ -58,7 +58,7 @@ export function WaitingQuestions({
           className="text-sm underline underline-offset-2"
           data-testid="coord-home.needs-you.questions.all"
         >
-          {questions?.whole && !failed
+          {questions?.whole && !failed && !questions.audienceIgnored
             ? `All ${questionCount(questions)} questions`
             : "All questions"}
         </Link>
@@ -74,6 +74,15 @@ export function WaitingQuestions({
           {failed && (
             <p className="m-0 text-xs text-muted-foreground">
               The latest read failed; these are from the read before it.
+            </p>
+          )}
+          {questions.audienceIgnored && (
+            <p
+              className="m-0 text-xs text-destructive"
+              data-testid="coord-home.needs-you.questions.audience-ignored"
+            >
+              Coord answered with questions put to agents too, so not all of
+              these are for you.
             </p>
           )}
           <RecordList

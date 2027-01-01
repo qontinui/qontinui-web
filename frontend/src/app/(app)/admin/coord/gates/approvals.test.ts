@@ -4,6 +4,8 @@ import {
   approvalQuestion,
   branchCleanupOf,
   followUpOnApproval,
+  plainCleanupQuestion,
+  shownQuestion,
 } from "./approvals";
 
 const row = (predicate: Record<string, unknown>) => ({
@@ -29,6 +31,15 @@ describe("approvals", () => {
       why: null,
     });
     expect(approvalKindOf(reap())).toBe("branch-cleanup");
+  });
+
+  it("words a clean-up the same from its text alone, unless the text was cut", () => {
+    const question = approvalQuestion(reap())!;
+    const words = "Is branch feat/x in qontinui/qontinui-coord finished with?";
+    expect(plainCleanupQuestion(question)).toBe(words);
+    expect(shownQuestion({ ...reap(), title: "t" })).toBe(words);
+    expect(plainCleanupQuestion("Reap branch a/b:feat/lo")).toBeNull();
+    expect(plainCleanupQuestion("Ship it?")).toBeNull();
   });
 
   it("carries the pull request and the reason coord recorded", () => {

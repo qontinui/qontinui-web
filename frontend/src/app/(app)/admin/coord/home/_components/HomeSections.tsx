@@ -103,6 +103,7 @@ import {
   usePlaneWords,
   useSubjectText,
 } from "./HomeLens";
+import { plainCleanupQuestion } from "../../gates/approvals";
 import { FoldButton, useFold } from "./HomeFold";
 import { WaitingQuestions } from "./WaitingQuestions";
 import {
@@ -479,6 +480,8 @@ function NeedsYouRow({
     !presenting && item.source === "operator_gate" && item.fork !== null
       ? splitApprovalTitle(item.fork)
       : null;
+  // A branch clean-up in the words the Gates page uses for it.
+  const cleanup = approval && plainCleanupQuestion(approval.ask);
   return (
     <RecordRow
       identity={item.source === "operator_gate" ? "gate" : "question"}
@@ -488,7 +491,7 @@ function NeedsYouRow({
         ) : (
           <span title={redact({ text: item.fork, repo: null, descriptor })}>
             <RedactedText
-              text={approval?.ask ?? item.fork}
+              text={cleanup ?? approval?.ask ?? item.fork}
               repo={null}
               descriptor={descriptor}
             />
@@ -522,8 +525,15 @@ function NeedsYouRow({
                   className="m-0 whitespace-pre-wrap"
                   data-testid="coord-home.needs-you.ask"
                 >
-                  {approval.ask}
+                  {cleanup ?? approval.ask}
                 </p>
+                {/* Home is not told whether approving sets something off, so
+                    the question as registered stays readable. */}
+                {cleanup && (
+                  <p className="m-0 text-muted-foreground">
+                    As registered: {approval.ask}
+                  </p>
+                )}
                 <p
                   className="m-0 text-muted-foreground"
                   data-testid="coord-home.needs-you.for"
@@ -892,15 +902,17 @@ export function NeedsYouSection({
           <div className="flex flex-wrap items-baseline gap-x-3 pt-2">
             <h3 className="m-0 text-sm font-semibold">Waiting longest</h3>
             <LensLink
-              href="/admin/coord/gates?view=needs-operator"
+              href="/admin/coord/gates?view=needs-operator&kind=decision"
               className="text-sm underline underline-offset-2"
+              data-testid="coord-home.needs-you.approvals.decisions"
             >
-              {approvals === null
-                ? "All approvals"
-                : `All ${approvals} approvals`}
+              Approvals to decide
             </LensLink>
             <span className="text-xs text-muted-foreground">
-              Agents give no recommendation with an approval.
+              {approvals !== null &&
+                `${approvals} ${approvals === 1 ? "approval waits" : "approvals wait"} in all. `}
+              Jobs to do by hand and branch clean-ups have their own lists
+              there. Agents give no recommendation with an approval.
             </span>
           </div>
         </>
@@ -2096,6 +2108,8 @@ function RepoGroupRow({
   return (
     <RecordRow
       identity={identity}
+      // On a phone the repository comes first, not its counts.
+      identityIsName
       label={groupSummary(g, windowSecs)}
       status={<HomeBadge kind="repo_group" label={unitCountText(g.rowCount)} />}
       attention={HOME_ATTENTION_BY_KIND.repo_group}

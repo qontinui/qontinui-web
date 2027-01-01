@@ -78,9 +78,24 @@ export function isOperatorApproval(
  * only closes the question.
  */
 export function branchCleanupOf(gate: ApprovalRow): BranchCleanup | null {
-  const question = approvalQuestion(gate);
+  const named = parseCleanupQuestion(approvalQuestion(gate));
+  if (!named || followUpOnApproval(gate) !== "none") return null;
+  const probe = gate.predicate.coverage_probe as
+    | { reason?: unknown; pr_number?: unknown }
+    | null
+    | undefined;
+  const reason = typeof probe?.reason === "string" ? probe.reason : null;
+  return {
+    ...named,
+    prNumber: typeof probe?.pr_number === "number" ? probe.pr_number : null,
+    why: reason === null ? null : (WHY_BY_REASON[reason] ?? WHY_UNCHECKED),
+  };
+}
+
+function parseCleanupQuestion(
+  question: string | null
+): Pick<BranchCleanup, "repo" | "branch"> | null {
   if (!question?.startsWith(CLEANUP_PREFIX)) return null;
-  if (followUpOnApproval(gate) !== "none") return null;
   const end = question.indexOf("?");
   const head = question.slice(
     CLEANUP_PREFIX.length,
@@ -90,18 +105,23 @@ export function branchCleanupOf(gate: ApprovalRow): BranchCleanup | null {
   if (colon === -1) return null;
   const repo = head.slice(0, colon).trim();
   const branch = head.slice(colon + 1).trim();
-  if (!repo || !branch) return null;
-  const probe = gate.predicate.coverage_probe as
-    | { reason?: unknown; pr_number?: unknown }
-    | null
-    | undefined;
-  const reason = typeof probe?.reason === "string" ? probe.reason : null;
-  return {
-    repo,
-    branch,
-    prNumber: typeof probe?.pr_number === "number" ? probe.pr_number : null,
-    why: reason === null ? null : (WHY_BY_REASON[reason] ?? WHY_UNCHECKED),
-  };
+  return repo && branch ? { repo, branch } : null;
+}
+
+const cleanupWords = ({
+  repo,
+  branch,
+}: Pick<BranchCleanup, "repo" | "branch">): string =>
+  `Is branch ${branch} in ${repo} finished with?`;
+
+/**
+ * A clean-up question in the page's words, for a list that has only its text
+ * (Home). Null for any other question, and for one cut before its `?`: the
+ * branch name could be cut too.
+ */
+export function plainCleanupQuestion(question: string): string | null {
+  const named = question.includes("?") ? parseCleanupQuestion(question) : null;
+  return named && cleanupWords(named);
 }
 
 export function approvalKindOf(gate: ApprovalRow): ApprovalKind {
@@ -117,7 +137,7 @@ export function shownQuestion(
 ): string {
   const cleanup = branchCleanupOf(gate);
   return cleanup
-    ? `Is branch ${cleanup.branch} in ${cleanup.repo} finished with?`
+    ? cleanupWords(cleanup)
     : (approvalQuestion(gate) ?? gate.title);
 }
 

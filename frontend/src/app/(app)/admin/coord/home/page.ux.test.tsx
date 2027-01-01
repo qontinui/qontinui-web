@@ -986,6 +986,30 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
       expect(String(httpGet.mock.calls[0]?.[0])).toContain("verdict=open");
     });
 
+    it("counts only the operator's questions when coord ignored the audience", async () => {
+      answer(
+        {
+          [PROJECT_STATE]: unbuilt,
+          ...calmFleet,
+          [QUESTIONS]: () =>
+            json({
+              questions: [
+                { question_id: "q1", audience: "operator" },
+                { question_id: "q2", audience: "agent" },
+              ],
+              total: 900,
+            }),
+        },
+        { [GATES]: () => overview([]) }
+      );
+      await renderPage();
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("coord-home.needs-you.count.questions")
+        ).toHaveTextContent("waiting on you: at least 1 · Questions")
+      );
+    });
+
     it("says UNKNOWN, and why, never 0, for a list that cannot be read", async () => {
       answer(
         {

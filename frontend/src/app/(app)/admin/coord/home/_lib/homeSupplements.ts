@@ -33,6 +33,7 @@
 
 import type { DevOverview } from "@/services/admin-dev-service";
 import type { FleetHealthPayload } from "@/lib/api/operations/coordFleet";
+import { audienceWasIgnored } from "@/components/admin/coord/questionInbox";
 import {
   emptyRosterSentence,
   isRosterComplete,
@@ -274,6 +275,11 @@ export function countPendingOperatorQuestions(
     body && typeof body === "object" && !Array.isArray(body)
       ? (body as Record<string, unknown>)
       : {};
+  if (audienceWasIgnored(rows, "operator")) {
+    // The total counts questions put to agents too; only these are known.
+    const mine = rows.filter((r) => !audienceWasIgnored([r], "operator"));
+    return { count: mine.length, exact: false };
+  }
   const total = asNumber(env.total);
   if (total !== null) return { count: total, exact: true };
   if (rows.length === 0) return { count: 0, exact: true };

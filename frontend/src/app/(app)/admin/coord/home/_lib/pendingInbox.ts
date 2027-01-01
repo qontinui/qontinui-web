@@ -6,6 +6,7 @@
  */
 
 import {
+  audienceWasIgnored,
   splitInbox,
   type SplitInbox,
 } from "@/components/admin/coord/questionInbox";
@@ -20,6 +21,8 @@ export interface PendingInbox extends SplitInbox {
   total: number | null;
   /** False: more may wait than was read, so every part is a minimum. */
   whole: boolean;
+  /** Coord served rows put to others too: its audience filter did not apply. */
+  audienceIgnored: boolean;
 }
 
 /** Null for a body with no question list: not a reading. */
@@ -43,6 +46,7 @@ export function readPendingInbox(body: unknown): PendingInbox | null {
       : null;
   return {
     ...splitInbox(rows),
+    audienceIgnored: audienceWasIgnored(rows, "operator") === true,
     read: rows.length,
     total,
     // At offset 0 an empty page without a total is an empty queue.

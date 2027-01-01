@@ -108,6 +108,8 @@ export interface WaitingQuestions {
   total: number | null;
   /** False: every count here is a minimum. */
   whole: boolean;
+  /** Questions put to agents are in here too, so no count is the operator's. */
+  audienceIgnored: boolean;
 }
 
 const text = (v: unknown): string | null =>
@@ -146,6 +148,7 @@ export function parseWaitingQuestions(body: unknown): WaitingQuestions | null {
     read: inbox.read,
     total: inbox.total,
     whole: inbox.whole,
+    audienceIgnored: inbox.audienceIgnored,
   };
 }
 
@@ -355,6 +358,7 @@ export function operatorHeadline(
   const repeated = repeatedCount(questions);
   const { gaps } = questions;
   const asked = questionCount(questions);
+  if (questions.audienceIgnored) return undivided;
   if (!questions.whole || asked + gaps + repeated !== split.questions) {
     return undivided;
   }

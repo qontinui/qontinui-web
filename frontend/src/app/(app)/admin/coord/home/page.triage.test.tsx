@@ -188,6 +188,33 @@ describe("/admin/coord/home for the operator, at production size", () => {
     expect(screen.getAllByTestId("coord-home.needs-you.row")).toHaveLength(20);
   });
 
+  it("words a branch clean-up as Gates does, and links to the decisions it names", async () => {
+    const all = body(4);
+    all.needs_me.items = [
+      {
+        ...approvals[0]!,
+        fork: "unit u-1 — operator approval: `Reap branch a/b:feat/x? No session coverage.`",
+      },
+    ];
+    httpFetch.mockImplementation(
+      async () => new Response(JSON.stringify(all), { status: 200 })
+    );
+    render(<CoordHomePage />);
+    const row = await screen.findByTestId("coord-home.needs-you.row");
+    expect(row).toHaveTextContent("Is branch feat/x in a/b finished with?");
+    expect(row).not.toHaveTextContent("Reap");
+    fireEvent.click(within(row).getByRole("button"));
+    expect(row).toHaveTextContent(
+      "As registered: Reap branch a/b:feat/x? No session coverage."
+    );
+    const link = screen.getByRole("link", { name: "Approvals to decide" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/admin/coord/gates?view=needs-operator&kind=decision"
+    );
+    expect(link.parentElement).toHaveTextContent("20 approvals wait in all.");
+  });
+
   it("draws one fault on many machines once, and lists each when opened", async () => {
     await open(4);
     const group = screen.getByTestId("coord-home.degrading.group.degrading");
@@ -198,6 +225,14 @@ describe("/admin/coord/home for the operator, at production size", () => {
     expect(
       within(group).getAllByTestId("coord-home.degrading.degrading")
     ).toHaveLength(12);
+  });
+
+  it("puts a repository's name before its counts on a phone", async () => {
+    await open(4);
+    const [group] = screen.getAllByTestId("coord-home.on-track.group");
+    const counts = within(group!).getByText(/^shipped /);
+    // The narrow row moves a label that is the name ahead; here it is not.
+    expect(counts.className).not.toContain("order-first");
   });
 
   it("starts with the repositories and units that stand still, and can show all", async () => {
