@@ -1,11 +1,11 @@
 "use client";
 
 /**
- * /admin/coord/prs — superuser "open PRs" dashboard.
+ * /admin/coord/prs — which pull requests will not land by themselves, and
+ * why; find one; hold it or release it. The other tab: what landed, and is it
+ * live. Which rows are shown, and the sentence on top, are `prsView.ts`.
  *
- * Lists every open PR fleet-wide with its CI/merge status and a colored
- * blocking-reason badge answering "why isn't this merging." Lives inside the
- * coord operator console (`CoordLayout`), which already enforces the superuser
+ * Lives inside the coord operator console (`CoordLayout`), which already enforces the superuser
  * gate and renders the console header + CoordNav. This page therefore does NOT
  * re-implement auth or a top header — it renders a sub-header + summary line +
  * PRs table within the layout's `<main>`.
@@ -20,9 +20,8 @@
  * ref gates re-entry). Manual Refresh passes `refresh:true` (`?refresh=1`).
  *
  * Tabs: "Open" (default — open + draft PRs, unchanged) vs "Recently merged
- * (24h)" (calls `getPrs({ includeMerged: 24 })`, surfacing a Deploy badge
- * column answering "has my PR deployed yet?"). Switching tabs re-fetches; the
- * auto-refresh / "updated Xs ago" machinery is shared across both.
+ * (24h)" (calls `getPrs({ includeMerged: 24 })`, whose response also holds the
+ * open rows). Switching tabs re-fetches; the auto-refresh / "updated Xs ago" machinery is shared across both.
  *
  * Coord-down resilience: the web proxy converts a coord outage into a 200
  * `{prs: [], coord_error}` envelope. Instead of blanking to "No PRs", the page
@@ -36,26 +35,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Pause, Play, RefreshCw } from "lucide-react";
 import {
   adminDevService,
   type PrListResponse,
 } from "@/services/admin-dev-service";
-import { PrsTable, isMergeStateRecalibrating } from "./_components/PrsTable";
+import { PrsTable } from "./_components/PrsTable";
 import { DeployStatusStrip } from "./_components/DeployStatusStrip";
-import {
-  HealthStrip,
-  type HealthBadge,
-  type HealthStripLevel,
-} from "@/components/console";
+import { HealthStrip, type HealthStripLevel } from "@/components/console";
 import { ROWS_TICK_MS, UpdatedAgo, useClock } from "../_shared/agoClock";
-import { derivePrsHealthCounts, prsHealthHeadline } from "./prStatus";
+import {
+  countPrGroups,
+  isMergeStateRecalibrating,
+  MERGED_LOOKBACK_HOURS,
+  mergedHeadline,
+  mergedPrs,
+  prsHeadline,
+  prsLevel,
+  type PrListRow,
+} from "./prsView";
 
 // Auto-refresh cadence — matches the gates dashboard.
 const AUTO_REFRESH_MS = 45_000;
@@ -71,14 +70,17 @@ const RECONNECT_REFRESH_MS = 5_000;
 const RECALIBRATE_POLL_MS = 8_000;
 const RECALIBRATE_MAX_TRIES = 6;
 
-// "Recently merged" lookback window (hours) → coord `include_merged`.
-const MERGED_LOOKBACK_HOURS = 24;
-
 type PrTab = "open" | "merged";
 
 export default function CoordPrsPage() {
   const [tab, setTab] = useState<PrTab>("open");
-  const [data, setData] = useState<PrListResponse | null>(null);
+  // The last applied response WITH the tab it was read for: one tab's rows must
+  // never stand for the other's, also when that other read throws.
+  const [loaded, setLoaded] = useState<{
+    tab: PrTab;
+    resp: PrListResponse;
+  } | null>(null);
+  const data = loaded?.tab === tab ? loaded.resp : null;
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +98,9 @@ export default function CoordPrsPage() {
   useClock(ROWS_TICK_MS);
 
   // Guards against overlapping fetches (a slow request + a fired interval).
-  const inFlight = useRef(false);
+  // It holds the read that counts: a tab switch starts its own at once, and the
+  // answer of the read it replaced is dropped.
+  const inFlight = useRef<{ tab: PrTab } | null>(null);
 
   // Synchronous mirror of the last APPLIED response (+ the tab it was fetched
   // for). `load` is memoized on `[tab]`, so reading the `data` state there
@@ -111,16 +115,16 @@ export default function CoordPrsPage() {
 
   const load = useCallback(
     async (isRefresh: boolean) => {
-      if (inFlight.current) return;
-      inFlight.current = true;
+      if (inFlight.current?.tab === tab) return;
+      const read = { tab };
+      inFlight.current = read;
       if (isRefresh) setRefreshing(true);
       try {
         const resp = await adminDevService.getPrs({
           ...(isRefresh ? { refresh: true } : {}),
-          ...(tab === "merged"
-            ? { includeMerged: MERGED_LOOKBACK_HOURS }
-            : {}),
+          ...(tab === "merged" ? { includeMerged: MERGED_LOOKBACK_HOURS } : {}),
         });
+        if (inFlight.current !== read) return;
         setCoordError(resp.coord_error ?? null);
         // Retain the last-good rows when coord degrades to an empty
         // `coord_error` envelope, so a transient outage never blanks the page
@@ -134,21 +138,24 @@ export default function CoordPrsPage() {
           prev.resp.prs.length > 0;
         if (!retain) {
           dataRef.current = { tab, resp };
-          setData(resp);
+          setLoaded({ tab, resp });
           // Only a healthy response counts as "updated" — a degraded envelope
           // carries no fresh data, so the staleness stamp keeps aging.
           if (!resp.coord_error) setUpdatedAt(Date.now());
         }
         setError(null);
       } catch (e) {
+        if (inFlight.current !== read) return;
         setError(e instanceof Error ? e.message : String(e));
       } finally {
-        setLoading(false);
-        setRefreshing(false);
-        inFlight.current = false;
+        if (inFlight.current === read) {
+          setLoading(false);
+          setRefreshing(false);
+          inFlight.current = null;
+        }
       }
     },
-    [tab],
+    [tab]
   );
 
   // Initial load + reload whenever the active tab changes. `loading` drives
@@ -185,60 +192,31 @@ export default function CoordPrsPage() {
   // Which banner shows is then decided solely by whether rows are retained, so
   // exactly one can ever render — never both, never one over the skeleton.
   const coordOutageVisible = coordError !== null && !loading;
-  const hasRetainedRows = data !== null && data.prs.length > 0;
 
-  // How many visible rows are in the transient "Recalibrating" (UNKNOWN) state.
-  const recalibratingCount = data
-    ? data.prs.filter((p) => isMergeStateRecalibrating(p)).length
-    : 0;
+  // The merged tab's response also holds every open row; `mergedPrs` keeps the
+  // landed ones.
+  const rows = useMemo<PrListRow[]>(
+    () => (data ? (tab === "merged" ? mergedPrs(data.prs) : data.prs) : []),
+    [data, tab]
+  );
+  const hasRetainedRows = rows.length > 0;
+
+  // How many open rows are in the transient "Recalibrating" (UNKNOWN) state.
+  const recalibratingCount =
+    tab === "open" ? rows.filter(isMergeStateRecalibrating).length : 0;
 
   // ---- R1: the health strip ----
-  // Derived from the rows ALREADY on the page — R1's load-bearing clause is
-  // "never a second fetch", and this reads `data.prs` and nothing else. The
-  // verdict keys off the same audited `prStatus` table the rows render from,
-  // so the strip and the badges beneath it can never disagree about how many
-  // PRs need a human.
+  // Derived from the rows ALREADY on the page, never from a second fetch, and
+  // through the same reading the row badges use, so the two cannot disagree.
   const health = useMemo((): {
     level: HealthStripLevel;
     headline: string;
-    badges: HealthBadge[];
   } | null => {
     if (!data) return null;
-    const counts = derivePrsHealthCounts(data.prs);
-    const { author, waiting, freshenUnknown } = counts;
-    const total = data.prs.length;
-    const level: HealthStripLevel =
-      author > 0 ? "red" : waiting + freshenUnknown > 0 ? "amber" : "green";
-    const headline = prsHealthHeadline(counts, total, tab);
-    return {
-      level,
-      headline,
-      badges: [
-        { key: "total", label: `${tab === "merged" ? "merged" : "open"} ${total}` },
-        {
-          key: "author",
-          label: `needs you ${author}`,
-          tone: author > 0 ? "attention" : "muted",
-          title:
-            "PRs whose blocking reason nothing else will clear — see prStatus.ts for the audit.",
-        },
-        {
-          key: "freshen-unknown",
-          label: `update UNKNOWN ${freshenUnknown}`,
-          tone: freshenUnknown > 0 ? "waiting" : "muted",
-          title:
-            "Behind base (or red on a stale base) and coord served no reading of whether it will update the branch.",
-        },
-        {
-          key: "waiting",
-          label: `waiting ${waiting}`,
-          tone: "muted",
-          title:
-            "Waiting on the merge train, a dispatched specialist review, or a state we cannot read yet.",
-        },
-      ],
-    };
-  }, [data, tab]);
+    return tab === "merged"
+      ? mergedHeadline(rows)
+      : { level: prsLevel(countPrGroups(rows)), headline: prsHeadline(rows) };
+  }, [data, rows, tab]);
 
   // Fast forced-refresh poll while anything is recalibrating. The normal 45s
   // auto-refresh reads coord's cache (`load(false)`), which stays UNKNOWN when
@@ -265,11 +243,10 @@ export default function CoordPrsPage() {
       {/* ---- R1: health strip first. Gated on `!loading` for the same reason
            the coord banners are: the skeleton owns the body during a load, and
            a verdict describing rows that aren't on screen is a lie. ---- */}
-      {!loading && health && (
+      {!loading && health && rows.length > 0 && (
         <HealthStrip
           level={health.level}
           headline={health.headline}
-          badges={health.badges}
           data-testid="prs-health"
         />
       )}
@@ -280,7 +257,7 @@ export default function CoordPrsPage() {
           className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           data-testid="prs-error"
         >
-          Failed to load open PRs: {error}
+          Failed to load PRs: {error}
         </div>
       )}
 
@@ -320,19 +297,15 @@ export default function CoordPrsPage() {
           data-testid="prs-coord-unavailable"
           role="status"
         >
-          coord is currently unavailable ({coordError}) — showing no PRs. Retry
-          with Refresh.
+          coord is currently unavailable ({coordError}) — no PRs were read.
+          Retry with Refresh.
         </div>
       )}
-
-      {/* ---- Deploy-status strip — glanceable per-surface "is prod current?" ---- */}
-      <DeployStatusStrip />
 
       {/* ---- Open vs Recently-merged tabs ---- */}
       <Tabs value={tab} onValueChange={(v) => setTab(v as PrTab)}>
         {/* R9's "or absent" arm: the page carries NO dedicated chrome row at
-            all. The staleness stamp, the recalibrating hint, the auto-refresh
-            toggle and Refresh ride the tab row they used to sit above — a row
+            all. The staleness stamp, the auto-refresh toggle and Refresh ride the tab row they used to sit above — a row
             that has to exist anyway, and had 1400px of empty space to its
             right at 1080p. */}
         <div className="flex flex-wrap items-center gap-3">
@@ -344,27 +317,16 @@ export default function CoordPrsPage() {
               Recently merged (24h)
             </TabsTrigger>
           </TabsList>
-          {/* `flex-wrap`: the label, the recalibrating chip and the buttons
-              wrap inside a narrow column rather than overflow it. The label
+          {/* `flex-wrap`: the label and the buttons wrap inside a narrow column rather than overflow it. The label
               is the page's only statement of how old the list is, so it
               wraps rather than hides. */}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-            {updatedAt !== null && (
+            {updatedAt !== null && data && (
               <span
                 className="text-xs text-muted-foreground tabular-nums"
                 data-testid="prs-updated-ago"
               >
                 <UpdatedAgo at={updatedAt} />
-              </span>
-            )}
-            {recalibratingCount > 0 && (
-              <span
-                className="inline-flex items-center gap-1 text-xs text-info"
-                data-testid="prs-recalibrating"
-                title={`${recalibratingCount} PR${recalibratingCount === 1 ? "" : "s"} recalibrating — forcing a GitHub re-read until the merge state settles`}
-              >
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                {recalibratingCount} recalibrating
               </span>
             )}
             <Button
@@ -380,9 +342,9 @@ export default function CoordPrsPage() {
               }
             >
               {autoRefresh ? (
-                <Pause className="h-3.5 w-3.5 mr-1" />
+                <Pause className="h-3.5 w-3.5" />
               ) : (
-                <Play className="h-3.5 w-3.5 mr-1" />
+                <Play className="h-3.5 w-3.5" />
               )}
               {autoRefresh ? "Auto" : "Paused"}
             </Button>
@@ -409,26 +371,33 @@ export default function CoordPrsPage() {
             skeleton is what prevents its rows flashing under the new tab's
             header. Auto-refresh never sets `loading`, so it can't blank the
             table. */}
-        <TabsContent value={tab} className="mt-3">
+        <TabsContent value={tab} className="mt-3 space-y-3">
+          {/* "Is it live?" is asked of landed changes, not of open ones. */}
+          {tab === "merged" && <DeployStatusStrip />}
           {loading ? (
             <div className="space-y-4" data-testid="prs-loading">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-64 w-full" />
             </div>
           ) : data ? (
-            data.prs.length === 0 ? (
-              <div
-                className="rounded-md border border-border px-3 py-8 text-center text-sm text-muted-foreground italic"
-                data-testid="prs-empty"
-              >
-                {tab === "merged"
-                  ? "No PRs merged in the last 24h."
-                  : "No open PRs."}
-              </div>
+            rows.length === 0 ? (
+              // An outage with nothing kept has its banner above; "none" would
+              // claim a read that did not happen.
+              coordError !== null ? null : (
+                <div
+                  className="rounded-md border border-border px-3 py-8 text-center text-sm text-muted-foreground italic"
+                  data-testid="prs-empty"
+                >
+                  {tab === "merged"
+                    ? "No PRs merged in the last 24h."
+                    : "No open PRs."}
+                </div>
+              )
             ) : (
               <PrsTable
-                prs={data.prs}
+                prs={rows}
                 merged={tab === "merged"}
+                readAt={updatedAt}
                 // FORCED reload (`?refresh=1`): the cached `load(false)` path
                 // can keep serving the row as it was before a hold or release.
                 onActed={() => load(true)}

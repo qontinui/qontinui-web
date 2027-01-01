@@ -23,7 +23,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReleaseVerdictResponse } from "./release-verdict";
 
 const get = vi.fn();
@@ -234,5 +234,33 @@ describe("DeployStatusStrip coord-down retention", () => {
     expect(
       screen.getByTestId("deploy-strip-reconnecting").getAttribute("title"),
     ).toMatch(/boom/);
+  });
+});
+
+describe("DeployStatusStrip with many surfaces", () => {
+  it("counts the current and unknown ones, names the rest, and shows all on request", async () => {
+    const components = (surface: string, drift_class: string) => ({
+      components: { surface, drift_class },
+    });
+    get.mockReset();
+    get.mockResolvedValue({
+      verdict: {
+        surfaces: [
+          components("ecs", "in_sync"),
+          components("npm", "in_sync"),
+          components("cdn", "unknown"),
+          components("vercel", "stale"),
+        ],
+      },
+    });
+    render(<DeployStatusStrip />);
+    expect(await screen.findByTestId("deploy-strip-summary")).toHaveTextContent(
+      "2 current · 1 not known"
+    );
+    expect(screen.getByTestId("deploy-surface-vercel")).toBeInTheDocument();
+    expect(screen.queryByTestId("deploy-surface-ecs")).toBeNull();
+    fireEvent.click(screen.getByTestId("deploy-strip-toggle"));
+    expect(screen.getByTestId("deploy-surface-ecs")).toBeInTheDocument();
+    expect(screen.getByTestId("deploy-surface-cdn")).toBeInTheDocument();
   });
 });

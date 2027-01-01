@@ -25,7 +25,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { PrListResponse, PrRow } from "@/services/admin-dev-service";
 
@@ -46,7 +46,6 @@ vi.mock("./_components/PrsTable", () => ({
       {prs.map((p) => `#${p.pr_number}`).join(",")}
     </div>
   ),
-  isMergeStateRecalibrating: () => false,
 }));
 vi.mock("./_components/DeployStatusStrip", () => ({
   DeployStatusStrip: () => null,
@@ -54,10 +53,14 @@ vi.mock("./_components/DeployStatusStrip", () => ({
 
 import CoordPrsPage from "./page";
 
-// Minimal row objects — the page only reads `prs.length` and passes rows
-// through to the (stubbed) table, so the remaining PrRow fields are inert.
-function row(n: number): PrRow {
-  return { repo: "acme/widgets", pr_number: n } as unknown as PrRow;
+// Minimal row objects. CLEAN, so no row starts the forced 8 s re-read.
+function row(n: number, merge_status = "ready"): PrRow {
+  return {
+    repo: "acme/widgets",
+    pr_number: n,
+    merge_status,
+    merge_state_status: "CLEAN",
+  } as unknown as PrRow;
 }
 
 function healthy(rows: PrRow[]): PrListResponse {
@@ -131,14 +134,14 @@ describe("/admin/coord/prs coord-down retention", () => {
     );
   });
 
-  it("shows the hard banner + empty state when the very first fetch is degraded", async () => {
+  it("shows the hard banner and never claims that no PR is open, when the very first fetch is degraded", async () => {
     getPrs.mockResolvedValue(degraded("boom"));
     render(<CoordPrsPage />);
 
     await waitFor(() =>
       expect(screen.getByTestId("prs-coord-unavailable")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("prs-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("prs-empty")).toBeNull();
     expect(screen.queryByTestId("prs-coord-reconnecting")).toBeNull();
   });
 
@@ -174,9 +177,81 @@ describe("/admin/coord/prs coord-down retention", () => {
     await waitFor(() =>
       expect(screen.getByTestId("prs-coord-unavailable")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("prs-empty")).toHaveTextContent(
-      "No PRs merged in the last 24h.",
+    expect(screen.queryByTestId("prs-empty")).toBeNull();
+    expect(screen.queryByTestId("prs-table-stub")).toBeNull();
+  });
+
+  it("a tab switch during a refresh reads the new tab and drops the old answer", async () => {
+    getPrs.mockResolvedValueOnce(healthy([row(1)]));
+    render(<CoordPrsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-table-stub")).toHaveTextContent("#1"),
     );
+    const landOld = heldFetch();
+    await userEvent.click(screen.getByTestId("prs-refresh"));
+    const landNew = heldFetch();
+    await userEvent.click(screen.getByTestId("coord-prs-tab-merged"));
+    expect(getPrs).toHaveBeenCalledTimes(3);
+
+    await act(async () => landOld(healthy([row(2)])));
+    expect(screen.getByTestId("prs-loading")).toBeInTheDocument();
+    await act(async () => landNew(healthy([row(7, "merged")])));
+    expect(screen.getByTestId("prs-table-stub")).toHaveTextContent(/^#7$/);
+    expect(screen.getByTestId("prs-refresh")).toBeEnabled();
+  });
+
+  it("going back to a tab drops the answer of its first, older read", async () => {
+    getPrs.mockResolvedValueOnce(healthy([row(1)]));
+    render(<CoordPrsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-table-stub")).toHaveTextContent("#1"),
+    );
+    const landOld = heldFetch();
+    await userEvent.click(screen.getByTestId("prs-refresh"));
+    heldFetch();
+    await userEvent.click(screen.getByTestId("coord-prs-tab-merged"));
+    const landNew = heldFetch();
+    await userEvent.click(screen.getByTestId("coord-prs-tab-open"));
+
+    await act(async () => landOld(healthy([row(2)])));
+    expect(screen.queryByText("#2")).toBeNull();
+    await act(async () => landNew(healthy([row(3)])));
+    expect(screen.getByTestId("prs-table-stub")).toHaveTextContent(/^#3$/);
+  });
+
+  it("an outage on a merged tab with no merged row does not claim to show data", async () => {
+    getPrs.mockResolvedValueOnce(healthy([row(1)]));
+    render(<CoordPrsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-table-stub")).toHaveTextContent("#1"),
+    );
+    getPrs.mockResolvedValueOnce(healthy([row(1)]));
+    await userEvent.click(screen.getByTestId("coord-prs-tab-merged"));
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-empty")).toBeInTheDocument(),
+    );
+    getPrs.mockResolvedValue(degraded("boom"));
+    await userEvent.click(screen.getByTestId("prs-refresh"));
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-coord-unavailable")).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId("prs-coord-reconnecting")).toBeNull();
+  });
+
+  it("a read that throws after a tab switch never says that nothing merged", async () => {
+    getPrs.mockResolvedValueOnce(healthy([row(1)]));
+    render(<CoordPrsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-table-stub")).toHaveTextContent("#1"),
+    );
+    getPrs.mockRejectedValue(new Error("boom"));
+    await userEvent.click(screen.getByTestId("coord-prs-tab-merged"));
+    await waitFor(() =>
+      expect(screen.getByTestId("prs-error")).toHaveTextContent("boom"),
+    );
+    expect(screen.queryByTestId("prs-loading")).toBeNull();
+    expect(screen.queryByTestId("prs-empty")).toBeNull();
+    expect(screen.queryByTestId("prs-health")).toBeNull();
     expect(screen.queryByTestId("prs-table-stub")).toBeNull();
   });
 
@@ -246,9 +321,7 @@ describe("/admin/coord/prs coord-down retention", () => {
     await waitFor(() =>
       expect(screen.getByTestId("prs-coord-unavailable")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("prs-empty")).toHaveTextContent(
-      "No PRs merged in the last 24h.",
-    );
+    expect(screen.queryByTestId("prs-empty")).toBeNull();
     expect(screen.queryByTestId("prs-coord-reconnecting")).toBeNull();
     expect(screen.queryByTestId("prs-loading")).toBeNull();
   });
@@ -264,7 +337,7 @@ describe("/admin/coord/prs coord-down retention", () => {
     await waitFor(() =>
       expect(screen.getByTestId("prs-coord-unavailable")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("prs-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("prs-empty")).toBeNull();
 
     // 2. Switch tabs with the next fetch held PENDING. `coordError` is still
     //    set from the previous fetch and `data` holds the empty envelope, so
@@ -285,9 +358,9 @@ describe("/admin/coord/prs coord-down retention", () => {
     // 3. Land the fetch HEALTHY with rows — coord had already recovered, so the
     //    banner shown during the loading window was not merely premature but
     //    factually wrong. Both banners clear and the rows render.
-    land(healthy([row(9)]));
+    land(healthy([row(8), row(9, "merged")]));
     await waitFor(() =>
-      expect(screen.getByTestId("prs-table-stub")).toHaveTextContent("#9"),
+      expect(screen.getByTestId("prs-table-stub")).toHaveTextContent(/^#9$/),
     );
     expect(screen.queryByTestId("prs-coord-unavailable")).toBeNull();
     expect(screen.queryByTestId("prs-coord-reconnecting")).toBeNull();
@@ -317,7 +390,7 @@ describe("/admin/coord/prs coord-down retention", () => {
       container.querySelectorAll('[data-testid^="prs-coord-"]'),
     ).toHaveLength(0);
 
-    land(healthy([row(3)]));
+    land(healthy([row(3, "merged")]));
     await waitFor(() =>
       expect(screen.getByTestId("prs-table-stub")).toHaveTextContent("#3"),
     );

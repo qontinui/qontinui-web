@@ -1,12 +1,14 @@
 "use client";
 
 /**
- * DeployStatusStrip — always-visible "is prod current?" strip atop /admin/coord/prs.
+ * DeployStatusStrip — "is production current?" on the "Recently merged" tab of
+ * /admin/coord/prs.
  *
- * Renders one compact chip per deploy surface (ecs / vercel / npm, plus the
- * runner GitHub-Releases surface shown as "Runner") with its surface-level
- * drift state, short deployed sha, and lag — glanceable context above the PRs
- * tabs.
+ * One line: how many deploy surfaces are current, how many are not known, and a
+ * chip for each one that is behind or broken. "Show all" gives every surface
+ * (ecs / vercel / npm, plus the runner GitHub-Releases surface shown as
+ * "Runner") its chip: state, short deployed sha and lag. Up to
+ * `ALWAYS_SHOWN` surfaces need no summary and are all shown.
  *
  * Data: `GET /api/v1/admin-dev/release-verdict` (the admin-dev proxy of coord
  * `GET /coord/twin/release/verdict`). That proxy degrades to a 200 empty
@@ -37,7 +39,9 @@ import { RefreshCw, Rocket } from "lucide-react";
 import { httpClient } from "@/services/service-factory";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import { useSingleFlight } from "@/components/operations/useSingleFlightPoll";
+import { NAVIGATION_ONLY_PROPS } from "@/components/console";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   normalizeDriftClass,
@@ -136,6 +140,17 @@ function lagLabel(lagSeconds: number | null | undefined): string {
   return remM ? `${hrs}h ${remM}m behind` : `${hrs}h behind`;
 }
 
+/** Up to this many surfaces, a chip each is shorter than a summary. */
+const ALWAYS_SHOWN = 3;
+
+type SurfaceState = "current" | "unknown" | "attention";
+
+function surfaceState(c: ReleaseSurfaceComponents): SurfaceState {
+  const meta = driftMeta(normalizeDriftClass(c.drift_class));
+  if (meta === UNKNOWN_META) return "unknown";
+  return meta === DRIFT_META.in_sync ? "current" : "attention";
+}
+
 function SurfaceChip({ c }: { c: ReleaseSurfaceComponents }) {
   // Normalize the runner surface's namespaced `release:*` sub-classes to the
   // shared canonical tokens the tone/label map is keyed on.
@@ -191,6 +206,7 @@ export function DeployStatusStrip() {
     null
   );
   const [loading, setLoading] = useState(true);
+  const [showAll, setShowAll] = useState(false);
   // Why the data on screen may be stale — the coord_error from a degraded 200,
   // or a thrown fetch error's message. Non-null drives the retention decision,
   // the reconnecting marker and the fast poll. Replaces the old `failed`
@@ -299,6 +315,20 @@ export function DeployStatusStrip() {
     );
   }
 
+  const summarised = surfaces.length > ALWAYS_SHOWN;
+  const count = (state: SurfaceState) =>
+    surfaces.filter((c) => surfaceState(c) === state).length;
+  const shown =
+    summarised && !showAll
+      ? surfaces.filter((c) => surfaceState(c) === "attention")
+      : surfaces;
+  const summary = [
+    count("current") > 0 ? `${count("current")} current` : null,
+    count("unknown") > 0 ? `${count("unknown")} not known` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   return (
     <div
       className="flex flex-wrap items-center gap-2"
@@ -306,8 +336,16 @@ export function DeployStatusStrip() {
     >
       <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <Rocket className="h-3.5 w-3.5" />
-        Deploy status
+        Production
       </div>
+      {summarised && summary && (
+        <span
+          className="text-xs text-muted-foreground"
+          data-testid="deploy-strip-summary"
+        >
+          {summary}
+        </span>
+      )}
       {/* Reconnecting marker — coord is down and these chips are last-good.
           Deliberately NO relative "X ago" label: the strip runs no clock of its
           own, so a computed age would freeze between redraws and lie. The
@@ -328,10 +366,22 @@ export function DeployStatusStrip() {
       <div
         className={`flex flex-wrap items-center gap-2 ${degraded !== null ? "opacity-70" : ""}`}
       >
-        {surfaces.map((c, i) => (
+        {shown.map((c, i) => (
           <SurfaceChip key={`${c.surface ?? "s"}-${c.target ?? i}`} c={c} />
         ))}
       </div>
+      {summarised && (
+        <Button
+          {...NAVIGATION_ONLY_PROPS}
+          size="sm"
+          variant="ghost"
+          onClick={() => setShowAll((v) => !v)}
+          aria-expanded={showAll}
+          data-testid="deploy-strip-toggle"
+        >
+          {showAll ? "Show fewer" : "Show all"}
+        </Button>
+      )}
     </div>
   );
 }
