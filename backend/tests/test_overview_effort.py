@@ -318,6 +318,10 @@ class TestMemberSelf:
         for name in ("Bob", "BOB"):
             nick = (await _patch(admin, nick, person=name)).json()["item"]
             assert (nick["person"], nick["person_user_id"]) == (name, bob_id)
+        # Their own name on their own entry keeps it theirs, null or not.
+        own = await _log(admin)
+        same = await _patch(admin, own, person="Bob", person_user_id=None)
+        assert same.json()["item"]["person_user_id"] == str(users["amy"].id)
         # An account with no full name goes by its e-mail.
         monkeypatch.setattr(users["bob"], "full_name", None)
         email = users["bob"].email

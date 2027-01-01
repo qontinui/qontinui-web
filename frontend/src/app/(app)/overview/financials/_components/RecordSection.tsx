@@ -72,6 +72,15 @@ interface Refused<Row> {
   lost?: { key: string; sent: Row[] };
 }
 
+/** The same value as stored and as typed: "2" is stored as "2.00". */
+const sameValue = (a: unknown, b: unknown): boolean =>
+  a === b ||
+  (typeof a === "string" &&
+    typeof b === "string" &&
+    a !== "" &&
+    b !== "" &&
+    Number(a) === Number(b));
+
 type Pending<Rec, Row> = Overtaken<Rec, Row> | { kind: "delete"; theirs: Rec };
 
 export interface RecordSectionProps<
@@ -329,18 +338,26 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         const edited = (writable as readonly (keyof Row)[]).filter(
           (f) =>
             lost?.sent.some((was) => was[f] !== row[f]) &&
-            (row[f] !== "" || lost.sent.some((was) => was[f] === stored[f]))
+            (row[f] !== "" ||
+              result.item.version > 1 ||
+              lost.sent.some((was) => sameValue(was[f], stored[f])))
         );
         if (lost && edited.length > 0) {
           // Somebody has changed it since it was stored: theirs to settle.
-          if (result.item.version > 1)
+          if (result.item.version > 1) {
+            // What was stored at first: what they left alone, and the last
+            // send for what they changed.
+            const base = { ...lost.sent.at(-1)!, id: stored.id };
+            for (const f of writable as readonly (keyof Row)[])
+              if (lost.sent.some((was) => sameValue(was[f], stored[f])))
+                base[f] = stored[f];
             addConflict({
               kind: "update",
-              base: { ...lost.sent[0]!, id: stored.id },
+              base,
               mine: { ...row, id: stored.id },
               theirs: result.item,
             });
-          else
+          } else
             updates.push({
               record: result.item,
               row: stored,
@@ -370,6 +387,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       const body = toBody(patch, "update");
       if (typeof body === "string") {
         failures.push(`${label(row)}: ${body}`);
+        typed = { row: { ...row, ...patch } };
         continue;
       }
       const result = await update(record, body, { source });
@@ -436,11 +454,22 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   };
 
   // What "Save mine over theirs" would leave stored, and why it cannot be.
-  const kept =
+  const merged =
     pending?.kind === "update"
-      ? rebase(pending.base, pending.mine, toRow(pending.theirs)).merged
+      ? rebase(pending.base, pending.mine, toRow(pending.theirs))
       : null;
-  const keptProblem = kept ? (rowProblem?.(kept) ?? null) : null;
+  const kept = merged?.merged ?? null;
+  const keptProblem = (() => {
+    if (!merged) return null;
+    const fields = [...merged.mineOnly, ...merged.both] as string[];
+    const body = toBody(
+      bodyOf(merged.merged, fields) as Partial<Row>,
+      "update"
+    );
+    return (
+      rowProblem?.(merged.merged) ?? (typeof body === "string" ? body : null)
+    );
+  })();
 
   const latest = records.reduce<Rec | null>(
     (newest, r) => (!newest || r.updated_at > newest.updated_at ? r : newest),

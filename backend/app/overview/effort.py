@@ -522,7 +522,7 @@ class EffortEntryStore:
         )
         if (
             sent.get("person") is not None
-            and not corrected
+            and (not corrected or seen.person_user_id == access.user_id)
             and sent.get("person_user_id") is None
             and access.can_edit_others("member_self")
             and _same_name(sent["person"], await self._own_name(ctx))

@@ -208,7 +208,7 @@ describe("LoggedTime", () => {
   });
 
   /** An entry sent once without an answer, its editor open again. */
-  async function lostOnce() {
+  async function lostOnce(more: Record<string, string> = {}) {
     store.create.mockResolvedValueOnce({
       ok: false,
       error: "No answer.",
@@ -218,15 +218,16 @@ describe("LoggedTime", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
     fill("Day", "2026-11-02");
     fill("Hours", "2");
+    for (const [label, value] of Object.entries(more)) fill(label, value);
     done();
     await screen.findByText(/No answer/);
     await screen.findByLabelText("Hours");
   }
   const done = () =>
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  const stored = (version: number, hours = "2.00") => ({
+  const stored = (version: number, rest: Partial<EffortEntry> = {}) => ({
     ok: true,
-    item: entry({ id: "t9", hours, note: "", version }),
+    item: entry({ id: "t9", hours: "2.00", note: "", version, ...rest }),
   });
 
   it("resends a lost entry as the same one, and then what was changed since", async () => {
@@ -257,11 +258,73 @@ describe("LoggedTime", () => {
 
   it("asks before changing a lost entry somebody has edited since", async () => {
     await lostOnce();
-    store.create.mockResolvedValueOnce(stored(2, "5.00"));
+    store.create.mockResolvedValueOnce(stored(2, { note: "theirs" }));
+    store.update.mockResolvedValue({ ok: true, item: entry({ id: "t9" }) });
     fill("Hours", "3");
     done();
-    expect(await screen.findByRole("dialog")).toBeTruthy();
+    const dialog = await screen.findByRole("dialog");
     expect(store.update).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save mine over theirs" })
+    );
+    await waitFor(() => expect(store.update).toHaveBeenCalled());
+    // Only what I changed; the note stays theirs.
+    expect(store.update.mock.calls[0]![0]).toMatchObject({ version: 2 });
+    expect(store.update.mock.calls[0]![1]).toEqual({ hours: "3" });
+  });
+
+  it("asks, too, when what was emptied is what they changed", async () => {
+    await lostOnce({ "What was done": "mine" });
+    store.create.mockResolvedValueOnce(stored(2, { note: "theirs" }));
+    fill("What was done", "");
+    done();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("leaves a name emptied since to the server, and reopens when it kept the old one", async () => {
+    may.edit = { effort_entries: true, cost_entries: true };
+    await lostOnce({ Who: "Ivo" });
+    store.create.mockImplementationOnce(async () => {
+      const kept = stored(1, { person: "Ivo" });
+      store.items = [...store.items, kept.item];
+      return kept;
+    });
+    fill("Who", "");
+    fill("Hours", "3");
+    done();
+    await screen.findByText(/Say whose time this is/);
+    expect(
+      ((await screen.findByLabelText("Hours")) as HTMLInputElement).value
+    ).toBe("3");
+    expect(store.update).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing more for a name the server filled in", async () => {
+    may.edit = { effort_entries: true, cost_entries: true };
+    await lostOnce({ Who: "Ivo" });
+    store.create.mockResolvedValueOnce(stored(1, { person: "Ann Example" }));
+    fill("Who", "");
+    done();
+    await waitFor(() => expect(store.create).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByLabelText("Hours")).toBeNull());
+    expect(screen.queryByText(/Say whose time/)).toBeNull();
+    expect(store.update).not.toHaveBeenCalled();
+  });
+
+  it("lets go of a key the server calls spent", async () => {
+    await lostOnce();
+    store.create.mockResolvedValueOnce({
+      ok: false,
+      error: "Use a new key.",
+      code: "idempotency_key_reused",
+    });
+    done();
+    await screen.findByText(/Use a new key/);
+    await screen.findByLabelText("Hours");
+    store.create.mockResolvedValueOnce(stored(1));
+    done();
+    await waitFor(() => expect(store.create).toHaveBeenCalledTimes(3));
+    expect(store.create.mock.calls[2]![1]).not.toHaveProperty("key");
   });
 
   it("gives a refused entry back, open, with what was typed", async () => {
