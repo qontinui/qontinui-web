@@ -35,8 +35,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -269,9 +268,7 @@ export default function CoordMemoryVersionPage() {
             className="rounded-lg border border-border bg-card/30 px-4 py-3"
           >
             <div className="prose prose-sm max-w-none dark:prose-invert">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {entry.content}
-              </ReactMarkdown>
+              <Markdown>{entry.content}</Markdown>
             </div>
           </section>
         </>

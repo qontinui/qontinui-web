@@ -141,7 +141,16 @@ OBSERVER_TOKEN_MAX_TTL_S = 300
 SAMPLE_RATE_FLOOR = 0.01
 
 FailureClass = Literal[
-    "cors", "network", "dns", "timeout", "http_4xx", "http_5xx", "opaque"
+    "cors",
+    "network",
+    "dns",
+    "timeout",
+    "http_4xx",
+    "http_5xx",
+    "opaque",
+    # A report-only policy's violation: nothing was blocked, so the window does
+    # not count it as an incident (``client_telemetry_store.REPORT_ONLY``).
+    "report_only",
 ]
 VitalName = Literal["LCP", "INP", "CLS"]
 VitalRating = Literal["good", "needs-improvement", "poor"]
@@ -566,7 +575,9 @@ class ClientTelemetryWindow(BaseModel):
     ``estimated_sessions`` is the rounded sum of ``page_view`` weights (page
     loads the sampled ones stand for); ``error_sessions`` counts distinct page
     loads with any incident kind. ``kinds`` holds the incident kinds observed;
-    ``hosts`` the ``cors_failure`` / ``fetch_failure`` rows that name a host,
+    ``hosts`` the ``cors_failure`` / ``csp_violation`` / ``fetch_failure`` rows
+    that name a host (violations of a report-only policy are listed here and
+    counted in neither ``error_sessions`` nor ``kinds``),
     at most 200 hosts of each kind: those seen by the most page loads, then
     with the most events, then first by name. ``hosts_truncated_kinds`` names
     the kinds with hosts left out: a host of such a kind that is not listed was

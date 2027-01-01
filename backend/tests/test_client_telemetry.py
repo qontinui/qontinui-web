@@ -2091,6 +2091,42 @@ async def test_the_window_counts_complete_minutes_and_each_page_load_once(
     assert window.hosts == []
 
 
+@pytest.mark.asyncio
+async def test_a_report_only_violation_names_its_host_and_is_no_incident(
+    client: httpx.AsyncClient, telemetry_db: AsyncSession
+) -> None:
+    for session_hash, failure_class, host in (
+        ("0000000a", "report_only", "reported.test"),
+        ("0000000b", "opaque", "blocked.test"),
+    ):
+        response = await _post(
+            client,
+            _event(
+                kind="csp_violation",
+                session_hash=session_hash,
+                failure_class=failure_class,
+                request_host=host,
+            ),
+        )
+        assert response.status_code == 204, response.text
+    await telemetry_db.execute(
+        text(
+            f"UPDATE {store.TABLE} SET bucket_start = bucket_start - interval '1 minute'"
+        )
+    )
+
+    window = await store.read_window(
+        telemetry_db, surface="web", origin="https://qontinui.io", minutes=15
+    )
+    assert window.observed_sessions == 2
+    assert window.error_sessions == 1
+    assert [(k.kind, k.events) for k in window.kinds] == [("csp_violation", 1)]
+    assert [(h.kind, h.request_host) for h in window.hosts] == [
+        ("csp_violation", "blocked.test"),
+        ("csp_violation", "reported.test"),
+    ]
+
+
 async def _insert_hosts(
     db: AsyncSession, count: int, *, kind: str = "cors_failure"
 ) -> None:
