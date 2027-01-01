@@ -1,0 +1,39 @@
+{
+ "schema": "lane-resolution-answers/1",
+ "reviewer": "",
+ "arm": "",
+ "answers": {
+  "b73f0efff2e68888": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "bdb0ceeaf2f9218d": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "77473f0708e5c2e0": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "1e22ea6b08951ac4": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  }
+ }
+}

@@ -6,7 +6,7 @@
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "0643acf5d19d503d6b153235fefea60d760b0910",
- "head": "dd6d2327bbbe23fdc0ecdcc1233c0c66961a40f7",
+ "head": "61199dea11e4c4148950bbcc352f4bc36fa03d8a",
  "released_head": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
  "commits": [
   {
@@ -62,147 +62,147 @@
   {
    "released": "bbc483c79dbd9465aae72648461e588bf845f58b",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "0820995fa896aa31a374131132e307f6f3159496"
+   "resolved": "a303b7728e55626ea5aab78447b3bd500690309c"
   },
   {
    "released": "ba402251eea85ee601ad5273739bae91a3d9b31d",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "8c8ef8d29316da1aaeaa1d23b9fdd1601a970be9"
+   "resolved": "e75119f0297e1c87061de1dfd56fd44754ad1fc0"
   },
   {
    "released": "6414c0c4955ab40b80ff4d9393aa40d24ec8c3ef",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "bc5d176a70848ccd2f46c4b8b5308445af448ad2"
+   "resolved": "0a92d83ee09f9bb418a8a551a8eb0d4f6e7999bd"
   },
   {
    "released": "1f181c15852f70e3b8729dd4bd0d969143083b10",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "75adeffd6b580a49ec970c39260b6ca040e68655"
+   "resolved": "3ef145cc77866398589f5554808d3a4cdf0bcbb3"
   },
   {
    "released": "89235111e3fe50274d6327868ae6d8e3cc2df592",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "931f835f8d017f8fe13d0f7889fb58f9a0a7a702"
+   "resolved": "26e442e8dfea1f77eead390949092374a09eb737"
   },
   {
    "released": "9a60755292e8e99780b193c372578d42b75813ac",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "f88606a437a8cb89ee3c9a5e9fb382d938676cd8"
+   "resolved": "915e8620740162061969f68c3b1405562a163d85"
   },
   {
    "released": "3dab4ba2dfd1e8a2aa05beb457036f9e292985e0",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "1e7ab3099d65a75c8bb4a6f610cb4e8f5b3b6d08"
+   "resolved": "807c624013f46ee936db63c5e5bcf278b305038a"
   },
   {
    "released": "82211c6a0a649c8e375e44c428152efd0df45afc",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "abf42d221a26c50206c21ea8120d95fd1f306f76"
+   "resolved": "e69aa26d471c19dcb04c091135e92399cc7ce4c8"
   },
   {
    "released": "2b7bf3531e19f3baac8e1dfd4c297807aed954d8",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "1b0f99b8a3d8718f41eb32fc3203f7b6001850c0"
+   "resolved": "c66d67bb3476fc91e52ca850edd32fa4570d7691"
   },
   {
    "released": "e1cc011329ca5a53f2604416822ae8d6e80e1ef8",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "322a458c543e5bb6f5681f80c9f3f18b99092b16"
+   "resolved": "12ea7ce4df7ae45da9cfd2153a7294eadb4f4f7b"
   },
   {
    "released": "2d123109682e69d0ee24e9a00187fb1222d549ab",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "35ffcc7a866a1f00c3d7ce2c034bc7c969e50a16"
+   "resolved": "ff86ffc3aa875676d4625a1e7dd808cf9662e5e7"
   },
   {
    "released": "72f10274e1c8456a47b14534fd53dddb2e160992",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "57befc7edfef0ee6f6b9c015cdc5db0544230f0a"
+   "resolved": "b5b3f18fa0937d7747d4df4026e4ed327f1668ab"
   },
   {
    "released": "885c5131cab59a4b1a7b649e08d294a1676aebd3",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "c70f1fa1a4ca2874fa4eae98f449c817fda1290d"
+   "resolved": "f077cf4b78dde99052f3bc1e85d9d57c027eea9d"
   },
   {
    "released": "8fd787f7f8e8142f8202e851a3154f63af204aeb",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "3124f51601aa579e2bc2c8c24fcb5985bd75ff54"
+   "resolved": "cd0b4b5ab491ff618ff158d13be3bd090375f7a4"
   },
   {
    "released": "19204f5388a24ad2ab47f5796ae84ab36d7f3af2",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "88181040ff5cf20deb922183a6f85aac6bc61662"
+   "resolved": "99ed711e8dfd445f4f7a9eff7005e4f89b512fc8"
   },
   {
    "released": "4896e3d76c41484688fd90a918f0534dab879675",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "af3d6d2f8166dddb1b851f86a93fe7ef9a91f295"
+   "resolved": "4485b8dabefedb3b6f80c789d7dad9323add3302"
   },
   {
    "released": "3ea0739f58caeef8bf2106b3e0fabf5b86d7d31e",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "869e381d0a472795a07e0b5f82586a8adec3b885"
+   "resolved": "5364ff75af2f6c51964355da7b754373e4828ba3"
   },
   {
    "released": "9f871203338c84f8bafd6d329a70d3c4f38019d1",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "e8ddbb7b1714af9bd7da23a7b8ebd56775288d84"
+   "resolved": "50948440827385046c71631975615392818c61f0"
   },
   {
    "released": "fc4cd5d64c1546f84fe801a151daa0435bfadd2b",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "aac0d18eb91c57770a937f907cbe9c1244a00bc5"
+   "resolved": "ce53664e1d22ae7761bcad55a9807c6dd027361c"
   },
   {
    "released": "dbe0a608b0b18bfe9e197fa45943fab92988aa92",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "01cb29d8de30bb35b9898d56f0422f277ce3a0b1"
+   "resolved": "37f2f438d472c41594ac31cea867c9e79d4ab63b"
   },
   {
    "released": "b51860c4590211e5988a55ed041b1c4ed6149320",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "84490ea1c1eb1658c3c7e7ae6ab725b24cd772f0"
+   "resolved": "73359020574cd70660059144402b8332f3462393"
   },
   {
    "released": "7bc8763bc18327b5d7ea15605f07c60feb9f6f03",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "42bab4933121e7cb6e12a309608f804562ca0d3b"
+   "resolved": "c813094e624142b9689a392e6947aeeee13e986b"
   },
   {
    "released": "df6930ba903c664d6bcbf63722120ff33188ef57",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "ed0a9779c3dc8193e6d58da978070f28b5158143"
+   "resolved": "0d5bba9adaa83c1f0e7956afe7b9b92f63c0072a"
   },
   {
    "released": "f1aaa0daf46a821d1682574d86c6adbc18233fc4",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "bb0313ab1a72e56a734db6b9058ed2781977cb3c"
+   "resolved": "7453399c330e8d56df4d2086f5c220c4c82d826e"
   },
   {
    "released": "3df6386e612b51f3869f5f317c56f2080b979382",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
-   "resolved": "1612ec0156811c937da1440c7f9b2838bf0ca7e7"
+   "resolved": "1be6357f70885c7cde48f807f3b0bdf54e4ef5e2"
   },
   {
    "released": "b73dc76ef473e414b041ba51624adb97c74eec06",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "e6523b740e3b14fa795f45f0c5bb0e833979110e"
+   "resolved": "551490548b2c52c7135aa06af3df3d996d9f9299"
   },
   {
    "released": "c6c84c98eb0bc27f4258e0ba34e7b7b11b73f9f2",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "ae320ab43122915607407013db863ac70b781c58"
+   "resolved": "9765ba0b44a1e656b057bb12d287b8df6f3a5bd9"
   },
   {
    "released": "da5d3d11b2715fdba9e947541d6c333f584a7dbe",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "9c265c3a4d1dfbe286b42c440091ed7986a358d4"
+   "resolved": "73d28a5a03c4a11f5c4c220960821f5bd7080d1b"
   },
   {
    "released": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "dd6d2327bbbe23fdc0ecdcc1233c0c66961a40f7"
+   "resolved": "61199dea11e4c4148950bbcc352f4bc36fa03d8a"
   }
  ],
  "merges": [],
@@ -218,7 +218,7 @@
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
    "path": "backend/app/api/v1/endpoints/runner_command_ws.py",
    "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
-   "resolved_commit": "0820995fa896aa31a374131132e307f6f3159496",
+   "resolved_commit": "a303b7728e55626ea5aab78447b3bd500690309c",
    "line": 0,
    "above": "",
    "below": "",
@@ -244,7 +244,7 @@
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
    "path": "backend/tests/test_ws_auth_failure.py",
    "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
-   "resolved_commit": "0820995fa896aa31a374131132e307f6f3159496",
+   "resolved_commit": "a303b7728e55626ea5aab78447b3bd500690309c",
    "line": 33,
    "above": "    operations,\n    project_sync,\n    runner_chat_ws,\n",
    "below": "    runner_status_ws,\n    runner_terminal_ws,\n)\n",
@@ -279,7 +279,7 @@
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
    "path": "backend/tests/test_ws_auth_failure.py",
    "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
-   "resolved_commit": "0820995fa896aa31a374131132e307f6f3159496",
+   "resolved_commit": "a303b7728e55626ea5aab78447b3bd500690309c",
    "line": 220,
    "above": "    \"bridge-tunnel\": _message(\n        device_bridge_ws, \"/ws/device-bridge/tunnel/d-1\", \"Authentication failed.\"\n    ),\n",
    "below": "    \"runner-chat\": _message(runner_chat_ws, f\"/{_ID}/chat\", \"Authentication failed\"),\n    \"runner-terminal\": Route(\n        runner_terminal_ws,\n",
@@ -309,12 +309,47 @@
    ]
   },
   {
+   "id": "821db5978392a0f6",
+   "kind": "outside",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
+   "resolved_commit": "a303b7728e55626ea5aab78447b3bd500690309c",
+   "line": 425,
+   "above": "\n\n#: The two lookups whose failure the rule classifies, with today's call counts.\n",
+   "below": "\n\ndef _calls(node: ast.AST, name: str) -> list[ast.Call]:\n",
+   "before": "",
+   "landed": "",
+   "lane": "AUTH_LOOKUPS = [(\"get_current_user_from_ws\", 12), (\"get_coord_identity_for_token\", 3)]\n",
+   "resolved": "AUTH_LOOKUPS = [(\"get_current_user_from_ws\", 11), (\"get_coord_identity_for_token\", 3)]\n",
+   "other_side": [
+    {
+     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
+     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "9c19f2ac646721593a26aa7bfaf8e62fba478066",
+     "subject": "fix: close a socket as a temporary failure when login cannot be checked",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
    "id": "1e22ea6b08951ac4",
    "kind": "conflict",
    "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
    "path": "backend/tests/test_refusal_ratchet.py",
    "released_commit": "3df6386e612b51f3869f5f317c56f2080b979382",
-   "resolved_commit": "1612ec0156811c937da1440c7f9b2838bf0ca7e7",
+   "resolved_commit": "1be6357f70885c7cde48f807f3b0bdf54e4ef5e2",
    "line": 107,
    "above": "#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n",
    "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",

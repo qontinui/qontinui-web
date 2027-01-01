@@ -1,4 +1,4 @@
-# Resolution of `qontinui/qontinui-web`, dd6d2327bbbe on 0643acf5d19d
+# Resolution of `qontinui/qontinui-web`, 61199dea11e4 on 0643acf5d19d
 
 Every change that the hand-made rebase makes, against what a plain rebase makes of the released commits.
 **For the reviewer**, who has not resolved this rebase: for each item, find out from the commits named there what the
@@ -15,13 +15,14 @@ still served, also in other words; else `no`), and `test` (the test that would n
 Hints are questions, not findings. `original`: a line that the released commits added and that is gone; `main`: one of the
 default branch; `successor`: a line that neither side wrote.
 
-Released commits: 39. Items to answer: 4. Generated files: none.
+Released commits: 39. Items to answer: 5. Generated files: none.
 Markers left: 0. Test guard: unknown guard_test_weakening.py is not there, 0 hits (questions, not a verdict).
 Checks from qontinui-claude-config `f660300cc0cbaaa1a0ee3d1dda631b3a587da921`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-b73f0efff2e68888.md) | `b73f0efff2e68888` | conflict | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/app/api/v1/endpoints/runner_command_ws.py`:0 | open: no answer |
-| [2](items/002-bdb0ceeaf2f9218d.md) | `bdb0ceeaf2f9218d` | outside | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_ws_auth_failure.py`:33 | open: no answer |
-| [3](items/003-77473f0708e5c2e0.md) | `77473f0708e5c2e0` | outside | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_ws_auth_failure.py`:220 | open: no answer |
-| [4](items/004-1e22ea6b08951ac4.md) | `1e22ea6b08951ac4` | conflict | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_refusal_ratchet.py`:107 | open: no answer |
+| [1](items/001-b73f0efff2e68888.md) | `b73f0efff2e68888` | conflict | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/app/api/v1/endpoints/runner_command_ws.py`:0 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [2](items/002-bdb0ceeaf2f9218d.md) | `bdb0ceeaf2f9218d` | outside | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_ws_auth_failure.py`:33 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [3](items/003-77473f0708e5c2e0.md) | `77473f0708e5c2e0` | outside | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_ws_auth_failure.py`:220 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [4](items/004-821db5978392a0f6.md) | `821db5978392a0f6` | outside | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_ws_auth_failure.py`:425 | open: no answer |
+| [5](items/005-1e22ea6b08951ac4.md) | `1e22ea6b08951ac4` | conflict | `2026-12-30-web-redis-subscribers-ignore-a-reconnect` | `backend/tests/test_refusal_ratchet.py`:107 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
