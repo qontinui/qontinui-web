@@ -95,6 +95,12 @@ const isNoWorse = (a: Outlook, b: Outlook) =>
   a.day <= b.day && a.cost <= b.cost;
 const isBetter = (a: Outlook, b: Outlook) =>
   isNoWorse(a, b) && (a.day < b.day || a.cost < b.cost);
+/** Everything that one decision can change at a stop: at the four desks, or with an organiser. */
+const possibleAt = (s: TeamState): Change[] =>
+  [
+    ...DESK_NAMES.flatMap((desk) => changesAt(s, desk, { all: true })),
+    "scrum:on" as const,
+  ].filter((id) => isPossible(s, id));
 /** What a team that is late can call help: on time after all, three days, or three percent for no more days. */
 const isHelp = (to: Outlook, now: Outlook, due: number) =>
   Number.isFinite(to.day) &&
@@ -180,7 +186,7 @@ describe("who can win", () => {
         }).length;
       };
       expect(wins({ paidAnyway: true })).toBe(159);
-      expect(wins(MOST_ALONE)).toBe(1_054);
+      expect(wins(MOST_ALONE)).toBe(1_043);
     },
     LONG
   );
@@ -227,9 +233,10 @@ describe("the two numbers", () => {
     ];
     for (const s of states) {
       const lines = BILL_LINES.reduce((all, line) => all + s.bill[line], 0);
-      expect(lines).toBeCloseTo(costOf(s), 6);
+      const { out, own } = sumsOf(s);
+      expect(out + own).toBeCloseTo(lines, 6);
       const bill = yourBill(s);
-      expect(usd(total(bill))).toBe(usd(costOf(s)));
+      expect(usd(total(bill))).toBe(usd(out + own));
       for (const sum of bill) {
         expect(total(sum.groups)).toBe(sum.amount);
         for (const group of sum.groups) {
@@ -272,17 +279,12 @@ describe("the answers of a stop", () => {
   it(
     "no single answer at another desk beats the whole card on day and bill",
     () => {
-      const beaten = late().filter(({ s, card }) => {
-        const due = dueDay(s.day, f);
-        return DESK_NAMES.filter((desk) => desk !== card.desk)
-          .flatMap((desk) => changesAt(s, desk))
+      const beaten = late().filter(({ s, card }) =>
+        DESK_NAMES.filter((desk) => desk !== card.desk)
+          .flatMap((desk) => changesAt(s, desk, { all: true }))
           .map((id) => outlookAfter(s, [id]))
-          .some(
-            (to) =>
-              isHelp(to, card.now, due) &&
-              card.offers.every((offer) => isBetter(to, offer))
-          );
-      });
+          .some((to) => card.offers.every((offer) => isBetter(to, offer)))
+      );
       expect(namesOf(beaten)).toEqual([]);
     },
     LONG
@@ -315,6 +317,17 @@ describe("the answers of a stop", () => {
     expect(
       share(onTimeStops().filter(isMixed), onTimeStops())
     ).toBeGreaterThanOrEqual(2 / 3);
+  });
+
+  it("the card of a team on time always holds an answer that nothing else beats", () => {
+    expect(onTimeStops().length).toBeGreaterThan(0);
+    const beaten = onTimeStops().filter(({ s, card }) => {
+      const possible = possibleAt(s).map((id) => outlookAfter(s, [id]));
+      return card.offers.every((offer) =>
+        possible.some((to) => isBetter(to, offer))
+      );
+    });
+    expect(namesOf(beaten)).toEqual([]);
   });
 
   it("the larger budget for the agent is offered in at least two thirds of the games of each start", () => {
@@ -382,7 +395,11 @@ describe("the answers of a stop", () => {
     for (const { s, card, offer } of spares) {
       expect(offer.cost).toBeLessThanOrEqual(card.now.cost - 1_000);
       expect(offer.day).toBeLessThanOrEqual(card.now.day + 3);
-      expect(card.offers.some((other) => isBetter(other, offer))).toBe(false);
+      // Nothing that could be decided is better, whether it stands on the card or not.
+      const better = possibleAt(s).filter((id) =>
+        isBetter(outlookAfter(s, [id]), offer)
+      );
+      expect(better).toEqual([]);
       const parts = partsOf(offer.id);
       if (parts.what !== "less")
         throw new Error(`${offer.id} sends nobody back`);

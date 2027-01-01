@@ -635,12 +635,13 @@ export function standingText(now: Outlook, s: TeamState): string {
 export function requestText(s: TeamState): { first: string; rest: string } {
   const without = outlookOf({ ...copyOf(s), languages: "unknown" });
   const withThem = outlookOf(s);
+  // A team that is not done by day `FAR` has no total that could be compared.
   const more = Number.isFinite(withThem.day - without.day)
-    ? `${days(withThem.day - without.day)} and `
-    : "";
+    ? `For you, ${days(withThem.day - without.day)} and ${usd(withThem.cost - without.cost)} more.`
+    : "For you it is more work, too.";
   return {
     first: "New for both companies: customers write in German and French, too.",
-    rest: `For ${COMPANY} that is ${days(NEW_FINISH_DAY - FINISH_DAY)} and ${usd(NEW_TOTAL_COST - TOTAL_COST)} more, so ${usd(NEW_TOTAL_COST)}. For you, ${more}${usd(withThem.cost - without.cost)} more.`,
+    rest: `For ${COMPANY} that is ${days(NEW_FINISH_DAY - FINISH_DAY)} and ${usd(NEW_TOTAL_COST - TOTAL_COST)} more, so ${usd(NEW_TOTAL_COST)}. ${more}`,
   };
 }
 export const WHAT_DO_YOU_DO = "What do you do?";
@@ -1098,11 +1099,15 @@ export function explainedCost(
       }
     : null;
 }
-/** The cost that a stop explains: one that is new to the player at every stop from the third on. */
+/**
+ * The cost that a stop explains: one that is new to the player at every stop from the third on. Empty
+ * before that: at the second stop the request of `askDay` takes its place.
+ */
 export function newCostText(decisions: Decisions, s: TeamState): string {
+  if (s.day <= s.f.askDay) return "";
   const seen = new Set<BillLine>();
   for (const [day] of decisions) {
-    if (day === 0 || day >= s.day) continue;
+    if (day <= s.f.askDay || day >= s.day) continue;
     const at = stateAt(decisions, day, s.f, { beforeDeciding: true });
     const told = explainedCost(at, seen);
     if (told) seen.add(told.line);

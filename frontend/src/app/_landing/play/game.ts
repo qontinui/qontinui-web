@@ -9,6 +9,7 @@ import {
   dueDay,
   isPossible,
   isStaying,
+  keepByState,
   lookAhead,
   outlookAfter,
   outlookOf,
@@ -61,6 +62,19 @@ export function decide(s: TeamState, choices: readonly Choice[]): void {
 
 // ---- playing a list
 
+const playedOn = new WeakMap<Figures, Map<string, TeamState>>();
+/**
+ * `s` on a later day if nothing more is decided before it. Two games with the same decisions so far are
+ * the same game, so what is played once is kept, as long as its figures are.
+ */
+function playOn(s: TeamState, day: number): TeamState {
+  const kept = playedOn.get(s.f) ?? new Map<string, TeamState>();
+  playedOn.set(s.f, kept);
+  const key = `${day} ${s.made.join(" ")}`;
+  const then = kept.get(key) ?? runTo(s, day);
+  kept.set(key, then);
+  return copyOf(then);
+}
 /** The state on a day with the decisions up to it; `beforeDeciding` leaves out those of the day itself. */
 export function stateAt(
   decisions: Decisions,
@@ -68,14 +82,14 @@ export function stateAt(
   f: Figures = figures(),
   { beforeDeciding = false } = {}
 ): TeamState {
-  const s = start(f);
+  let s = start(f);
   for (const [on, choices] of decisions) {
     if (on > day || (beforeDeciding && on === day)) break;
-    runTo(s, on);
+    s = playOn(s, on);
     if (s.finishedOn !== null) break;
     decide(s, choices);
   }
-  return runTo(s, day);
+  return playOn(s, day);
 }
 /** The end of a game. */
 export const replay = (
@@ -261,24 +275,27 @@ const savesEnough = (to: Outlook, now: Outlook): boolean =>
 const beats = (a: Outlook, b: Outlook): boolean =>
   a.day <= b.day && a.cost <= b.cost && (a.day < b.day || a.cost < b.cost);
 
+/** Everything that one decision can change at a stop, whether the card suggests it or not. */
+const everyChange = (s: TeamState): Change[] => [
+  ...DESK_NAMES.flatMap((desk) => changesAt(s, desk, { all: true })),
+  ...organiser(s),
+];
 /**
- * Keeps the answer of a question that plays many games to its end. A state follows from its figures,
- * its day and the changes made so far, so these three name it. What is kept goes with the figures.
+ * Who could go back to other projects, for a team that is late. Nobody is suggested while another
+ * decision is better on day and bill, even one too small to stand on the card.
  */
-function keepByState<T>(question: (s: TeamState) => T): (s: TeamState) => T {
-  const kept = new WeakMap<Figures, Map<string, T>>();
-  return (s) => {
-    const answers = kept.get(s.f) ?? new Map<string, T>();
-    kept.set(s.f, answers);
-    const key = `${s.day} ${s.made.join(" ")}`;
-    const known = answers.get(key);
-    if (known !== undefined) return known;
-    const answer = question(s);
-    answers.set(key, answer);
-    return answer;
-  };
+function spares(s: TeamState, now: Outlook): Array<Offer<Change>> {
+  const offers = leavers(s)
+    .map((id) => offerOf(s, id))
+    .filter((to) => canSpare(to, now));
+  if (offers.length === 0) return [];
+  const others = everyChange(s).map((id) => offerOf(s, id));
+  return offers
+    .filter((to) => !others.some((other) => beats(other, to)))
+    .map((to) => ({ ...to, spare: true }));
 }
 
+const dayOf = (s: TeamState) => s.day;
 const isFirstStop = (s: TeamState) => s.day === 0 && s.made.length === 0;
 
 /** Whether the clock stops: the rules of `cardOf`, but one answer worth deciding is enough. */
@@ -297,9 +314,9 @@ export const isWorthAStop = keepByState((s): boolean => {
     some(
       [...desks.flatMap((desk) => changesAt(s, desk)), ...organiser(s)],
       (to) => helps(to, now, due)
-    ) || some(leavers(s), (to) => canSpare(to, now))
+    ) || spares(s, now).length > 0
   );
-});
+}, dayOf);
 
 const KINDS = ["less", "take", "freelance", "agent", "scrum"];
 const kindOf = ({ id }: Offer) => id.split(":")[0] ?? id;
@@ -332,7 +349,7 @@ export const cardOf = keepByState((s): Card => {
   return now.day <= dueDay(s.day, s.f)
     ? { kind: "cheaper", now, offers: cheaperOffers(s, now) }
     : { kind: "late", now, ...lateOffers(s, now) };
-});
+}, dayOf);
 
 /** What can be changed at a desk that the player opened. */
 export const deskCardOf = (s: TeamState, desk: DeskName): DeskCard => ({
@@ -344,7 +361,11 @@ export const deskCardOf = (s: TeamState, desk: DeskName): DeskCard => ({
   ),
 });
 
-/** The cheapest answer of each kind first, so that there is a choice. */
+/**
+ * The cheapest answer of each kind first, so that there is a choice. Unlike for a late team, they are
+ * not compared with everything else that can be decided: the question is "What would cost less?", and
+ * an answer that saves money without being the best one is a fair choice.
+ */
 function cheaperOffers(s: TeamState, now: Outlook): Array<Offer<Change>> {
   const due = dueDay(s.day, s.f);
   const offers = savers(s)
@@ -387,10 +408,7 @@ function lateOffers(
   const all = [
     ...DESK_NAMES.flatMap((name) => at[name]),
     ...worth(organiser(s)),
-    ...leavers(s)
-      .map((id) => offerOf(s, id))
-      .filter((to) => canSpare(to, now))
-      .map((to) => ({ ...to, spare: true as const })),
+    ...spares(s, now),
   ];
   const unbeaten = all
     .filter((to) => !all.some((other) => beats(other, to)))
@@ -426,10 +444,10 @@ export function follow(
   const wanted = new Map(decisions);
   const followed: Decision[] = decisions.slice(0, played);
   const playedTo = followed.at(-1)?.[0] ?? -1;
-  const s = playedTo < 0 ? start(f) : stateAt(followed, playedTo, f);
+  let s = playedTo < 0 ? start(f) : stateAt(followed, playedTo, f);
   for (const day of STOPS) {
     if (day <= playedTo) continue;
-    runTo(s, day);
+    s = playOn(s, day);
     if (s.finishedOn !== null) break;
     if (!isWorthAStop(s)) continue;
     const pressed: Choice[] = [];
@@ -442,7 +460,7 @@ export function follow(
     }
     followed.push([day, pressed]);
   }
-  return { decisions: followed, end: runTo(s, LAST_DAY) };
+  return { decisions: followed, end: playOn(s, LAST_DAY) };
 }
 
 // ---- after the game

@@ -27,9 +27,8 @@ import {
 import { TYPICAL } from "./fixtures/typical";
 
 /**
- * The calculation against `games.json`, which was first written by the model that the game was
- * designed with. After a change on purpose `fixtures/write-games.ts` writes it again, and the diff
- * shows what the change does.
+ * The calculation against the games recorded in `games.json`. After a change on purpose
+ * `fixtures/write-games.ts` writes them again, and the diff shows what the change does.
  */
 const recorded = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, "fixtures", "games.json"), "utf8")
@@ -53,8 +52,8 @@ describe("every game with one answer at a stop", () => {
         : [`${key}: ${now && pick(now)}, recorded ${game[at]}`];
     });
 
-  it("is one of 1,099, written for these figures", () => {
-    expect(Object.keys(recorded.games)).toHaveLength(1_099);
+  it("is one of 1,087, written for these figures", () => {
+    expect(Object.keys(recorded.games)).toHaveLength(1_087);
     expect(recorded.version).toBe(VERSION);
   });
   it("ends on the recorded day", () => {

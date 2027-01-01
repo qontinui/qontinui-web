@@ -19,37 +19,52 @@ import {
   FIGURES,
   GROUPS,
   MOST_ALONE,
-  ROLES,
+  MOST_ALONE_MONTH,
+  PARTS,
   figures,
+  totalDays,
   usd,
   withOwnFigures,
   type Figures,
+  type Role,
 } from "./figures";
 import {
   BEST,
-  STOPS,
+  LAST_DAY,
   TAPPED,
   TEAMS,
   TEAM_IDS,
   cardOf,
+  daysBetween,
   deskCardOf,
   replay,
   stateAt,
   type Choice,
   type Decisions,
+  type TeamId,
 } from "./game";
 import {
   BILL_LINES,
+  FAR,
+  HOME,
   costOf,
   groupsOf,
   inTens,
-  outlookAfter,
+  lookAhead,
   outlookOf,
   ownDaysOf,
+  partShares,
+  partsOf,
+  runTo,
+  shareDone,
   start,
   sumsOf,
+  teamOn,
+  waitingAt,
   type BillLine,
+  type Change,
   type Outlook,
+  type Person,
   type TeamState,
 } from "./rules";
 import { SWITCHES } from "./switches";
@@ -575,122 +590,683 @@ describe("a number in a sentence", () => {
     }
   );
 
-  /** Every amount that a state, its figures and the price can put into a sentence, as shown. */
-  function amountsOf(s: TeamState, decisions: Decisions): Set<number> {
-    const { f: own } = s;
-    const sums = sumsOf(s);
-    const groups = groupsOf(s);
-    const tens = (amount: number) => Math.round(Math.abs(amount) / 10) * 10;
-    const hundreds = (amount: number) => Math.round(amount / 100) * 100;
-    const changes = DESK_NAMES.flatMap((desk) =>
-      deskCardOf(s, desk).offers.map(({ id }) => id)
-    );
-    const now = outlookOf(s);
-    const later = changes.map((id) => outlookAfter(s, [id]));
-    const unknown = outlookOf({ ...s, languages: "unknown" });
-    const perPerson =
-      own.office +
-      own.hr +
-      own.courses +
-      own.laptop +
-      own.support +
-      own.applications +
-      own.trip * own.tripsPerMonth +
-      (own.year.manager * own.managerShare * (1 + own.onTop)) / 12;
-    const alone = replay(decisions, { ...own, ...MOST_ALONE });
-    const less = NEW_TOTAL_COST - inTens(sums).out;
-    return new Set([
-      0,
-      ...[NEW_TOTAL_COST, TOTAL_COST, NEW_TOTAL_COST - TOTAL_COST],
-      halvornOn(s.day).bill,
-      ...[now, ...later].flatMap(({ cost, out }) => [
-        tens(cost),
-        tens(out),
-        Math.abs(tens(cost) - tens(now.cost)),
-      ]),
-      tens(now.cost - unknown.cost),
-      ...[costOf(s), sums.out, sums.own, costOf(alone)].map(tens),
-      inTens(sums).out,
-      Math.abs(less),
-      Math.round(less / ownDaysOf(s)),
-      tens(sums.own / s.time.own),
-      tens(groups.people / s.time.own),
-      ...ROLES.flatMap((role) => [
-        hundreds((own.year[role] * (1 + own.onTop)) / 12 + perPerson),
-        hundreds(
-          (own.freelance[role] * 260) / 12 +
-            own.applications +
-            own.trip * own.tripsPerMonth
-        ),
-      ]),
-      hundreds((own.year.scrum * (1 + own.onTop) * own.scrumPost) / 12),
-      ...own.build.map(({ month }) => tens(month)),
-      ...[own.testSystem, own.servers, own.courses, own.course].map(tens),
-      ...(MOST_ALONE.build ?? []).map(({ month }) => month),
-    ]);
+  /** A number that rounding may move by less than one, because it has to add up with others. */
+  interface About {
+    about: number;
   }
-  /** Everything that is said about one state with its own figures; the bill's rows are checked apart. */
-  function said(s: TeamState, decisions: Decisions): string[] {
-    const card = cardOf(s);
-    const isEnd = s.finishedOn !== null;
-    return textsIn([
-      words.yourHead(s),
-      words
-        .yourBill(s)
-        .map(({ text, groups }) => [
-          text,
-          groups.flatMap(({ lines }) => lines.map((line) => line.text)),
-        ]),
-      isEnd
-        ? [
-            words.resultLines(s),
-            words.perDayTexts(s),
-            words.whereDaysWentText(s),
-            words.decidesTexts(decisions, s.f),
-          ]
-        : [
-            words.stopSpoken(s),
-            words.standingText(card.now, s),
-            words.whyText(s, card),
-            words.daysSoFarText(s),
-            s.day === s.f.askDay ? words.requestText(s) : [],
-            card.offers.flatMap((offer) => [
-              words.answerText(s, offer.id, { spare: offer.spare }),
-              "id" in offer ? words.ledTo(card.now, offer) : [],
-            ]),
-            DESK_NAMES.flatMap((desk) => [
-              answersAt(s, deskCardOf(s, desk).offers, { mark: desk }),
-              words.markText(s, desk),
-              words.deskPeople(s, desk),
-            ]),
-          ],
-    ]);
-  }
-  const strange = (own: Figures): string[] => {
-    const decisions = TYPICAL.first;
-    return [
-      stateAt(decisions, 14, own, { beforeDeciding: true }),
-      stateAt(decisions, 70, own, { beforeDeciding: true }),
-      replay(decisions, own),
-    ].flatMap((s) => {
-      const amounts = amountsOf(s, decisions);
-      const lines = words
-        .yourBill(s)
-        .flatMap(({ groups }) => groups.flatMap(({ lines: rows }) => rows));
-      expect(lines.reduce((sum, { amount }) => sum + amount, 0)).toBe(
-        dollarsIn(usd(costOf(s)))[0]
-      );
-      return said(s, decisions).filter(
-        (text) =>
-          /undefined|null|NaN|Infinity|: \.|\b1 (days|weeks|months)\b|\bone trips\b/.test(
-            text
-          ) || dollarsIn(text).some((amount) => !amounts.has(amount))
-      );
+  type Shown = string | number | About;
+  const about = (value: number): About => ({ about: value });
+  const SMALL = ["two", "three", "four", "five", "six", "seven", "eight"];
+  const WORDS = [...SMALL, "nine", "ten", "eleven", "twelve"];
+  const ORDINALS = [
+    ...["second", "third", "fourth", "fifth", "sixth", "seventh"],
+    ...["eighth", "ninth", "tenth", "eleventh", "twelfth"],
+  ];
+  /** Every number of a text in order, written in digits or as a word: "$1,230", "12%", "28", "number 3". */
+  const NUMBER = new RegExp(
+    `\\$\\d+(?:,\\d+)*|\\d[\\d,.]*%|\\d+|\\b(${[...WORDS, ...ORDINALS].join("|")})\\b(?! of a post)`,
+    "gi"
+  );
+  const numbersIn = (text: string): string[] =>
+    (text.match(NUMBER) ?? []).map((found) => {
+      const word = WORDS.indexOf(found.toLowerCase());
+      const ordinal = ORDINALS.indexOf(found.toLowerCase());
+      if (word >= 0) return String(word + 2);
+      return ordinal >= 0 ? nth(ordinal + 2) : found;
     });
+  /** "third", as `numbersIn` returns it. */
+  const nth = (n: number) => `number ${n}`;
+  /** "no" and "one" are words in other places, too, so they do not count as numbers. */
+  const inWords = (n: number): Shown[] => (n > 1 ? [n] : []);
+  const isShown = (text: string, expected: readonly Shown[]) => {
+    const found = numbersIn(text);
+    return (
+      found.length === expected.length &&
+      expected.every((wanted, i) =>
+        typeof wanted === "object"
+          ? Math.abs(Number(found[i]) - wanted.about) < 1
+          : found[i] === String(wanted)
+      )
+    );
   };
+  /** For what is compared a hundred thousand times: `expect` would take most of the time. */
+  const must = (isTrue: boolean, what: string) => {
+    if (!isTrue) throw new Error(what);
+  };
+  /** A sentence and the numbers that belong in it, worked out from the state without `words.ts`. */
+  type Said = readonly [text: string, numbers: readonly Shown[]];
 
-  it("comes from the state", () => {
-    expect(strange(f)).toEqual([]);
+  const hundreds = (amount: number) => usd(Math.round(amount / 100) * 100);
+  const tens = (amount: number) => Math.round(amount / 10) * 10;
+  /** Whole weeks, or days. */
+  const span = (n: number) => (n % 7 ? n : n / 7);
+  const percent = (share: number) =>
+    `${Math.min(100, Math.floor(100 * share))}%`;
+  const halvornsDay = (day: number) =>
+    day < f.askDay ? FINISH_DAY : NEW_FINISH_DAY;
+  const readyOf = (shares: readonly number[]) =>
+    shares.filter((share) => share > 0.98).length;
+  /** What waits at a desk in two weeks, in days of work for its people. */
+  const waitingSoon = (s: TeamState, desk: DeskName) =>
+    waitingAt(runTo(lookAhead(s), s.day + 14), desk);
+  const comingTo = (s: TeamState, desk: DeskName) =>
+    s.people.filter(
+      ({ role, from, until }) =>
+        HOME[role] === desk && from >= Math.max(1, s.day) && until > from
+    );
+  const isCoder = ({ role }: { role: Role }) =>
+    role === "developer" || role === "senior";
+
+  /** A month of somebody's time: the lines of the bill that grow with them. */
+  function monthOf(own: Figures, role: Role): number {
+    const manager = (own.year.manager / 12) * own.managerShare;
+    const desk = own.office + own.laptop + own.courses + own.applications;
+    return (
+      (own.year[role] / 12 + manager) * (1 + own.onTop) +
+      desk +
+      own.hr +
+      own.support +
+      own.trip * own.tripsPerMonth
+    );
+  }
+  const freelanceMonth = (own: Figures, role: Role) =>
+    (own.freelance[role] * 260) / 12 +
+    own.applications +
+    own.trip * own.tripsPerMonth;
+  /** Which one the next of them is; nothing for the first. */
+  function nextOf(s: TeamState, isSame: (person: Person) => boolean): Shown[] {
+    const staying = s.people.filter(
+      (person) => person.until === Infinity && isSame(person)
+    );
+    return staying.length > 0 ? [nth(staying.length + 1)] : [];
+  }
+  function answerNumbers(s: TeamState, id: Change): Shown[] {
+    const { f: own } = s;
+    const parts = partsOf(id);
+    switch (parts.what) {
+      case "take":
+        return [
+          ...nextOf(s, ({ role }) =>
+            parts.role === "developer" ? isCoder({ role }) : role === parts.role
+          ),
+          hundreds(monthOf(own, parts.role)),
+          ...(own.startAfter ? [span(own.startAfter)] : []),
+          ...(own.settle ? [span(own.startAfter + own.settle)] : []),
+        ];
+      case "freelance":
+        return [
+          ...nextOf(
+            s,
+            ({ role, source }) => role === parts.role && source === "freelance"
+          ),
+          hundreds(freelanceMonth(own, parts.role)),
+          ...(own.freelanceSettle ? [span(own.freelanceSettle)] : []),
+        ];
+      case "less":
+        return parts.source === "freelance"
+          ? [hundreds(freelanceMonth(own, parts.role))]
+          : [span(own.leaveAfter), hundreds(monthOf(own, parts.role))];
+      case "scrum":
+        return [
+          hundreds(((own.year.scrum * (1 + own.onTop)) / 12) * own.scrumPost),
+        ];
+      case "agent": {
+        if (parts.desk !== "build") {
+          const more = `${Math.round(100 * own.extraUse)}%`;
+          const servers = parts.desk === "test" ? [usd(own.testSystem)] : [];
+          return [own.setup, more, ...servers];
+        }
+        const [now, next] = own.build.slice(s.level.build);
+        const writers = s.people.filter(
+          (person) =>
+            isCoder(person) && person.from <= s.day && person.until > s.day
+        ).length;
+        return [
+          usd(next?.month ?? NaN),
+          usd(now?.month ?? NaN),
+          ...inWords(writers),
+        ];
+      }
+    }
+  }
+  function ledNumbers(was: Outlook, now: Outlook): Shown[] {
+    if (!Number.isFinite(now.day)) return [FAR];
+    if (!Number.isFinite(was.day)) return [now.day, usd(now.cost)];
+    const moved = Math.abs(now.day - was.day);
+    const more = Math.abs(tens(now.cost) - tens(was.cost));
+    return [
+      ...(moved ? [moved] : []),
+      now.day,
+      usd(now.cost),
+      ...(more ? [usd(more)] : []),
+    ];
+  }
+
+  function headSaid(s: TeamState): Said[] {
+    const head = words.yourHead(s);
+    return [
+      [
+        head.done,
+        [s.finishedOn === null ? percent(shareDone(s)) : s.finishedOn],
+      ],
+      [head.partsReady, [readyOf(partShares(s)), PARTS.length]],
+      [head.paid.amount, [usd(inTens(sumsOf(s)).out)]],
+      [head.ownDays.amount, [ownDaysOf(s)]],
+      [head.inAll, [usd(costOf(s))]],
+      [head.inAllShort, [usd(costOf(s))]],
+    ];
+  }
+  /**
+   * Each amount of the bill is its own, to the $10 in which it is shown; the largest of a group takes
+   * what rounding leaves, so that the rows add up.
+   */
+  function checkAmounts(s: TeamState): void {
+    const near = (shown: number, exact: number, name: string, by = 10) =>
+      must(Math.abs(shown - exact) <= by, `${name}: ${shown}, not ${exact}`);
+    const bill = words.yourBill(s);
+    const groups = bill.flatMap((sum) => sum.groups);
+    const lines = groups.flatMap((group) => group.lines);
+    for (const { sum, amount } of bill) near(amount, sumsOf(s)[sum], sum);
+    for (const group of groups) {
+      const largest = Math.max(...group.lines.map(({ line }) => s.bill[line]));
+      for (const { line, name, amount } of group.lines) {
+        const exact = s.bill[line];
+        must(name === words.LINE_NAME[line], `${line} is called ${name}`);
+        near(amount, exact, line, exact === largest ? 20 : 10);
+      }
+    }
+    const shown = lines.map(({ line }) => line).sort();
+    const due = BILL_LINES.filter((line) => s.bill[line] > 1).sort();
+    must(shown.join() === due.join(), `the lines ${shown.join()}`);
+  }
+  /** The numbers in the explanation of a line. */
+  function lineNumbers(own: Figures, line: BillLine): Shown[] {
+    const trips = Math.round(12 * own.tripsPerMonth);
+    const ofLine: Partial<Record<BillLine, Shown[]>> = {
+      laptops: [3],
+      courses: [usd(own.courses)],
+      travel: inWords(trips),
+      itManager:
+        own.managerShare === 0.1
+          ? []
+          : [`${Math.round(100 * own.managerShare)}%`],
+      agentCourse: [usd(own.course), own.courseDays],
+      servers: [
+        usd(own.servers),
+        ...(own.testSystem === own.servers ? [] : [usd(own.testSystem)]),
+      ],
+    };
+    return ofLine[line] ?? [];
+  }
+  function billSaid(s: TeamState): Said[] {
+    checkAmounts(s);
+    const each = usd(sumsOf(s).own / s.time.own);
+    return words
+      .yourBill(s)
+      .flatMap(({ sum, text, groups }): Said[] => [
+        [
+          text,
+          sum === "out"
+            ? []
+            : [ownDaysOf(s), ...(s.finishedOn === null ? [] : [each])],
+        ],
+        ...groups.flatMap(({ lines }) =>
+          lines.map((row): Said => [row.text, lineNumbers(s.f, row.line)])
+        ),
+      ]);
+  }
+  function deskSaid(s: TeamState, desk: DeskName): Said[] {
+    const starts = comingTo(s, desk).map(({ from }) => from + 1);
+    const here = s.people.filter(
+      ({ role, from, until }) =>
+        HOME[role] === desk &&
+        from < Math.max(1, s.day) &&
+        until >= Math.max(1, s.day)
+    );
+    const away = here.filter(({ at }) => at === "vacation").length;
+    const there = here.length - away;
+    const tasks = Math.round(
+      desk === "plan"
+        ? s.queue.plan.reduce((all, pieces) => all + pieces, 0)
+        : waitingSoon(s, desk)
+    );
+    const isPile = desk === "plan" || waitingSoon(s, desk) >= 3;
+    const mark = words.markText(s, desk);
+    return [
+      [words.deskPeople(s, desk).join(", "), starts],
+      [
+        words.deskPeopleShort(s, desk).join(", "),
+        [there, away, starts.length].filter((n) => n > 0),
+      ],
+      [mark.short, isPile ? [tasks] : []],
+      [mark.long, isPile ? (desk === "plan" ? [tasks] : [2, tasks]) : []],
+      ...deskCardOf(s, desk).offers.flatMap(({ id }): Said[] => {
+        const answer = words.answerText(s, id, { mark: desk });
+        return [
+          [answer.title, []],
+          [answer.details, answerNumbers(s, id)],
+        ];
+      }),
+    ];
+  }
+  function daysSaid(s: TeamState): Said[] {
+    const { program, talk, settling, agent, waiting } = s.time;
+    const sum = program + talk + settling + agent + waiting;
+    const whole = Math.round(sum + 1e-9);
+    if (s.finishedOn === null) {
+      return [[words.daysSoFarText(s), [whole, about(program)]]];
+    }
+    const text = words.whereDaysWentText(s);
+    const named = [
+      ["the AI agent (training and setup)", agent],
+      ["meetings and questions", talk],
+      ["getting to know the program", settling],
+      ["waiting for work", waiting],
+    ] as const;
+    const numbers = numbersIn(text).map(Number);
+    const shown = named.map(([name, exact]) => {
+      const [, days = "0"] = text.split(`${name} `)[1]?.match(/^(\d+)/) ?? [];
+      expect(Math.abs(Number(days) - exact), name).toBeLessThan(1);
+      return Number(days);
+    });
+    const inProgram = numbers[1] ?? NaN;
+    expect(shown.reduce((all, days) => all + days, inProgram)).toBe(whole);
+    const size = Math.round(totalDays(s.f));
+    return [
+      [
+        text,
+        [
+          whole,
+          about(program),
+          ...shown.filter((days) => days > 0).sort((a, b) => b - a),
+          ...(inProgram > size ? [inProgram, size] : []),
+        ],
+      ],
+    ];
+  }
+  /** What a stop says, before or after a decision of its day. */
+  function stopSaid(s: TeamState): Said[] {
+    const card = cardOf(s);
+    const { now } = card;
+    const out = usd(inTens(sumsOf(s)).out);
+    const price = usd(halvornOn(s.day).bill);
+    const late = Math.abs(now.day - halvornsDay(s.day));
+    const coming = card.kind === "late" ? comingTo(s, card.desk) : [];
+    const why = words.whyText(s, card);
+    const said: Said[] = [
+      ...headSaid(s),
+      ...billSaid(s),
+      ...daysSaid(s),
+      ...DESK_NAMES.flatMap((desk) => deskSaid(s, desk)),
+      [words.stopSpoken(s), [s.day, price, out, ownDaysOf(s)]],
+      [
+        words.standingText(now, s),
+        Number.isFinite(now.day)
+          ? [now.day, ...(late ? [late] : []), usd(now.cost)]
+          : [FAR],
+      ],
+      [
+        why,
+        /people catch up/.test(why)
+          ? inWords(teamOn(s).length)
+          : coming.slice(0, 1).map(({ from }) => from + 1),
+      ],
+      ...(card.kind === "team" ? [] : card.offers).flatMap((offer): Said[] => [
+        [
+          words.answerText(s, offer.id, { spare: offer.spare }).details,
+          answerNumbers(s, offer.id),
+        ],
+        [words.ledTo(now, offer), ledNumbers(now, offer)],
+      ]),
+    ];
+    if (s.day === s.f.askDay && s.languages === "ahead") {
+      const without = outlookOf({ ...s, languages: "unknown" });
+      const more = now.day - without.day;
+      said.push([
+        words.requestText(s).rest,
+        [
+          NEW_FINISH_DAY - FINISH_DAY,
+          usd(NEW_TOTAL_COST - TOTAL_COST),
+          usd(NEW_TOTAL_COST),
+          ...(Number.isFinite(more)
+            ? [more, usd(now.cost - without.cost)]
+            : []),
+        ],
+      ]);
+    }
+    return said;
+  }
+  /** What the last screen says. */
+  function endSaid(s: TeamState, decisions: Decisions): Said[] {
+    const { f: own } = s;
+    const day = s.finishedOn;
+    const ownDays = ownDaysOf(s);
+    // What was decided before the program was ready.
+    const made = decisions
+      .filter(([on]) => on < (day ?? Infinity))
+      .flatMap(([, choices]) => choices);
+    const exact = NEW_TOTAL_COST - inTens(sumsOf(s)).out;
+    const less = Math.abs(exact) < 500 ? 0 : exact;
+    const [, first, money] = words.resultLines(s);
+    const { bold, rest } = words.perDayTexts(s);
+    const saved = Math.round(less / ownDays);
+    const aYear = 260 * (1 - 1 / own.vacationEvery) * (1 - own.sick);
+    const months = Math.round(ownDays / (aYear / 12));
+    const spent = [usd(costOf(s)), usd(NEW_TOTAL_COST)];
+    const alone = replay(decisions, { ...own, ...MOST_ALONE });
+    const [price, agent, people, size] = words.decidesTexts(decisions, own);
+    return [
+      ...headSaid(s),
+      ...billSaid(s),
+      ...daysSaid(s),
+      [
+        first,
+        day === null
+          ? [NEW_FINISH_DAY, LAST_DAY]
+          : day === NEW_FINISH_DAY
+            ? [day]
+            : [day, NEW_FINISH_DAY].sort((a, b) => a - b),
+      ],
+      [money, [...(less ? [usd(Math.abs(less))] : []), ownDays]],
+      [
+        bold,
+        day === null ? [LAST_DAY] : less / ownDays >= 1 ? [`$${saved}`] : [],
+      ],
+      [
+        rest,
+        [
+          usd(sumsOf(s).own / s.time.own),
+          usd(groupsOf(s).people / s.time.own),
+          ...spent,
+          months,
+        ],
+      ],
+      [words.decisionsText(decisions, s), [...inWords(made.length), 2]],
+      [
+        price?.rest ?? "",
+        day !== null && costOf(s) > NEW_TOTAL_COST ? [usd(costOf(s))] : [],
+      ],
+      [
+        agent?.rest ?? "",
+        [
+          ...(alone.finishedOn === null
+            ? []
+            : [9, usd(MOST_ALONE_MONTH), usd(costOf(alone))]),
+          2,
+        ],
+      ],
+      [people?.rest ?? "", [usd(inTens(sumsOf(s)).out)]],
+      [size?.rest ?? "", [Math.round(totalDays(own))]],
+    ];
+  }
+  const groupsIn = (people: readonly Person[]) => {
+    const groups = new Map<string, Person[]>();
+    for (const person of people) {
+      const key = `${person.source} ${person.role}`;
+      groups.set(key, [...(groups.get(key) ?? []), person]);
+    }
+    return [...groups.values()];
+  };
+  /** What the clock tells: who comes, who is on vacation, how far behind the other projects are. */
+  function newsSaid(
+    decisions: Decisions,
+    from: number,
+    to: number,
+    own: Figures
+  ): Said[] {
+    const states = daysBetween(decisions, from, to, own);
+    const { you } = words.happened(decisions, from, to, own);
+    return states.slice(1).flatMap((s, i): Said[] => {
+      const before = states[i];
+      const told = (pattern: RegExp) =>
+        you.flatMap(([day, text]) =>
+          day === s.day && pattern.test(text) ? [text] : []
+        );
+      const come = s.people.filter(
+        (person) => person.from === s.day - 1 && person.until > person.from
+      );
+      const gone = s.people.filter(
+        (person, at) =>
+          person.at === "vacation" && before?.people[at]?.at !== "vacation"
+      );
+      const expected = {
+        starts:
+          s.day === 1
+            ? [inWords(come.length)]
+            : groupsIn(come).map((group) => inWords(group.length)),
+        vacations: groupsIn(gone).map((group): Shown[] => {
+          const [first] = group;
+          const team = teamOn(s, s.day).filter(
+            ({ role, source }) =>
+              role === first?.role && source === first.source
+          );
+          // "The tester", "One of your testers", "Both", "All", or "Two of your testers".
+          return team.length === group.length ? [] : inWords(group.length);
+        }),
+        behind:
+          Math.floor(s.time.own / 100) >
+          Math.floor((before?.time.own ?? 0) / 100)
+            ? [[100 * Math.floor(s.time.own / 100)]]
+            : [],
+      };
+      return [
+        [told(/ (people start|starts?|comes? from .*)[.,]/), expected.starts],
+        [told(/on vacation this week/), expected.vacations],
+        [told(/working days behind/), expected.behind],
+      ].flatMap(([texts = [], numbers = []]) => {
+        must(
+          texts.length === numbers.length,
+          `day ${s.day}: ${numbers.length} expected, ${texts.join(" ")}`
+        );
+        return texts.map(
+          (text, at): Said => [String(text), numbers[at] as Shown[]]
+        );
+      });
+    });
+  }
+  /** What both companies paid and gave since the last stop. */
+  function sinceSaid(from: TeamState, to: TeamState): Said[] {
+    const weeks = to.day - from.day;
+    const time = weeks % 7 ? [weeks] : inWords(weeks / 7);
+    // The difference of the two amounts that the page shows.
+    const outOf = (s: TeamState) => inTens(sumsOf(s)).out;
+    const halvorn = usd(halvornOn(to.day).bill - halvornOn(from.day).bill);
+    const out = usd(outOf(to) - outOf(from));
+    const ownDays =
+      Math.round(to.time.own + 1e-9) - Math.round(from.time.own + 1e-9);
+    const since = words.sinceLastStop(from, to);
+    const texts = words.sinceTexts(since);
+    return [
+      [texts.halvorn, [halvorn, ...time]],
+      [texts.out, [out, ...time]],
+      [texts.days, [ownDays, ...time]],
+      [words.sinceSentence(since), [...time, halvorn, out, ownDays]],
+    ];
+  }
+  /** The cost that a stop explains: the largest that no stop from the third on has explained. */
+  function costSaid(decisions: Decisions, s: TeamState): Said[] {
+    const text = words.newCostText(decisions, s);
+    if (s.day <= 14) return [[text || "nothing", []]];
+    const seen = new Set<BillLine>();
+    const largestAt = (at: TeamState) =>
+      BILL_LINES.filter(
+        (line) => line !== "pay" && !seen.has(line) && at.bill[line] > 1
+      ).sort((a, b) => at.bill[b] - at.bill[a])[0];
+    for (const [day] of decisions) {
+      if (day <= 14 || day >= s.day) continue;
+      const told = largestAt(
+        stateAt(decisions, day, s.f, { beforeDeciding: true })
+      );
+      if (told) seen.add(told);
+    }
+    const line = largestAt(s);
+    if (!line) return [[text, []]];
+    const [amount = NaN] = dollarsIn(text);
+    must(Math.abs(amount - s.bill[line]) <= 20, text);
+    return [[text, [usd(amount), ...lineNumbers(s.f, line)]]];
+  }
+  /** From one stop to the next, or to the end. */
+  function waySaid(decisions: Decisions, s: TeamState): Said[] {
+    const from = decisions.filter(([day]) => day < s.day).at(-1)?.[0] ?? 0;
+    const missing = s.people.filter(
+      (person) =>
+        person.source === "own" &&
+        person.from < Math.max(1, s.day) &&
+        person.until >= Math.max(1, s.day)
+    ).length;
+    const other = words.otherProjects("you", words.missingElsewhere(s));
+    expect(other.missing).toMatch(
+      missing === 0 ? /^nobody / : missing === 1 ? /^one person / : / people /
+    );
+    const before = stateAt(decisions, from, s.f, { beforeDeciding: true });
+    return [
+      [other.missing, inWords(missing)],
+      ...sinceSaid(before, s),
+      ...newsSaid(decisions, from, s.day, s.f),
+      ...(s.finishedOn === null ? costSaid(decisions, s) : []),
+    ];
+  }
+  const late = (day: number) => Math.max(0, day - NEW_FINISH_DAY);
+  function adviceSaid(decisions: Decisions, own: Figures): Said {
+    const { game, text } = words.adviceText(decisions, own);
+    if (!game) return [text, []];
+    const better = replay(game.decisions, own);
+    const day = better.finishedOn ?? LAST_DAY;
+    const more = tens(costOf(better)) - tens(costOf(replay(decisions, own)));
+    const team = { two: 2, four: 4, six: 6 };
+    const choice = game.decisions.find(([on]) => on === game.at)?.[1][0];
+    return [
+      text,
+      [
+        game.at > 0 ? game.at : team[choice as TeamId],
+        day,
+        usd(costOf(better)),
+        ...(more > 500 ? [usd(more)] : []),
+        ...(late(day) ? [late(day)] : []),
+      ],
+    ];
+  }
+  /** With our own figures: how good the game was. */
+  function scoreSaid({ decisions, end }: Game): Said[] {
+    const day = end.finishedOn;
+    const isBest = keyOf(decisions) === keyOf(BEST);
+    const numbers = [
+      ...["$193,850", 4, "$164,060", usd(costOf(end))],
+      ...(day !== null && late(day) ? [late(day)] : []),
+    ];
+    return [true, false].map(
+      (isOwnGame): Said => [
+        words.scoreText(decisions, { isOwnGame }),
+        isBest ? [] : numbers,
+      ]
+    );
+  }
+  const lastTimeSaid = (s: TeamState): Said => [
+    words.lastTime({ day: s.finishedOn, cost: costOf(s) }),
+    [s.finishedOn ?? LAST_DAY, usd(costOf(s))],
+  ];
+  const teamSaid = (own: Figures): Said[] =>
+    TEAM_IDS.flatMap((team): Said[] => {
+      const taken = TEAMS[team].flatMap((id) => {
+        const parts = partsOf(id);
+        return parts.what === "take" ? [parts.role] : [];
+      });
+      const month = (["developer", "senior", ...taken] as const).reduce(
+        (all, role) => all + monthOf(own, role),
+        0
+      );
+      const shown = usd(Math.round(month / 1_000) * 1_000);
+      return [
+        [words.teamMonth(team, own), [shown]],
+        [words.teamMonthShort(team, own), [shown]],
+      ];
+    });
+  const wrong = (said: readonly Said[]) =>
+    said
+      .filter(
+        ([text, numbers]) =>
+          !isShown(text, numbers) ||
+          /undefined|null|NaN|Infinity|-\$|: \.|\b1 (days|weeks|months|tasks|trips)\b|\bone (trips|weeks|people)\b/.test(
+            text
+          )
+      )
+      .map(([text, numbers]) => `${text} — ${JSON.stringify(numbers)}`);
+  function wrongWith(own: Figures): string[] {
+    const decisions = TYPICAL.first;
+    const before = { beforeDeciding: true };
+    return [
+      ...[14, 70].flatMap((day) =>
+        stopSaid(stateAt(decisions, day, own, before))
+      ),
+      // Somebody is on the way, and the agent is being set up.
+      ...[14, 42].flatMap((day) => stopSaid(stateAt(decisions, day, own))),
+      ...[14, 42, 70, 98].flatMap((day) =>
+        waySaid(decisions, stateAt(decisions, day, own, before))
+      ),
+      ...endSaid(replay(decisions, own), decisions),
+      ...waySaid(decisions, replay(decisions, own)),
+      ...newsSaid(decisions, 0, LAST_DAY, own),
+      ...teamSaid(own),
+      lastTimeSaid(replay(decisions, own)),
+      adviceSaid(decisions, own),
+    ].flatMap((said) => wrong([said]));
+  }
+
+  it(
+    "is the one that the state gives, at every stop of every game",
+    () => {
+      const said = stops
+        .filter(({ s }) => s.day > 0)
+        .flatMap(({ decisions, s }) => [
+          ...stopSaid(s),
+          ...waySaid(decisions, s),
+        ]);
+      expect(said.length).toBeGreaterThan(10_000);
+      expect([...new Set(wrong(said))]).toEqual([]);
+    },
+    LONG
+  );
+  it(
+    "is the one that the state gives, at the end of every game",
+    () => {
+      const said = games.flatMap((game) => [
+        ...endSaid(game.end, game.decisions),
+        ...waySaid(game.decisions, game.end),
+        ...scoreSaid(game),
+        lastTimeSaid(game.end),
+        adviceSaid(game.decisions, f),
+      ]);
+      expect(said.length).toBeGreaterThan(10_000);
+      expect([...new Set(wrong(said))]).toEqual([]);
+    },
+    LONG
+  );
+  it("is the one that the state gives, on the way and after the first answer", () => {
+    const first = TEAM_IDS.map((team): Said => {
+      const now = outlookOf(stateAt([[0, [team]]], 0, f));
+      const people =
+        2 + TEAMS[team].filter((id) => id.startsWith("take")).length;
+      const late = Math.abs(now.day - FINISH_DAY);
+      return [
+        words.teamLedTo(team, now),
+        [people, now.day, late, usd(now.out), now.days],
+      ];
+    });
+    const later = taps.flatMap(({ was, now }): Said[] =>
+      was ? [[words.ledTo(was, now), ledNumbers(was, now)]] : []
+    );
+    // So many people that two with the same job, but not all, are on vacation at once.
+    const many = decisionsOf(
+      "0 six | 14 take:developer | 42 take:developer | 70 take:developer"
+    );
+    expect(
+      words.happened(many, 0, LAST_DAY).you.map(([, text]) => text)
+    ).toContain("Two of your developers are on vacation this week.");
+    const way = [...Object.values(TYPICAL), many].flatMap((game) => [
+      ...newsSaid(game, 0, LAST_DAY, f),
+      ...scoreSaid({ decisions: game, end: replay(game) }),
+    ]);
+    expect(wrong([...first, ...later, ...way, ...teamSaid(f)])).toEqual([]);
   });
   it.each(
     FIGURES.flatMap(({ id, least, most }) =>
@@ -699,12 +1275,137 @@ describe("a number in a sentence", () => {
         : [[id, least] as const, [id, most] as const]
     )
   )(
-    "comes from the state with %s = %d",
+    "is the one that the state gives, with %s = %d",
     (id, value) => {
-      expect(strange(withOwnFigures({ [id]: value }))).toEqual([]);
+      expect(wrongWith(withOwnFigures({ [id]: value }))).toEqual([]);
     },
     120_000
   );
+});
+
+describe("who and what is at a desk", () => {
+  const at = (day: number, decisions: Decisions, isBefore = false) =>
+    stateAt(decisions, day, f, { beforeDeciding: isBefore });
+  const four: Decisions = [[0, ["four"]]];
+
+  it("names people, those on their way, and the AI agent", () => {
+    const s = at(14, [
+      ...four,
+      [14, ["take:developer", "freelance:senior", "agent:check"]],
+    ]);
+    expect(words.deskPeople(s, "plan")).toEqual(["product manager"]);
+    expect(words.deskPeople(s, "build")).toEqual([
+      "developer",
+      "developer (from day 29)",
+      "AI agent",
+    ]);
+    expect(words.deskPeople(s, "check")).toEqual([
+      "senior developer",
+      "freelance senior developer (from day 15)",
+      "AI agent (being set up)",
+    ]);
+    expect(words.deskPeopleShort(s, "build")).toEqual([
+      "1 person",
+      "1 to come",
+      "AI agent",
+    ]);
+    expect(words.deskPeopleShort(s, "check")).toEqual([
+      "1 person",
+      "1 to come",
+      "AI agent soon",
+    ]);
+    const six = at(14, [[0, ["six"]]]);
+    expect(words.deskPeopleShort(six, "build")).toEqual([
+      "3 people",
+      "AI agent",
+    ]);
+    expect(words.deskPeople(at(14, [[0, ["two"]]]), "plan")).toEqual([
+      "nobody",
+    ]);
+  });
+  it("says who is on vacation", () => {
+    const s = daysBetween(four, 0, 200).find(({ people }) =>
+      people.some(
+        ({ role, at: desk }) => role === "tester" && desk === "vacation"
+      )
+    );
+    expect(s && words.deskPeople(s, "test")).toEqual(["tester (on vacation)"]);
+    expect(s && words.deskPeopleShort(s, "test")).toEqual([
+      "nobody now",
+      "1 away",
+    ]);
+  });
+  it("marks a desk with the work that waits there in two weeks", () => {
+    const marks = (day: number) =>
+      DESK_NAMES.map((desk) =>
+        words.markText(at(day, TYPICAL.first, true), desk)
+      );
+    const little = {
+      short: "more help would speed it up",
+      long: "More help would speed this up",
+    };
+    expect(marks(14)).toEqual([
+      { short: "58 tasks to plan", long: "58 tasks still to plan" },
+      {
+        short: "30 days of work soon",
+        long: "In two weeks, 30 days of work wait here",
+      },
+      little,
+      little,
+    ]);
+    expect(marks(98)).toEqual([
+      { short: "24 tasks to plan", long: "24 tasks still to plan" },
+      {
+        short: "8 days of work soon",
+        long: "In two weeks, 8 days of work wait here",
+      },
+      little,
+      {
+        short: "4 days of work soon",
+        long: "In two weeks, 4 days of work wait here",
+      },
+    ]);
+  });
+  it("gives the reason, and the help that is on its way", () => {
+    const why = (s: TeamState, desk: DeskName) =>
+      words.whyText(s, { kind: "late", desk, now: outlookOf(s), offers: [] });
+    const s = at(98, TYPICAL.first, true);
+    expect(DESK_NAMES.map((desk) => why(s, desk))).toEqual([
+      "Too little is planned: your developers have to do it, and they are slow at it.",
+      "Work piles up at Build: more is planned than your developers can build.",
+      "Little waits now, but more help would still speed up Check.",
+      "Work piles up at Test: finished parts wait for somebody to try them out.",
+    ]);
+    const helped = at(14, [
+      ...four,
+      [14, ["freelance:senior", "take:tester", "agent:plan"]],
+    ]);
+    expect(why(helped, "check")).toMatch(
+      / A freelance senior developer starts on day 15\.$/
+    );
+    expect(why(helped, "test")).toMatch(/ A tester starts on day 29\.$/);
+    expect(why(helped, "plan")).toMatch(
+      / Your AI agent is still being set up there\.$/
+    );
+    expect(why(helped, "build")).not.toMatch(/start|set up/);
+  });
+  it("gives a reason for being on time although Halvorn is further", () => {
+    const why = (s: TeamState) => words.whyText(s, cardOf(s));
+    const reasons = new Set(
+      stops.flatMap(({ s, card }) =>
+        card.kind === "cheaper"
+          ? [why(s).replace(/\d+|\b(two|four|six)\b/, "N")]
+          : []
+      )
+    );
+    expect([...reasons].sort()).toEqual([
+      "Halvorn did more at first, but now the people you added know the program and your AI agent does more of the work. What would cost less?",
+      "Halvorn did more at first, but now the people you added know the program. What would cost less?",
+      "Halvorn did more at first, but now your AI agent does more of the work. What would cost less?",
+      "Halvorn did more at first, but your N people catch up. What would cost less?",
+      "What would cost less?",
+    ]);
+  });
 });
 
 describe("a stop", () => {
@@ -732,18 +1433,53 @@ describe("a stop", () => {
     expect(explained).toBeGreaterThan(stops.length);
     expect(Object.keys(words.LINE_NAME).sort()).toEqual([...BILL_LINES].sort());
   });
-  it("explains another cost each time", () => {
-    const told = STOPS.filter((day) => day >= 42 && day < 140).map((day) =>
-      words.newCostText(
-        TYPICAL.first,
-        stateAt(TYPICAL.first, day, f, { beforeDeciding: true })
-      )
+  it("explains at every stop from the third on the largest cost that is still new", () => {
+    const nameIn = (text: string) =>
+      /^Already in your bill: ([^$]+), \$/.exec(text)?.[1]?.toLowerCase() ?? "";
+    let told = 0;
+    for (const { decisions, s } of stops) {
+      if (s.day <= f.askDay) continue;
+      const earlier = decisions
+        .filter(([day]) => day > f.askDay)
+        .map(([day]) =>
+          nameIn(
+            words.newCostText(
+              decisions,
+              stateAt(decisions, day, f, { beforeDeciding: true })
+            )
+          )
+        );
+      const left = BILL_LINES.filter(
+        (line) =>
+          line !== "pay" &&
+          s.bill[line] > 1 &&
+          !earlier.includes(words.LINE_NAME[line].toLowerCase())
+      ).sort((a, b) => s.bill[b] - s.bill[a]);
+      const [largest] = left;
+      expect(new Set(earlier).size).toBe(earlier.length);
+      expect(nameIn(words.newCostText(decisions, s))).toBe(
+        largest ? words.LINE_NAME[largest].toLowerCase() : ""
+      );
+      told++;
+    }
+    expect(told).toBeGreaterThan(400);
+  });
+  it("explains no cost before that: on day 14 the request takes its place", () => {
+    const early = stops.filter(({ s }) => s.day === 14);
+    expect(early).toHaveLength(3);
+    for (const { decisions, s } of early) {
+      expect(words.explainedCost(s, new Set())).not.toBeNull();
+      expect(words.newCostText(decisions, s)).toBe("");
+    }
+  });
+  it("explains the training for the AI agent, too", () => {
+    const decisions = decisionsOf(
+      "0 two | 14 agent:plan | 42 take:developer | 70 take:tester | 98 take:developer"
     );
-    const names = told.map(
-      (text) => /^Already in your bill: ([^$]+),/.exec(text)?.[1]
+    const s = stateAt(decisions, 126, f, { beforeDeciding: true });
+    expect(words.newCostText(decisions, s)).toBe(
+      `Already in your bill: training for the AI agent, ${usd(s.bill.agentCourse)} so far; ${usd(f.course)} and ${f.courseDays} days for each developer.`
     );
-    expect(names.every(Boolean)).toBe(true);
-    expect(new Set(names).size).toBe(names.length);
   });
   it("gives the page's own words for the day of the request", () => {
     const s = stateAt([[0, ["four"]]], 14, f);

@@ -218,8 +218,7 @@ const US: Pick<Figures, "year" | "onTop"> = {
 /** What can be assumed instead. */
 export type Assumption = Partial<Figures> & { place?: "us" };
 
-/** Every number the rules use, with what is assumed instead. */
-export function figures({ place, ...instead }: Assumption = {}): Figures {
+function assume({ place, ...instead }: Assumption): Figures {
   return {
     ...GERMANY,
     ...(place === "us" ? US : {}),
@@ -282,6 +281,13 @@ export function figures({ place, ...instead }: Assumption = {}): Figures {
     ...instead,
   };
 }
+const OURS = assume({});
+/**
+ * Every number the rules use, with what is assumed instead. Our own are one object, because what was
+ * played with it once is kept (`keepByState`).
+ */
+export const figures = (instead?: Assumption): Figures =>
+  instead ? assume(instead) : OURS;
 
 /** Working days of the whole program, for one person without an agent. */
 export const totalDays = ({ size }: Figures): number =>

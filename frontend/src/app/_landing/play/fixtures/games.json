@@ -680,9 +680,6 @@
     "0 two | 14 agent:build | 42 take:tester | 70 take:product | 98 take:developer | 126 -": [
       151, 193970.68, 30131.3, 299
     ],
-    "0 two | 14 agent:build | 42 take:tester | 70 take:product | 98 take:senior | 126 less:product:own": [
-      150, 191013.58, 30082.03, 292
-    ],
     "0 two | 14 agent:build | 42 take:tester | 70 take:product | 98 take:senior | 126 freelance:tester": [
       148, 201405.77, 39748.27, 287
     ],
@@ -2237,9 +2234,6 @@
     "0 four | 14 take:developer | 42 agent:check | 70 - | 98 take:developer | 126 -": [
       156, 268846.12, 14302.46, 468
     ],
-    "0 four | 14 take:developer | 42 agent:check | 70 - | 98 freelance:developer | 126 less:developer:own": [
-      152, 275234.22, 43763.46, 425
-    ],
     "0 four | 14 take:developer | 42 agent:check | 70 - | 98 freelance:developer | 126 freelance:tester": [
       149, 282972.1, 51726.6, 419
     ],
@@ -2315,10 +2309,7 @@
     "0 four | 14 take:developer | 42 agent:build | 70 - | 98 - | 126 -": [
       158, 263395.84, 20098.76, 449
     ],
-    "0 four | 14 take:developer | 42 - | 70 freelance:senior | 98 take:developer | 126 less:senior:own": [
-      152, 315696.12, 70853.58, 449
-    ],
-    "0 four | 14 take:developer | 42 - | 70 freelance:senior | 98 take:developer | 126 -": [
+    "0 four | 14 take:developer | 42 - | 70 freelance:senior | 98 take:developer": [
       151, 317342.79, 69879.35, 454
     ],
     "0 four | 14 take:developer | 42 - | 70 freelance:senior | 98 freelance:developer | 126 less:senior:freelance": [
@@ -2447,10 +2438,7 @@
     "0 four | 14 take:developer | 42 - | 70 - | 98 take:developer | 126 -": [
       169, 293708.43, 14123.31, 510
     ],
-    "0 four | 14 take:developer | 42 - | 70 - | 98 freelance:senior | 126 less:developer:own": [
-      162, 300567.14, 56083.6, 447
-    ],
-    "0 four | 14 take:developer | 42 - | 70 - | 98 freelance:senior | 126 -": [
+    "0 four | 14 take:developer | 42 - | 70 - | 98 freelance:senior": [
       159, 301859.11, 55042.81, 454
     ],
     "0 four | 14 take:developer | 42 - | 70 - | 98 agent:build | 126 take:tester": [
@@ -2585,10 +2573,7 @@
     "0 four | 14 freelance:senior | 42 - | 70 agent:build": [
       138, 280411.02, 101275.62, 326
     ],
-    "0 four | 14 freelance:senior | 42 - | 70 - | 98 freelance:developer | 126 less:senior:own": [
-      151, 328603.44, 135079.3, 347
-    ],
-    "0 four | 14 freelance:senior | 42 - | 70 - | 98 freelance:developer | 126 -": [
+    "0 four | 14 freelance:senior | 42 - | 70 - | 98 freelance:developer": [
       150, 329714.79, 133326.31, 352
     ],
     "0 four | 14 freelance:senior | 42 - | 70 - | 98 agent:build | 126 less:senior:freelance": [
@@ -2751,10 +2736,7 @@
     "0 four | 14 - | 42 take:developer | 70 freelance:senior | 98 freelance:developer | 126 -": [
       155, 336031.78, 102247.23, 421
     ],
-    "0 four | 14 - | 42 take:developer | 70 freelance:senior | 98 agent:build | 126 less:senior:own": [
-      152, 296077.06, 73554.96, 406
-    ],
-    "0 four | 14 - | 42 take:developer | 70 freelance:senior | 98 agent:build | 126 -": [
+    "0 four | 14 - | 42 take:developer | 70 freelance:senior | 98 agent:build": [
       151, 298052.31, 72581.07, 412
     ],
     "0 four | 14 - | 42 take:developer | 70 freelance:senior | 98 - | 126 less:developer:own": [
@@ -2774,9 +2756,6 @@
     ],
     "0 four | 14 - | 42 take:developer | 70 agent:check | 98 take:developer | 126 -": [
       164, 275179.98, 14416.96, 482
-    ],
-    "0 four | 14 - | 42 take:developer | 70 agent:check | 98 freelance:developer | 126 less:developer:own": [
-      162, 283923.38, 48630.61, 433
     ],
     "0 four | 14 - | 42 take:developer | 70 agent:check | 98 freelance:developer | 126 freelance:tester": [
       156, 292459.55, 58777.72, 425
@@ -2825,9 +2804,6 @@
     ],
     "0 four | 14 - | 42 take:developer | 70 agent:build | 98 freelance:senior | 126 -": [
       155, 288965.24, 57857.79, 421
-    ],
-    "0 four | 14 - | 42 take:developer | 70 agent:build | 98 agent:check | 126 less:developer:own": [
-      152, 239738.36, 19159.1, 411
     ],
     "0 four | 14 - | 42 take:developer | 70 agent:build | 98 agent:check | 126 freelance:tester": [
       148, 247638.69, 28819.73, 401
@@ -2889,14 +2865,8 @@
     "0 four | 14 - | 42 take:developer | 70 - | 98 - | 126 -": [
       183, 286834.27, 12777.35, 500
     ],
-    "0 four | 14 - | 42 freelance:senior | 70 take:developer | 98 freelance:developer | 126 less:developer:own": [
-      152, 336019.41, 119465.71, 392
-    ],
-    "0 four | 14 - | 42 freelance:senior | 70 take:developer | 98 freelance:developer | 126 -": [
+    "0 four | 14 - | 42 freelance:senior | 70 take:developer | 98 freelance:developer": [
       152, 339958.59, 119465.99, 397
-    ],
-    "0 four | 14 - | 42 freelance:senior | 70 take:developer | 98 agent:build | 126 less:senior:own": [
-      151, 304512.77, 91547.54, 385
     ],
     "0 four | 14 - | 42 freelance:senior | 70 take:developer | 98 agent:build | 126 freelance:tester": [
       148, 311362.33, 98395.65, 382
@@ -2913,10 +2883,7 @@
     "0 four | 14 - | 42 freelance:senior | 70 freelance:developer | 98 agent:build": [
       145, 318214.06, 128489.45, 340
     ],
-    "0 four | 14 - | 42 freelance:senior | 70 freelance:developer | 98 - | 126 less:senior:own": [
-      152, 327886.32, 133410.96, 350
-    ],
-    "0 four | 14 - | 42 freelance:senior | 70 freelance:developer | 98 - | 126 -": [
+    "0 four | 14 - | 42 freelance:senior | 70 freelance:developer | 98 -": [
       151, 329379.65, 131658.4, 355
     ],
     "0 four | 14 - | 42 freelance:senior | 70 agent:build | 98 take:developer": [
@@ -2949,10 +2916,7 @@
     "0 four | 14 - | 42 freelance:senior | 70 - | 98 take:developer | 126 -": [
       163, 322695.27, 95169.47, 414
     ],
-    "0 four | 14 - | 42 freelance:senior | 70 - | 98 freelance:developer | 126 less:senior:own": [
-      159, 326874.79, 126622.78, 364
-    ],
-    "0 four | 14 - | 42 freelance:senior | 70 - | 98 freelance:developer | 126 -": [
+    "0 four | 14 - | 42 freelance:senior | 70 - | 98 freelance:developer": [
       157, 327951.8, 123115.78, 370
     ],
     "0 four | 14 - | 42 freelance:senior | 70 - | 98 agent:build | 126 less:senior:own": [

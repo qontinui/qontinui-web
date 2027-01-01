@@ -689,15 +689,49 @@ export function lookAhead(s: TeamState): TeamState {
   if (c.languages === "ahead" && s.day < s.f.askDay) c.languages = "unknown";
   return c;
 }
-export function outlookOf(s: TeamState): Outlook {
-  const c = runTo(lookAhead(s), FAR);
-  return {
-    day: c.finishedOn ?? Infinity,
-    cost: costOf(c),
-    out: sumsOf(c).out,
-    days: ownDaysOf(c),
+/**
+ * Keeps the answer of a question that plays a game on. A state follows from its figures and the
+ * changes made so far, and `keyOf` adds what else the answer depends on. What is kept goes with the
+ * figures.
+ */
+export function keepByState<T>(
+  question: (s: TeamState) => T,
+  keyOf: (s: TeamState) => string | number
+): (s: TeamState) => T {
+  const kept = new WeakMap<Figures, Map<string, T>>();
+  return (s) => {
+    const answers = kept.get(s.f) ?? new Map<string, T>();
+    kept.set(s.f, answers);
+    const key = `${keyOf(s)} ${s.made.join(" ")}`;
+    const known = answers.get(key);
+    if (known !== undefined) return known;
+    const answer = question(s);
+    answers.set(key, answer);
+    return answer;
   };
 }
+/**
+ * Without another change the end is the same on whichever day it is looked up, except that before the
+ * request nobody knows of it.
+ */
+export const outlookOf = keepByState(
+  (s): Readonly<Outlook> => {
+    const c = runTo(lookAhead(s), FAR);
+    return {
+      day: c.finishedOn ?? Infinity,
+      cost: costOf(c),
+      out: sumsOf(c).out,
+      days: ownDaysOf(c),
+    };
+  },
+  (s) =>
+    s.day > FAR
+      ? s.day
+      : s.languages === "unknown" ||
+          (s.languages === "ahead" && s.day < s.f.askDay)
+        ? "unknown"
+        : "known"
+);
 /** The same after one or more changes made today. */
 export function outlookAfter(
   s: TeamState,
