@@ -29,6 +29,10 @@ import type {
 import { Screenshot } from "../types/Screenshot";
 import type { ProjectSettings } from "../types/project-settings";
 import { createLogger } from "@/lib/logger";
+import {
+  exportedBase,
+  exportedExecution,
+} from "@/lib/action-schema/shared/export-timing";
 import { moveFlatFindOverrides } from "@/lib/action-schema/shared/find-overrides";
 
 const log = createLogger("ConfigExporter");
@@ -389,14 +393,6 @@ export class ConfigExporter {
     return actions
       .filter((action) => action != null)
       .map((action) => {
-        const actionWithExtras = action as Action & {
-          base?: Record<string, unknown>;
-          execution?: Record<string, unknown>;
-          timeout?: number;
-          retryCount?: number;
-          continueOnError?: boolean;
-        };
-
         const exported: ExportAction = {
           id: action.id,
           type: action.type as ExportAction["type"],
@@ -413,15 +409,14 @@ export class ConfigExporter {
           exported.position = action.position;
         }
 
-        // Export timeout and retry settings
-        if (actionWithExtras.timeout !== undefined) {
-          exported.timeout = actionWithExtras.timeout;
+        // Export the pauses, retries and the other timing settings
+        const base = exportedBase(action);
+        if (base) {
+          exported.base = base;
         }
-        if (actionWithExtras.retryCount !== undefined) {
-          exported.retryCount = actionWithExtras.retryCount;
-        }
-        if (actionWithExtras.continueOnError !== undefined) {
-          exported.continueOnError = actionWithExtras.continueOnError;
+        const execution = exportedExecution(action);
+        if (execution) {
+          exported.execution = execution;
         }
 
         return exported;

@@ -62,6 +62,11 @@
  * - All workflows now in unified graph format with viewMode metadata
  */
 
+import type {
+  BaseActionSettings,
+  ExecutionSettings as ActionExecutionSettings,
+} from "./action-schema/shared/timing-config";
+
 import type { WorkflowExpectations, ActionExpectations } from "./expectations";
 
 // Import Category and Context types from qontinui-schemas (single source of truth)
@@ -177,9 +182,8 @@ export interface Action {
   name?: string;
   config: ActionConfig;
   position?: [number, number]; // [x, y] coordinates for graph visualization
-  timeout?: number;
-  retryCount?: number;
-  continueOnError?: boolean;
+  base?: BaseActionSettings; // Pauses (milliseconds), illustration and logging
+  execution?: ActionExecutionSettings; // Retries, timeout (milliseconds), continue on error
   // Checkpoint and expectations fields
   capture_checkpoint_after?: boolean; // Capture checkpoint after action succeeds
   checkpoint_name?: string; // Name of checkpoint to create
@@ -240,8 +244,8 @@ export type ActionType =
 export interface ActionConfig {
   // === Base ActionConfig Properties (inherited by all actions) ===
   // Timing control
-  pauseBeforeBegin?: number; // Pause before action starts (seconds)
-  pauseAfterEnd?: number; // Pause after action completes (seconds)
+  pauseBeforeBegin?: number; // Pause before action starts (milliseconds)
+  pauseAfterEnd?: number; // Pause after action completes (milliseconds)
 
   // Behavior control
   illustrate?: "YES" | "NO" | "USE_GLOBAL"; // Override global illustration setting
