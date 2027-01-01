@@ -16,14 +16,14 @@ Hints are questions, not findings. `original`: a line that the released commits 
 default branch; `successor`: a line that neither side wrote.
 
 Released commits: 25. Items to answer: 6. Generated files: none.
-Markers left: 0. Test guard: unknown guard_test_weakening.py is not there, 0 hits (questions, not a verdict).
-Checks from qontinui-claude-config `unknown`.
+Markers left: 0. Test guard: read , 2 hits (questions, not a verdict).
+Checks from qontinui-claude-config `39ed1d8392fcb9c583a65844e6c751756a4a70ea`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-c6db24d69e3f94cb.md) | `c6db24d69e3f94cb` | outside | `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups` | `backend/tests/services/test_metrics_batch_writer_removed.py`:15 | open: no answer |
-| [2](items/002-270f29e7316b781f.md) | `270f29e7316b781f` | conflict | `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups` | `backend/tests/test_refusal_ratchet.py`:113 | open: no answer |
-| [3](items/003-25985b8c1e541a11.md) | `25985b8c1e541a11` | outside | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/.bare-refusals-allowlist`:85 | open: no answer |
-| [4](items/004-f06eca70137a4940.md) | `f06eca70137a4940` | outside | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/.bare-refusals-allowlist`:111 | open: no answer |
-| [5](items/005-0c1328c498009588.md) | `0c1328c498009588` | outside | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/.bare-refusals-allowlist`:113 | open: no answer |
-| [6](items/006-3dac78dab8811ce2.md) | `3dac78dab8811ce2` | conflict | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/test_refusal_ratchet.py`:49 | open: no answer |
+| [1](items/001-c6db24d69e3f94cb.md) | `c6db24d69e3f94cb` | outside | `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups` | `backend/tests/services/test_metrics_batch_writer_removed.py`:15 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [2](items/002-270f29e7316b781f.md) | `270f29e7316b781f` | conflict | `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups` | `backend/tests/test_refusal_ratchet.py`:113 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [3](items/003-25985b8c1e541a11.md) | `25985b8c1e541a11` | outside | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/.bare-refusals-allowlist`:85 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [4](items/004-f06eca70137a4940.md) | `f06eca70137a4940` | outside | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/.bare-refusals-allowlist`:111 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [5](items/005-0c1328c498009588.md) | `0c1328c498009588` | outside | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/.bare-refusals-allowlist`:113 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
+| [6](items/006-3dac78dab8811ce2.md) | `3dac78dab8811ce2` | conflict | `2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number` | `backend/tests/test_refusal_ratchet.py`:49 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |

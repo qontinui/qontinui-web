@@ -136,7 +136,7 @@
   }
  ],
  "merges": [],
- "tools_commit": "unknown",
+ "tools_commit": "39ed1d8392fcb9c583a65844e6c751756a4a70ea",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -317,9 +317,22 @@
    }
   ],
   "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
+   "state": "read",
+   "why": "",
+   "hits": [
+    {
+     "shape": 2,
+     "path": "backend/tests/services/test_metrics_batch_writer_removed.py",
+     "key": "line:test_the_metrics_service_module_is_gone:assert importlib.util.find_spec(\"app.services.auth_analytics_service\"), \"control\"",
+     "detail": "base line missing or changed in test test_the_metrics_service_module_is_gone: assert importlib.util.find_spec(\"app.services.auth_analytics_service\"), \"control\""
+    },
+    {
+     "shape": 2,
+     "path": "backend/tests/test_refusal_ratchet.py",
+     "key": "line:<top-level>:BASELINE = 721",
+     "detail": "base line missing or changed in test <top-level>: BASELINE = 721"
+    }
+   ]
   }
  }
 }
