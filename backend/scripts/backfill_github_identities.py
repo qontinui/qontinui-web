@@ -14,9 +14,10 @@ applies migrations" assumption is FALSE: the app never re-runs an
 already-applied migration. Net effect observed on prod 2026-06-10:
 ``github_user_id`` stayed NULL for every user for two days despite live
 Cognito GitHub links, and the identity resolver had zero data.
-Correction: the image has always carried the app code. What it lacks is
-packages: ``cognito_admin`` imports ``boto3``, which the image does not
-install, so the import fails there.
+Correction: "ships only alembic + sqlalchemy, NOT the app" above is wrong, and
+so is the same claim in the migration's own comment. The image has always
+carried the app code. What it lacks is packages: ``cognito_admin`` imports
+``boto3``, which the image does not install, so the import fails there.
 
 This script fills those rows. Run it by hand inside the **web container**,
 which has ``app.services.cognito_admin`` and the access key of the web IAM
@@ -26,6 +27,10 @@ none needs to: linking a GitHub account writes the id itself
 
 What it does
 ============
+One case still needs a run, despite "none needs to" above: a user who signs up
+with GitHub. Provisioning does not write the id for that user, so the new row
+stays NULL until this script is run again.
+
 For every ``auth.users`` row with ``cognito_sub IS NOT NULL`` and
 ``github_user_id IS NULL``:
 
@@ -38,9 +43,6 @@ For every ``auth.users`` row with ``cognito_sub IS NOT NULL`` and
    the login is never a join key).
 4. ``UPDATE auth.users SET github_user_id=..., github_login=...`` guarded
    by ``github_user_id IS NULL`` so the write is idempotent.
-
-New rows can lack the id too: provisioning does not write it for a user who
-signs up with GitHub, so that row stays NULL until this script runs.
 
 Safety posture
 ==============
