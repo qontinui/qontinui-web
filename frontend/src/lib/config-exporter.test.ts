@@ -151,6 +151,12 @@ describe("ConfigExporter: an action's pauses and retries", () => {
     });
   });
 
+  it("exports the retry count an older project holds in expectations", async () => {
+    const expectations = { max_retries: 3, retry_delay_ms: 500 };
+    const action = await exportedAction({ ...click, expectations });
+    expect(action.execution).toEqual({ retryCount: 3 });
+  });
+
   it("writes only whole numbers, which the library accepts", async () => {
     const action = await exportedAction({
       ...click,
