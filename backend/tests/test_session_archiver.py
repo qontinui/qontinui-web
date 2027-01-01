@@ -393,6 +393,65 @@ class TestMetadataOnlyBoundary:
         assert body.body_source != "disk_verbatim"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("warm", "cold", "expected"),
+        [
+            # Swept after archiving; a late append left a remnant in warm.
+            (b'{"turn":3}\n', b'{"turn":1}\n{"turn":2}\n', "cold"),
+            # The flush at close failed or stored less than warm still holds.
+            (b'{"turn":1}\n{"turn":2}\n', b'{"turn":1}\n', "warm"),
+            (b'{"turn":1}\n', b"", "warm"),
+            (b"", b'{"turn":1}\n', "cold"),
+        ],
+    )
+    async def test_fallback_keeps_the_longer_tier(
+        self, warm: bytes, cold: bytes, expected: str
+    ) -> None:
+        agent_row, coord_row = _session(
+            "abcd1111-2222-4333-8444-555555555555", closed_days_ago=6
+        )
+        tiers = {"warm": warm, "cold": cold}
+
+        class TieredReader(FakeReader):
+            async def resolve_output(
+                self, claude_session_id: str, *, tier: str, limit: int
+            ) -> dict[str, Any] | None:
+                self.transcripts = {claude_session_id: tiers[tier]}
+                return await super().resolve_output(
+                    claude_session_id, tier=tier, limit=limit
+                )
+
+        storage = FakeStorage()
+        store = FakeStore()
+        await _run(
+            TieredReader(agent_rows=[agent_row], coord_rows=[coord_row]),
+            store,
+            storage=storage,
+        )
+        body = store.applied[0].body
+        assert body is not None
+        assert storage.objects[body.object_key] == tiers[expected]
+
+    @pytest.mark.asyncio
+    async def test_sessions_without_a_transcript_do_not_use_up_the_budget(
+        self,
+    ) -> None:
+        rows = [
+            _session(f"{n}bcd1111-2222-4333-8444-555555555555", closed_days_ago=6)
+            for n in range(3)
+        ]
+        reader = FakeReader(
+            agent_rows=[agent_row for agent_row, _ in rows],
+            coord_rows=[coord_row for _, coord_row in rows],
+            transcripts={rows[-1][0]["id"]: b'{"turn":1}\n'},
+        )
+        store = FakeStore()
+        stats = await _run(reader, store, fallback_budget=1)
+        assert stats["bodies_written"] == 1
+        with_body = [p.claude_session_id for p in store.applied if p.body is not None]
+        assert with_body == [rows[-1][0]["id"]]
+
+    @pytest.mark.asyncio
     async def test_normal_path_writes_no_body_field_at_all(self) -> None:
         """A session that is nowhere near the horizon is metadata-only."""
         agent_row, coord_row = _session(
@@ -520,7 +579,6 @@ class TestMetadataOnlyBoundary:
                 agent_row=agent_row,
                 coord_row=coord_row,
                 coord_session_id=UUID(coord_row["id"]),
-                coord_holds_transcript=False,
             ),
             signals={},
             existing=None,
@@ -892,7 +950,6 @@ class TestPromotionPlanning:
             agent_row=agent_row,
             coord_row=coord_row,
             coord_session_id=UUID(coord_row["id"]),
-            coord_holds_transcript=False,
         )
 
     def test_nearest_the_horizon_is_promoted_first(self) -> None:
