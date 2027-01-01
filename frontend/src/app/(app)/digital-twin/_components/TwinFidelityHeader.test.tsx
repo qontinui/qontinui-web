@@ -263,7 +263,7 @@ describe("TwinFidelityHeader names what is behind its counts", () => {
     unmount();
     renderInPresentationMode(<TwinFidelityHeader />);
     expect(statLabel("Parts it could not")).toBe(
-      "Parts it could not read, of 13"
+      "Parts it could not read, of the 13 this check covers"
     );
   });
 

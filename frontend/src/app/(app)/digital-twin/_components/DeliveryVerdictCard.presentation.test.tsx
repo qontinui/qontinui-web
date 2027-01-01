@@ -238,6 +238,46 @@ describe("DeliveryVerdictCard — presentation mode", () => {
     }
   );
 
+  it.each([
+    [
+      "the overlay's reason",
+      { staleness_inputs: { deploy_overlay_unavailable_reason: "ecs: 403" } },
+      "Where it is running could not be read.",
+    ],
+    [
+      "the answer's error",
+      { error: "pool timed out" },
+      "Where it is running could not be read.",
+    ],
+    [
+      "no reason",
+      {},
+      "The coordination service listed no place this runs. That does not show whether it is running.",
+    ],
+  ])("says what an empty list means, with %s", async (_why, over, said) => {
+    const { components } = (state.verdict as DeliveryVerdictResponse).verdict;
+    Object.assign(components!, { deployed_envs: [] }, over);
+    const view = renderInPresentationMode(<DeliveryVerdictCard />, {
+      scope: SCOPE,
+    });
+    await lookUpPresenting();
+    expect(screen.getByTestId("delivery-envs")).toHaveTextContent(said);
+    expectPresentationSafe(view, { forbidden: ["ecs: 403", "pool timed out"] });
+  });
+
+  it("gives an unread target the hollow dot of an unknown, not the out-of-date one", async () => {
+    const { components } = (state.verdict as DeliveryVerdictResponse).verdict;
+    const [env] = (components as { deployed_envs: Record<string, unknown>[] })
+      .deployed_envs;
+    Object.assign(env!, { in_sync: false, drift_class: "unknown" });
+    renderInPresentationMode(<DeliveryVerdictCard />, { scope: SCOPE });
+    await lookUpPresenting();
+    const [unread, outOfDate] = screen.getAllByTestId("delivery-env-dot");
+    expect(unread).toHaveClass("border");
+    expect(unread).not.toHaveClass("bg-amber-500");
+    expect(outOfDate).toHaveClass("bg-amber-500");
+  });
+
   it("rates no trust in a reading that covered nothing", async () => {
     Object.assign((state.verdict as DeliveryVerdictResponse).verdict, {
       coverage: 0,
@@ -385,7 +425,7 @@ describe("DeliveryVerdictCard — what it says of a read, after that read", () =
         lookUp: lookUpPresenting,
         stale: "45 s old",
         sentence:
-          "The reading covered 100% of it, with a trust rating of 95%, and was 45 s old when read.",
+          "The reading counts as covering 100% of it, with a trust rating of 95%, and was 45 s old when read.",
         ageLabel: "Age when read",
         observed: "30 s old when read",
         // A code: the operator's alone, under any label.

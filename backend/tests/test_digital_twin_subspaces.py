@@ -33,6 +33,7 @@ from app.api.v1.endpoints.digital_twin import (
     _classify,
     _declared_probes,
     _is_operator_gated,
+    _wrapper_reading,
 )
 
 API_PREFIX = "/api/v1/digital-twin"
@@ -1289,3 +1290,317 @@ class TestSubspaceRawEndpoint:
         assert resp.status_code == 502
         assert instance.get.await_args.args[0].endswith("/coord/twin/schema/verdict")
         assert MockClient.call_args.kwargs["timeout"].read == 8.0
+
+    def test_serves_the_reading_beside_coords_own_answer(self):
+        """``verdict`` reaches the page as coord sent it; ``reading`` is what the
+        matrix graded, from the same function."""
+        body = {"subspace": "x", "tool": "coord_query_x", "verdict": _releases()}
+        served = _raw_body(body)
+        assert served["verdict"] == body["verdict"]
+        assert served["reading"] == _wrapper_reading(body["verdict"])
+        assert served["reading"]["surfaces_unread"] == 5
+
+    def test_a_report_gets_no_reading(self):
+        body = {"subspace": "x", "tool": "t", "verdict": {"devices": []}}
+        assert _raw_body(body) == body
+
+
+def _raw_body(body: dict) -> dict:
+    client = TestClient(_build_delivery_app())
+    with patch("app.api.v1.endpoints.operations.httpx.AsyncClient") as MockClient:
+        instance = AsyncMock()
+        instance.get.return_value = _json_response(body)
+        instance.__aenter__ = AsyncMock(return_value=instance)
+        instance.__aexit__ = AsyncMock(return_value=False)
+        MockClient.return_value = instance
+        resp = client.get(f"{API_PREFIX}/subspace/x/raw")
+    assert resp.status_code == 200
+    return resp.json()
+
+
+# ---------------------------------------------------------------------------
+# Composite answers: releases and service health are `{surfaces: [...]}`, and
+# settings date only their secrets. The releases, service health and
+# dependencies bodies are coord's own answers of 2027-01-01, shortened to the
+# fields read here. The settings body is written from coord's source
+# (`config_observer.rs`), whose tool this device could not call.
+# ---------------------------------------------------------------------------
+
+_RELEASE_AGE = 18_222_854
+_OBSERVER_OFF = (
+    "release observer disabled (QONTINUI_COORD_RELEASE_OBSERVER_ENABLED=0) — "
+    "live deploy state is UNKNOWN, not absent"
+)
+
+
+def _surface(
+    surface: str,
+    drift_class: str,
+    coverage: float | None,
+    credibility: float | None,
+    *,
+    provenance: str = "self_probe",
+    **over: Any,
+) -> dict[str, Any]:
+    components = {"surface": surface}
+    if "target" in over:
+        components["target"] = over.pop("target")
+    return {
+        "drift_class": drift_class,
+        "coverage": coverage,
+        "credibility": credibility,
+        "posterior": credibility,
+        "provenance": provenance,
+        "components": components,
+        **over,
+    }
+
+
+def _releases() -> dict[str, Any]:
+    rows = [
+        ("ecs", "qontinui-coord", "unknown", 0.25, 0.95),
+        ("ecs", "qontinui-web", "unknown", 0.25, 0.95),
+        ("npm", "@qontinui/ui-bridge", "none", 0.35, 0.7),
+        ("vercel", "qontinui-cloud", "unknown", 0.0, 0.0),
+        ("vercel", "qontinui-web", "unknown", 0.0, 0.0),
+        ("ecs", "qontinui-coord", "none", 0.4, 0.95),
+        ("ecs", "qontinui-web", "none", 0.4, 0.95),
+        ("github_releases", "qontinui-runner", "unknown", 0.0, 0.0),
+        ("npm", "@qontinui/ui-bridge", "none", 0.35, 0.7),
+        ("vercel", "qontinui-web", "none", 0.4, 0.9),
+    ]
+    return {
+        "unknown_reason": _OBSERVER_OFF,
+        "surfaces": [
+            _surface(
+                surface,
+                drift_class,
+                coverage,
+                credibility,
+                target=target,
+                instance="release",
+                provenance="release_observations_oplog_fallback",
+                staleness_seconds=_RELEASE_AGE,
+            )
+            for surface, target, drift_class, coverage, credibility in rows
+        ],
+    }
+
+
+def _service_health(**fleet: Any) -> dict[str, Any]:
+    return {
+        "computers": [{"hostname": "a-computer"}],
+        "surfaces": [
+            _surface("coord-prod", "none", 1, 0.95, provenance="coord_self_probe"),
+            _surface("web-prod", "none", 1, 0.95, provenance="web_self_probe"),
+            {
+                **_surface(
+                    "fleet",
+                    "in_place",
+                    1,
+                    0.9,
+                    provenance="fleet_health_alerts",
+                    drift_subclass="health:degraded",
+                ),
+                **fleet,
+            },
+            _surface("nats", "none", 1, 0.9, provenance="jetstream_health_alerts"),
+        ],
+    }
+
+
+_DEPENDENCIES = {
+    "instance": "dependency",
+    "drift_class": "none",
+    "coverage": 0.6,
+    "credibility": 0.7,
+    "posterior": 0.7,
+    "staleness_seconds": 5,
+    "provenance": "dependency_observer:live_mirror",
+    "components": {"ecosystems": [{"ecosystem": "npm", "coverage": 0.6}]},
+}
+
+
+def _settings(secret_staleness: Any) -> dict[str, Any]:
+    return {
+        "surface": "web",
+        "env_missing": [],
+        "secret_staleness": secret_staleness,
+        "drift_class": "ok",
+        "posterior": 0.9,
+        "coverage": 1.0,
+        "provenance": "config_observer_composed",
+        "credibility": "0.9",
+    }
+
+
+def _wrapper_cell(verdict: dict[str, Any]) -> dict:
+    """The matrix cell of one verdict-wrapper sub-space answering ``verdict``."""
+    catalog = {"total": 1, "entries": [_snapshot("release")]}
+
+    def route(url):
+        if url.endswith(_CATALOG_PATH):
+            return _catalog_response(catalog)
+        return _json_response(
+            {"subspace": "release", "tool": "coord_query_x", "verdict": verdict}
+        )
+
+    with _coord(route):
+        resp = TestClient(_build_test_app()).get(f"{API_PREFIX}/subspaces")
+    return resp.json()["subspaces"][0]
+
+
+class TestCompositeReadings:
+    def test_releases_say_how_many_surfaces_did_not_settle(self):
+        cell = _wrapper_cell(_releases())
+        assert cell["status"] == "partial"
+        metrics = cell["metrics"]
+        assert metrics["drift_class"] == "none"
+        assert metrics["coverage"] == 0.24
+        assert (metrics["surfaces_unread"], metrics["surfaces_total"]) == (5, 10)
+        assert metrics["staleness_seconds"] == _RELEASE_AGE
+        assert metrics["age_basis"] == "oldest_surface"
+
+        reading = _wrapper_reading(_releases())
+        assert reading is not None
+        # The least credible of the surfaces that share the worst class.
+        assert reading["credibility"] == 0.7
+        # Nothing is wrong, so no place is named as the worst.
+        assert reading["worst_surface"] is None
+        assert reading["oldest_surface"] == {
+            "surface": "ecs",
+            "target": "qontinui-coord",
+        }
+        assert reading["unknown_reason"] == _OBSERVER_OFF
+
+    def test_service_health_takes_its_worst_surface_and_is_live(self):
+        cell = _wrapper_cell(_service_health())
+        assert cell["status"] == "implemented"
+        metrics = cell["metrics"]
+        assert metrics["drift_class"] == "in_place"
+        assert metrics["drift_subclass"] == "health:degraded"
+        assert metrics["provenance"] == "fleet_health_alerts"
+        assert metrics["surfaces_unread"] == 0
+        # coord omits the age of a surface it read live.
+        assert metrics["staleness_seconds"] is None
+        assert metrics["age_basis"] == "answer"
+        reading = _wrapper_reading(_service_health())
+        assert reading is not None
+        assert reading["worst_surface"] == {"surface": "fleet", "target": None}
+        assert "a-computer" not in json.dumps(reading)
+
+    def test_one_unsettled_surface_is_never_read_in_full(self):
+        """Mean coverage 1.0, and one surface did not settle its state."""
+        cell = _wrapper_cell(
+            _service_health(drift_class="unknown", drift_subclass=None)
+        )
+        assert cell["metrics"]["coverage"] == 1.0
+        assert cell["metrics"]["drift_class"] == "none"
+        assert cell["metrics"]["surfaces_unread"] == 1
+        assert cell["status"] == "partial"
+
+    def test_the_worst_class_ranks_over_the_least_credible(self):
+        surfaces = [
+            _surface("a", "pending", 1, 0.1),
+            _surface("b", "divergent", 1, 0.9),
+            _surface("c", "active_negation", 1, 0.6),
+            # Not read, so its class is no finding.
+            _surface("d", "divergent", 0, 0.0),
+        ]
+        reading = _wrapper_reading({"surfaces": surfaces})
+        assert reading is not None
+        # ``divergent`` and ``active_negation`` rank alike.
+        assert reading["drift_class"] == "active_negation"
+        assert reading["credibility"] == 0.6
+        assert reading["worst_surface"] == {"surface": "c", "target": None}
+        assert reading["surfaces_unread"] == 1
+
+    def test_a_class_coord_added_later_counts_as_unread(self):
+        reading = _wrapper_reading(
+            {
+                "surfaces": [
+                    _surface("a", "a_new_class", 1, 0.9),
+                    _surface("b", "none", 1, 0.9),
+                ]
+            }
+        )
+        assert reading is not None
+        assert reading["drift_class"] == "none"
+        assert reading["surfaces_unread"] == 1
+
+    def test_the_oldest_surface_is_not_the_worst_one(self):
+        reading = _wrapper_reading(
+            {
+                "surfaces": [
+                    _surface("a", "divergent", 1, 0.9, staleness_seconds=10),
+                    _surface("b", "none", 1, 0.9, staleness_seconds=900),
+                    _surface("c", "none", 1, 0.9),
+                ]
+            }
+        )
+        assert reading is not None
+        assert reading["worst_surface"]["surface"] == "a"
+        assert reading["oldest_surface"]["surface"] == "b"
+        assert reading["staleness_seconds"] == 900
+
+    def test_all_surfaces_unread_take_the_first_ones_figures(self):
+        surfaces = [
+            _surface("a", "unknown", 0, 0.3, provenance="first"),
+            _surface("b", "unknown", None, 0.1, provenance="second"),
+        ]
+        cell = _wrapper_cell({"surfaces": surfaces})
+        assert cell["status"] == "blind"
+        assert cell["metrics"]["provenance"] == "first"
+        assert cell["metrics"]["surfaces_unread"] == 2
+
+    def test_no_surfaces_is_an_unknown_of_unknown_age(self):
+        cell = _wrapper_cell({"surfaces": [], "unknown_reason": _OBSERVER_OFF})
+        assert cell["status"] == "blind"
+        metrics = cell["metrics"]
+        assert metrics["drift_class"] == "unknown"
+        assert metrics["coverage"] == 0
+        assert metrics["surfaces_total"] == 0
+        assert metrics["staleness_seconds"] is None
+        assert metrics["age_basis"] == "unknown"
+
+    def test_a_single_verdict_is_not_folded(self):
+        cell = _wrapper_cell(_DEPENDENCIES)
+        assert cell["status"] == "partial"
+        assert cell["metrics"]["coverage"] == 0.6
+        assert cell["metrics"]["staleness_seconds"] == 5
+        assert cell["metrics"]["age_basis"] == "answer"
+        assert "surfaces_total" not in cell["metrics"]
+
+    @pytest.mark.parametrize(
+        ("secret_staleness", "basis", "age"),
+        [
+            (
+                {"live_read_unavailable": "denied", "staleness_seconds": 90},
+                "secrets",
+                90,
+            ),
+            # Both null: the secrets were read live.
+            (
+                {"live_read_unavailable": None, "staleness_seconds": None},
+                "answer",
+                None,
+            ),
+            # No live read, and no age of what was used instead.
+            (
+                {"live_read_unavailable": "denied", "staleness_seconds": None},
+                "unknown",
+                None,
+            ),
+            (None, "unknown", None),
+        ],
+    )
+    def test_settings_date_their_secrets_only(self, secret_staleness, basis, age):
+        cell = _wrapper_cell(_settings(secret_staleness))
+        assert cell["status"] == "implemented"
+        assert cell["metrics"]["age_basis"] == basis
+        assert cell["metrics"]["staleness_seconds"] == age
+
+    def test_an_answer_of_no_known_shape_has_an_unknown_age(self):
+        cell = _wrapper_cell({"coverage": 1.0, "credibility": 0.9})
+        assert cell["metrics"]["staleness_seconds"] is None
+        assert cell["metrics"]["age_basis"] == "unknown"

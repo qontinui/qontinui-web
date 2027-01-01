@@ -140,12 +140,175 @@ def _classify(verdict: dict[str, Any]) -> str:
         return "blind"
     if isinstance(coverage, int | float):
         if coverage >= _FULL_COVERAGE_THRESHOLD:
-            return "implemented"
+            # A folded answer (``_fold_surfaces``) can average to full coverage
+            # while one of its surfaces did not settle its state.
+            return "partial" if verdict.get("surfaces_unread") else "implemented"
         if coverage > 0:
             return "partial"
         return "blind"
     # No coverage field at all — the observer answered but we can't grade it.
     return "partial"
+
+
+# coord's severity order of a drift class (``twin_verdict.rs``
+# ``severity_rank``). A class that is not here counts as not read.
+_SEVERITY_RANK = {
+    "active_negation": 4,
+    "divergent": 4,
+    "pending": 3,
+    "in_place": 3,
+    "benign_add": 2,
+    "none": 1,
+    "unknown": 0,
+}
+
+# The DriftVerdict fields; an answer with none of them, and no ``surfaces``, is
+# a door's own report. The page applies the same rule (``drawer-reading.ts``).
+_VERDICT_FIELDS = (
+    "drift_class",
+    "coverage",
+    "credibility",
+    "provenance",
+    "staleness_seconds",
+    "posterior",
+    "instance",
+)
+
+
+def _finite(value: Any) -> float | None:
+    """A served number, or ``None`` for anything that is not a finite one."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _served_age(value: Any) -> float | None:
+    """A served age in seconds, or ``None`` when ``value`` is not one."""
+    age = _finite(value)
+    return age if age is not None and age >= 0 else None
+
+
+def _surface_name(surface: dict[str, Any]) -> dict[str, Any]:
+    """Which place one entry of ``surfaces`` is about. ``target`` is served for
+    releases only."""
+    components = surface.get("components")
+    named = components if isinstance(components, dict) else {}
+    return {"surface": named.get("surface"), "target": named.get("target")}
+
+
+def _fold_surfaces(verdict: dict[str, Any]) -> dict[str, Any] | None:
+    """One reading of a composite answer, or ``None`` when it is not one.
+
+    coord answers releases and service health as ``{surfaces: [...]}``, one
+    DriftVerdict per place, with no class, coverage or age of the whole. This
+    sums them up as coord sums up its own composites
+    (``client_telemetry_evidence.rs`` ``envelope``): the worst class among the
+    surfaces that were read, and the mean coverage over all of them.
+
+    ``unknown`` ranks lowest, so the worst class alone can never show a surface
+    that did not settle: ``surfaces_unread`` counts those. Credibility and the
+    rest come from the worst surface, the least credible first, so the rating
+    never overstates. ``worst_surface`` is ``None`` when nothing is wrong.
+    """
+    listed = verdict.get("surfaces")
+    if not isinstance(listed, list) or verdict.get("drift_class") is not None:
+        return None
+    surfaces = [s if isinstance(s, dict) else {} for s in listed]
+    coverages = [_finite(s.get("coverage")) or 0.0 for s in surfaces]
+
+    def rank(surface: dict[str, Any]) -> int:
+        return _SEVERITY_RANK.get(str(surface.get("drift_class")), 0)
+
+    def credibility(surface: dict[str, Any]) -> float:
+        # A surface with no rating sorts first: no rating is the lowest one.
+        value = _finite(surface.get("credibility"))
+        return -1.0 if value is None else value
+
+    read = [s for s, c in zip(surfaces, coverages, strict=True) if c > 0]
+    # ``min`` and ``max`` keep the first of equals, which is coord's order.
+    worst = min(read, key=lambda s: (-rank(s), credibility(s)), default=None)
+    worst_rank = rank(worst) if worst is not None else 0
+    chosen = worst or (surfaces[0] if surfaces else {})
+    ages = [
+        (s, age)
+        for s in surfaces
+        if (age := _served_age(s.get("staleness_seconds"))) is not None
+    ]
+    oldest = max(ages, key=lambda pair: pair[1], default=None)
+    folded: dict[str, Any] = {
+        "drift_class": worst["drift_class"] if worst and worst_rank else "unknown",
+        "drift_subclass": chosen.get("drift_subclass"),
+        "coverage": round(sum(coverages) / len(surfaces), 4) if surfaces else 0.0,
+        "credibility": chosen.get("credibility"),
+        "posterior": chosen.get("posterior"),
+        "provenance": chosen.get("provenance"),
+        "surfaces_total": len(surfaces),
+        "surfaces_unread": sum(
+            1
+            for s, c in zip(surfaces, coverages, strict=True)
+            if c <= 0 or rank(s) == 0
+        ),
+        "worst_surface": (
+            _surface_name(worst) if worst is not None and worst_rank > 1 else None
+        ),
+        "oldest_surface": _surface_name(oldest[0]) if oldest else None,
+        "unknown_reason": verdict.get("unknown_reason"),
+    }
+    if oldest is not None:
+        folded["staleness_seconds"] = oldest[1]
+    return folded
+
+
+def _dated(verdict: dict[str, Any], folded: dict[str, Any] | None) -> dict[str, Any]:
+    """What a reading's age dates: ``age_basis`` and ``staleness_seconds``.
+
+    coord omits ``staleness_seconds`` from a DriftVerdict it computed live, so a
+    missing one is an age of ``None`` with the basis ``answer``. ``unknown``
+    means that nothing said how old the reading is.
+    """
+    if folded is not None:
+        if not folded["surfaces_total"]:
+            return {"age_basis": "unknown", "staleness_seconds": None}
+        age = folded.get("staleness_seconds")
+        return {
+            "age_basis": "answer" if age is None else "oldest_surface",
+            "staleness_seconds": age,
+        }
+    served = verdict.get("staleness_seconds")
+    if served is not None:
+        return {"age_basis": "answer", "staleness_seconds": served}
+    # coord's config answer dates its secrets and nothing else: its flags and
+    # environment keys are read live (``SecretStaleness``).
+    if "secret_staleness" in verdict:
+        secrets = verdict["secret_staleness"]
+        if isinstance(secrets, dict):
+            age = _served_age(secrets.get("staleness_seconds"))
+            if age is not None:
+                return {"age_basis": "secrets", "staleness_seconds": age}
+            if all(value is None for value in secrets.values()):
+                return {"age_basis": "answer", "staleness_seconds": None}
+        return {"age_basis": "unknown", "staleness_seconds": None}
+    known = verdict.get("drift_class") is not None
+    return {
+        "age_basis": "answer" if known else "unknown",
+        "staleness_seconds": None,
+    }
+
+
+def _wrapper_reading(verdict: dict[str, Any]) -> dict[str, Any] | None:
+    """The page's reading of a ``verdict_wrapper`` answer, or ``None`` when the
+    answer carries nothing of a verdict.
+
+    The matrix grades it, and the raw route serves it beside coord's own answer,
+    so a tile and its drawer cannot sum up one answer in two ways.
+    """
+    folded = _fold_surfaces(verdict)
+    if folded is None and not any(field in verdict for field in _VERDICT_FIELDS):
+        return None
+    source = verdict if folded is None else folded
+    fields = (*_VERDICT_FIELDS, "drift_subclass")
+    reading = {field: source[field] for field in fields if field in source}
+    return {**reading, **(folded or {}), **_dated(verdict, folded)}
 
 
 def _class_bucket_age(envelope: dict[str, Any]) -> int | float | None:
@@ -189,19 +352,26 @@ def _envelope_metrics(
     bucket its drift class comes from (``_class_bucket_age``), and the page
     names it as that bucket's age.
     """
-    staleness = (
-        _class_bucket_age(verdict)
-        if door_shape == _ENVELOPE_DOOR
-        else verdict.get("staleness_seconds")
-    )
-    return {
+    if door_shape == _ENVELOPE_DOOR:
+        staleness = _class_bucket_age(verdict)
+        basis = "unknown" if staleness is None else "answer"
+    else:
+        staleness = verdict.get("staleness_seconds")
+        basis = verdict.get("age_basis", "unknown")
+    metrics = {
         "coverage": verdict.get("coverage"),
         "credibility": verdict.get("credibility"),
         "posterior": verdict.get("posterior"),
         "staleness_seconds": staleness,
+        "age_basis": basis,
         "provenance": verdict.get("provenance"),
         "drift_class": verdict.get("drift_class"),
     }
+    if "surfaces_total" in verdict:
+        metrics["drift_subclass"] = verdict.get("drift_subclass")
+        metrics["surfaces_total"] = verdict["surfaces_total"]
+        metrics["surfaces_unread"] = verdict["surfaces_unread"]
+    return metrics
 
 
 def _declared_probes(catalog: Any) -> list[dict[str, Any]] | None:
@@ -288,7 +458,7 @@ async def _probe_subspace(
     read by the catalog's ``door_shape``:
 
     - ``verdict_wrapper`` — ``{subspace, tool, verdict}``; the DriftVerdict sits
-      under ``verdict``.
+      under ``verdict``, or a composite answer does (``_wrapper_reading``).
     - ``envelope`` — the DriftVerdict fields sit at the top level (the admin
       outbound door's ``OutboundBudgetResponse``), graded by the same
       ``_classify``. It has no answer-level age, so its metrics carry the age
@@ -365,11 +535,14 @@ async def _probe_subspace(
             "tool": body.get("tool"),
             "door_shape": door_shape,
         }
+    reading = (
+        verdict if door_shape == _ENVELOPE_DOOR else _wrapper_reading(verdict) or {}
+    )
     return {
         "id": subspace,
-        "status": _classify(verdict),
+        "status": _classify(reading),
         "tool": body.get("tool"),
-        "metrics": _envelope_metrics(verdict, door_shape),
+        "metrics": _envelope_metrics(reading, door_shape),
         "door_shape": door_shape,
     }
 
@@ -535,11 +708,20 @@ async def get_twin_subspace_raw(
     # 5 s equals coord's own live-read deadline, after which coord answers from its
     # last observation, so the default gave up just before that answer. (A comment,
     # not docstring text: docstrings are published in the OpenAPI snapshots.)
-    return await _proxy_coord_get(
+    body = await _proxy_coord_get(
         f"/coord/twin/{subspace_id}/verdict",
         tenant_id=tenant_id,
         timeout=_TWIN_PROBE_TIMEOUT,
     )
+    # ``verdict`` stays exactly as coord sent it. ``reading`` is this page's own
+    # reading of it, from the function the matrix grades with. This route does
+    # not know the door's shape, so a report gets one only when it carries a
+    # verdict's field, and the page then ignores it.
+    if isinstance(body, dict) and isinstance(body.get("verdict"), dict):
+        reading = _wrapper_reading(body["verdict"])
+        if reading is not None:
+            return {**body, "reading": reading}
+    return body
 
 
 def _empty_twin_catalog(detail: str) -> dict[str, Any]:

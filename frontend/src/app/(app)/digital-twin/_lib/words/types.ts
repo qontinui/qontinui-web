@@ -20,6 +20,7 @@ import type {
   CellStatus,
   DeliveryAnchorKind,
   LifecycleStage,
+  SurfaceName,
   TwinPlant,
 } from "../types";
 
@@ -44,6 +45,18 @@ export type PageAccess =
 export type FixedFinding = "implemented" | "blind" | "served" | "restricted";
 
 export type AgeUnit = "seconds" | "minutes" | "hours";
+
+/** What an age dates: the whole reading, or one part of it. */
+export type AgeDates = "reading" | "bucket" | "oldest" | "secrets";
+
+/** An age that dates one part of the answer, said as what it is. */
+export interface PartAgeWords {
+  /** On a tile; `ageWhenRead` is "45s stale when read". */
+  tile(ageWhenRead: string): string;
+  /** In a definition list; `age` is "45s stale". */
+  fact(age: string): string;
+  readonly title: string;
+}
 
 /** The four figures on a twin's card. */
 export type FigureKey = "observed" | "coverage" | "staleness" | "honesty";
@@ -122,15 +135,27 @@ export interface TwinWords {
     /** Why an age is UNKNOWN. */
     readonly ageUnserved: string;
     readonly ageTitle: string;
-    /** An age that dates one bucket of the answer, not all of it. */
-    bucketAge(ageWhenRead: string): string;
-    bucketAgeFact(age: string): string;
-    /** An age beside a coverage of 0 would date no data. */
+    /** An age that dates one part of the answer, not all of it. */
+    readonly partAge: Readonly<
+      Record<Exclude<AgeDates, "reading">, PartAgeWords>
+    >;
+    /** Said of an age past the limit coord's self-check accepts. */
+    pastLimit(value: number, unit: AgeUnit): string;
+    /** Beside a coverage of 0 an age does not date the part's state. */
     ageFact(age: string, coverage: number | null | undefined): string;
-    readonly bucketAgeTitle: string;
+    /** On the tile of a part whose reading sums up several places. */
+    surfaces(input: {
+      readonly driftClass: string | null;
+      readonly subclass: string | null;
+      readonly unread: number;
+      readonly total: number;
+    }): string;
     coverage(ratio: string): string;
     readonly coverageTitle: string;
-    /** A rating of a reading that covered nothing would vouch for no data. */
+    /**
+     * At a coverage of 0 a source was not read, though others may have been:
+     * a rating would vouch for a state the answer does not settle.
+     */
     trust(ratio: string, coverage: number | null | undefined): string;
     trustFact(ratio: string, coverage: number | null | undefined): string;
     readonly trustTitle: string;
@@ -155,8 +180,8 @@ export interface TwinWords {
   /** Who made a reading: every "source: …" chip. */
   readonly sources: {
     readonly probe: string;
-    /** Every part's status: the probe's, or the manifest's claim. */
-    readonly statuses: string;
+    /** Beside the probe's chip: which statuses the probe does not date. */
+    readonly undatedStatuses: string;
     readonly selfCheck: string;
     readonly appRegistry: string;
     readonly appModels: string;
@@ -239,6 +264,8 @@ export interface TwinWords {
     oldestOf(answering: number): string;
     /** Whose age is that of one bucket; `names` is a list in words. */
     bucketDated(names: string, count: number): string;
+    /** Whose age is that of the secrets in it alone. */
+    secretsDated(names: string): string;
     /** Which readings came with no age, and what the others say. */
     undated(input: {
       readonly names: string;
@@ -320,7 +347,10 @@ export interface TwinWords {
   readonly verdict: {
     /** `subclass` names the cause where the class is a general one. */
     drift(driftClass: string | undefined, subclass?: string | null): string;
-    /** The headline's state for a clean class over a coverage of 0. */
+    /**
+     * The headline's state for a clean class over a coverage of 0, or beside a
+     * place that did not settle its own state.
+     */
     readonly nothingRead: string;
     headline(name: string, drift: string): string;
     /** `null` is a figure the verdict did not carry. */
@@ -330,12 +360,20 @@ export interface TwinWords {
       readonly nothingRead: boolean;
       readonly credibility: string | null;
       readonly age: string | null;
-      /** The age is that of one bucket. */
-      readonly bucket: boolean;
+      readonly dates: AgeDates;
       readonly provenance: string;
     }): string;
-    /** `inSync` is `null` where the target could not be read. */
-    release(target: string, inSync: boolean | null): string;
+    /**
+     * The sentences on an answer that sums up several places. `reason` is
+     * coord's own text on why it read none of them live.
+     */
+    surfaces(input: {
+      readonly total: number;
+      readonly unread: number;
+      readonly worst: SurfaceName | null;
+      readonly oldest: SurfaceName | null;
+      readonly reason: string | null;
+    }): readonly string[];
     schemaHead(head: string): string | null;
     ecosystems(names: string): string | null;
     /** `null` where the fact is a code this reader is not shown. */
@@ -377,6 +415,10 @@ export interface TwinWords {
     >;
     readonly retiredTitle: string;
     readonly deployHeading: string;
+    /** `reason` is coord's own text, or `null` when it gave none. */
+    deployUnread(reason: string | null): string;
+    /** Nothing was listed, which never proves that nothing is running. */
+    readonly deployNoneListed: string;
     surface(raw: string | null): string;
     /** What a target is called where its own name is withheld. */
     readonly targetKind: string;

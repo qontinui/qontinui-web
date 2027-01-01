@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import * as twinFidelity from "./twin-fidelity";
 import {
+  ageLimitOf,
   fidelityReadAt,
   formatAge,
   readFidelity,
@@ -162,5 +163,24 @@ describe("formatAge", () => {
     expect(formatAge(null)).toBe("UNKNOWN");
     expect(formatAge(30)).toBe("30s old");
     expect(formatAge(7200)).toBe("2h old");
+  });
+});
+
+describe("ageLimitOf", () => {
+  const limit = (verdict: Record<string, unknown>) =>
+    ageLimitOf({
+      ...idle,
+      data: { subspace: "twin_fidelity", tool: "t", verdict },
+    });
+
+  it("is the limit coord's self-check serves", () => {
+    expect(limit({ observability_rate: 1, bound_secs: 3600 })).toBe(3600);
+  });
+
+  it("is none where the report serves no usable one, or is not served", () => {
+    for (const bound_secs of [undefined, null, 0, -1, "3600"]) {
+      expect(limit({ observability_rate: 1, bound_secs })).toBeNull();
+    }
+    expect(ageLimitOf({ ...idle, data: undefined })).toBeNull();
   });
 });

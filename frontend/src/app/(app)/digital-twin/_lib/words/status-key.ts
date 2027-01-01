@@ -15,7 +15,7 @@ export const STATUS_KEY = {
   subtitle:
     "The word says whether the twin can read a part, not whether the part is healthy or how old the reading is. The dot's colour repeats the word.",
   footer:
-    "The coordination service is the system that keeps track of the agents' work and supplies these readings.",
+    "The coordination service is the system that keeps track of the agents' work and supplies these readings. A trust rating is how far the coordination service says a reading can be relied on; this page does not check it. 'Not scored' means the part answered with a report that carries no rating.",
   unread: "the counts of parts read live are UNKNOWN below",
   held: "the counts of parts read live are from the last answer, not a current reading",
   undeclared: "the list of live readings has not been read",

@@ -48,6 +48,8 @@ export interface FidelityReportView {
    * `null` when the body carries neither (the age is UNKNOWN).
    */
   ageSource: "served" | "computed_at" | null;
+  /** How old a reading may be before the self-check calls it out of date. */
+  boundSecs: number | null;
 }
 
 /** What the header can say about the twin's self-fidelity. */
@@ -153,6 +155,7 @@ export function readFidelity(
     }
   }
 
+  const bound = finiteNumber(report.bound_secs);
   return {
     kind: "report",
     report: {
@@ -166,8 +169,20 @@ export function readFidelity(
       ),
       ageSeconds,
       ageSource,
+      boundSecs: bound !== null && bound > 0 ? bound : null,
     },
   };
+}
+
+/**
+ * The age past which coord's self-check calls a reading out of date, in
+ * seconds, or `null` when this workspace is served none: coord's own limit,
+ * never one of this page's. Every view that dates a reading marks it against
+ * this (`useAgeLimit`).
+ */
+export function ageLimitOf(query: FidelityQueryState): number | null {
+  const read = readFidelity(query, 0);
+  return read.kind === "report" ? read.report.boundSecs : null;
 }
 
 /**

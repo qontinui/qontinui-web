@@ -12,6 +12,7 @@
  * internal term, whichever component it came from.
  */
 
+import type { SurfaceName } from "../types";
 import { presentedPart } from "./parts";
 import type { StatusWords, TwinWords } from "./types";
 
@@ -91,8 +92,19 @@ const SURFACE: Readonly<Record<string, string>> = {
   ecs: "Cloud service",
   vercel: "Website",
   npm: "Package",
+  pypi: "Package",
   github_releases: "Installer",
+  "coord-prod": "Coordination service",
+  "web-prod": "Website",
+  fleet: "Computers",
+  nats: "Message system",
 };
+
+const placeName = (raw: string | null): string =>
+  SURFACE[raw ?? ""] ?? "Other place";
+
+/** A place by its kind: its target's own name is a record, and stays out. */
+const surfaceName = ({ surface }: SurfaceName): string => placeName(surface);
 
 /**
  * The conditions coord files under a class that says less, or something else:
@@ -126,6 +138,13 @@ const DRIFT_CAUSE: Readonly<Record<string, string>> = {
     "behind, its recorded versions are out of date or missing",
   "dependency:installed_outside_declared":
     "holding an installed version outside the declared range",
+  "health:degraded": "working, but with a fault",
+  "health:down": "down",
+  "release:in_flight": "being updated now",
+  "release:stale": "behind, the declared version is not running yet",
+  "release:failed_deploy": "behind, the last update failed",
+  "release:rolled_back": "running an older version than declared",
+  "release:behind_main": "as declared, but newer work is not released yet",
 };
 
 export const presentedWords: TwinWords = {
@@ -233,14 +252,45 @@ export const presentedWords: TwinWords = {
     age,
     ageUnserved: AGE_UNSERVED,
     ageTitle: "How old the reading was when this page read it.",
-    bucketAge: (ageWhenRead) => `one group in it was ${ageWhenRead}`,
-    bucketAgeFact: (text) => `${text} (one group in it)`,
+    partAge: {
+      bucket: {
+        tile: (ageWhenRead) => `one group in it was ${ageWhenRead}`,
+        fact: (text) => `${text} (one group in it)`,
+        title:
+          "The age of the group of readings its result comes from. Other groups may be older.",
+      },
+      oldest: {
+        tile: (ageWhenRead) => `its oldest reading was ${ageWhenRead}`,
+        fact: (text) => `${text} (the oldest reading in it)`,
+        title:
+          "This part is read in several places. This is the age of the oldest of those readings.",
+      },
+      secrets: {
+        tile: (ageWhenRead) => `its secrets were ${ageWhenRead}`,
+        fact: (text) => `${text} (its secrets)`,
+        title:
+          "Only the record of its secrets had an age. Everything else in it was read live.",
+      },
+    },
+    pastLimit: (value, unit) =>
+      `older than the self-check's limit of ${value} ${AGE_UNIT[unit]}`,
     ageFact: (text, coverage) => (coverage === 0 ? "—" : text),
-    bucketAgeTitle:
-      "The age of the group of readings its result comes from. Other groups may be older.",
+    surfaces: ({ driftClass, subclass, unread, total }) => {
+      const unsettled = `${unread} of ${total} readings did not settle the state`;
+      // With nothing wrong found, the count is the whole finding.
+      if (unread > 0 && (driftClass === "none" || driftClass === "unknown")) {
+        return unsettled;
+      }
+      const state = presentedWords.verdict.drift(
+        driftClass ?? undefined,
+        subclass
+      );
+      return unread > 0 ? `${state}; ${unsettled}` : state;
+    },
     coverage: (ratio) =>
-      ratio === "—" ? "coverage not stated" : `covers ${ratio}`,
-    coverageTitle: "How much of this part the reading covered.",
+      ratio === "—" ? "coverage not stated" : `coverage ${ratio}`,
+    coverageTitle:
+      "How much of this part the reading counts as covering. An older reading can count for less. A reading of several sources counts as its least covered source, or as their average.",
     trust: (ratio, coverage) =>
       coverage === 0 || ratio === "—"
         ? "no trust rating"
@@ -277,8 +327,8 @@ export const presentedWords: TwinWords = {
 
   sources: {
     probe: "the coordination service's live reading",
-    statuses:
-      "the coordination service's live reading and, for the parts it does not read, this page's own list",
+    undatedStatuses:
+      "The parts that are not read live take their status from this page's own list, which carries no date.",
     selfCheck: "the coordination service's self-check of the twin",
     appRegistry: "the list of apps agents can operate",
     appModels: "the agent program's model of its own interface",
@@ -295,8 +345,8 @@ export const presentedWords: TwinWords = {
     observability: "Parts this check could read",
     blind: (total) =>
       total === null
-        ? "Parts it could not read"
-        : `Parts it could not read, of ${total}`,
+        ? "Parts it could not read, of those this check covers"
+        : `Parts it could not read, of the ${total} this check covers`,
     honesty: "Parts whose claims go beyond their evidence",
     staleEvidence: "Parts stating old readings as certain",
     staleAtDecision: "Decisions made on out-of-date readings",
@@ -319,7 +369,7 @@ export const presentedWords: TwinWords = {
 
   matrix: {
     countsLabel: "Parts that gave a reading and parts listed as readable",
-    live: "parts asked live gave a reading",
+    live: "parts asked live gave a reading (this page's own reading, over a different set of parts from the self-check)",
     notReadLive: (count, total) =>
       `; ${count} of ${total} parts are not read live here`,
     built: "parts listed as readable (this page's own list, not checked live)",
@@ -407,7 +457,7 @@ export const presentedWords: TwinWords = {
     observed: (probed, total) =>
       `of the parts meant to be read live and scored; ${probed} of ${plural(total, "part")} are meant to be read live`,
     coverage: (answering) =>
-      `how much each reading covered, on average over ${plural(answering, "answering part")}`,
+      `how much each reading counts as covering, on average over ${plural(answering, "answering part")}`,
     allLive: "live when read",
     allLiveDetail: (answering) =>
       answering === 1
@@ -418,6 +468,7 @@ export const presentedWords: TwinWords = {
       count === 1
         ? `the age of ${names} is that of one group in its reading`
         : `the ages of ${names} are each that of one group in the reading`,
+    secretsDated: (names) => `the age of ${names} is that of its secrets`,
     undated: ({ names, count, others, oldest }) => {
       const whose =
         count === 1
@@ -564,29 +615,45 @@ export const presentedWords: TwinWords = {
     },
     nothingRead: "unknown, this reading does not settle it",
     headline: (name, drift) => `${name}: ${drift}.`,
-    trust: ({ coverage, nothingRead, credibility, age: readAge, bucket }) => {
+    trust: ({ coverage, nothingRead, credibility, age: readAge, dates }) => {
       const covered =
         coverage === null
           ? "did not say how much it covered"
-          : `covered ${coverage} of it`;
-      const trusted = nothingRead
-        ? "so it has no trust rating"
-        : credibility === null
+          : `counts as covering ${coverage} of it`;
+      const trusted =
+        credibility === null
           ? "came without a trust rating"
           : `with a trust rating of ${credibility}`;
-      const reading = `The reading ${covered}, ${trusted}`;
+      const reading = nothingRead
+        ? "At least one source was not read, so the reading has no trust rating"
+        : `The reading ${covered}, ${trusted}`;
       if (readAge === null) {
         return `${reading}; ${AGE_UNSERVED}, so its age is UNKNOWN.`;
       }
-      // An age would date no data.
+      // The answer does not settle the part's state, so an age would date
+      // only the sources that were read.
       if (nothingRead) return `${reading}.`;
-      return `${reading}, and ${bucket ? "one group in it was" : "was"} ${readAge} when read.`;
+      const whose = {
+        reading: "was",
+        bucket: "one group in it was",
+        oldest: "its oldest part was",
+        secrets: "its secrets were",
+      }[dates];
+      return `${reading}, and ${whose} ${readAge} when read.`;
     },
-    release: (_target, inSync) => {
-      if (inSync === null) return "Which version is running is not known.";
-      return inSync
-        ? "The declared version is running."
-        : "The declared version is not running.";
+    // The reason is the service's own text, full of internal names.
+    surfaces: ({ total, unread, worst, oldest, reason }) => {
+      if (total === 0) return ["No reading was returned."];
+      return [
+        ...(reason === null
+          ? []
+          : ["No live reading was made; these are the last stored ones."]),
+        ...(unread === 0
+          ? []
+          : [`${unread} of ${total} readings did not settle the state.`]),
+        ...(worst === null ? [] : [`Worst result: ${surfaceName(worst)}.`]),
+        ...(oldest === null ? [] : [`Oldest reading: ${surfaceName(oldest)}.`]),
+      ];
     },
     schemaHead: () => null,
     ecosystems: () => null,
@@ -675,7 +742,10 @@ export const presentedWords: TwinWords = {
     retiredTitle:
       "Closed without merging. This piece of work no longer waits for it.",
     deployHeading: "Where it is running",
-    surface: (raw) => SURFACE[raw ?? ""] ?? "Other place",
+    deployUnread: () => "Where it is running could not be read.",
+    deployNoneListed:
+      "The coordination service listed no place this runs. That does not show whether it is running.",
+    surface: placeName,
     targetKind: "Place it runs",
     targetState: (inSync) => {
       if (inSync === null) return "not known";

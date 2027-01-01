@@ -164,7 +164,11 @@ describe("the status key", () => {
       expect(within(rows[i]!).getByText(word, { exact: true })).toBeVisible();
     }
     expect(dialog).toHaveTextContent(
-      /The coordination service is the system that keeps track of the agents' work and supplies these readings\.$/
+      /The coordination service is the system that keeps track of the agents' work and supplies these readings\. A trust rating is how far the coordination service says a reading can be relied on; this page does not check it\. 'Not scored' means the part answered with a report that carries no rating\.$/
+    );
+    // The date is the live reading's; the page's own list carries none.
+    expect(dialog).toHaveTextContent(
+      "The parts that are not read live take their status from this page's own list, which carries no date."
     );
     expectPresentationSafe(view);
   });

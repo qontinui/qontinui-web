@@ -62,7 +62,10 @@ export interface OwnReadQuery {
  */
 export interface OwnReading {
   readonly kind: "verdict" | "report";
+  /** What the drawer sums up: coord's answer with the page's reading of it. */
   readonly value: DriftVerdict;
+  /** coord's answer as it came. */
+  readonly verdict: DriftVerdict;
 }
 
 /**
@@ -133,11 +136,14 @@ export function readingOf(
   const value: unknown = body.verdict;
   if (value === null || typeof value !== "object") return null;
   const verdict = value as DriftVerdict;
-  const verdictShaped = VERDICT_FIELDS.some((field) => field in verdict);
+  // An answer that sums up several places carries no field of a verdict of its
+  // own; the backend's reading of it does.
+  const read: DriftVerdict = { ...verdict, ...body.reading };
+  const verdictShaped = VERDICT_FIELDS.some((field) => field in read);
   if (doorShape === "report" || (doorShape == null && !verdictShaped)) {
-    return { kind: "report", value: verdict };
+    return { kind: "report", value: verdict, verdict };
   }
-  return verdictShaped ? { kind: "verdict", value: verdict } : null;
+  return verdictShaped ? { kind: "verdict", value: read, verdict } : null;
 }
 
 /**
@@ -233,6 +239,8 @@ export interface DrawerSummaryInput {
    * upstream text its message quotes, and the raw report is not shown.
    */
   readonly presenting: boolean;
+  /** The age past which a reading is marked as old (`ageLimitOf`). */
+  readonly ageLimit?: number | null;
   /** Whose words it is said in; the operator's by default. */
   readonly words?: TwinWords;
 }
@@ -247,9 +255,15 @@ function verdictReading(
   verdict: DriftVerdict,
   doorShape: DoorShape,
   read: Pick<DrawerReading, "retained" | "source" | "asOf">,
+  ageLimit: number | null,
   words: TwinWords
 ): DrawerReading {
-  const summary = summarizeVerdict(subspaceId, verdict, { doorShape }, words);
+  const summary = summarizeVerdict(
+    subspaceId,
+    verdict,
+    { doorShape, ageLimit },
+    words
+  );
   return {
     ...read,
     prose: summary.prose,
@@ -292,6 +306,7 @@ function ownReadSummary(
   row: ResolvedSubspace,
   own: Exclude<OwnRead, { kind: "none" }>,
   presenting: boolean,
+  ageLimit: number | null,
   words: TwinWords
 ): DrawerSummary {
   // What the door answers with, as far as the page knows: with its shape
@@ -367,12 +382,14 @@ function ownReadSummary(
           reading.kind === "report"
             ? reportReading(presenting, read, words)
             : // The drawer reads coord's twin door, whose verdict is a
-              // DriftVerdict: a staleness it omits means a live answer.
+              // DriftVerdict: a staleness it omits means a live answer,
+              // unless the backend's reading says its age is unknown.
               verdictReading(
                 row.id,
                 reading.value,
                 "verdict_wrapper",
                 read,
+                ageLimit,
                 words
               ),
       };
@@ -407,6 +424,7 @@ function envelopeVerdictOf(row: ResolvedSubspace): DriftVerdict | null {
 function envelopeDoorSummary(
   row: ResolvedSubspace,
   probe: DrawerSummaryInput["probe"],
+  ageLimit: number | null,
   words: TwinWords
 ): DrawerSummary {
   const held = probe.refreshFailed;
@@ -440,6 +458,7 @@ function envelopeDoorSummary(
       verdict,
       "envelope",
       { retained: held, source: words.sources.probe, asOf: probe.asOf },
+      ageLimit,
       words
     ),
   };
@@ -456,17 +475,20 @@ export function drawerSummary({
   probe,
   own,
   presenting,
+  ageLimit = null,
   words = operatorWords,
 }: DrawerSummaryInput): DrawerSummary | null {
-  if (own.kind !== "none") return ownReadSummary(row, own, presenting, words);
+  if (own.kind !== "none") {
+    return ownReadSummary(row, own, presenting, ageLimit, words);
+  }
   if (row.doorShape === "envelope" && probeAnswered(row)) {
-    return envelopeDoorSummary(row, probe, words);
+    return envelopeDoorSummary(row, probe, ageLimit, words);
   }
   return null;
 }
 
 /**
- * The raw JSON the operator may open — what the drawer's own read returned,
+ * The raw JSON the operator may open — what coord answered the drawer's read,
  * whether it is a verdict or a report, the tool that answered, and whether it
  * is the last answer kept after a failed read — or `null` when it holds none.
  */
@@ -479,7 +501,7 @@ export function drawerRawReading(own: OwnRead): {
   if (own.kind !== "answered" && own.kind !== "retained") return null;
   if (own.reading === null) return null;
   return {
-    json: own.reading.value,
+    json: own.reading.verdict,
     kind: own.reading.kind,
     tool: own.tool,
     retained: own.kind === "retained",

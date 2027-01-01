@@ -190,6 +190,32 @@ describe("TwinMap — each aspect with its fidelity and the plans moving it", ()
     );
   });
 
+  it("colours the blocked count by what is known of it", () => {
+    const tone = () =>
+      within(
+        screen.getByTestId("digital-twin-aspect-process-plans-blocked")
+      ).getByText(/^\d+$/).className;
+    const withRows = (outcome: WalkOutcome) => {
+      state.workUnits = { ...idle, data: outcome, dataUpdatedAt: READ_AT };
+      const { unmount } = render(<TwinMap />);
+      const read = tone();
+      unmount();
+      return read;
+    };
+    // Every plan a row names, so that none is of unknown status.
+    const none = manifest.subspaces
+      .flatMap((s) => (s.plan ? [s.plan] : []))
+      .map((slug) => unit(slug, "shipped", null));
+    const odd = unit("2026-10-02-odd", "no-such-word", "gate-continuations");
+    const blocked = withRows(walk(UNITS));
+    const clear = withRows(walk(none));
+    const unsure = withRows(walk([...none, odd]));
+    // Nobody is needed, so nothing asks for attention; but a 0 beside a plan
+    // of unknown status is not known to be 0.
+    expect(clear).toContain("text-muted-foreground");
+    expect(new Set([blocked, clear, unsure]).size).toBe(3);
+  });
+
   it("opens an aspect: its parts, and its plans with live status, each linking to its work unit", async () => {
     render(<TwinMap />);
     const { detail } = await openAspect("process");

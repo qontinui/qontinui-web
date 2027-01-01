@@ -2511,7 +2511,7 @@ map the Staleness detail begins "the oldest of N answering readings", beside whi
 the share of budget left, never by age, so another bucket may be older. The map
 therefore names the bucket by what makes it that one: "outbound's reading is dated
 by the bucket its drift class comes from" (`digital-twin/_lib/status-presentation.ts`
-`readingAge`, `datesWorstBucket`, `CLASS_BUCKET`). With no age served (no bucket
+`readingAge`, `ageDates`, `CLASS_BUCKET`). With no age served (no bucket
 observed, or a backend that predates carrying it) all three read UNKNOWN with the
 reason "no age was served for this reading". That reason is true whichever half
 deploys first, and blames no one.

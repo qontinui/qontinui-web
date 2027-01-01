@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useUIElement } from "@qontinui/ui-bridge/react";
 import { LensLink, Provenance } from "@/components/presentation";
 import { cn } from "@/lib/utils";
+import { useAgeLimit } from "../_hooks/useAgeLimit";
 import { useProbeRead } from "../_hooks/useProbeRead";
 import { useTwinWords } from "../_hooks/useTwinWords";
 import {
@@ -330,6 +331,8 @@ interface StageSectionProps {
   /** Why the probe holds no reading (`probeUnread`), or `null`. */
   silence: ProbeSilence | null;
   onSelect: (row: ResolvedSubspace) => void;
+  /** The age past which a reading is marked as old (`useAgeLimit`). */
+  ageLimit: number | null;
 }
 
 function StageSection({
@@ -339,6 +342,7 @@ function StageSection({
   counts,
   silence,
   onSelect,
+  ageLimit,
 }: StageSectionProps) {
   const uiId = `digital-twin-stage-${stage.id}`;
   // UI Bridge: one stable id per stage (e.g. `digital-twin-stage-verify`) so
@@ -431,6 +435,7 @@ function StageSection({
               key={row.id}
               row={row}
               onSelect={onSelect}
+              ageLimit={ageLimit}
               uiId={`${uiId}-cell-${row.id}`}
               uiLabel={`Digital Twin sub-space cell: ${row.id} (${stage.label} stage)`}
             />
@@ -455,6 +460,7 @@ export function LifecycleView() {
   // Completeness matrix apply too.
   const probe = useProbeRead();
   const { rows } = probe;
+  const ageLimit = useAgeLimit();
   const words = useTwinWords();
   // The open drawer's sub-space, kept by id so the drawer is handed the
   // probe's CURRENT row for it and moves when the probe does (as in the
@@ -549,6 +555,7 @@ export function LifecycleView() {
             counts={byStage[stage.id]}
             silence={silence}
             onSelect={select}
+            ageLimit={ageLimit}
           />
         ))}
       </ol>

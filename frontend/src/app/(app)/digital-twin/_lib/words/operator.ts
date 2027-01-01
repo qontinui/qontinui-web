@@ -4,6 +4,7 @@
  * for what each one says, and `presented.ts` for its counterpart.
  */
 
+import type { SurfaceName } from "../types";
 import type { StatusWords, TwinWords } from "./types";
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
@@ -15,6 +16,10 @@ const WORK_UNIT_LIST = "coord's work-unit list";
 
 /** The bucket an envelope door's age dates (`status-presentation.ts`). */
 export const WORST_BUCKET = "worst bucket";
+
+/** A place by coord's own name for it, and its target where it has one. */
+const surfaceName = ({ surface, target }: SurfaceName): string =>
+  [surface ?? "an unnamed surface", target].filter(Boolean).join(" · ");
 
 /**
  * The same bucket named by what makes it the one, where "worst" would read as
@@ -201,11 +206,31 @@ export const operatorWords: TwinWords = {
     // bucket.
     ageUnserved: "no age was served for this reading",
     ageTitle: "staleness when read",
-    bucketAge: (ageWhenRead) => `${WORST_BUCKET} ${ageWhenRead}`,
-    bucketAgeFact: (age) => `${age} (${WORST_BUCKET})`,
+    partAge: {
+      bucket: {
+        tile: (ageWhenRead) => `${WORST_BUCKET} ${ageWhenRead}`,
+        fact: (age) => `${age} (${WORST_BUCKET})`,
+        title:
+          "staleness when read of the worst bucket, the one its drift class comes from",
+      },
+      oldest: {
+        tile: (ageWhenRead) => `oldest surface ${ageWhenRead}`,
+        fact: (age) => `${age} (oldest surface)`,
+        title: "staleness when read of the oldest surface in the answer",
+      },
+      secrets: {
+        tile: (ageWhenRead) => `secrets ${ageWhenRead}`,
+        fact: (age) => `${age} (secrets only)`,
+        title:
+          "staleness when read of the secrets; the flags and environment keys were read live",
+      },
+    },
+    pastLimit: (value, unit) =>
+      `older than the self-check's limit of ${value}${AGE_UNIT[unit]}`,
     ageFact: (text) => text,
-    bucketAgeTitle:
-      "staleness when read of the worst bucket, the one its drift class comes from",
+    surfaces: ({ driftClass, subclass, unread, total }) =>
+      `drift ${subclass ?? driftClass ?? "—"}` +
+      (unread > 0 ? `, ${unread}/${total} surfaces not settled` : ""),
     coverage: (ratio) => `cov ${ratio}`,
     coverageTitle: "coverage",
     trust: (ratio) => `cred ${ratio}`,
@@ -239,7 +264,8 @@ export const operatorWords: TwinWords = {
 
   sources: {
     probe: "coord's live twin probe",
-    statuses: "coord's live twin probe",
+    undatedStatuses:
+      "Statuses of rows the probe does not read are the manifest's, which carries no date.",
     selfCheck: "coord's twin self-check",
     appRegistry: "the runner's app registry",
     appModels: "the runner's interface models",
@@ -375,6 +401,7 @@ export const operatorWords: TwinWords = {
       count === 1
         ? `${names}'s reading is dated by ${CLASS_BUCKET}`
         : `the readings of ${names} are each dated by ${CLASS_BUCKET}`,
+    secretsDated: (names) => `${names}'s reading is dated by its secrets alone`,
     undated: ({ names, count, others, oldest }) => {
       const whose =
         count === 1 ? `${names}'s reading` : `the readings of ${names}`;
@@ -522,20 +549,35 @@ export const operatorWords: TwinWords = {
       }
     },
     nothingRead:
-      "unknown — the observer reports no drift, but at least one part was not read",
+      "unknown — the observer reports no drift, but at least one part was not read or did not settle",
     headline: (name, drift) => `${name} is ${drift}.`,
-    trust: ({ coverage, credibility, age, bucket, provenance }) => {
+    trust: ({ coverage, credibility, age, dates, provenance }) => {
       const trust = `Coverage ${coverage ?? "—"}, credibility ${credibility ?? "—"}`;
       if (age === null) {
         return `${trust}, from ${provenance}; no age was served for this reading, so its freshness when read is UNKNOWN.`;
       }
-      const whose = bucket ? `its ${WORST_BUCKET}'s data` : "its data";
+      const whose = {
+        reading: "its data",
+        bucket: `its ${WORST_BUCKET}'s data`,
+        oldest: "its oldest surface's data",
+        secrets: "its secrets' data",
+      }[dates];
       return `${trust}; ${whose} was ${age} when read, from ${provenance}.`;
     },
-    release: (target, inSync) =>
-      inSync === null
-        ? `Whether ${target} is serving the declared artifact is unknown.`
-        : `${target} is ${inSync ? "serving the declared artifact" : "NOT serving the declared artifact"}.`,
+    surfaces: ({ total, unread, worst, oldest, reason }) => {
+      const why = reason === null ? "" : ` (${reason})`;
+      if (total === 0) return [`coord returned no reading${why}.`];
+      return [
+        ...(reason === null
+          ? []
+          : [`No live read was made${why}: these are the last stored ones.`]),
+        ...(unread === 0
+          ? []
+          : [`${unread} of ${total} readings did not settle the state.`]),
+        ...(worst === null ? [] : [`Worst surface: ${surfaceName(worst)}.`]),
+        ...(oldest === null ? [] : [`Oldest surface: ${surfaceName(oldest)}.`]),
+      ];
+    },
     schemaHead: (head) => `Stamped alembic head: ${head}.`,
     ecosystems: (names) => `Ecosystems observed: ${names}.`,
     facts: {
@@ -633,6 +675,10 @@ export const operatorWords: TwinWords = {
     retiredTitle:
       "Closed without landing — retired from the delivery predicate, so it does not block this plan.",
     deployHeading: "Deploy / serving",
+    deployUnread: (reason) =>
+      `Where it is running could not be read${reason === null ? "" : ` (${reason})`}.`,
+    deployNoneListed:
+      "coord listed no place this runs. That does not show whether it is running.",
     surface: (raw) => raw ?? "?",
     targetKind: "Deploy target",
     targetState: (inSync) => {

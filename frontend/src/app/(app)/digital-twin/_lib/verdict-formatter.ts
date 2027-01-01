@@ -7,10 +7,11 @@
 
 import { citationCounts } from "./delivery-citations";
 import {
-  datesWorstBucket,
+  ageDates,
   formatRatio,
   ratioOf,
   formatReadingAge,
+  pastLimit,
   readingAge,
   upperFirst,
   type ReadingAge,
@@ -43,6 +44,8 @@ export interface SummaryOptions {
    * is not the general one (a delivery verdict, `delivery-badge.ts`).
    */
   readonly opening?: string | null;
+  /** The age past which the reading is marked as old (`ageLimitOf`). */
+  readonly ageLimit?: number | null;
 }
 
 /**
@@ -70,17 +73,6 @@ function instanceClause(
   const comp = c as Record<string, unknown>;
 
   switch (verdict.instance) {
-    case "release": {
-      const target = comp.target ?? comp.surface;
-      const inSync = comp.in_sync;
-      if (target !== undefined && typeof inSync === "boolean") {
-        return words.verdict.release(
-          String(target),
-          syncRead(inSync, verdict.drift_class, comp.deployed_sha)
-        );
-      }
-      return null;
-    }
     case "schema": {
       const head = comp.applied_head;
       return typeof head === "string" ? words.verdict.schemaHead(head) : null;
@@ -199,8 +191,7 @@ function trustSentence(
     nothingRead: verdict.coverage === 0,
     credibility: ratioOrNull(verdict.credibility),
     age: age === null ? null : formatReadingAge(age, words),
-    // An envelope door's age dates its worst bucket, not the whole answer.
-    bucket: datesWorstBucket(age, doorShape),
+    dates: ageDates(age, doorShape, verdict.age_basis),
     provenance: verdict.provenance ?? UNKNOWN_SOURCE,
   });
 }
@@ -226,15 +217,17 @@ function fact(
 const CLEAN_CLASSES = new Set(["none", "ok", "in_sync"]);
 
 /**
- * What a verdict says of its part. A clean class over a coverage of 0 is
+ * What a verdict says of its part. A clean class over a coverage of 0, or
+ * beside a place that did not settle its state (`surfaces_unread`), is
  * unknown, and the page calls the part blind. An observer of several parts
  * reports the lowest coverage among them, so at least one was not read, and
  * coord's config answer starts from empty lists, so it finds nothing wrong
  * where it read nothing. An unhappy class stands at any coverage: it was found.
  */
 function verdictState(verdict: DriftVerdict, words: TwinWords): string {
-  return ratioOf(verdict.coverage) === 0 &&
-    CLEAN_CLASSES.has(verdict.drift_class ?? "")
+  const unsettled =
+    ratioOf(verdict.coverage) === 0 || (verdict.surfaces_unread ?? 0) > 0;
+  return unsettled && CLEAN_CLASSES.has(verdict.drift_class ?? "")
     ? words.verdict.nothingRead
     : words.verdict.drift(verdict.drift_class, verdict.drift_subclass);
 }
@@ -246,20 +239,47 @@ export function summarizeVerdict(
   words: TwinWords = operatorWords
 ): VerdictSummary {
   const name = upperFirst(words.parts.name(subspaceId));
-  const age = readingAge(verdict.staleness_seconds, options.doorShape);
+  const age = readingAge(
+    verdict.staleness_seconds,
+    options.doorShape,
+    verdict.age_basis
+  );
   const ageText = formatReadingAge(age, words);
+  const dates = ageDates(age, options.doorShape, verdict.age_basis);
+  const limit = pastLimit(age, options.ageLimit ?? null, words);
+  const total = verdict.surfaces_total;
 
   const sentences = [
     options.opening ??
       words.verdict.headline(name, verdictState(verdict, words)),
-    trustSentence(verdict, age, options.doorShape, words),
+    // An answer that lists no place has nothing to trust or to date.
+    ...(total === 0
+      ? []
+      : [trustSentence(verdict, age, options.doorShape, words)]),
   ];
+  if (total !== undefined) {
+    sentences.push(
+      ...words.verdict.surfaces({
+        total,
+        unread: verdict.surfaces_unread ?? 0,
+        worst: verdict.worst_surface ?? null,
+        oldest: verdict.oldest_surface ?? null,
+        reason: verdict.unknown_reason ?? null,
+      })
+    );
+  }
   const extra = instanceClause(verdict, options, words);
   if (extra) sentences.push(extra);
 
   const labels = words.verdict.facts;
   const facts = [
-    ...fact(labels.drift, verdict.drift_class ?? "—"),
+    ...fact(
+      labels.drift,
+      // The class of one place of several says little without its cause.
+      total !== undefined && verdict.drift_subclass
+        ? `${verdict.drift_class} (${verdict.drift_subclass})`
+        : (verdict.drift_class ?? "—")
+    ),
     ...fact("Coverage", formatRatio(verdict.coverage)),
     ...fact(
       labels.credibility,
@@ -273,9 +293,10 @@ export function summarizeVerdict(
       age === null
         ? ageText
         : words.reading.ageFact(
-            datesWorstBucket(age, options.doorShape)
-              ? words.reading.bucketAgeFact(ageText)
-              : ageText,
+            (dates === "reading"
+              ? ageText
+              : words.reading.partAge[dates].fact(ageText)) +
+              (limit === null ? "" : `, ${limit}`),
             verdict.coverage
           ),
       age === null ? words.reading.ageUnserved : undefined

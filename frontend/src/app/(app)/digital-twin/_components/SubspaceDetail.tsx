@@ -21,6 +21,7 @@ import {
   namesSecurityAdvisory,
   usePresentationMode,
 } from "@/components/presentation";
+import { useAgeLimit } from "../_hooks/useAgeLimit";
 import { useBrowserOnline } from "../_hooks/useBrowserOnline";
 import { useSubspaceRaw } from "../_hooks/useSubspaceRaw";
 import { useTwinWords } from "../_hooks/useTwinWords";
@@ -149,6 +150,7 @@ export function SubspaceDetail({
   const words = useTwinWords();
   const readsRaw = !!row && row.liveProbed && row.doorShape !== "envelope";
   const rawQuery = useSubspaceRaw(row?.id ?? null, readsRaw);
+  const ageLimit = useAgeLimit();
   // Why that read may be unmade: react-query makes none while this browser
   // is offline.
   const online = useBrowserOnline();
@@ -206,7 +208,14 @@ export function SubspaceDetail({
     { probe, ownReadAnswered: ownReadAnswered(own) },
     words
   );
-  const summary = drawerSummary({ row, probe, own, presenting, words });
+  const summary = drawerSummary({
+    row,
+    probe,
+    own,
+    presenting,
+    ageLimit,
+    words,
+  });
   const reading = summary?.reading ?? null;
   // An envelope door's Summary IS the probe's answer, already dated by the
   // probe: a second, identical chip under the Status would add nothing.

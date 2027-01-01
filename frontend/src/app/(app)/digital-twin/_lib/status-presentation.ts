@@ -5,9 +5,14 @@
  */
 
 import { UNKNOWN_AMBER } from "@/components/console/statusRow";
-import type { CellStatus, DoorShape, ResolvedSubspace } from "./types";
+import type {
+  AgeBasis,
+  CellStatus,
+  DoorShape,
+  ResolvedSubspace,
+} from "./types";
 import { operatorWords } from "./words/operator";
-import type { PageAccess, TwinWords } from "./words/types";
+import type { AgeDates, PageAccess, TwinWords } from "./words/types";
 
 /** A reason as the start of a sentence: its first letter capitalised. */
 export function upperFirst(text: string): string {
@@ -274,10 +279,14 @@ export const COUNT_FILLS = {
  * (`digital_twin.py` `_class_bucket_age`), so an envelope door's age dates
  * its worst bucket — the one its class comes from — and not the rest of the
  * answer, and every sentence about it names that bucket
- * ({@link datesWorstBucket}). A missing one means no age was served: no
+ * ({@link ageDates}). A missing one means no age was served: no
  * bucket was observed, or a backend that predates carrying it. It is UNKNOWN,
  * never live (`verification-and-evidence`
  * `unknown-must-not-render-as-a-default`).
+ *
+ * The backend says what an age dates (`AgeBasis`), and `unknown` there is
+ * UNKNOWN here whatever the door: an answer that listed nothing, a settings
+ * answer whose secrets carry no age, or a shape nobody recognises.
  *
  * A number that is not finite is no age either; JSON cannot carry one.
  */
@@ -286,8 +295,10 @@ export type ReadingAge = number | "live" | null;
 /** A reading's {@link ReadingAge}, from what its door is and what it carried. */
 export function readingAge(
   stalenessSeconds: number | null | undefined,
-  doorShape: DoorShape | null | undefined
+  doorShape: DoorShape | null | undefined,
+  basis?: AgeBasis
 ): ReadingAge {
+  if (basis === "unknown") return null;
   if (stalenessSeconds === null || stalenessSeconds === undefined) {
     return doorShape === "envelope" ? null : "live";
   }
@@ -295,17 +306,40 @@ export function readingAge(
 }
 
 /**
- * Whether `age` dates only the worst bucket of an envelope door's answer —
- * the bucket its drift class comes from — rather than the reading as a whole
- * ({@link readingAge}). Every sentence that shows such an age names that
- * bucket (`words/operator.ts` `WORST_BUCKET`, or `CLASS_BUCKET` beside the Twin
- * map's "oldest").
+ * What `age` dates: the whole reading, or one part of the answer that every
+ * sentence showing the age then names. An envelope door's age is its worst
+ * bucket's ({@link readingAge}), and the other bases are the backend's.
  */
-export function datesWorstBucket(
+export function ageDates(
   age: ReadingAge,
-  doorShape: DoorShape | null | undefined
-): boolean {
-  return doorShape === "envelope" && typeof age === "number";
+  doorShape: DoorShape | null | undefined,
+  basis?: AgeBasis
+): AgeDates {
+  if (typeof age !== "number") return "reading";
+  if (doorShape === "envelope") return "bucket";
+  if (basis === "oldest_surface") return "oldest";
+  return basis === "secrets" ? "secrets" : "reading";
+}
+
+/**
+ * The words that mark an age past `limitSeconds`, the age coord's own
+ * self-check accepts, or `null` when it is not past it, is not a number, or no
+ * limit was served.
+ */
+export function pastLimit(
+  age: ReadingAge,
+  limitSeconds: number | null,
+  words: TwinWords = operatorWords
+): string | null {
+  if (limitSeconds === null || typeof age !== "number") return null;
+  if (age <= limitSeconds) return null;
+  // The limit in the largest unit that states it exactly.
+  if (limitSeconds % 3600 === 0) {
+    return words.reading.pastLimit(limitSeconds / 3600, "hours");
+  }
+  return limitSeconds % 60 === 0
+    ? words.reading.pastLimit(limitSeconds / 60, "minutes")
+    : words.reading.pastLimit(limitSeconds, "seconds");
 }
 
 /** A {@link ReadingAge} in words: "45s stale", "live" or "UNKNOWN". */

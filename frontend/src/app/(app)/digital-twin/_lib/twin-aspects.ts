@@ -40,12 +40,14 @@ import { statusSuffix } from "./failure-text";
 import { coverageOf, gradedOf } from "./lifecycle";
 import { probeUnread, type ProbeRead, type ProbeSilence } from "./probe-read";
 import {
-  datesWorstBucket,
+  ageDates,
   formatAgeWhenRead,
   formatRatio,
+  pastLimit,
   readingAge,
 } from "./status-presentation";
 import {
+  ageLimitOf,
   fidelityReadAt,
   readFidelity,
   reportComputedAt,
@@ -361,9 +363,24 @@ function coverageFigure(
   };
 }
 
+/** An age when read, marked when it is past the self-check's limit. */
+function markedAge(
+  seconds: number,
+  ageLimit: number | null,
+  separator: string,
+  words: TwinWords
+): { readonly age: string; readonly mark: string } {
+  const past = pastLimit(seconds, ageLimit, words);
+  return {
+    age: formatAgeWhenRead(seconds, words),
+    mark: past === null ? "" : `${separator}${past}`,
+  };
+}
+
 function stalenessFigure(
   rows: readonly ResolvedSubspace[],
   probe: ProbeRead,
+  ageLimit: number | null,
   words: TwinWords
 ): FidelityFigure {
   const source = words.sources.probe;
@@ -390,20 +407,31 @@ function stalenessFigure(
   // after it, and in operator mode nothing on the card dates it.
   const ages = answering.map((row) => ({
     row,
-    age: readingAge(row.metrics?.staleness_seconds, row.doorShape),
+    age: readingAge(
+      row.metrics?.staleness_seconds,
+      row.doorShape,
+      row.metrics?.age_basis
+    ),
   }));
   const undated = ages.filter((a) => a.age === null).map((a) => a.row);
   const dated = ages.flatMap((a) => (typeof a.age === "number" ? [a.age] : []));
-  // The readings dated by one bucket rather than as a whole, named as such.
-  const bucketDated = ages
-    .filter((a) => datesWorstBucket(a.age, a.row.doorShape))
-    .map((a) => words.parts.name(a.row.id));
+  // The readings dated by one part of them rather than as a whole, named as
+  // such. One dated by its oldest surface needs no note beside "the oldest".
+  const datedBy = (part: "bucket" | "secrets") =>
+    ages
+      .filter(
+        ({ age, row }) =>
+          ageDates(age, row.doorShape, row.metrics?.age_basis) === part
+      )
+      .map(({ row }) => words.parts.name(row.id));
+  const bucketDated = datedBy("bucket");
+  const secretsDated = datedBy("secrets");
   if (undated.length > 0) {
     // Any reading of unknown age may be the oldest, so the oldest is unknown.
     return {
       key: "staleness",
       state: "unknown",
-      reason: undatedReason(undated, answering.length, dated, words),
+      reason: undatedReason(undated, answering.length, dated, ageLimit, words),
       source,
       asOf: probe.asOf,
     };
@@ -418,14 +446,19 @@ function stalenessFigure(
       asOf: probe.asOf,
     };
   }
+  const oldest = markedAge(Math.max(...dated), ageLimit, "; ", words);
   return {
     key: "staleness",
     state: "known",
-    value: formatAgeWhenRead(Math.max(...dated), words),
+    value: oldest.age,
     detail:
       words.figures.oldestOf(answering.length) +
+      oldest.mark +
       (bucketDated.length > 0
         ? `; ${words.figures.bucketDated(listed(bucketDated), bucketDated.length)}`
+        : "") +
+      (secretsDated.length > 0
+        ? `; ${words.figures.secretsDated(listed(secretsDated))}`
         : ""),
     source,
     asOf: probe.asOf,
@@ -440,14 +473,18 @@ function undatedReason(
   undated: readonly ResolvedSubspace[],
   answering: number,
   dated: readonly number[],
+  ageLimit: number | null,
   words: TwinWords
 ): string {
+  const oldest =
+    dated.length === 0
+      ? null
+      : markedAge(Math.max(...dated), ageLimit, ", ", words);
   return words.figures.undated({
     names: listed(undated.map((row) => words.parts.name(row.id))),
     count: undated.length,
     others: answering - undated.length,
-    oldest:
-      dated.length === 0 ? null : formatAgeWhenRead(Math.max(...dated), words),
+    oldest: oldest === null ? null : oldest.age + oldest.mark,
   });
 }
 
@@ -540,7 +577,7 @@ export function plantFidelity(
   return [
     observedFigure(rows, probe, words),
     coverageFigure(rows, probe, words),
-    stalenessFigure(rows, probe, words),
+    stalenessFigure(rows, probe, ageLimitOf(report), words),
     honestyFigure(rows, report, now, words),
   ];
 }

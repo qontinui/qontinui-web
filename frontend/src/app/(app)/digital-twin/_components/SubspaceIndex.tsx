@@ -129,10 +129,13 @@ function IndexContent({
           </DialogDescription>
           {/* Dated here: on some tabs nothing else says when it was read. */}
           <Provenance
-            source={words.sources.statuses}
+            source={words.sources.probe}
             asOf={silence ? silence.asOf : probe.asOf}
             persistent={silence !== null || probe.asOf !== null}
           />
+          <span className="text-xs text-muted-foreground">
+            {words.sources.undatedStatuses}
+          </span>
           {onOpenCatalogue !== null && (
             <OperatorOnly>
               <OpenCatalogueLink onClick={onOpenCatalogue} />

@@ -322,6 +322,41 @@ describe("plantFidelity — from the live probe", () => {
     expect(reason([OUTBOUND])).toBe("no age was served for outbound's reading");
   });
 
+  it("marks the oldest reading when it is past the self-check's limit", () => {
+    const at = (bound_secs: number) =>
+      figures(
+        "environment",
+        probeRead(),
+        reportRead({ data: reportOf({ observability_rate: 1, bound_secs }) })
+      ).staleness;
+    expect(at(300)).toMatchObject({
+      value: "10m stale when read",
+      detail:
+        "the oldest of 2 answering readings; older than the self-check's limit of 5m",
+    });
+    expect(at(600)).toMatchObject({
+      detail: "the oldest of 2 answering readings",
+    });
+  });
+
+  it("says a settings reading is dated by its secrets, and UNKNOWN without an age", () => {
+    const secrets = (
+      staleness: number | null,
+      age_basis: "secrets" | "unknown"
+    ) => {
+      const settings = probe("config", "implemented", 1, staleness);
+      const rows = rowsFor([
+        { ...settings, metrics: { ...settings.metrics!, age_basis } },
+      ]);
+      return figures("environment", probeRead({ rows })).staleness;
+    };
+    expect(secrets(60, "secrets")).toMatchObject({
+      state: "known",
+      detail: expect.stringContaining("dated by its secrets alone"),
+    });
+    expect(secrets(null, "unknown").state).toBe("unknown");
+  });
+
   it("renders a failed probe as UNKNOWN with its reason — never as 0 answering", () => {
     const failed = probeRead({
       rows: resolveSubspaces(undefined, false),

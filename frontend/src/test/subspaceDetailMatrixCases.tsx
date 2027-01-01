@@ -358,7 +358,7 @@ const OUTBOUND_IMPLEMENTED = graded(
   {
     ...PLAIN_LIVE,
     envelopeProse:
-      "Outside services: its limit is used up, or almost. The reading covered 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read.",
+      "Outside services: its limit is used up, or almost. The reading counts as covering 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read.",
     envelopeFreshness: { reported: "12 s old (one group in it)" },
   },
   {
@@ -376,7 +376,7 @@ const OUTBOUND_IMPLEMENTED_UNDATED = graded(
   {
     ...PLAIN_LIVE,
     envelopeProse:
-      "Outside services: its limit is used up, or almost. The reading covered 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
+      "Outside services: its limit is used up, or almost. The reading counts as covering 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN.",
     envelopeFreshness: PLAIN_UNSERVED,
   },
   {
@@ -393,7 +393,7 @@ const OUTBOUND_BLIND = graded(
   {
     ...PLAIN_BLIND,
     envelopeProse:
-      "Outside services: unknown, this reading does not settle it. The reading covered 0% of it, so it has no trust rating; the reading came without its age, so its age is UNKNOWN.",
+      "Outside services: unknown, this reading does not settle it. At least one source was not read, so the reading has no trust rating; the reading came without its age, so its age is UNKNOWN.",
     envelopeFreshness: PLAIN_UNSERVED,
   },
   {
@@ -1096,7 +1096,7 @@ function ownProse(
       cell.door === "schema" ? "Database structure" : "Working copies";
     return kind === "report"
       ? "This part answered with a report this page does not score."
-      : `${name}: in step, what is there matches what was declared. The reading covered 100% of it, with a trust rating of 95%, and was 30 s old when read.`;
+      : `${name}: in step, what is there matches what was declared. The reading counts as covering 100% of it, with a trust rating of 95%, and was 30 s old when read.`;
   }
   const name = cell.door.charAt(0).toUpperCase() + cell.door.slice(1);
   return kind === "report"

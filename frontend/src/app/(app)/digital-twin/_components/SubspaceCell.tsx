@@ -8,9 +8,10 @@ import {
 import { cn } from "@/lib/utils";
 import { useTwinWords } from "../_hooks/useTwinWords";
 import {
-  datesWorstBucket,
+  ageDates,
   formatAgeWhenRead,
   formatRatio,
+  pastLimit,
   presentStatus,
   readingAge,
   upperFirst,
@@ -21,6 +22,8 @@ import { UnknownBadge } from "./FidelityFigures";
 interface SubspaceCellProps {
   row: ResolvedSubspace;
   onSelect: (row: ResolvedSubspace) => void;
+  /** The age past which the reading is marked as old (`useAgeLimit`). */
+  ageLimit: number | null;
   /**
    * UI Bridge id. Defaults to `digital-twin-cell-<id>` (the matrix, where each
    * row renders once). A view that renders the same row more than once — the
@@ -50,7 +53,9 @@ interface SubspaceCellProps {
  * some time after it was read. The envelope door's age is its worst bucket's
  * — the bucket its drift class comes from — and says so ("worst bucket 12s
  * stale when read"); with no age served it is "age UNKNOWN", never "live"
- * (`readingAge`). A press only opens
+ * (`readingAge`). A reading that sums up several places says its class and how
+ * many of them did not settle, and an age past coord's own limit says so in
+ * words, never by colour. A press only opens
  * the read-only detail drawer, so the tile is navigation-only and stays live
  * in presentation mode.
  *
@@ -61,6 +66,7 @@ interface SubspaceCellProps {
 export function SubspaceCell({
   row,
   onSelect,
+  ageLimit,
   uiId,
   uiLabel,
   descriptionClassName = "line-clamp-2",
@@ -70,8 +76,10 @@ export function SubspaceCell({
   const style = presentStatus(row, words);
   const metrics = row.liveProbed ? row.metrics : undefined;
   const age = metrics
-    ? readingAge(metrics.staleness_seconds, row.doorShape)
+    ? readingAge(metrics.staleness_seconds, row.doorShape, metrics.age_basis)
     : null;
+  const dates = ageDates(age, row.doorShape, metrics?.age_basis);
+  const past = pastLimit(age, ageLimit, words);
   const id = uiId ?? `digital-twin-cell-${row.id}`;
 
   // Register with the UI Bridge so the cell is discoverable + clickable by a
@@ -152,7 +160,18 @@ export function SubspaceCell({
               metrics.coverage
             )}
           </span>
-          {/* Beside "nothing read", an age would date no data. */}
+          {metrics.surfaces_total !== undefined && (
+            <span data-testid={`${id}-surfaces`}>
+              {words.reading.surfaces({
+                driftClass: metrics.drift_class,
+                subclass: metrics.drift_subclass ?? null,
+                unread: metrics.surfaces_unread ?? 0,
+                total: metrics.surfaces_total,
+              })}
+            </span>
+          )}
+          {/* At a coverage of 0 the answer does not settle the part's state,
+              so an age would date only the sources that were read. */}
           {presenting && metrics.coverage === 0 ? null : age === null ? (
             <span
               title={words.reading.ageTitle}
@@ -164,17 +183,26 @@ export function SubspaceCell({
                 title={`${upperFirst(words.reading.ageUnserved)}.`}
               />
             </span>
-          ) : datesWorstBucket(age, row.doorShape) ? (
-            <span
-              title={words.reading.bucketAgeTitle}
-              data-testid={`${id}-age`}
-            >
-              {words.reading.bucketAge(formatAgeWhenRead(age, words))}
-            </span>
           ) : (
-            <span title={words.reading.ageTitle} data-testid={`${id}-age`}>
-              {formatAgeWhenRead(age, words)}
-            </span>
+            <>
+              <span
+                title={
+                  dates === "reading"
+                    ? words.reading.ageTitle
+                    : words.reading.partAge[dates].title
+                }
+                data-testid={`${id}-age`}
+              >
+                {dates === "reading"
+                  ? formatAgeWhenRead(age, words)
+                  : words.reading.partAge[dates].tile(
+                      formatAgeWhenRead(age, words)
+                    )}
+              </span>
+              {past !== null && (
+                <span data-testid={`${id}-past-limit`}>{past}</span>
+              )}
+            </>
           )}
         </div>
       )}

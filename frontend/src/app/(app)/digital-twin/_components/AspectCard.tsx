@@ -31,6 +31,7 @@ import { FIGURE_UNKNOWN, FidelityFigures } from "./FidelityFigures";
 /** The id of the one drill-down panel the cards open (`aria-controls`). */
 export const ASPECT_DETAIL_ID = "digital-twin-aspect-detail";
 
+/** Each count's tone; "blocked" has its own rule ({@link blockedTone}). */
 const PROGRESS_TONE: Readonly<Record<PlanProgress, StatTone>> = {
   "in-flight": "default",
   // Blocked on a person: the one count a human must act on.
@@ -39,6 +40,18 @@ const PROGRESS_TONE: Readonly<Record<PlanProgress, StatTone>> = {
   unknown: "warning",
   done: "success",
 };
+
+/**
+ * The blocked count's tone. A 0 needs nobody, but it is only known to be 0 when
+ * every plan was read and every plan's status is known.
+ */
+function blockedTone(
+  counts: Readonly<Record<PlanProgress, number>>,
+  incomplete: boolean
+): StatTone {
+  if (counts.blocked > 0) return PROGRESS_TONE.blocked;
+  return incomplete || counts.unknown > 0 ? "warning" : "muted";
+}
 
 /** The plans moving an aspect, counted by progress — or why they cannot be. */
 function PlanSummary({
@@ -93,7 +106,10 @@ function PlanSummary({
     key: progress,
     label: PLAN_PROGRESS_LABEL[progress],
     value: counts[progress],
-    tone: PROGRESS_TONE[progress],
+    tone:
+      progress === "blocked"
+        ? blockedTone(counts, read.incomplete !== null)
+        : PROGRESS_TONE[progress],
     "data-testid": `${testId}-${progress}`,
   }));
   return (

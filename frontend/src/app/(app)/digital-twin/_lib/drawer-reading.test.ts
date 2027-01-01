@@ -404,7 +404,7 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
         })?.reading;
         expect(reading?.prose).toBe(
           presenting
-            ? "Outside services: within its limit. The reading covered 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read."
+            ? "Outside services: within its limit. The reading counts as covering 100% of it, with a trust rating of 95%, and one group in it was 12 s old when read."
             : "Outbound is classified “nominal”. Coverage 100%, credibility 95%; its worst bucket's data was 12s stale when read, from persisted_oplog."
         );
         expect(reading?.prose).not.toMatch(/its data was/);
@@ -433,7 +433,7 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
         })?.reading;
         expect(reading?.prose).toBe(
           presenting
-            ? "Outside services: within its limit. The reading covered 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN."
+            ? "Outside services: within its limit. The reading counts as covering 100% of it, with a trust rating of 95%; the reading came without its age, so its age is UNKNOWN."
             : "Outbound is classified “nominal”. Coverage 100%, credibility 95%, from persisted_oplog; no age was served for this reading, so its freshness when read is UNKNOWN."
         );
         expect(reading?.prose).not.toMatch(/\blive\b|coord reported/);
@@ -576,6 +576,52 @@ describe("drawerRawReading — the JSON the operator may open", () => {
       drawerRawReading(
         ownReadOf(true, query({ isLoading: true }), true, "verdict_wrapper")
       )
+    ).toBeNull();
+  });
+});
+
+describe("the backend's reading beside coord's answer", () => {
+  const surfaces = [{ surface: "ecs", target: "coord", verdict: {} }];
+  const body: RawVerdictResponse = {
+    subspace: "release",
+    tool: "coord_query_release_state",
+    verdict: { surfaces },
+    reading: {
+      drift_class: "none",
+      coverage: 1,
+      credibility: 0.9,
+      staleness_seconds: 30,
+      age_basis: "oldest_surface",
+      surfaces_total: 2,
+      surfaces_unread: 1,
+    },
+  };
+  const read = (data: RawVerdictResponse, shape: DoorShape) =>
+    ownReadOf(true, query({ data, dataUpdatedAt: READ_AT }), true, shape);
+
+  it("makes an answer that lists places a reading, and leaves its raw JSON as it came", () => {
+    const own = read(body, "verdict_wrapper");
+    expect(ownReadAnswered(own)).toBe(true);
+    const row = manifest.subspaces.find((s) => s.id === "release")!;
+    const summary = drawerSummary({
+      row: { ...row, doorShape: "verdict_wrapper" } as ResolvedSubspace,
+      probe: { failed: false, refreshFailed: false, asOf: null } as never,
+      own,
+      presenting: false,
+    });
+    expect(summary?.reading?.prose).toContain(
+      "1 of 2 readings did not settle the state."
+    );
+    expect(drawerRawReading(own, false)?.json).toEqual({ surfaces });
+  });
+
+  it("is not used for a report, and its absence leaves the answer no reading", () => {
+    expect(readingOf(body, "report")).toMatchObject({
+      kind: "report",
+      value: { surfaces },
+    });
+    expect(
+      readingOf({ ...body, reading: undefined }, "verdict_wrapper")
     ).toBeNull();
   });
 });

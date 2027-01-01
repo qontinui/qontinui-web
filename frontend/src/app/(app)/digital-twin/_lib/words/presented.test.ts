@@ -70,7 +70,7 @@ describe("a figure the reading did not state", () => {
   it("is said to be missing, not shown as a dash", () => {
     expect(presentedWords.reading.coverage("—")).toBe("coverage not stated");
     expect(presentedWords.reading.trust("—", 0.4)).toBe("no trust rating");
-    expect(presentedWords.reading.coverage("40%")).toBe("covers 40%");
+    expect(presentedWords.reading.coverage("40%")).toBe("coverage 40%");
   });
 });
 
@@ -93,10 +93,52 @@ describe("a reading that covered nothing", () => {
       presentedWords
     );
     expect(prose).toBe(
-      "Settings: unknown, this reading does not settle it. The reading covered 0% of it, so it has no trust rating."
+      "Settings: unknown, this reading does not settle it. At least one source was not read, so the reading has no trust rating."
     );
     expect(facts.map((fact) => fact.value)).not.toContain("90%");
     expect(presentedWords.reading.trust("90%", 0.2)).toBe("trust rating 90%");
+  });
+});
+
+describe("a coverage that is not the share that was read", () => {
+  const prose = (subspace: string, verdict: DriftVerdict) =>
+    summarizeVerdict(
+      subspace,
+      verdict,
+      { doorShape: "verdict_wrapper" },
+      presentedWords
+    ).prose;
+
+  it("is not called that for an answer from coord's cache", () => {
+    // coord halves a cached answer's coverage and caps it at 0.4.
+    expect(
+      prose("schema", {
+        drift_class: "none",
+        coverage: 0.4,
+        credibility: 0.7,
+        staleness_seconds: 600,
+      })
+    ).toBe(
+      "Database structure: in step, what is there matches what was declared. The reading counts as covering 40% of it, with a trust rating of 70%, and was 10 min old when read."
+    );
+  });
+
+  it("is not said to have covered nothing when one block of several was read", () => {
+    const text = prose("deps", {
+      drift_class: "none",
+      coverage: 0,
+      credibility: 0.7,
+      components: {
+        ecosystems: [
+          { ecosystem: "npm", coverage: 0.6, members: [] },
+          { ecosystem: "cargo", coverage: 0, members: [] },
+        ],
+      },
+    });
+    expect(text).toContain(
+      "At least one source was not read, so the reading has no trust rating."
+    );
+    expect(text).not.toMatch(/0%|nothing was read/);
   });
 });
 
@@ -156,26 +198,70 @@ describe("a condition coord files under a general class", () => {
   });
 });
 
-describe("a deploy target nobody could read", () => {
-  const release = (words?: typeof presentedWords) =>
+describe("a reading that sums up several places", () => {
+  const settings = (over: Partial<DriftVerdict>) =>
     summarizeVerdict(
       "release",
       {
-        instance: "release",
-        drift_class: "unknown",
-        components: { target: "coord", in_sync: false },
+        drift_class: "none",
+        coverage: 0.24,
+        credibility: 0.7,
+        staleness_seconds: 18_222_854,
+        age_basis: "oldest_surface",
+        surfaces_total: 10,
+        surfaces_unread: 5,
+        worst_surface: null,
+        oldest_surface: { surface: "npm", target: "@acme/secret" },
+        unknown_reason: "observer disabled (QONTINUI_X=0)",
+        ...over,
       },
-      {},
-      words
-    ).prose;
+      { doorShape: "verdict_wrapper", ageLimit: 3600 },
+      presentedWords
+    );
 
-  it("is not said to run another version", () => {
-    expect(release(presentedWords)).toContain(
-      "Which version is running is not known."
+  it("says what was not settled, which place is oldest, and no record's name", () => {
+    const { prose, facts } = settings({});
+    expect(prose).toBe(
+      "Releases: unknown, this reading does not settle it. The reading counts as covering 24% of it, with a trust rating of 70%, and its oldest part was 211 days old when read. No live reading was made; these are the last stored ones. 5 of 10 readings did not settle the state. Oldest reading: Package."
     );
-    expect(release()).toContain(
-      "Whether coord is serving the declared artifact is unknown."
+    expect(prose + JSON.stringify(facts)).not.toMatch(/acme|QONTINUI/);
+    expect(facts.map((fact) => fact.value)).toContain(
+      "211 days old (the oldest reading in it), older than the self-check's limit of 1 h"
     );
+  });
+
+  it.each([
+    ["health:degraded", "fleet", "working, but with a fault", "Computers"],
+    ["health:down", "web-prod", "down", "Website"],
+    ["release:failed_deploy", "ecs", "behind, the last update failed", null],
+    ["release:in_flight", "pypi", "being updated now", "Package"],
+    ["other", "never-heard-of", null, "Other place"],
+  ])("names the cause %s and the place %s", (sub, surface, cause, place) => {
+    const { prose } = settings({
+      drift_class: "in_place",
+      drift_subclass: sub,
+      worst_surface: { surface, target: null },
+    });
+    if (cause) expect(prose).toContain(cause);
+    expect(prose).toContain(
+      `Worst result: ${place ?? presentedWords.delivery.surface(surface)}.`
+    );
+    expect(prose).not.toContain("never-heard-of");
+  });
+
+  it("says no reading was returned, never 0 of 0", () => {
+    const { prose } = settings({
+      drift_class: null as unknown as string,
+      coverage: null,
+      credibility: null,
+      staleness_seconds: null,
+      age_basis: "unknown",
+      surfaces_total: 0,
+      surfaces_unread: 0,
+      oldest_surface: null,
+    });
+    expect(prose).toMatch(/No reading was returned\.$/);
+    expect(prose).not.toMatch(/0 of 0|live|trust/);
   });
 });
 

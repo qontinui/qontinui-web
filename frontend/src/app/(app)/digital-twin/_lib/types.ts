@@ -126,6 +126,22 @@ export interface SubspaceManifest {
   subspaces: SubspaceManifestEntry[];
 }
 
+/**
+ * What a reading's `staleness_seconds` dates, as the backend read the answer
+ * (`digital_twin.py` `_dated`):
+ *  - `answer` — the whole answer; with no age, coord computed it live;
+ *  - `oldest_surface` — the oldest of the several places it sums up;
+ *  - `secrets` — the secrets in a settings answer, and nothing else in it;
+ *  - `unknown` — nothing said how old the reading is.
+ */
+export type AgeBasis = "answer" | "oldest_surface" | "secrets" | "unknown";
+
+/** One of the places a reading sums up; `target` is a release's alone. */
+export interface SurfaceName {
+  surface: string | null;
+  target: string | null;
+}
+
 /** The credibility/usefulness envelope surfaced per snapshot probe (goals #3/#4). */
 export interface VerdictMetrics {
   coverage: number | null;
@@ -139,6 +155,15 @@ export interface VerdictMetrics {
   staleness_seconds: number | null;
   provenance: string | null;
   drift_class: string | null;
+  /** Absent from a backend that predates it. */
+  age_basis?: AgeBasis;
+  /**
+   * Only on a reading that sums up several places (releases, service health):
+   * how many there are, and how many did not settle their state.
+   */
+  surfaces_total?: number;
+  surfaces_unread?: number;
+  drift_subclass?: string | null;
 }
 
 /**
@@ -276,6 +301,15 @@ export interface DriftVerdict {
   credibility?: number | string | null;
   carve_out?: string[];
   components?: Record<string, unknown>;
+  /** The fields below are the backend's reading's, never coord's own. */
+  age_basis?: AgeBasis;
+  surfaces_total?: number;
+  surfaces_unread?: number;
+  /** The place with the worst class, or `null` when nothing is wrong. */
+  worst_surface?: SurfaceName | null;
+  oldest_surface?: SurfaceName | null;
+  /** Why coord read none of the places live. */
+  unknown_reason?: string | null;
   [key: string]: unknown;
 }
 
@@ -283,7 +317,14 @@ export interface DriftVerdict {
 export interface RawVerdictResponse {
   subspace: string;
   tool: string;
+  /** coord's own answer, unchanged. */
   verdict: DriftVerdict;
+  /**
+   * This page's reading of that answer, from the function the matrix grades
+   * with (`digital_twin.py` `_wrapper_reading`). Absent for a report, and from
+   * a backend that predates it.
+   */
+  reading?: Partial<DriftVerdict> | null;
 }
 
 /** One cited PR in a delivery verdict's components. */
@@ -335,6 +376,8 @@ export type DeliveryAnchorKind = "plan" | "work_unit" | "none";
  */
 export interface DeliveryComponents {
   slug?: string;
+  /** Why the citations and the places below could not be read. */
+  error?: string | null;
   /**
    * Which anchor resolved — drives generic vs plan-specific rendering. The card
    * never hard-codes a status vocabulary word; it keys display off this and the
@@ -374,6 +417,8 @@ export interface DeliveryComponents {
     oldest_cited_age_seconds?: number | null;
     deploy_staleness_seconds?: number | null;
     refresh_errors?: string[];
+    /** Why coord could not read where the work is running. */
+    deploy_overlay_unavailable_reason?: string | null;
   };
 }
 

@@ -8,6 +8,7 @@ import {
 } from "@/components/presentation";
 import { useUIElement } from "@qontinui/ui-bridge/react";
 import { cn } from "@/lib/utils";
+import { useAgeLimit } from "../_hooks/useAgeLimit";
 import { useProbeRead } from "../_hooks/useProbeRead";
 import { useTwinCatalog } from "../_hooks/useTwinCatalog";
 import { useTwinWords } from "../_hooks/useTwinWords";
@@ -183,6 +184,7 @@ export function CoverageMatrix() {
   const probe = useProbeRead();
   const { rows } = probe;
   const { data: catalog } = useTwinCatalog();
+  const ageLimit = useAgeLimit();
   // The open drawer's sub-space, kept by id so the drawer is handed the
   // probe's CURRENT row for it and moves when the probe does. The row object
   // as it was clicked would keep the status it had then: "Probing…" after the
@@ -314,6 +316,7 @@ export function CoverageMatrix() {
                   key={row.id}
                   row={row}
                   onSelect={select}
+                  ageLimit={ageLimit}
                   descriptionClassName="line-clamp-3 2xl:line-clamp-2"
                 />
               ))}

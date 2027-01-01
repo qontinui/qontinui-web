@@ -12,6 +12,7 @@ import { useUIElement } from "@qontinui/ui-bridge/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { UNKNOWN_AMBER } from "@/components/console/statusRow";
 import {
   NAVIGATION_ONLY_PROPS,
   OperatorOnly,
@@ -21,6 +22,7 @@ import {
   usePresentationMode,
   usePresentationScopeState,
 } from "@/components/presentation";
+import { cn } from "@/lib/utils";
 import { useDeliveryVerdict } from "../_hooks/useDeliveryVerdict";
 import { useTwinWords } from "../_hooks/useTwinWords";
 import { deliveryOutcome } from "../_lib/delivery-badge";
@@ -243,7 +245,15 @@ function EnvRow({ env }: { env: DeliveryEnv }) {
     <li className="flex items-center justify-between gap-2 py-1 text-sm">
       <span className="flex min-w-0 items-center gap-2">
         <span
-          className={`size-2 shrink-0 rounded-full ${synced === true ? "bg-emerald-500" : "bg-amber-500"}`}
+          data-testid="delivery-env-dot"
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            synced === null
+              ? `border ${UNKNOWN_AMBER}`
+              : synced
+                ? "bg-emerald-500"
+                : "bg-amber-500"
+          )}
         />
         <span
           className="truncate font-mono text-xs"
@@ -301,6 +311,12 @@ export function DeliveryVerdictCard() {
   const outcome = verdict ? deliveryOutcome(verdict) : null;
   const prs = components?.prs ?? [];
   const envs = components?.deployed_envs ?? [];
+  // Why an empty list was not read. An empty list with no reason is not proof
+  // that nothing runs: a failed read can return one too.
+  const envsUnread =
+    components?.staleness_inputs?.deploy_overlay_unavailable_reason ||
+    components?.error ||
+    null;
   const anchor = anchorPresentation(components, presenting, words);
   const unitStatus =
     components?.status === undefined || components.status === null
@@ -405,7 +421,8 @@ export function DeliveryVerdictCard() {
                 {subclass}
               </span>
             )}
-            {/* Where nothing was read, an age would date no data. */}
+            {/* At a coverage of 0 the answer does not settle whether it
+                landed, so an age would date only what was read. */}
             <span className="ml-auto text-xs text-muted-foreground">
               {presenting && verdict.coverage === 0
                 ? null
@@ -436,18 +453,24 @@ export function DeliveryVerdictCard() {
             </div>
           )}
 
-          {envs.length > 0 && (
-            <div>
-              <p className="mb-1 text-xs font-semibold text-muted-foreground">
-                {words.delivery.deployHeading}
-              </p>
+          <div data-testid="delivery-envs">
+            <p className="mb-1 text-xs font-semibold text-muted-foreground">
+              {words.delivery.deployHeading}
+            </p>
+            {envs.length > 0 ? (
               <ul className="rounded-md border border-border bg-muted/30 px-3 py-1">
                 {envs.map((env, i) => (
                   <EnvRow key={`${env.surface}-${env.target}-${i}`} env={env} />
                 ))}
               </ul>
-            </div>
-          )}
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {envsUnread
+                  ? words.delivery.deployUnread(envsUnread)
+                  : words.delivery.deployNoneListed}
+              </p>
+            )}
+          </div>
 
           <Separator />
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">

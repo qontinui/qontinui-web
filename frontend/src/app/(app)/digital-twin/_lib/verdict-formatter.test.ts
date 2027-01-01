@@ -200,7 +200,7 @@ describe("summarizeVerdict — a verdict the page calls blind", () => {
   it("does not call a sub-space in sync while a part of it was not read", () => {
     for (const clean of ["none", "ok", "in_sync"]) {
       expect(prose(clean, 0)).toContain(
-        "Config is unknown — the observer reports no drift, but at least one part was not read."
+        "Config is unknown — the observer reports no drift, but at least one part was not read or did not settle."
       );
       // An answer without a coverage is not one with a coverage of none.
       for (const coverage of [0.4, null]) {
@@ -457,5 +457,89 @@ describe("summarizeVerdict — the dependency and schema sentences name what coo
       verdictOf("schema", { applied_head: null, chain_head: "rev_03" })
     );
     expect(prose).not.toContain("alembic head");
+  });
+});
+
+describe("summarizeVerdict — an answer that sums up several places", () => {
+  const folded = (over: Partial<DriftVerdict> = {}): DriftVerdict => ({
+    drift_class: "none",
+    coverage: 1,
+    credibility: 0.9,
+    provenance: "release_observations",
+    staleness_seconds: 7200,
+    age_basis: "oldest_surface",
+    surfaces_total: 3,
+    surfaces_unread: 0,
+    worst_surface: null,
+    oldest_surface: { surface: "npm", target: "@qontinui/ui-bridge" },
+    unknown_reason: null,
+    ...over,
+  });
+  const read = (over: Partial<DriftVerdict> = {}, ageLimit = 3600) =>
+    summarizeVerdict("release", folded(over), {
+      doorShape: "verdict_wrapper",
+      ageLimit,
+    });
+
+  it("is in sync only when every place settled", () => {
+    expect(read().prose).toContain("Release is in sync");
+    const { prose } = read({ surfaces_unread: 1 });
+    expect(prose).not.toContain("in sync");
+    expect(prose).toContain("1 of 3 readings did not settle the state.");
+  });
+
+  it("names the worst and the oldest place apart, and the cause", () => {
+    const { prose, facts } = read({
+      drift_class: "in_place",
+      drift_subclass: "release:stale",
+      worst_surface: { surface: "ecs", target: "coord" },
+    });
+    expect(prose).toContain("Worst surface: ecs · coord.");
+    expect(prose).toContain("Oldest surface: npm · @qontinui/ui-bridge.");
+    expect(facts.map((f) => f.value)).toContain("in_place (release:stale)");
+  });
+
+  it("marks an age past the self-check's limit, and none within it", () => {
+    const freshness = (limit: number) => read({}, limit).facts.at(-2)?.value;
+    expect(freshness(3600)).toBe(
+      "2h stale (oldest surface), older than the self-check's limit of 1h"
+    );
+    expect(freshness(7200)).toBe("2h stale (oldest surface)");
+  });
+
+  it("quotes coord's reason for no live read, and for nothing returned", () => {
+    expect(read({ unknown_reason: "observer off" }).prose).toContain(
+      "No live read was made (observer off): these are the last stored ones."
+    );
+    const { prose } = read({
+      surfaces_total: 0,
+      staleness_seconds: null,
+      age_basis: "unknown",
+      oldest_surface: null,
+      unknown_reason: "observer off",
+    });
+    expect(prose).toMatch(/coord returned no reading \(observer off\)\.$/);
+    expect(prose).not.toContain("live");
+  });
+
+  it("dates a settings answer by its secrets, or by nothing", () => {
+    const dated = (
+      staleness_seconds: number | null,
+      basis: "secrets" | "unknown"
+    ) =>
+      summarizeVerdict(
+        "config",
+        {
+          drift_class: "none",
+          coverage: 1,
+          credibility: 0.9,
+          staleness_seconds,
+          age_basis: basis,
+        },
+        { doorShape: "verdict_wrapper" }
+      ).prose;
+    expect(dated(7200, "secrets")).toContain("its secrets' data was 2h stale");
+    expect(dated(null, "unknown")).toContain("UNKNOWN");
+    expect(dated(null, "unknown")).not.toContain("live");
   });
 });

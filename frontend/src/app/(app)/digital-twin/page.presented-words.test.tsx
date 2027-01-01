@@ -704,11 +704,11 @@ describe("a failure while presenting is told in no internal word", () => {
     expect(document.body).not.toHaveTextContent("No part was reported");
   });
 
-  it("dates every part's status, saying which were not read", () => {
+  it("dates the live reading alone, and says the page's own list carries no date", () => {
     present();
     fireEvent.click(screen.getByTestId("digital-twin-open-index"));
     expect(screen.getByRole("dialog")).toHaveTextContent(
-      "source: the coordination service's live reading and, for the parts it does not read, this page's own list"
+      /source: the coordination service's live reading · as of .*The parts that are not read live take their status from this page's own list, which carries no date\./
     );
   });
 

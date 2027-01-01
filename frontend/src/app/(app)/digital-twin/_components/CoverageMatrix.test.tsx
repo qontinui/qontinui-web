@@ -328,7 +328,7 @@ describe("CoverageMatrix names what its live count leaves out", () => {
     it("is said beside the count while presenting", () => {
       present();
       expect(live()).toHaveTextContent(
-        "parts asked live gave a reading; 53 of 71 parts are not read live here"
+        "parts asked live gave a reading (this page's own reading, over a different set of parts from the self-check); 53 of 71 parts are not read live here"
       );
     });
 
@@ -621,6 +621,83 @@ describe("CoverageMatrix joined to coord's catalog", () => {
     expect(
       drawer.getByText("Freshness when read").parentElement
     ).toHaveTextContent(/^Freshness when read12s stale \(worst bucket\)$/);
+  });
+
+  it("says on the cell how many places did not settle, and that the age is past the self-check's limit", () => {
+    state.catalog = catalogDeclaring(MANIFEST_SNAPSHOT_IDS);
+    state.raw = {
+      twin_fidelity: {
+        data: {
+          subspace: "twin_fidelity",
+          tool: "t",
+          verdict: { observability_rate: 1, bound_secs: 3600 },
+        },
+      },
+    };
+    const metrics = {
+      coverage: 0.24,
+      credibility: 0.7,
+      posterior: null,
+      staleness_seconds: 7200,
+      provenance: "release_observations",
+      drift_class: "none",
+      age_basis: "oldest_surface" as const,
+      drift_subclass: null,
+      surfaces_total: 10,
+      surfaces_unread: 5,
+    };
+    setProbe(
+      probesFor(MANIFEST_SNAPSHOT_IDS, {
+        release: {
+          id: "release",
+          status: "partial",
+          door_shape: "verdict_wrapper",
+          metrics,
+        },
+        schema: {
+          id: "schema",
+          status: "implemented",
+          door_shape: "verdict_wrapper",
+          metrics: {
+            coverage: 1,
+            credibility: 0.9,
+            posterior: null,
+            staleness_seconds: 60,
+            provenance: "x",
+            drift_class: "none",
+          },
+        },
+      })
+    );
+    const text = (id: string) => screen.getByTestId(id).textContent;
+    const { unmount } = render(<CoverageMatrix />);
+    expect(text("digital-twin-cell-release-surfaces")).toBe(
+      "drift none, 5/10 surfaces not settled"
+    );
+    expect(text("digital-twin-cell-release-age")).toBe(
+      "oldest surface 2h stale when read"
+    );
+    expect(text("digital-twin-cell-release-past-limit")).toBe(
+      "older than the self-check's limit of 1h"
+    );
+    expect(
+      screen.queryByTestId("digital-twin-cell-schema-past-limit")
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("digital-twin-cell-schema-surfaces")
+    ).toBeNull();
+    unmount();
+    renderInPresentationMode(<CoverageMatrix />, {
+      uiBridge: {
+        unobservable: "CoverageMatrix.test.tsx mocks @qontinui/ui-bridge/react",
+      },
+    });
+    expect(text("digital-twin-cell-release-surfaces")).toBe(
+      "5 of 10 readings did not settle the state"
+    );
+    expect(text("digital-twin-cell-release-past-limit")).toBe(
+      "older than the self-check's limit of 1 h"
+    );
   });
 
   it("says an envelope door's age is UNKNOWN when none was served, on the cell and in the drawer", () => {
@@ -1009,7 +1086,7 @@ describe("CoverageMatrix while the probe holds no reading — UNKNOWN, never 0/N
     function expectOwnReadingNamed(drawer: HTMLElement, cause: string) {
       const d = within(drawer);
       expect(d.getByTestId("digital-twin-drawer-summary")).toHaveTextContent(
-        "The reading covered 100% of it, with a trust rating of 95%, and was 30 s old when read."
+        "The reading counts as covering 100% of it, with a trust rating of 95%, and was 30 s old when read."
       );
       expect(d.getByText("About this reading")).toBeInTheDocument();
       expect(statusOf(drawer)).toHaveTextContent("UNKNOWN");
