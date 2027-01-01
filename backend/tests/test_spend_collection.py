@@ -1213,6 +1213,11 @@ class TestLedger:
             ("2026-09", vendor, 15_000_000),
             ("2026-10", vendor, 15_000_000),
         ]
+        # An entry on the Costs page names no product.
+        by_product = await _summary(admin, group_by="product", **LEDGER_WINDOW)
+        assert [(p["key"], p["net_micros"]) for p in by_product["series"]] == [
+            ("(no product)", 30_000_000)
+        ]
         assert {p["source"] for p in summary["series"]} == {"recurring"}
         assert summary["totals"] == {
             "net_micros": 30_000_000,
@@ -1583,6 +1588,42 @@ class TestCurrencyAndCeiling:
             assert [(p["key"], p["net_micros"]) for p in summary["series"]] == [
                 ("Pro plan", 2_000_000)
             ]
+
+    async def test_series_by_product_ignores_the_sku_name(
+        self, async_db_session, admin
+    ) -> None:
+        from app.models.overview import SpendLineItem
+
+        vendor = await _vendor(admin)
+        for ref, product, sku, net in (
+            ("a", "actions", "Actions Linux", 1_000_000),
+            ("b", "actions", "Larger runner minutes", 2_000_000),
+            ("c", "packages", "Actions-adjacent storage", 4_000_000),
+            ("d", "", "Seats", 8_000_000),
+            ("e", None, "Seats", 16_000_000),
+        ):
+            async_db_session.add(
+                SpendLineItem(
+                    tenant_id=TENANT_A,
+                    vendor_id=UUID(vendor),
+                    source="connector",
+                    source_ref=ref,
+                    amount_micros=net,
+                    currency="USD",
+                    period_start=date(2026, 10, 2),
+                    period_end=date(2026, 10, 2),
+                    product=product,
+                    sku=sku,
+                )
+            )
+        await async_db_session.commit()
+        window = {"from": "2026-10-02", "to": "2026-10-02"}
+        summary = await _summary(admin, group_by="product", **window)
+        assert [(p["key"], p["net_micros"]) for p in summary["series"]] == [
+            ("(no product)", 24_000_000),
+            ("actions", 3_000_000),
+            ("packages", 4_000_000),
+        ]
 
     async def test_a_foreign_day_nulls_every_window_that_holds_it(
         self, async_db_session, api_user, admin
@@ -2327,12 +2368,13 @@ class TestResources:
 
 
 class TestConcurrentWrites:
-    """Two writes naming ONE version, each request on its own connection and
-    committing for real, which the shared-session fixtures cannot show.
+    """Two writes to one record, or a write and the deletion of the vendor it
+    names, each request on its own connection and committing for real, which
+    the shared-session fixtures cannot show.
 
     A third connection holds the row until both requests are waiting for it,
-    so they always overlap: without the lock on load both have read the same
-    version by then, and both succeed.
+    so they always overlap. Of two updates naming ONE version, without the lock
+    on load both have read the same version by then, and both succeed.
     """
 
     #: Its own project, so the committed rows touch no other test's.
@@ -2343,20 +2385,25 @@ class TestConcurrentWrites:
     }
 
     @pytest_asyncio.fixture()
-    async def separate_connections(self, test_engine):
+    async def separate_connections(self, request, test_engine):
         from types import SimpleNamespace
 
         from sqlalchemy.ext.asyncio import async_sessionmaker
 
         from app.api.deps import get_async_db
-        from app.models.overview import ChangeLog, SpendRule, Vendor
+        from app.models.overview import ChangeLog, ImportToken, SpendRule, Vendor
 
-        sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+        # As production's sessions are, unless a test asks for the other.
+        sessions = async_sessionmaker(
+            test_engine,
+            expire_on_commit=False,
+            autoflush=getattr(request, "param", False),
+        )
 
         async def _clear() -> None:
             # Before as well as after: a run killed mid-test leaves its rows.
             async with sessions() as session:
-                for model in (ChangeLog, SpendRule, Vendor):
+                for model in (ChangeLog, SpendRule, ImportToken, Vendor):
                     table = model.__table__
                     await session.execute(
                         table.delete().where(table.c.tenant_id == self.TENANT)
@@ -2381,8 +2428,14 @@ class TestConcurrentWrites:
         self, sessions: Any, path: str, record_id: str, requests: list[Any]
     ) -> list[httpx.Response]:
         """Send ``requests`` so that all of them meet the row while it is
-        held, queued for it in the order given, then let it go."""
-        from app.models.overview import SpendRule, Vendor
+        held, queued for it in the order given, then let it go. A request may
+        also wait on a row that references it."""
+        from app.models.overview import (
+            CostImportRun,
+            ImportToken,
+            SpendRule,
+            Vendor,
+        )
 
         model: Any = Vendor if path == "vendors" else SpendRule
         async with sessions() as holder:
@@ -2393,18 +2446,25 @@ class TestConcurrentWrites:
             try:
                 for request in requests:
                     racing.append(asyncio.ensure_future(request))
-                    await self._until_waiting(sessions, model, len(racing))
+                    await self._until_waiting(
+                        sessions,
+                        (Vendor, CostImportRun, SpendRule, ImportToken),
+                        len(racing),
+                    )
             finally:
                 await holder.rollback()
         return await asyncio.gather(*racing)
 
     @staticmethod
-    async def _until_waiting(sessions: Any, model: Any, count: int) -> None:
-        """Until ``count`` statements on the model's table wait for a lock."""
+    async def _until_waiting(
+        sessions: Any, models: tuple[Any, ...], count: int
+    ) -> None:
+        """Until ``count`` statements on any of the models' tables wait for a
+        lock."""
         waiting = text(
             "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
-            "AND datname = current_database() AND query LIKE :table"
-        ).bindparams(table=f"%{model.__table__.fullname}%")
+            "AND datname = current_database() AND query LIKE ANY(:tables)"
+        ).bindparams(tables=[f"%{m.__table__.fullname}%" for m in models])
         async with sessions() as watcher, asyncio.timeout(20):
             while await watcher.scalar(waiting) < count:
                 # A new transaction, or the activity view is a snapshot.
@@ -2488,7 +2548,7 @@ class TestConcurrentWrites:
                 client.delete(f"{SPEND}/vendors/{vendor}", headers={"If-Match": '"1"'})
             )
             try:
-                await self._until_waiting(sessions, Vendor, 1)
+                await self._until_waiting(sessions, (Vendor,), 1)
             finally:
                 await ingest.commit()
         resp = await deleting
@@ -2522,6 +2582,194 @@ class TestConcurrentWrites:
         assert update.status_code == 200, update.text
         assert delete.status_code == 409, delete.text
         assert delete.json()["used_by"] == ["import runs"]
+
+    #: ``unknown_vendor`` as this app renders it: the refusal envelope is added
+    #: by ``app.main``'s exception handler, which the test app does not have.
+    NO_VENDOR = "No vendor with that id exists in this project."
+
+    def _push(self, client: httpx.AsyncClient, token: str, vendor: str) -> Any:
+        return client.post(
+            f"{SPEND}/ingest/github_billing",
+            json={"vendor_id": vendor, "query": DAY, "raw": _fixture()},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    def _delete(self, client: httpx.AsyncClient, vendor: str) -> Any:
+        return client.delete(f"{SPEND}/vendors/{vendor}", headers={"If-Match": '"1"'})
+
+    async def _ingest_behind_a_delete(
+        self, client: httpx.AsyncClient, sessions: Any, *, scoped: bool
+    ) -> None:
+        vendor = await _vendor(client)
+        token = await _token(client, vendor if scoped else None)
+        delete, ingest = await self._race(
+            sessions,
+            "vendors",
+            vendor,
+            [self._delete(client, vendor), self._push(client, token, vendor)],
+        )
+        assert delete.status_code == 204, delete.text
+        assert ingest.status_code == 404, ingest.text
+        assert ingest.json()["detail"] == self.NO_VENDOR
+
+    @pytest.mark.parametrize("scoped", [True, False])
+    async def test_an_ingest_behind_a_vendor_delete_finds_no_vendor(
+        self, separate_connections, scoped: bool
+    ) -> None:
+        await self._ingest_behind_a_delete(*separate_connections, scoped=scoped)
+
+    @pytest.mark.parametrize("separate_connections", [True], indirect=True)
+    async def test_an_ingest_locks_the_vendor_before_its_token(
+        self, separate_connections
+    ) -> None:
+        """The delete locks the vendor, then its tokens. Under autoflush a token
+        written first would be flushed first, and the two would deadlock."""
+        await self._ingest_behind_a_delete(*separate_connections, scoped=True)
+
+    @pytest.mark.parametrize(
+        ("path", "body", "refusal"),
+        [
+            (
+                "rules",
+                {"monthly_ceiling_micros": 1_000_000},
+                {
+                    "error": "unknown_vendor",
+                    "message": "There is no such vendor in this project.",
+                },
+            ),
+            ("import-tokens", {"name": "late"}, {"detail": NO_VENDOR}),
+        ],
+    )
+    async def test_a_record_for_a_vendor_being_deleted_is_refused_as_such(
+        self,
+        separate_connections,
+        path: str,
+        body: dict[str, Any],
+        refusal: dict[str, str],
+    ) -> None:
+        client, sessions = separate_connections
+        vendor = await _vendor(client)
+        delete, create = await self._race(
+            sessions,
+            "vendors",
+            vendor,
+            [
+                self._delete(client, vendor),
+                client.post(f"{SPEND}/{path}", json={**body, "vendor_id": vendor}),
+            ],
+        )
+        assert delete.status_code == 204, delete.text
+        assert create.status_code == 422, create.text
+        assert create.json() == refusal
+
+    async def test_a_delete_behind_an_ingest_finds_the_vendor_in_use(
+        self, separate_connections
+    ) -> None:
+        """A regression guard: the run's own foreign key also holds the vendor,
+        so this passes without the ingest's explicit lock."""
+        from app.models.overview import CostImportRun, SpendLineItem
+
+        client, sessions = separate_connections
+        vendor = await _vendor(client)
+        token = await _token(client, vendor)
+        ingest, delete = await self._race(
+            sessions,
+            "vendors",
+            vendor,
+            [self._push(client, token, vendor), self._delete(client, vendor)],
+        )
+        assert ingest.status_code == 201, ingest.text
+        assert delete.status_code == 409, delete.text
+        assert delete.json()["error"] == "vendor_in_use"
+        async with sessions() as session:
+            for model in (SpendLineItem, CostImportRun):
+                assert await session.scalar(
+                    select(model.id).where(model.vendor_id == UUID(vendor)).limit(1)
+                )
+
+
+class TestVendorAndTokenWrites:
+    @pytest.mark.parametrize("field", ["name", "category"])
+    async def test_a_null_for_a_required_field_names_the_field(
+        self, admin, field: str
+    ) -> None:
+        vendor = await _vendor(admin)
+        resp = await admin.patch(
+            f"{SPEND}/vendors/{vendor}",
+            json={field: None},
+            headers={"If-Match": '"1"'},
+        )
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["error"] == "field_required"
+        assert resp.json()["fields"] == [field]
+
+    async def test_a_null_currency_on_a_rule_names_the_field(self, admin) -> None:
+        created = await admin.post(f"{SPEND}/rules", json={"daily_abs_micros": 1})
+        rule = created.json()["item"]["id"]
+        resp = await admin.patch(
+            f"{SPEND}/rules/{rule}",
+            json={"currency": None},
+            headers={"If-Match": '"1"'},
+        )
+        assert resp.status_code == 422, resp.text
+        assert resp.json()["fields"] == ["currency"]
+
+    async def test_only_a_unique_violation_is_reported_as_a_duplicate(
+        self, async_db_session
+    ) -> None:
+        """At the store, since the API refuses every such value before it."""
+        from types import SimpleNamespace
+
+        from sqlalchemy.exc import IntegrityError
+
+        from app.models.overview import SpendRule
+        from app.spend.resources import spend_rule_store
+
+        row = SpendRule(
+            tenant_id=TENANT_A, currency="USD", spike_multiplier=Decimal("0.5")
+        )
+        ctx: Any = SimpleNamespace(db=async_db_session)
+        with pytest.raises(IntegrityError):
+            await spend_rule_store()._flush(ctx, add=row)
+        # The savepoint took the failure: the session still works.
+        assert row not in async_db_session
+        assert await async_db_session.scalar(select(1)) == 1
+
+    async def test_a_multiplier_that_rounds_to_one_is_refused(self, admin) -> None:
+        """A guard on ``overview.precision``: 1.001 is stored as 1.00, which the
+        column's CHECK refuses."""
+        resp = await admin.post(f"{SPEND}/rules", json={"spike_multiplier": "1.001"})
+        assert resp.status_code == 422, resp.text
+
+    @pytest.mark.parametrize("read", [False, True])
+    async def test_an_ingest_and_a_freshness_read_each_mark_the_token_used(
+        self, async_db_session, api_user, admin, read: bool
+    ) -> None:
+        from app.models.overview import ImportToken
+
+        vendor = await _vendor(admin)
+        token = await _token(admin, vendor)
+
+        async def last_used() -> Any:
+            return await async_db_session.scalar(
+                select(ImportToken.last_used_at).where(
+                    ImportToken.vendor_id == UUID(vendor)
+                )
+            )
+
+        assert await last_used() is None
+        if read:
+            app = _app(async_db_session, api_user, TENANT_A, ())
+            async with _client(app, {"Authorization": f"Bearer {token}"}) as c:
+                resp = await c.get(
+                    f"{SPEND}/ingest/github_billing/freshness",
+                    params={"vendor_id": vendor},
+                )
+            assert resp.status_code == 200, resp.text
+        else:
+            resp = await _ingest(async_db_session, api_user, token, vendor, _fixture())
+            assert resp.status_code == 201, resp.text
+        assert await last_used() == NOW
 
 
 class TestAlertPreferences:

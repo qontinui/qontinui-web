@@ -70,6 +70,7 @@ from app.spend.summary import (
     build_renewals,
     build_summary,
 )
+from app.spend.vendors import vendor_for_reference
 
 logger = structlog.get_logger(__name__)
 
@@ -197,6 +198,8 @@ class IngestPrincipal:
     source: str
     #: A vendor-scoped token may ingest for that vendor only.
     vendor_id: UUID | None = None
+    #: The import token used, for :func:`_stamp_token_use`.
+    token_id: UUID | None = None
 
 
 def _bearer(request: Request) -> str | None:
@@ -219,6 +222,22 @@ async def _resolve_session_user(token: str, db: AsyncSession) -> UserModel | Non
     except CognitoAuthError:
         return None
     return user if user is not None and user.is_active else None
+
+
+async def _stamp_token_use(db: AsyncSession, principal: IngestPrincipal) -> None:
+    """Record that the principal's import token was used.
+
+    Not part of :func:`_ingest_principal`: a vendor delete locks the vendor and
+    then, by cascade, its tokens, so an ingest must hold the vendor before it
+    writes the token. A token that delete has removed matches no row, which is
+    not an error."""
+    if principal.token_id is None:
+        return
+    await db.execute(
+        update(ImportToken)
+        .where(ImportToken.id == principal.token_id)
+        .values(last_used_at=_now())
+    )
 
 
 async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincipal:
@@ -251,11 +270,11 @@ async def _ingest_principal(request: Request, db: AsyncSession) -> IngestPrincip
         # it is a client value no coord membership check has validated here
         # (a token carries no coord identity to check it against), so it can
         # neither widen nor redirect the token.
-        row.last_used_at = _now()
         return IngestPrincipal(
             tenant_id=row.tenant_id,
             source=f"import_token:{row.name}",
             vendor_id=row.vendor_id,
+            token_id=row.id,
         )
 
     user = await _resolve_session_user(bearer, db)
@@ -359,10 +378,8 @@ async def ingest(
             "This import token is scoped to a different vendor.",
             discriminator="import_token_wrong_vendor",
         )
-    vendor = await db.scalar(
-        select(Vendor).where(
-            Vendor.id == body.vendor_id, Vendor.tenant_id == principal.tenant_id
-        )
+    vendor = await vendor_for_reference(
+        db, tenant_id=principal.tenant_id, vendor_id=body.vendor_id
     )
     if vendor is None:
         raise refusal_error(
@@ -380,6 +397,7 @@ async def ingest(
                 "message": f"That vendor's connector is {vendor.connector!r}.",
             },
         )
+    await _stamp_token_use(db, principal)
 
     result = await ingest_payload(
         db,
@@ -490,6 +508,7 @@ async def read_ingest_freshness(
                 "message": f"That vendor's connector is {vendor.connector!r}.",
             },
         )
+    await _stamp_token_use(db, principal)
     now = _now()
     end = to or now.date()
     start = from_ or (end - timedelta(days=FRESHNESS_DEFAULT_LOOKBACK_DAYS)).replace(
@@ -559,12 +578,10 @@ async def create_import_token(
 ) -> dict[str, str]:
     """Mint a token. Its value is in THIS response only; only its hash is kept."""
     if payload.vendor_id is not None:
-        found = await db.scalar(
-            select(Vendor.id).where(
-                Vendor.id == payload.vendor_id, Vendor.tenant_id == access.tenant_id
-            )
+        vendor = await vendor_for_reference(
+            db, tenant_id=access.tenant_id, vendor_id=payload.vendor_id
         )
-        if found is None:
+        if vendor is None:
             raise refusal_error(
                 422,
                 RefusalCode.invalid_request,

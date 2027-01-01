@@ -26,6 +26,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import IntegrityError
 
+from app.db.driver_errors import UNIQUE_VIOLATION, sqlstate
 from app.models.overview import (
     SPEND_CONNECTORS,
     VENDOR_CATEGORIES,
@@ -45,6 +46,7 @@ from app.overview.resource import (
 )
 from app.spend.connectors import connector_spec
 from app.spend.deliver import RETRY_WINDOW
+from app.spend.vendors import vendor_for_reference
 
 VendorCategory = Literal["ai", "cloud", "source_hosting", "saas", "labour", "other"]
 ConnectorKey = Literal[
@@ -316,15 +318,29 @@ class _OrmStore:
     async def _check_vendor(self, ctx: StoreContext, vendor_id: UUID | None) -> None:
         if vendor_id is None:
             return
-        found = await ctx.db.scalar(
-            select(Vendor.id).where(
-                Vendor.id == vendor_id, Vendor.tenant_id == ctx.access.tenant_id
-            )
+        vendor = await vendor_for_reference(
+            ctx.db, tenant_id=ctx.access.tenant_id, vendor_id=vendor_id
         )
-        if found is None:
+        if vendor is None:
             # 422, never "exists elsewhere": another tenant's id is not news.
             raise StoreRefused(
                 422, "unknown_vendor", "There is no such vendor in this project."
+            )
+
+    def _check_required(self, changes: dict[str, Any]) -> None:
+        """Refuse an explicit ``null`` for a column that cannot hold one: every
+        field of a partial update is optional, so its schema accepts the null."""
+        columns = self.model.__table__.c
+        missing = [
+            k for k, v in changes.items() if v is None and not columns[k].nullable
+        ]
+        if missing:
+            raise StoreRefused(
+                422,
+                "field_required",
+                f"{' and '.join(missing)} cannot be null; leave a field out to "
+                "keep its value.",
+                extra={"fields": missing},
             )
 
     async def _flush(
@@ -340,7 +356,8 @@ class _OrmStore:
         An update's ``changes`` are applied to ``changed`` INSIDE the
         savepoint: ``begin_nested`` flushes pending state first, so edits
         made before it would hit the constraint outside the savepoint and
-        poison the whole transaction. On refusal the row is taken out of
+        poison the whole transaction. Only a unique violation is a
+        duplicate; any other is re-raised. Either way the row is taken out of
         the session (an added row expunged, a changed row's edits expired),
         or the next autoflush would replay the same violation."""
         try:
@@ -356,7 +373,9 @@ class _OrmStore:
                 ctx.db.expunge(add)
             if changed is not None:
                 ctx.db.expire(changed)
-            raise self._duplicate() from exc
+            if sqlstate(exc) == UNIQUE_VIOLATION:
+                raise self._duplicate() from exc
+            raise
 
     async def list(
         self, ctx: StoreContext, filters: dict[str, list[str]]
@@ -405,6 +424,7 @@ class _OrmStore:
             for k, v in payload.model_dump(exclude_unset=True).items()
             if k not in _FIXED
         }
+        self._check_required(changes)
         for name in self.vendor_fields:
             if name in changes:
                 await self._check_vendor(ctx, changes[name])

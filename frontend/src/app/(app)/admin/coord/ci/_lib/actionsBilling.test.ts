@@ -18,7 +18,7 @@ const ready = (s: SpendSummary) =>
   deriveActionsBilling({ state: "ready", summary: s });
 
 const line = (over: Partial<SpendSummary["series"][number]> = {}) => ({
-  key: "Actions Linux",
+  key: "actions",
   vendor_id: "gh",
   net_micros: 0,
   gross_micros: 1_000_000,
@@ -27,7 +27,7 @@ const line = (over: Partial<SpendSummary["series"][number]> = {}) => ({
   ...over,
 });
 
-/** GitHub as `over` says, with one Actions line that comes to its basis. */
+/** GitHub as `over` says, with an Actions subtotal that comes to its basis. */
 const github = (over: Parameters<typeof vendor>[0]) => {
   const gh = vendor(over);
   return summary({
@@ -97,18 +97,13 @@ describe("deriveActionsBilling", () => {
     expect(ready(near).tone).toBe("warning");
   });
 
-  it("a zero is a zero only when GitHub reported an Actions line this month", () => {
+  it("a zero is a zero only when GitHub reported Actions usage this month", () => {
     const zero = vendor({ ceiling_basis_micros: 0, ceiling_pct: 0 });
     const reported = ready(summary({ vendors: [zero], series: [line()] }));
     expect(reported).toMatchObject({ known: true, amountMicros: 0 });
-    const keyed = summary({
-      vendors: [zero],
-      series: [line({ key: "actions_linux" })],
-    });
-    expect(ready(keyed)).toMatchObject({ known: true, amountMicros: 0 });
     for (const series of [
       [],
-      [line({ key: "Packages storage" })],
+      [line({ key: "packages" })],
       [line({ vendor_id: "other" })],
       [line({ source: "recurring" })],
     ]) {
@@ -176,7 +171,7 @@ describe("deriveActionsBilling", () => {
     const m = ready(
       summary({
         vendors: [gh],
-        series: [line(), line({ key: "Packages storage", net_micros: 5e6 })],
+        series: [line(), line({ key: "packages", net_micros: 5e6 })],
       })
     );
     // GitHub is over its ceiling, and not because of Actions.
@@ -227,28 +222,10 @@ describe("deriveActionsBilling", () => {
     expect(m.title).toContain("do not cover every day");
   });
 
-  it("Actions lines that do not come to an Actions-only ceiling's count are UNKNOWN", () => {
-    const zero = vendor({ ceiling_basis_micros: 0, ceiling_pct: 0 });
-    const m = ready(
-      summary({
-        vendors: [zero],
-        series: [line(), line({ net_micros: 300_000_000 })],
-      })
-    );
-    expect(m).toMatchObject({ known: false, amountMicros: null });
-    expect(m.title).toContain("do not come to");
-  });
-
-  it("a charge a credit cancels is a known zero", () => {
-    const zero = vendor({ ceiling_basis_micros: 0, ceiling_pct: 0 });
-    const series = [
-      line({ net_micros: 5_000_000 }),
-      line({ key: "Actions Windows", net_micros: -5_000_000 }),
-    ];
-    expect(ready(summary({ vendors: [zero], series }))).toMatchObject({
-      known: true,
-      amountMicros: 0,
-    });
+  it("says the figure is GitHub's Actions product, not a SKU name", () => {
+    const m = ready(github({ ceiling_basis_micros: 1_000_000 }));
+    expect(m.title).toContain("files under the Actions product");
+    expect(m.title).not.toContain("SKU");
   });
 
   it("several GitHub billing sources are UNKNOWN, not the first one", () => {

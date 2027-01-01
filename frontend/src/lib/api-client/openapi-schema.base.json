@@ -131068,7 +131068,8 @@
                 "day",
                 "month",
                 "scope",
-                "sku"
+                "sku",
+                "product"
               ],
               "title": "Group By",
               "type": "string"
