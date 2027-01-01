@@ -9,6 +9,9 @@ from app.models.project import Project
 from app.models.user import User
 from app.services.json_validator import JSONConfigValidator
 
+# The format of a configuration that states no version: the editor writes 2.x
+CURRENT_FORMAT = "2.0.0"
+
 
 class ExportImportService:
     """
@@ -58,7 +61,7 @@ class ExportImportService:
         config["metadata"] = metadata
 
         if "version" not in config:
-            config["version"] = "1.0.0"
+            config["version"] = CURRENT_FORMAT
 
         self._calculate_image_hashes(config)
         self._ensure_workflow_schema(config)
@@ -217,7 +220,7 @@ class ExportImportService:
         content = ("images", "workflows", "states", "transitions")
         holders = [c for c in (existing, new) if any(c.get(key) for key in content)]
         stated = [str(c["version"]) for c in holders or [new] if c.get("version")]
-        versions = stated or ["1.0.0"]
+        versions = stated or [CURRENT_FORMAT]
         return min(versions, key=lambda v: [int(n) for n in re.findall(r"\d+", v)])
 
     def _merge_by_id(
@@ -299,7 +302,7 @@ class ExportImportService:
         now = datetime.now(UTC).isoformat()
 
         return {
-            "version": "1.0.0",
+            "version": CURRENT_FORMAT,
             "metadata": {
                 "name": "New Configuration",
                 "description": "",
@@ -312,7 +315,7 @@ class ExportImportService:
             "workflows": [],
             "states": [],
             "transitions": [],
-            "categories": ["main"],
+            "categories": [{"name": "Main", "automationEnabled": True}],
             "settings": {
                 "execution": {
                     "defaultTimeout": 10000,
