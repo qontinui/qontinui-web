@@ -1,0 +1,75 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "77896445720583e59daeae69b6653bf6c4623329",
+ "head": "9a761bb58a63538128d3d0583389bd3da35ded20",
+ "released_head": "2b95fb2a0838da772ad9879fffc71d990561ada0",
+ "commits": [
+  {
+   "released": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "resolved": "48a0b82e545e6094b3434d5fdee66126bcfc148f"
+  },
+  {
+   "released": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "resolved": "6cba1593a0a69aaf66cf0e96e7a4968e74a2e5e0"
+  },
+  {
+   "released": "74ef147d5a4c45c513eb91979721e3114d7d6bea",
+   "stem": "2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds",
+   "resolved": "cdffe90bbd0b5a3bb37aea4f438bfb70cfc4dc72"
+  },
+  {
+   "released": "2b95fb2a0838da772ad9879fffc71d990561ada0",
+   "stem": "2026-12-31-repair-web-pr-2830",
+   "resolved": "9a761bb58a63538128d3d0583389bd3da35ded20"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "6ce69a81c4156099",
+   "kind": "conflict",
+   "stem": "2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds",
+   "path": "backend/app/api/v1/endpoints/operations/__init__.py",
+   "released_commit": "74ef147d5a4c45c513eb91979721e3114d7d6bea",
+   "resolved_commit": "cdffe90bbd0b5a3bb37aea4f438bfb70cfc4dc72",
+   "line": 189,
+   "above": "# single-flight every 45s, so this is a longer hold, not more requests.\n_COORD_PR_LIST_TIMEOUT = httpx.Timeout(20.0, connect=5.0)\n\n",
+   "below": "# Timeout for the slowest coord read: the recently-merged ROWS\n# (``GET /pr-merge/prs?include_merged=<hours>``). coord resolves a deploy\n# surface per repo and runs a git-ancestry probe per merged PR, so it is slow\n",
+   "before": "",
+   "landed": "#: The owner policy copy writes a whole policy corpus in one transaction, and\n#: an answer that is cut off leaves the operator not knowing whether it did.\n_COORD_POLICY_COPY_TIMEOUT = httpx.Timeout(45.0, connect=5.0)\n\n",
+   "lane": "# Timeout for ONE page of coord's work-unit list (500 rows, about 0.8 MB), which\n# the plan library walks to its end. Measured straight to coord on 2026-12-31:\n# 1.4-3.95s a page. No slower answer has been seen, so 10s is a judgement\n# (about 2.5 times the slowest), not a measured need. It is deliberately not\n# longer: when coord's accept queue is full a connection can sit unanswered for\n# more than 20s, and no limit rescues that page. httpx applies it to each\n# network operation, not to the page as a whole. The caller bounds the whole\n# walk itself (``coord_probe._COORD_UNIT_WALK_BUDGET_S``) and holds no backend\n# DB connection across it.\n_COORD_UNIT_LIST_TIMEOUT = httpx.Timeout(10.0, connect=5.0)\n\n",
+   "resolved": "#: The owner policy copy writes a whole policy corpus in one transaction, and\n#: an answer that is cut off leaves the operator not knowing whether it did.\n_COORD_POLICY_COPY_TIMEOUT = httpx.Timeout(45.0, connect=5.0)\n\n# Timeout for ONE page of coord's work-unit list (500 rows, about 0.8 MB), which\n# the plan library walks to its end. Measured straight to coord on 2026-12-31:\n# 1.4-3.95s a page. No slower answer has been seen, so 10s is a judgement\n# (about 2.5 times the slowest), not a measured need. It is deliberately not\n# longer: when coord's accept queue is full a connection can sit unanswered for\n# more than 20s, and no limit rescues that page. httpx applies it to each\n# network operation, not to the page as a whole. The caller bounds the whole\n# walk itself (``coord_probe._COORD_UNIT_WALK_BUDGET_S``) and holds no backend\n# DB connection across it.\n_COORD_UNIT_LIST_TIMEOUT = httpx.Timeout(10.0, connect=5.0)\n\n",
+   "other_side": [
+    {
+     "commit": "6518a21d31f6ba956e213cecb427d23f65fd5495",
+     "subject": "fix: say what happened to the policies when coord's answer is missing",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-a-new-project-starts-with-the-owners-current-policies"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
