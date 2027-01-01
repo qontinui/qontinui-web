@@ -14,8 +14,9 @@ What is asserted
 3. **A failed CONCURRENTLY build is repaired, not kept:** a genuinely failing
    ``CREATE UNIQUE INDEX CONCURRENTLY`` of the same name (several runs for one
    commit) leaves an INVALID index; ``_02`` drops it and rebuilds the
-   non-unique, valid index.
-4. Downgrade to the parent is a no-op for the index (it is ``_01``'s) and
+   non-unique, valid index on ``(repo, head_sha)``, with no predicate.
+4. **A missing index is built**, with that same definition.
+5. Downgrade to the parent is a no-op for the index (it is ``_01``'s) and
    leaves every run; a second upgrade re-applies cleanly.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
@@ -60,6 +61,10 @@ _PARENT_REVISION_ID = _parent_revision_id()
 
 _INDEX_NAME = "ix_ci_runs_repo_head_sha"
 
+# ``pg_get_indexdef`` spells out uniqueness, columns, their order and any
+# predicate, so equality with this pins all four.
+_INDEX_DEF = f"CREATE INDEX {_INDEX_NAME} ON coord.ci_runs USING btree (repo, head_sha)"
+
 _REPOS = 20
 _COMMITS_PER_REPO = 200
 _RUNS_PER_COMMIT = 4
@@ -89,6 +94,15 @@ def _index_oid(engine: Engine) -> int:
         return int(
             conn.execute(
                 text(f"SELECT 'coord.{_INDEX_NAME}'::regclass::oid")
+            ).scalar_one()
+        )
+
+
+def _index_def(engine: Engine) -> str:
+    with engine.connect() as conn:
+        return str(
+            conn.execute(
+                text(f"SELECT pg_get_indexdef('coord.{_INDEX_NAME}'::regclass)")
             ).scalar_one()
         )
 
@@ -203,15 +217,24 @@ def test_coord_ci_runs_head_sha_idx_02_repairs_an_invalid_build() -> None:
 
         run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        valid, unique, _ = _index_row(engine)
-        assert valid, "_02 must drop the INVALID index and rebuild it"
-        assert not unique, "the rebuilt index must be _01's own, non-unique"
+        assert _index_row(engine)[0], "_02 must drop the INVALID index and rebuild it"
+        assert _index_def(engine) == _INDEX_DEF, "the rebuilt index must be _01's own"
 
-        # 4. Downgrade is a no-op for the index; runs survive. Re-upgrade works.
-        oid_repaired = _index_oid(engine)
+        # 4. A missing index is built.
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+            conn.execute(text("DROP INDEX CONCURRENTLY coord.ix_ci_runs_repo_head_sha"))
+        assert not index_exists(engine, _INDEX_NAME)
+        run_alembic(root, url, "stamp", _PARENT_REVISION_ID)
+        run_alembic(root, url, "upgrade", _REVISION_ID)
+        assert index_exists(engine, _INDEX_NAME), "_02 must build a missing index"
+        assert _index_row(engine)[0], "the built index must be VALID"
+        assert _index_def(engine) == _INDEX_DEF
+
+        # 5. Downgrade is a no-op for the index; runs survive. Re-upgrade works.
+        oid_built = _index_oid(engine)
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert index_exists(engine, _INDEX_NAME), "the index is _01's to drop"
         assert _run_count(engine) == runs, "downgrade must not delete runs"
         run_alembic(root, url, "upgrade", _REVISION_ID)
         assert _index_row(engine)[0], "re-applied index must be VALID"
-        assert _index_oid(engine) == oid_repaired
+        assert _index_oid(engine) == oid_built
