@@ -2,7 +2,7 @@
 
 Plan ``2026-12-09-propagation-lag-and-fleet-convergence-are-served-reads-with-coverage``
 Phase 8, PR 8b. Without a database: the chain wiring. With one (a skip proves
-nothing; set ``QONTINUI_TEST_PG_DSN``): the seeded row is re-pointed, near-miss
+nothing; set ``QONTINUI_TEST_PG_DSN``): every wrong npm row is re-pointed, near-miss
 rows and another value are left alone, and the downgrade restores the seed.
 """
 
@@ -70,7 +70,7 @@ def _repos(engine: Engine) -> dict[tuple[str, str, str], str | None]:
 
 
 @_needs_pg
-def test_only_the_wrong_npm_row_moves_and_downgrade_restores_it() -> None:
+def test_only_the_wrong_npm_rows_move_and_downgrade_restores_it() -> None:
     root = backend_root()
     with ephemeral_database(admin_url_or_skip(), "coord_twin14") as (engine, url):
         run_alembic(root, url, "upgrade", _PARENT_REVISION_ID)
@@ -81,20 +81,26 @@ def test_only_the_wrong_npm_row_moves_and_downgrade_restores_it() -> None:
         ]
         assert len(seeded) == 1, "twin_08 seeds exactly one such row"
 
-        other = str(uuid.uuid4())
+        other, wrong_too = str(uuid.uuid4()), str(uuid.uuid4())
         with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "INSERT INTO coord.tenants (tenant_id, slug, display_name) "
-                    "VALUES (:t, 'twin14-other', 'twin14-other')"
-                ),
-                {"t": other},
-            )
-            # Each row fails a different filter of the UPDATE's WHERE.
-            for surface, target, repo in (
-                ("npm", _PACKAGE, "acme/fork"),
-                ("npm", "twin14-other-package", _SEEDED),
-                ("vercel", _PACKAGE, _SEEDED),
+            for tenant, slug in ((other, "twin14-other"), (wrong_too, "twin14-wrong")):
+                conn.execute(
+                    text(
+                        "INSERT INTO coord.tenants (tenant_id, slug, display_name) "
+                        "VALUES (:t, :s, :s)"
+                    ),
+                    {"t": tenant, "s": slug},
+                )
+            for tenant, surface, target, repo in (
+                # Wrong in another tenant: it moves too.
+                (wrong_too, "npm", _PACKAGE, _SEEDED),
+                # Each fails a different filter of the upgrade's WHERE.
+                (other, "npm", _PACKAGE, "acme/fork"),
+                (other, "npm", "twin14-other-package", _SEEDED),
+                (other, "vercel", _PACKAGE, _SEEDED),
+                # Each fails a different filter of the downgrade's WHERE.
+                (other, "npm", "twin14-correct-package", _CORRECT),
+                (other, "pypi", _PACKAGE, _CORRECT),
             ):
                 conn.execute(
                     text(
@@ -102,15 +108,19 @@ def test_only_the_wrong_npm_row_moves_and_downgrade_restores_it() -> None:
                         "(tenant_id, surface, target, github_repo) "
                         "VALUES (:t, :s, :g, :r)"
                     ),
-                    {"t": other, "s": surface, "g": target, "r": repo},
+                    {"t": tenant, "s": surface, "g": target, "r": repo},
                 )
         before = _repos(engine)
+        moved = {
+            seeded[0]: _CORRECT,
+            (wrong_too, "npm", _PACKAGE): _CORRECT,
+        }
 
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _repos(engine) == before | {seeded[0]: _CORRECT}
+        assert _repos(engine) == before | moved
 
         run_alembic(root, url, "downgrade", _PARENT_REVISION_ID)
         assert _repos(engine) == before
 
         run_alembic(root, url, "upgrade", _REVISION_ID)
-        assert _repos(engine) == before | {seeded[0]: _CORRECT}
+        assert _repos(engine) == before | moved
