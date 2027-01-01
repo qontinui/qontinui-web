@@ -538,7 +538,7 @@ export class ConfigExporter {
           config.repeatDelay ||
           config.repeatUntilSuccess
         ) {
-          config.workflowRepetition = {
+          config.repetition = {
             enabled: enabled,
             maxRepeats: (config.maxRepeats as number) ?? 10,
             ...(config.repeatDelay !== undefined && {
@@ -555,6 +555,17 @@ export class ConfigExporter {
         delete config.maxRepeats;
         delete config.repeatDelay;
         delete config.repeatUntilSuccess;
+      }
+
+      // The format's name is `repetition`. qontinui-runner's pinned library reads
+      // only the old name, so both are written until that pin has moved; where both
+      // are present, a library that knows `repetition` uses it.
+      // `repetition` must be complete there, so a stored setting gets its defaults.
+      const stored = config.repetition ?? config.workflowRepetition;
+      if (stored) {
+        const repetition = { enabled: false, maxRepeats: 10, ...stored };
+        config.repetition = repetition;
+        config.workflowRepetition = repetition;
       }
     }
 

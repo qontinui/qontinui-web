@@ -408,12 +408,14 @@ export interface ActionConfig {
   };
 
   // === Workflow Repetition Options (for RUN_WORKFLOW action) ===
-  workflowRepetition?: {
+  repetition?: {
     enabled?: boolean; // Whether to repeat the workflow
     maxRepeats?: number; // Maximum number of repeats (1 = run once more)
     delay?: number; // Delay between repeats in milliseconds
     untilSuccess?: boolean; // If true: stop early on success, otherwise run all maxRepeats
   };
+  /** The old name of `repetition`, for a library that reads only that one. */
+  workflowRepetition?: ActionConfig["repetition"];
 
   // === Verification Options ===
   verificationOptions?: {
