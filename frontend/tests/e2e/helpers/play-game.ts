@@ -257,6 +257,31 @@ export async function playGame(
   expect([...wanted.keys()], "stops that the game never came to").toEqual([]);
 }
 
+// ---- the last screen
+
+/** Opens one fold of the page; what it holds stands there afterwards. */
+export async function openFold(page: Page, title: string): Promise<Locator> {
+  const fold = main(page)
+    .locator("details")
+    .filter({ has: page.locator("summary").getByText(title, { exact: true }) })
+    .last();
+  await settle(page);
+  await fold.locator("summary").first().click();
+  await expect(fold).toHaveAttribute("open", "");
+  await expect(fold.locator("p").first()).toBeVisible();
+  return fold;
+}
+/** Opens all of them, with the groups of the bill, and waits for the pictures. */
+export async function openEveryFold(page: Page) {
+  const closed = main(page).locator("details:not([open]) > summary:visible");
+  await settle(page);
+  while ((await closed.count()) > 0) await closed.first().click();
+  await expect(main(page).locator("img").first()).toBeVisible();
+}
+/** What the player's bill on the screen comes to. */
+export const yourTotal = (page: Page) =>
+  main(page).locator(".qp-bill.qp-y .qp-total > :last-child").innerText();
+
 // ---- measuring, inside the page
 
 /** One line of text, as high as its letters and not as its line. */
@@ -367,6 +392,8 @@ export const layoutOf = (page: Page): Promise<Layout> =>
   });
 /** No text lies over another, is cut, or leaves the screen. */
 export async function expectTidy(page: Page, where: string) {
+  // Further down, the site's header lies over the text, as it should.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   const { lines, ...faults } = await layoutOf(page);
   expect(lines.length, `${where}: text was found`).toBeGreaterThan(5);
   expect(faults, where).toEqual({

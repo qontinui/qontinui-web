@@ -17,7 +17,11 @@ import {
   FIRST,
   NO_MORE,
   PAGE,
+  TERMS,
   TITLE,
+  LEFT_OUT,
+  LINK_COPIED,
+  betterButton,
   firstHint,
   titleOf,
 } from "../../../src/app/_landing/play/words";
@@ -49,6 +53,8 @@ import {
   missedTargets,
   nameOf,
   open,
+  openEveryFold,
+  openFold,
   pass,
   playGame,
   ready,
@@ -60,6 +66,7 @@ import {
   standing,
   team,
   undoButton,
+  yourTotal,
   type Size,
 } from "../helpers/play-game";
 
@@ -174,6 +181,185 @@ test.describe("The figures of a game", () => {
     );
     await expect(heading(page)).toContainText(
       `You paid ${dollars(45_500 - Math.round(out / 10) * 10)} less`
+    );
+  });
+});
+
+/** Games that end in each of the ways of which the last screen speaks differently. */
+const ENDS = {
+  onTime:
+    "0 two | 14 freelance:product | 42 agent:build | 70 freelance:developer | 98 less:developer:own",
+  late: "0 two | 14 agent:build | 42 take:tester | 70 agent:plan | 98 take:developer | 126 -",
+  paidMore:
+    "0 two | 14 freelance:product | 42 freelance:developer | 70 - | 98 freelance:developer",
+  paidAlike:
+    "0 two | 14 agent:plan | 42 take:developer | 70 - | 98 agent:build | 126 freelance:tester",
+} as const;
+const lastRow = (page: Page) => main(page).locator(".qp-more");
+
+test.describe("Advice on the last screen", () => {
+  for (const [name, isLate] of [
+    ["late", true],
+    ["onTime", false],
+  ] as const) {
+    test(`keeps its promise when somebody follows it: ${name}`, async ({
+      page,
+    }) => {
+      const own = gameOf(ENDS[name]);
+      await open(page);
+      await playGame(page, own);
+      const result = await heading(page).innerText();
+      expect(result.includes("You did not keep up")).toBe(isLate);
+      const better = await openFold(page, betterButton(isLate));
+      const advice = await better.locator("p").first().innerText();
+      const [, at, what, day, total] =
+        /on day (\d+), (?:make only one decision: )?(.+?)\. With your later decisions as they were, you would have been done on day (\d+), for (\$[\d,]+) in all/.exec(
+          advice
+        ) ?? [];
+      expect(total, advice).toBeTruthy();
+      const keepsIt = async () => {
+        await expect(heading(page)).toContainText(new RegExp(`day ${day}\\b`));
+        expect(await yourTotal(page)).toBe(total);
+      };
+
+      // First the page shows that game, and leads back to the one that was played.
+      await settle(page);
+      await better
+        .getByRole("button", { name: BUTTONS.showGame })
+        .first()
+        .click();
+      await keepsIt();
+      await expect(main(page).locator(".qp-shown")).toBeInViewport();
+      expect(await keptGame(page)).toEqual(own);
+      await settle(page);
+      await lastRow(page)
+        .getByRole("button", { name: BUTTONS.ownGame })
+        .click();
+      await expect(heading(page)).toHaveText(result, { useInnerText: true });
+
+      // Then somebody plays it, with the button that the advice names.
+      await settle(page);
+      await main(page).getByRole("button", { name: BUTTONS.again }).click();
+      const later = new Map(own.slice(1));
+      await settle(page);
+      await team(page, own[0]![1][0]!).click();
+      await skip(page);
+      for (;;) {
+        const { screen, day: stop } = await screenOf(page);
+        if (screen === "end") break;
+        if (stop === Number(at)) {
+          await settle(page);
+          await answers(page)
+            .filter({ has: page.getByText(new RegExp(`^${what}$`, "i")) })
+            .click();
+        } else {
+          await decide(page, later.get(stop) ?? []);
+        }
+        await skip(page);
+      }
+      await keepsIt();
+      expect(await keptGame(page)).not.toEqual(own);
+    });
+  }
+});
+
+test.describe("The bills and the last screen", () => {
+  for (const size of SIZES) {
+    test(`have nothing over another, closed and open, ${nameOf(size)}`, async ({
+      page,
+    }) => {
+      await open(page, { size });
+      // At a desk two are enough: the longest heading, and the most lines in the bill.
+      const names = isWide(size)
+        ? (["late", "paidAlike"] as const)
+        : (["onTime", "late", "paidMore", "paidAlike"] as const);
+      for (const name of names) {
+        await page.evaluate(
+          ([key, value]) => sessionStorage.setItem(key, value),
+          [
+            KEY,
+            JSON.stringify({
+              version: RECORD.version,
+              decisions: gameOf(ENDS[name]),
+            }),
+          ] as const
+        );
+        await page.reload();
+        await ready(page);
+        await expectTidy(page, `${name}, closed`);
+        await openEveryFold(page);
+        await expectTidy(page, `${name}, open`);
+      }
+      // Both products, four groups of the bill, and both folds at the end.
+      const { count, missed } = await missedTargets(page);
+      expect(missed).toEqual([]);
+      expect(count).toBeGreaterThanOrEqual(14);
+
+      // What is in the price, and what is left out, in no smaller type than the rest.
+      for (const text of [...TERMS.map((term) => term.text), LEFT_OUT]) {
+        const line = main(page).getByText(text);
+        await expect(line).toBeVisible();
+        await expect(line).toHaveCSS("font-size", "16px");
+      }
+      // The amounts of a bill stand in one column.
+      const edges = await main(page)
+        .locator(".qp-bill")
+        .evaluateAll((bills) =>
+          bills.map((bill) =>
+            [...bill.querySelectorAll(".qp-row > :last-child")].map((amount) =>
+              Math.round(
+                bill.getBoundingClientRect().right -
+                  amount.getBoundingClientRect().right
+              )
+            )
+          )
+        );
+      expect(edges.map((bill) => bill.length > 4)).toEqual([true, true]);
+      expect(new Set(edges.flat())).toEqual(new Set([0]));
+      const halvorn = await boxOf(page, ".qp-bill.qp-h");
+      const you = await boxOf(page, ".qp-bill.qp-y");
+      if (isWide(size)) {
+        expect(halvorn.y).toBe(you.y);
+        expect(halvorn.x + halvorn.width).toBeLessThan(you.x);
+      } else {
+        expect(halvorn.bottom).toBeLessThan(you.y);
+      }
+    });
+
+    test(`the bill opens from the numbers of a stop, ${nameOf(size)}`, async ({
+      page,
+    }) => {
+      await open(page, { size, kept: gameOf(ENDS.late).slice(0, 3) });
+      await expect(heading(page)).toHaveText("Day 70");
+      const numbers = main(page).getByRole("button", { name: /^Bill so far/ });
+      const total = (await numbers.innerText()).replace("Bill so far: ", "");
+      await numbers.click();
+      const bill = main(page).locator(".qp-bill");
+      await expect(bill.locator(".qp-sum h3").first()).toBeInViewport();
+      await expect(
+        main(page).locator("summary").getByText(BUTTONS.bill)
+      ).toBeInViewport();
+      expect(await yourTotal(page)).toBe(total);
+      // Each line, without another press.
+      await expect(bill.locator("details:not([open])")).toHaveCount(0);
+      await expectTidy(page, "the bill at a stop");
+      expect((await missedTargets(page)).missed).toEqual([]);
+    });
+  }
+
+  test("Copy the link copies the address and nothing else", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page, { kept: gameOf(ENDS.late) });
+    await main(page).getByRole("button", { name: BUTTONS.copy }).click();
+    await expect(main(page).locator(".qp-copied")).toHaveText(LINK_COPIED);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      page.url()
+    );
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(
+      "/play"
     );
   });
 });
@@ -398,8 +584,8 @@ test.describe("The controls", () => {
       await expect(skipButton(page)).toBeVisible();
       await check("clock", 2);
       await skip(page);
-      // Four desks, answers, "Leave it", three controls below them, and what happened.
-      await check("stop", 11);
+      // The bill, four desks, answers, "Leave it", three controls below them, the bill again, and what happened.
+      await check("stop", 13);
       for (const desk of DESKS) {
         await settle(page);
         await deskButton(page, desk).click();
@@ -414,7 +600,8 @@ test.describe("The controls", () => {
       await expect(
         main(page).getByRole("link", { name: BUTTONS.order })
       ).toBeVisible();
-      await check("last screen", 3);
+      // Products, the order, four groups of the bill, three controls, and two folds.
+      await check("last screen", 11);
     });
   }
 });
@@ -547,7 +734,7 @@ test.describe("The clock", () => {
       ignoreDefaultArgs: ["--hide-scrollbars"],
     });
     try {
-      // High enough that the last screen fits and a stop does not.
+      // High enough that the first screen fits and a stop does not.
       const size = { width: 1280, height: 1000 };
       const context = await own.newContext({
         storageState,
@@ -878,6 +1065,20 @@ test.describe("Whoever comes back, or comes another way", () => {
       await pressEnter();
     }
     await expect(heading(page)).toContainText("with Halvorn");
+    // To our own best game and back; each time the focus goes to the result.
+    const result = await heading(page).innerText();
+    await tabTo(main(page).locator(".qp-folds summary").first());
+    await pressEnter();
+    await tabTo(
+      main(page).getByRole("button", { name: BUTTONS.showGame }).last()
+    );
+    await pressEnter();
+    await expect(heading(page)).toBeFocused();
+    await expect(heading(page)).not.toHaveText(result, { useInnerText: true });
+    await page.keyboard.press("Shift+Tab");
+    await pressEnter();
+    await expect(heading(page)).toHaveText(result, { useInnerText: true });
+    await expect(heading(page)).toBeFocused();
     await tabTo(main(page).getByRole("button", { name: BUTTONS.again }));
     await pressEnter();
     await expect(heading(page)).toHaveText(TITLE);
@@ -932,7 +1133,18 @@ test("nothing of the game leaves this browser tab", async ({ context }) => {
         note(`SOCKET ${socket.url()}`, String(payload))
       );
     });
-    if (play) await playGame(tab, TYPICAL.first, { onward: arrive });
+    if (play) {
+      await playGame(tab, TYPICAL.first, { onward: arrive });
+      const better = await openFold(tab, betterButton(false));
+      await settle(tab);
+      await better
+        .getByRole("button", { name: BUTTONS.showGame })
+        .last()
+        .click();
+      await settle(tab);
+      await main(tab).getByRole("button", { name: BUTTONS.copy }).click();
+      await expect(tab.locator(".qp-copied")).toBeVisible();
+    }
     // As long as the game lasts, and at least one round of everything the page does from time to time.
     for (let i = 0; i < 4; i++) await pass(tab, 30_000);
     // At its end Next loads the pages ahead that the footer links to.
@@ -1016,6 +1228,10 @@ test.describe("Accessibility", () => {
       await expect(skipButton(page)).toBeVisible();
       await skip(page);
       faults.stop = await accessibilityFaults(page);
+      await main(page)
+        .getByRole("button", { name: /^Bill so far/ })
+        .click();
+      faults.bill = await accessibilityFaults(page);
       await settle(page);
       await deskButton(page, "build").click();
       faults.desk = await accessibilityFaults(page);
@@ -1025,12 +1241,23 @@ test.describe("Accessibility", () => {
         main(page).getByRole("link", { name: BUTTONS.order })
       ).toBeVisible();
       faults.end = await accessibilityFaults(page);
+      await settle(page);
+      await openEveryFold(page);
+      await main(page)
+        .getByRole("button", { name: BUTTONS.showGame })
+        .last()
+        .click();
+      await expect(main(page).locator(".qp-shown")).toBeVisible();
+      await openEveryFold(page);
+      faults.other = await accessibilityFaults(page);
       expect(faults).toEqual({
         first: [],
         clock: [],
         stop: [],
+        bill: [],
         desk: [],
         end: [],
+        other: [],
       });
     });
   }
@@ -1188,7 +1415,11 @@ test.describe("The client's rows of the first-screen table, read through the UI 
         ...(size === DESKTOP ? [/^What happened since day 14/] : []),
       ]);
       if (size === DESKTOP) {
-        await expect(main(page).locator("details")).toHaveAttribute("open", "");
+        await expect(
+          main(page)
+            .locator("details")
+            .filter({ hasText: /^What happened/ })
+        ).toHaveAttribute("open", "");
       }
     });
   }
