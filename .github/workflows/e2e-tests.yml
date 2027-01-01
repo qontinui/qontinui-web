@@ -125,6 +125,14 @@ jobs:
     # The purpose is unchanged: catch a hang, not police normal variance.
     # Plan 2026-11-08-web-backend-e2e-job-cap-cancels-a-slow-uncached-pip-install-on-the-light-pool.
     timeout-minutes: 35
+    # Job-level, replacing the workflow default for this job only: the default
+    # plus `checks: write`, which the tree attestation below posts with. A fork
+    # PR's token stays read-only whatever is declared here. The scope lasts for the
+    # whole job, so a later step that is handed the job token holds it too.
+    permissions:
+      contents: read
+      actions: read
+      checks: write  # Attest the checked-out tree
 
     strategy:
       matrix:
@@ -135,6 +143,21 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+
+      # The tree this run tests, published as the neutral check run
+      # `land-licence/attested-tree (<workflow>)` on the PR head. It must stay
+      # right after the checkout, before any step can move HEAD. It never
+      # changes the job's colour: the script exits 0, and the step soft-fails.
+      # Plan 2026-12-08-land-first-and-keep-only-what-the-twin-proves, Phase 4d.
+      # Logic: .github/scripts/attest_tree.py; pinned by
+      # backend/tests/test_attest_tree.py.
+      - name: Attest the checked-out tree
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/scripts/attest_tree.py
 
       # backend/pyproject.toml has a path dep on ../../qontinui-schemas;
       # without that clone, `pip install -e .` fails with ENOENT.

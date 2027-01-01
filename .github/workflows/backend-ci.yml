@@ -145,6 +145,10 @@ on:
       - '.github/scripts/declare-setup-death.sh'
       - '.github/scripts/harness-diff-guard.sh'
       - '.github/workflows/memory-recall-eval.yml'
+      # The PR-head tree attestation, executed and pinned by
+      # tests/test_attest_tree.py, which asserts this entry is in BOTH
+      # filters.
+      - '.github/scripts/attest_tree.py'
   push:
     # main is intentionally NOT here: the per-test coverage producer that used to
     # ride this gating workflow on push-to-main now lives in the standalone,
@@ -205,6 +209,8 @@ on:
       - '.github/scripts/declare-setup-death.sh'
       - '.github/scripts/harness-diff-guard.sh'
       - '.github/workflows/memory-recall-eval.yml'
+      # See the pull_request filter above (the tree attestation).
+      - '.github/scripts/attest_tree.py'
   # Nightly run with NO path filter. The "Check OpenAPI snapshot is up to date"
   # step regenerates the snapshot with the sibling repos installed.
   # qontinui-cloud-control is pinned, but qontinui-schemas is cloned at its

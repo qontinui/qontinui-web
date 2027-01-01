@@ -118,6 +118,14 @@ jobs:
     # job took 66 min and the slowest build 3215 s (main went red this way:
     # run 51489450791 attempt 2).
     timeout-minutes: 110
+    # Job-level, replacing the workflow default for this job only: the default
+    # plus `checks: write`, which the tree attestation below posts with. A fork
+    # PR's token stays read-only whatever is declared here. The scope lasts for the
+    # whole job, so a later step that is handed the job token holds it too.
+    permissions:
+      contents: read
+      actions: read
+      checks: write  # Attest the checked-out tree
 
     services:
       postgres:
@@ -216,6 +224,21 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+
+      # The tree this run tests, published as the neutral check run
+      # `land-licence/attested-tree (<workflow>)` on the PR head. It must stay
+      # right after the checkout, before any step can move HEAD. It never
+      # changes the job's colour: the script exits 0, and the step soft-fails.
+      # Plan 2026-12-08-land-first-and-keep-only-what-the-twin-proves, Phase 4d.
+      # Logic: .github/scripts/attest_tree.py; pinned by
+      # backend/tests/test_attest_tree.py.
+      - name: Attest the checked-out tree
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/scripts/attest_tree.py
 
       # The webdb self-hosted pool (WEB_CI_DB_LANE) has no sudo, so the apt/sudo
       # steps below run on github-hosted only and the host must already carry
@@ -773,16 +796,26 @@ jobs:
             --url http://localhost:3001/login --deadline-s 240 --expect 200,307 \
             --label frontend --pid "$frontend_pid" --log frontend.log
 
-      - name: Run Spec CI
-        id: spec_ci
-        working-directory: ./frontend
-        # GH_TOKEN lets the Phase 0 flake-diagnostics take a `gh run list
-        # --status in_progress` snapshot at run start (overlapping Spec CI runs
-        # — the H1/H2 concurrency signal). Best-effort: if gh/token is absent
-        # the snapshot degrades to available:false and the run is unaffected.
+      # The Phase 0 flake-diagnostics' snapshot of overlapping Spec CI runs (the
+      # H1/H2 concurrency signal), read by tests/spec-ci/diagnostics.ts. Taken
+      # here, not in `Run Spec CI`, because this job's token can write checks
+      # and must not reach npm dependencies. Best-effort: on a failure the file
+      # is empty, the snapshot reads available:false and the run is unaffected.
+      - name: Snapshot overlapping Spec CI runs
+        continue-on-error: true
+        timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh run list --repo "$GITHUB_REPOSITORY" --workflow "Spec CI" \
+            --status in_progress --json databaseId,headBranch,event,createdAt \
+            --limit 30 > "$RUNNER_TEMP/spec-ci-in-progress.json"
+
+      - name: Run Spec CI
+        id: spec_ci
+        working-directory: ./frontend
+        run: |
+          export SPEC_CI_IN_PROGRESS_RUNS_FILE="$RUNNER_TEMP/spec-ci-in-progress.json"
           npx tsx tests/spec-ci/run-spec-ci.ts \
             --base-url http://localhost:3001 \
             --api-base http://localhost:8000 \
