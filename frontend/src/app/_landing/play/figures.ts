@@ -18,7 +18,10 @@ import { freezeDeep } from "./kept";
  * makes look better. `figures.test.ts` holds the two together.
  */
 
-/** Goes up whenever a figure or a rule changes: a game kept in a browser tab belongs to one version. */
+/**
+ * Goes up whenever a number or a rule of the calculation changes: a game kept in a browser tab belongs
+ * to one version. A row of the list that changes no result leaves it as it is.
+ */
 export const VERSION = 1;
 
 /** An amount as the page shows it, in steps of $10. */
@@ -28,12 +31,6 @@ export function usd(amount: number): string {
 }
 
 export type Role = "product" | "developer" | "senior" | "tester";
-export const ROLES: readonly Role[] = [
-  "product",
-  "developer",
-  "senior",
-  "tester",
-];
 
 // ---- the program, as work for people
 
@@ -531,6 +528,17 @@ export const FIGURES: readonly FigureRow[] = [
     basis:
       "The parts and their days are from that example project. At which desk a part is on which day is drawn, not calculated.",
     favours: "neither",
+  },
+  {
+    id: "halvorn-waits",
+    group: "halvorn",
+    label: "Work that waits at Halvorn",
+    value: null,
+    shown: "not calculated",
+    kind: "chosen",
+    basis:
+      "At your desks the game shows how much work waits. At Halvorn's it shows none, because we do not calculate it. In a real order work can wait there, too.",
+    favours: "us",
   },
   // ---- the program
   {

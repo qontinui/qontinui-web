@@ -49,9 +49,9 @@ const isNear = (a: number, b: number) =>
   Math.abs(a - b) < 1e-3 * Math.max(1, Math.abs(b));
 
 describe("the list of figures", () => {
-  it("has 70 rows, each with its own id, in a group", () => {
-    expect(FIGURES).toHaveLength(70);
-    expect(new Set(FIGURES.map(({ id }) => id)).size).toBe(70);
+  it("has 71 rows, each with its own id, in a group", () => {
+    expect(FIGURES).toHaveLength(71);
+    expect(new Set(FIGURES.map(({ id }) => id)).size).toBe(71);
     expect(new Set(FIGURES.map(({ group }) => group))).toEqual(
       new Set(Object.keys(GROUPS))
     );
@@ -60,7 +60,7 @@ describe("the list of figures", () => {
     expect(
       FIGURES.filter(({ value, shown }) => (value === null) !== Boolean(shown))
     ).toEqual([]);
-    expect(FIGURES.filter(({ shown }) => shown)).toHaveLength(17);
+    expect(FIGURES.filter(({ shown }) => shown)).toHaveLength(18);
     expect(FIGURES.filter(({ whatIf }) => whatIf)).toHaveLength(6);
   });
   it("names the source, an https link and the day for every row based on one", () => {
@@ -83,6 +83,14 @@ describe("the list of figures", () => {
       expect(url, id).toMatch(/^https:\/\//);
       expect(source && read, id).toBeTruthy();
     }
+  });
+  it("says what is not calculated at Halvorn, and whom that helps", () => {
+    expect(FIGURES.find(({ id }) => id === "halvorn-waits")).toMatchObject({
+      group: "halvorn",
+      shown: "not calculated",
+      kind: "chosen",
+      favours: "us",
+    });
   });
   it("names no vendor of coding agents in any field, links included", () => {
     const vendors =

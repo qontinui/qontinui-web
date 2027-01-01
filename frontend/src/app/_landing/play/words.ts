@@ -658,7 +658,6 @@ export function requestText(s: TeamState): { first: string; rest: string } {
     rest: `For ${COMPANY}, ${days(NEW_FINISH_DAY - FINISH_DAY)} and ${usd(NEW_TOTAL_COST - TOTAL_COST)} more, so ${usd(NEW_TOTAL_COST)}. ${more}`,
   };
 }
-export const WHAT_DO_YOU_DO = "What do you do?";
 
 /** Help that is on its way to a desk. */
 const onTheWay = (s: TeamState, desk: DeskName): Person[] =>

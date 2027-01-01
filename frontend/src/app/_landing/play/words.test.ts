@@ -1805,7 +1805,7 @@ describe("the first screen", () => {
   });
   it("says how many figures there are, and where they come from", () => {
     expect(words.figuresCount()).toBe(
-      "70 figures and rules: 23 from sources or worked out from them, read on 28 and 29 December 2026; 43 set by us; 3 invented; 1 our price."
+      "71 figures and rules: 23 from sources or worked out from them, read on 28 and 29 December 2026; 44 set by us; 3 invented; 1 our price."
     );
   });
   it("names the time of the people who start, to the thousand", () => {
