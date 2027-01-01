@@ -1,8 +1,23 @@
 import type { components } from "@/lib/api-client/generated-types";
 
-type Reason = NonNullable<
-  components["schemas"]["LatestRunnerRelease"]["reason"]
->;
+export type RunnerRelease = components["schemas"]["LatestRunnerRelease"];
+export type RunnerReleaseAsset = components["schemas"]["RunnerReleaseAsset"];
+export type PreviousRunnerRelease =
+  components["schemas"]["PreviousRunnerRelease"];
+export type RunnerPlatform = RunnerReleaseAsset["platform"];
+
+export const LATEST_RUNNER_RELEASE = "/api/v1/releases/runner/latest";
+
+/**
+ * The updater signing key, as `minisign -P` takes it: the second line of the
+ * first entry in the backend's `TRUSTED_PUBKEYS`, decoded. A constant and not a
+ * field of the API answer, so that a visitor can compare the page with the key
+ * in the runner's own source. `runner-release.test.ts` holds the two together.
+ */
+export const RUNNER_PUBLIC_KEY =
+  "RWQpho5QqbIwwS3L7yvCXa9M+D/Ezzmz74nCz+hnfrAnK+SfIFhfKKgW";
+
+type Reason = NonNullable<RunnerRelease["reason"]>;
 
 const SENTENCES: Record<Reason, string> = {
   verification_pending:
@@ -12,7 +27,7 @@ const SENTENCES: Record<Reason, string> = {
   no_verified_release:
     "No published release has passed our signature check, so there is no installer to offer.",
   verified_release_withdrawn:
-    "The newest verified release was withdrawn, so there is no installer to offer until the next one.",
+    "The newest verified release was withdrawn, so there is no current installer to offer until the next one.",
   no_version_bound_release:
     "No published release can be offered as an update yet.",
   high_water_unavailable:
@@ -24,7 +39,7 @@ const SENTENCES: Record<Reason, string> = {
   asset_changed:
     "The installer changed after we checked it, so it is not offered.",
   asset_recheck_failed:
-    "GitHub could not confirm that the installer is unchanged. Please try again in a few minutes.",
+    "GitHub did not confirm that the installer is unchanged, so nothing was downloaded. Please try again in a few minutes.",
 };
 
 /**

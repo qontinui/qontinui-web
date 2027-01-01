@@ -6,14 +6,17 @@
  * - Work page (/work) - the two products the factory built
  * - Sign-up page (/signup) - an account and the first project proposal, asked for together
  * - Runner page (/runner) - hero section, features, download CTAs
- * - Runner download page (/runner/download) - platform detection, download buttons, system requirements
+ * - Runner download page (/runner/download) - the verified installer and its SHA-256, refused updates, system requirements
  *
  * These pages do not require authentication.
  */
 
 import { test, expect, type Page } from "@playwright/test";
 
-import { stubRunnerRelease } from "../helpers/runner-release-stub";
+import {
+  RUNNER_RELEASE_STUB,
+  stubRunnerRelease,
+} from "../helpers/runner-release-stub";
 
 test.describe("Homepage (/)", () => {
   // An authenticated visitor to `/` is forwarded to `/admin/coord`
@@ -563,9 +566,8 @@ test.describe("Runner Page (/runner)", () => {
 });
 
 test.describe("Runner Download Page (/runner/download)", () => {
-  // The download page renders installer labels ONLY from real release assets,
-  // and the e2e backend has none to serve, so stub the endpoint. See
-  // helpers/runner-release-stub.ts for the full rationale.
+  // Without the stub the backend has no verified release, and the page offers
+  // no installer. See helpers/runner-release-stub.ts.
   test.beforeEach(async ({ page }) => {
     await stubRunnerRelease(page);
   });
@@ -601,52 +603,33 @@ test.describe("Runner Download Page (/runner/download)", () => {
     await expect(page.getByText(/latest version/i)).toBeVisible({
       timeout: 10000,
     });
-    // The version is sourced from LATEST_RELEASE on the download page and is
-    // bumped every release — assert a semver is rendered rather than pinning a
-    // literal (the prior hard-coded "1.0.0-beta" silently rotted once the
-    // release version moved to 0.1.0, failing E2E on main for every PR).
     await expect(page.getByText(/\d+\.\d+\.\d+/).first()).toBeVisible();
   });
 
-  test("detects platform and shows platform callout", async ({ page }) => {
+  test("offers the verified Windows installer with its SHA-256", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "phones get a link to open on a computer instead");
     await page.goto("/runner/download");
-    await page.waitForLoadState("domcontentloaded");
 
-    // Since tests run in a browser, platform detection should work
-    // The "Detected Platform" callout should appear
-    const detectedPlatform = page.getByText(/detected platform/i);
-    await expect(detectedPlatform).toBeVisible({ timeout: 10000 });
-  });
-
-  test("shows Windows download section", async ({ page }) => {
-    await page.goto("/runner/download");
-    await page.waitForLoadState("domcontentloaded");
-
-    // Windows section should be present
     await expect(
-      page.getByRole("heading", { name: /windows/i }).first()
-    ).toBeVisible({ timeout: 10000 });
-
-    // Download buttons for Windows
-    await expect(page.getByText(/Windows Installer \(MSI\)/i)).toBeVisible();
-    await expect(page.getByText(/Windows Installer \(EXE\)/i)).toBeVisible();
+      page.getByRole("link", { name: /download for (a )?windows/i })
+    ).toHaveAttribute("href", /^\/api\/v1\/releases\/runner\/download\?/);
+    await expect(
+      page.getByText(RUNNER_RELEASE_STUB.assets![0]!.sha256, { exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(/release process signed/i)).toBeVisible();
   });
 
-  test("shows build-from-source fallback for platforms without prebuilt assets", async ({
+  test("explains a refused update where the runner links to", async ({
     page,
   }) => {
-    await page.goto("/runner/download");
-    await page.waitForLoadState("domcontentloaded");
+    await page.goto("/runner/download#could-not-be-verified");
 
-    // The stubbed release ships Windows assets only, so macOS and Linux have no
-    // prebuilt binaries and render the "Build from source" state (the page no
-    // longer uses a static "Coming Soon" badge — assets are resolved
-    // dynamically from the release). These badges appear only after the stubbed
-    // release fetch resolves, so wait for the 2nd match (macOS + Linux) with a
-    // retrying visibility assertion before the one-shot count check.
-    const buildFromSource = page.getByText(/build from source/i);
-    await expect(buildFromSource.nth(1)).toBeVisible({ timeout: 10000 });
-    expect(await buildFromSource.count()).toBeGreaterThanOrEqual(2);
+    await expect(
+      page.locator("#could-not-be-verified").getByRole("heading")
+    ).toBeInViewport({ timeout: 10000 });
   });
 
   test("shows System Requirements section", async ({ page }) => {
@@ -674,16 +657,15 @@ test.describe("Runner Download Page (/runner/download)", () => {
     ).toBeVisible({ timeout: 10000 });
   });
 
-  test("has GitHub Releases link", async ({ page }) => {
+  test("does not send visitors to the GitHub release list", async ({
+    page,
+  }) => {
     await page.goto("/runner/download");
-    await page.waitForLoadState("domcontentloaded");
+    await expect(page.getByText(/latest version/i)).toBeVisible({
+      timeout: 10000,
+    });
 
-    await expect(
-      page.getByRole("heading", { name: /github releases/i })
-    ).toBeVisible({ timeout: 10000 });
-
-    const viewOnGithub = page.getByRole("link", { name: /view on github/i });
-    await expect(viewOnGithub).toBeVisible();
+    await expect(page.locator('a[href$="/releases"]')).toHaveCount(0);
   });
 
   test("has Need Help section with links", async ({ page }) => {

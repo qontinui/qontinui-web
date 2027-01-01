@@ -48,9 +48,11 @@ refused because there is no link to give.
 Unless a token is set, GitHub allows 60 API calls an hour per address. Files
 are therefore fetched by their public URL, which costs none, and matched to the
 asset by the SHA-256 digest GitHub publishes for it. Per hour, all replicas
-together: 15 refreshes of 1 call (the list; 2 when it leaves the current release
-out) and 4 link answers of 2 calls (the release, the asset) make 23 to 38. A
-failed link answer is kept for less time, so failures can cost up to 24.
+together: 15 refreshes of 1 call (the list; 1 more when it leaves the current
+release out, and 1 more for every further 100 releases) and 4 link answers of 2
+calls (the release, the asset) make 23 to 38. A failed link answer is asked for
+twice and kept for less time, so while every one fails they alone can cost up to
+48, which with the refreshes is more than GitHub allows.
 
 ``github_repo_visibility`` and the sign-in code in
 ``api/v1/endpoints/auth/identities.py`` read GitHub from the same address. So
@@ -58,7 +60,7 @@ every answer's rate limit is recorded in ``github_rate_budget``, and a refresh i
 skipped once that budget is down to ``RELEASE_POLL_RESERVE``, while a verified
 release is being served or is known to be withdrawn. Two things still ask: a
 download, because a visitor is waiting, and a refresh that has no such verdict
-yet (up to 4 list pages).
+yet.
 """
 
 from __future__ import annotations
@@ -138,8 +140,10 @@ _MIN_REFRESH_GAP_SECONDS: Final = 240
 _LINK_TTL_SECONDS: Final = 900
 #: How long "there is no link" is reused.
 _NO_LINK_TTL_SECONDS: Final = 300
-#: One process asks GitHub, for at most this long, and its claim outlasts that.
-_LINK_ASK_SECONDS: Final = 20.0
+#: One process asks GitHub, twice at most and for this long each time. Its claim
+#: outlasts both.
+_LINK_ASK_SECONDS: Final = 12.0
+_LINK_RETRY_PAUSE_SECONDS: Final = 0.5
 _LINK_CLAIM_SECONDS: Final = 30
 #: The others wait this long for its answer.
 _LINK_WAIT_SECONDS: Final = 5.0
@@ -147,13 +151,13 @@ _LINK_POLL_SECONDS: Final = 0.25
 #: How many earlier verified releases to offer beside the current one.
 PREVIOUS_LIMIT: Final = 5
 
-_PAGE_SIZE: Final = 30
-#: Pages read while no release has been verified yet. Once one has, a single
-#: page is enough: it is only there to find newer releases.
+#: GitHub's largest page: every page is a call on each refresh.
+_PAGE_SIZE: Final = 100
 _MAX_PAGES: Final = 4
 #: The 15 releases there were on 2026-12-27 came to 0.26 MB. Whoever can publish
-#: a release chooses how long its notes and file list are.
-_MAX_JSON_BYTES: Final = 4 * 1024**2
+#: a release chooses how long its notes and file list are. A longer page counts as
+#: unread, and what is kept of one is small (see ``_essentials``).
+_MAX_JSON_BYTES: Final = 14 * 1024**2
 _MAX_SIGNATURE_BYTES: Final = 8 * 1024
 _MAX_INSTALLER_BYTES: Final = 512 * 1024**2
 #: A genuine .sig can be copied beside other bytes, so having one does not
@@ -228,6 +232,8 @@ class ReleaseState(BaseModel):
     updater: VerifiedRelease | None = None
     updater_reason: Reason | None = None
     previous: list[VerifiedRelease] = []
+    #: The marked release that ``verified_release_withdrawn`` is about.
+    withdrawn_id: int | None = None
 
 
 class InstallerLink(BaseModel):
@@ -446,18 +452,15 @@ def _parse_link(raw: str | None) -> InstallerLink | None:
 
 async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     try:
-        # Redirects off: the answer wanted is the redirect itself, and our token
-        # goes to api.github.com only.
-        async with (
-            asyncio.timeout(_LINK_ASK_SECONDS),
-            _api_client(follow_redirects=False) as client,
-        ):
-            found = await _get_json(client, f"{_API}/{release.release_id}")
-            url = (
-                await _asset_address(client, release.asset_id)
-                if found is not None and _still_holds(found, release)
-                else None
-            )
+        try:
+            url = await _current_address(release)
+        except (_Unsettled, httpx.HTTPError, TimeoutError, ValueError) as e:
+            if _is_rate_limited(e):
+                raise
+            # A failure refuses every visitor for minutes, so one dropped
+            # connection must not be enough.
+            await asyncio.sleep(_LINK_RETRY_PAUSE_SECONDS)
+            url = await _current_address(release)
     except (
         _Unsettled,
         httpx.HTTPError,
@@ -476,6 +479,28 @@ async def _ask_for_link(release: VerifiedRelease) -> InstallerLink:
     return InstallerLink(url=url)
 
 
+def _is_rate_limited(error: Exception) -> bool:
+    """Asking again at once would only prolong it."""
+    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (
+        403,
+        429,
+    )
+
+
+async def _current_address(release: VerifiedRelease) -> str | None:
+    """Where the verified file is now; ``None`` when it is gone or replaced."""
+    # Redirects off: the answer wanted is the redirect itself, and our token goes
+    # to api.github.com only.
+    async with (
+        asyncio.timeout(_LINK_ASK_SECONDS),
+        _api_client(follow_redirects=False) as client,
+    ):
+        found = await _get_json(client, f"{_API}/{release.release_id}")
+        if found is None or not _still_holds(found, release):
+            return None
+        return await _asset_address(client, release.asset_id)
+
+
 async def _asset_address(client: httpx.AsyncClient, asset_id: int) -> str | None:
     """Where GitHub keeps this asset; ``None`` when it no longer exists."""
     async with client.stream(
@@ -485,6 +510,8 @@ async def _asset_address(client: httpx.AsyncClient, asset_id: int) -> str | None
     ) as resp:
         if resp.status_code == 404:
             return None
+        if resp.is_error:
+            resp.raise_for_status()
         address: str = resp.headers.get("location", "")
         if resp.status_code != 302:
             raise _Unsettled(f"GitHub answered {resp.status_code} for the asset")
@@ -552,14 +579,21 @@ async def refresh_verified_releases() -> dict[str, Any]:
         before = None  # The mark was raised, but the state after it was lost.
     if (
         before is not None
-        and (before.current or before.reason == "verified_release_withdrawn")
+        and mark is not None
+        # Another mark than the one behind this state means that one was deleted,
+        # to accept an older release, so look again at once.
+        and (
+            _version(before.current) == mark.version
+            if before.current
+            else before.withdrawn_id == mark.release_id
+        )
         and await _budget_is_low()
     ):
         # What is stored stays, with the time it was last checked, and a download
         # still asks GitHub about its own file. GitHub's window is an hour.
         return {"skipped": "github_budget_reserved"}
     try:
-        releases, complete = await _list_releases(1 if mark else _MAX_PAGES)
+        releases, complete = await _list_releases()
     except (_Unsettled, httpx.HTTPError, ValueError) as e:
         # Whether the current release still stands is unknown, so what was
         # stored about it stays, with the time it was last checked.
@@ -578,7 +612,7 @@ async def refresh_verified_releases() -> dict[str, Any]:
             mark_unread = True
         else:
             if marked is not None:
-                releases.append(marked)
+                releases.append(_essentials(marked))
     return await _Refresh(
         redis,
         keys,
@@ -590,11 +624,12 @@ async def refresh_verified_releases() -> dict[str, Any]:
     ).run(releases)
 
 
-async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
+async def _list_releases() -> tuple[list[dict[str, Any]], bool]:
     """The newest published releases, and whether that is all of them."""
     releases: list[dict[str, Any]] = []
+    seen: set[Any] = set()
     async with _api_client() as client:
-        for page in range(1, max_pages + 1):
+        for page in range(1, _MAX_PAGES + 1):
             try:
                 found = await _get_json(
                     client, _API, {"per_page": _PAGE_SIZE, "page": page}
@@ -608,7 +643,9 @@ async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
                 return releases, False
             if not isinstance(found, list):
                 raise ValueError("GitHub did not answer with a list of releases")
-            releases.extend(found)
+            # One published meanwhile pushes another onto the next page as well.
+            releases.extend(_essentials(r) for r in found if r.get("id") not in seen)
+            seen.update(r.get("id") for r in found)
             if len(found) < _PAGE_SIZE:
                 return releases, True
     # While this lasts, a newer release may be out of sight, and a manifest with
@@ -616,9 +653,36 @@ async def _list_releases(max_pages: int) -> tuple[list[dict[str, Any]], bool]:
     logger.warning(
         "runner_release_list_cut_short",
         releases_read=len(releases),
-        why=f"only {max_pages} page(s) are read",
+        why=f"only {_MAX_PAGES} pages are read",
     )
     return releases, False
+
+
+def _essentials(release: dict[str, Any]) -> dict[str, Any]:
+    """What a refresh uses of a release. The rest, long notes above all, would
+    stay in memory until every installer is checked."""
+    fields = ("id", "tag_name", "name", "draft", "prerelease", "published_at")
+    kept = {field: release.get(field) for field in fields}
+    installer = _installer_name(release)
+    kept["assets"] = [
+        asset
+        for asset in release.get("assets", [])
+        if installer and asset.get("name") in (installer, f"{installer}.sig")
+    ]
+    return kept
+
+
+def _tag_version(release: dict[str, Any]) -> Version | None:
+    tag = str(release.get("tag_name"))
+    return parse_version(tag.removeprefix("v")) if tag.startswith("v") else None
+
+
+def _installer_name(release: dict[str, Any]) -> str | None:
+    """The name ``release.yml`` gives this release's x64 Windows installer."""
+    version = _tag_version(release)
+    if version is None:
+        return None
+    return f"Qontinui.Runner_{format_version(version)}_x64-setup.exe"
 
 
 def _candidates(releases: list[dict[str, Any]]) -> list[_Candidate]:
@@ -629,8 +693,7 @@ def _candidates(releases: list[dict[str, Any]]) -> list[_Candidate]:
     """
     found: list[_Candidate] = []
     for release in releases:
-        tag = str(release.get("tag_name"))
-        version = parse_version(tag.removeprefix("v")) if tag.startswith("v") else None
+        version, name = _tag_version(release), _installer_name(release)
         if (
             version is None
             or release.get("draft") is not False
@@ -642,9 +705,8 @@ def _candidates(releases: list[dict[str, Any]]) -> list[_Candidate]:
             for asset in release.get("assets", [])
             if asset.get("state") == "uploaded"
             and asset.get("browser_download_url")
-            == f"{_DOWNLOADS}/{tag}/{asset['name']}"
+            == f"{_DOWNLOADS}/{release['tag_name']}/{asset['name']}"
         }
-        name = f"Qontinui.Runner_{format_version(version)}_x64-setup.exe"
         if name in assets and f"{name}.sig" in assets:
             found.append(
                 _Candidate(version, release, assets[name], assets[f"{name}.sig"])
@@ -693,10 +755,23 @@ class _Refresh:
         self._settled = settled
         #: The marked release was looked at, whatever came of it.
         self._mark_settled = True
+        #: Releases served now whose files are others in GitHub's listing.
+        self._replaced: set[int] = set()
         self._verified: list[VerifiedRelease] = []
         self._installers_hashed = 0
 
     async def run(self, releases: list[dict[str, Any]]) -> dict[str, Any]:
+        served = (
+            [r for r in (self._before.current, self._before.updater) if r]
+            if self._before
+            else []
+        )
+        self._replaced = {
+            offered.release_id
+            for offered in served
+            for r in releases
+            if r.get("id") == offered.release_id and not _still_holds(r, offered)
+        }
         # The marked release first: nothing published since can use up the
         # downloads it might need.
         for candidate in sorted(
@@ -833,12 +908,20 @@ class _Refresh:
                 self._mark is None or _version(newest) >= self._mark.version
             ):
                 state = self._offer(newest, settled=settled)
-            elif self._before is not None and (
-                self._mark_unread or not self._mark_settled
+            elif (
+                self._before is not None
+                and (self._mark_unread or not self._mark_settled)
+                and not self._was_replaced(self._before.current)
             ):
                 # Nothing newer, and the marked release could not be looked at, so
-                # what was stored stays, with the time it was last checked.
-                return self._before
+                # what was stored stays, with the time it was last checked. Not
+                # when the listing shows another file in its place: that one has
+                # not been checked.
+                if not self._was_replaced(self._before.updater):
+                    return self._before
+                state = self._before.model_copy(
+                    update={"updater": None, "updater_reason": "verification_pending"}
+                )
             else:
                 state = self._withhold(finished=finished, settled=settled)
         await _write_state(self._redis, self._keys, state)
@@ -849,6 +932,9 @@ class _Refresh:
                 high_water=format_version(self._mark.version) if self._mark else None,
             )
         return state
+
+    def _was_replaced(self, release: VerifiedRelease | None) -> bool:
+        return release is not None and release.release_id in self._replaced
 
     def _offer(self, newest: VerifiedRelease, *, settled: bool) -> ReleaseState:
         updater = next((r for r in self._verified if r.version_bound), None)
@@ -878,6 +964,8 @@ class _Refresh:
             reason = "verification_pending"
         state = _nothing(reason, self._started_at)
         state.previous = self._verified[:PREVIOUS_LIMIT]
+        if reason == "verified_release_withdrawn" and self._mark is not None:
+            state.withdrawn_id = self._mark.release_id
         return state
 
 

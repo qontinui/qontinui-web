@@ -14,13 +14,15 @@ read the stored outcome; no request verifies or downloads anything.
   runners read (Tauri updater format).
 
 The last two answer 503 with a JSON reason when there is nothing verified to
-hand out. They never fall back to GitHub's release list.
+hand out. They never fall back to GitHub's release list. A browser that follows a
+download link is sent back to the download page with the reason instead, because
+it would show a person the JSON.
 """
 
 from datetime import datetime
 from typing import Any, Final, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
@@ -41,6 +43,12 @@ _PLATFORM: Final = "windows"
 _DOWNLOAD_PATH: Final = (
     "/api/v1/releases/runner/download?platform=windows&kind=exe&arch=x64"
 )
+#: The pages with a download button. A closed list, so that nobody can make this
+#: route redirect to an address of their choosing.
+_PAGES: Final[dict[str, str]] = {
+    "public": "/runner/download",
+    "app": "/download",
+}
 
 
 class RunnerReleaseAsset(BaseModel):
@@ -141,6 +149,25 @@ def _unavailable(reason: Reason, checked_at: datetime | None) -> JSONResponse:
     )
 
 
+def _refuse_download(
+    request: Request, page: str, reason: Reason, checked_at: datetime | None
+) -> RedirectResponse | JSONResponse:
+    """Why there is no installer: on the download page for a browser, else JSON."""
+    if not _is_browser(request):
+        return _unavailable(reason, checked_at)
+    # A relative address, which the browser resolves against the website it is on.
+    return RedirectResponse(
+        f"{_PAGES[page]}?refused={reason}",
+        status_code=302,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _is_browser(request: Request) -> bool:
+    """Whether a person will look at the answer: only page loads ask for HTML."""
+    return "text/html" in request.headers.get("accept", "")
+
+
 def _previous(release: VerifiedRelease) -> PreviousRunnerRelease:
     return PreviousRunnerRelease(
         version=release.version,
@@ -213,20 +240,25 @@ async def get_latest_runner_release() -> LatestRunnerRelease:
     responses=_UNAVAILABLE,
 )
 async def download_latest_runner(
+    request: Request,
     platform: str = Query(..., pattern="^(windows|macos|linux)$"),
     kind: str | None = Query(None, pattern="^(msi|exe|dmg|appimage|deb)$"),
     arch: str | None = Query(None, pattern="^(x64|arm64)$"),
+    page: str = Query("public", pattern="^(public|app)$"),
 ) -> RedirectResponse | JSONResponse:
     """302-redirect to the verified installer.
 
     Public, no auth. Used as the ``href`` of download buttons, so the URL is
     permanent and version-free. ``kind`` and ``arch`` are preferences: the one
-    verified Windows installer is handed out whatever they say.
+    verified Windows installer is handed out whatever they say. ``page`` names the
+    page the button is on, where a browser returns when the download is refused.
     """
     state = await load_state()
     release = state.current
     if release is None:
-        return _unavailable(state.reason or "verification_pending", state.checked_at)
+        return _refuse_download(
+            request, page, state.reason or "verification_pending", state.checked_at
+        )
     if platform != _PLATFORM:
         raise HTTPException(
             status_code=404,
@@ -237,7 +269,9 @@ async def download_latest_runner(
         )
     link = await installer_link(release)
     if link.url is None:
-        return _unavailable(link.problem or "asset_recheck_failed", state.checked_at)
+        return _refuse_download(
+            request, page, link.problem or "asset_recheck_failed", state.checked_at
+        )
     # 302 (not 301) so the redirect target follows future releases.
     return RedirectResponse(
         link.url, status_code=302, headers={"Cache-Control": "no-store"}
