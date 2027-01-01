@@ -77,3 +77,5 @@
 2027-01-01T04:48:12Z	guard	2						needs_the_lane.sh_of_origin/main	
 2027-01-01T06:50:12Z	acquire	2	2026-12-27-more-library-code-that-stands-in-for-work-and-the-editors-ocr-source					e2887e4336ab6e631f7b37fbc08b9209ad1fb4ba	session=d297a013-d261-46a8-80b6-ba851e7c6b03 device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2b09c-876b-72b1-bcc4-2a164945f66e/qontinui-web
 2027-01-01T06:50:12Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-01T06:51:34Z	evict	2	2026-12-27-more-library-code-that-stands-in-for-work-and-the-editors-ocr-source	e2887e4336ab6e631f7b37fbc08b9209ad1fb4ba				e2887e4336ab6e631f7b37fbc08b9209ad1fb4ba	ref= evicted_session=d297a013-d261-46a8-80b6-ba851e7c6b03 left_on=none device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2b09c-876b-72b1-bcc4-2a164945f66e/qontinui-web
+2027-01-01T06:51:34Z	guard	2						needs_the_lane.sh_of_origin/main	
