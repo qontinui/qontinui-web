@@ -226,7 +226,7 @@ export default function GateClearancePage() {
           the link that was already here: each cleared gate on /gates names the
           rule and band that admitted it. */}
       <Button asChild variant="link" className="px-0 text-xs">
-        <Link href="/admin/coord/gates">
+        <Link href="/admin/coord/gates?view=all">
           See a gate&apos;s actual decision on Gates →
         </Link>
       </Button>
