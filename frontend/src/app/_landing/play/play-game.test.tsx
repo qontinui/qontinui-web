@@ -1,3 +1,5 @@
+import { StrictMode } from "react";
+
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -292,6 +294,52 @@ describe("the clock", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(heading()).toBe("Day 14");
   });
+  describe("behind a box over the page, as the one for signing in", () => {
+    /** As the site's own box: in the body, beside the page. */
+    const cover = async () => {
+      const box = document.createElement("div");
+      box.setAttribute("role", "dialog");
+      box.dataset.state = "open";
+      const change = async (to: () => void) => {
+        // The page hears of it a moment later.
+        await act(async () => to());
+      };
+      await change(() => document.body.append(box));
+      return () => change(() => box.remove());
+    };
+    it("waits, and goes on afterwards", async () => {
+      open();
+      press(/^Four people/);
+      later(600);
+      expect(day()).toBe(2);
+      const uncover = await cover();
+      later(5_000, 100);
+      expect(day()).toBe(2);
+      await uncover();
+      later(300);
+      expect(day()).toBe(3);
+    });
+    it("is not ended by the Escape that belongs to the box", async () => {
+      open();
+      press(/^Four people/);
+      const uncover = await cover();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(day()).toBe(0);
+      await uncover();
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(heading()).toBe("Day 14");
+    });
+  });
+  it("is not ended by an Escape that something else has used", () => {
+    open();
+    press(/^Four people/);
+    const use = (event: Event) => event.preventDefault();
+    document.addEventListener("keydown", use, { once: true });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(day()).toBe(0);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(heading()).toBe("Day 14");
+  });
   it("takes at most six seconds once Halvorn is done", () => {
     for (const to of [150, 227, 306, LAST_DAY]) {
       let ms = 0;
@@ -381,19 +429,28 @@ describe("a reload", () => {
       )
     ).toBeInTheDocument();
   });
-  it("starts anew, and says why, when the figures have changed since", () => {
-    sessionStorage.setItem(
-      "qontinui:play",
-      JSON.stringify({ version: 0, decisions: [[0, ["four"]]] })
-    );
-    open();
-    expect(heading()).toBe("Can your team keep up?");
-    expect(
-      screen.getByText(
-        "The figures have been corrected since this game was played."
-      )
-    ).toBeInTheDocument();
-  });
+  it.each([
+    ["", false],
+    [", also where React starts every screen twice", true],
+  ])(
+    "starts anew, and says why, when the figures have changed since%s",
+    (_, isStrict) => {
+      sessionStorage.setItem(
+        "qontinui:play",
+        JSON.stringify({ version: 0, decisions: [[0, ["four"]]] })
+      );
+      const game = <PlayGame answers={ANSWERS} hint={HINT} />;
+      render(isStrict ? <StrictMode>{game}</StrictMode> : game);
+      expect(heading()).toBe("Can your team keep up?");
+      expect(
+        screen.getByText(
+          "The figures have been corrected since this game was played."
+        )
+      ).toBeInTheDocument();
+      // The old game is gone, so the next reload has nothing more to say.
+      expect(sessionStorage).toHaveLength(0);
+    }
+  );
   it("is not promised when the browser keeps nothing; the game goes on", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new DOMException("switched off", "SecurityError");
@@ -472,10 +529,13 @@ describe("when something goes wrong", () => {
     );
     broken.isBroken = true;
     open();
-    fireEvent.click(button("Start again"));
     expect(heading()).toBe("This went wrong. Your decisions are still here.");
     fireEvent.click(button("Start again"));
+    // The next press deletes them, so the page no longer promises them.
+    expect(heading()).toBe("This went wrong again. You can start a new game.");
+    fireEvent.click(button("Start again"));
     expect(heading()).toBe("Can your team keep up?");
+    expect(sessionStorage).toHaveLength(0);
   });
   it("reports an error in a handler, and the screen stays", () => {
     const reportError = vi.fn();

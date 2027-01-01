@@ -167,6 +167,8 @@ export const PAGE = {
   kept: "Your game is kept in this browser tab until you close it.",
   corrected: "The figures have been corrected since this game was played.",
   wentWrong: "This went wrong. Your decisions are still here.",
+  /** The same decisions could not be drawn twice; the button then begins without them. */
+  wentWrongAgain: "This went wrong again. You can start a new game.",
   startAgain: "Start again",
 };
 

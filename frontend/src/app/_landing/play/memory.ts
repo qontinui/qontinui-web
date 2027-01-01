@@ -39,7 +39,10 @@ export type Remembered =
   | { kind: "older" }
   | { kind: "nothing" };
 
-/** Read once, after the page's script has started. */
+/**
+ * Read after the page's script has started. It only reads: React may run the start of a screen twice, and
+ * both times have to find the same. An older game goes when the page begins a new one (`forget`).
+ */
 export function remembered(): Remembered {
   try {
     const text = sessionStorage.getItem(KEY);
@@ -47,10 +50,7 @@ export function remembered(): Remembered {
     const kept: unknown = JSON.parse(text);
     if (typeof kept !== "object" || kept === null) return { kind: "nothing" };
     const { version, decisions } = kept as Record<string, unknown>;
-    if (version !== VERSION) {
-      forget();
-      return { kind: "older" };
-    }
+    if (version !== VERSION) return { kind: "older" };
     return isList(decisions) && isPlayable(decisions)
       ? { kind: "game", decisions }
       : { kind: "nothing" };

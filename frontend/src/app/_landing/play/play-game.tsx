@@ -286,7 +286,7 @@ function Game({
 
 /** Keeps the page when a screen cannot be drawn. */
 class PlayBoundary extends Component<
-  { children: ReactNode; onAgain: () => void },
+  { children: ReactNode; isSecond: () => boolean; onAgain: () => void },
   { isBroken: boolean }
 > {
   override state = { isBroken: false };
@@ -297,7 +297,7 @@ class PlayBoundary extends Component<
     if (!this.state.isBroken) return this.props.children;
     return (
       <div className="qp-end">
-        <h1>{PAGE.wentWrong}</h1>
+        <h1>{this.props.isSecond() ? PAGE.wentWrongAgain : PAGE.wentWrong}</h1>
         <div>
           <button
             type="button"
@@ -319,16 +319,18 @@ export function PlayGame(props: GameProps) {
   /** Outlives an error, also where the browser keeps nothing. */
   const kept = useRef<Decisions>([]);
   const tried = useRef<Decisions | null>(null);
+  /** Whether these decisions have been tried a second time already. */
+  const isSecond = () => tried.current === kept.current;
   /** The same decisions, once more; if these cannot be drawn at all, a new game. */
   const onAgain = () => {
-    if (tried.current === kept.current) {
+    if (isSecond()) {
       kept.current = [];
       forget();
     }
     tried.current = kept.current;
   };
   return (
-    <PlayBoundary onAgain={onAgain}>
+    <PlayBoundary isSecond={isSecond} onAgain={onAgain}>
       <Game {...props} kept={kept} />
     </PlayBoundary>
   );

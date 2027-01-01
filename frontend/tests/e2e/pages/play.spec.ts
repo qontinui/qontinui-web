@@ -912,6 +912,26 @@ test.describe("The clock", () => {
     await expect(skipButton(page)).toHaveCount(0);
     expect(await keptGame(page)).toEqual([...AT_DAY_14, [14, []]]);
   });
+
+  test("waits behind the box for signing in, and leaves Escape to it", async ({
+    page,
+  }) => {
+    await open(page, { size: LAPTOP, kept: AT_DAY_14 });
+    await decide(page, []);
+    await pass(page, 3 * DAY);
+    await expect(heading(page)).toHaveText("Day 17");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const box = page.getByRole("dialog", { name: "Sign in" });
+    await expect(box).toBeVisible();
+    await pass(page, 10 * DAY);
+    // Behind the box the page is hidden from `getByRole`.
+    await expect(page.locator("h1")).toHaveText("Day 17");
+    await page.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+    await expect(heading(page)).toHaveText("Day 17");
+    await pass(page, DAY);
+    await expect(heading(page)).toHaveText("Day 18");
+  });
 });
 
 test.describe("A double-click", () => {

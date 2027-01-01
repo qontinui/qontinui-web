@@ -35,8 +35,8 @@ describe("the game of this tab", () => {
   it("is not played again with other figures than it was played with", () => {
     keep({ version: VERSION - 1, decisions: TYPICAL.four });
     expect(remembered()).toEqual({ kind: "older" });
-    // Said once.
-    expect(remembered()).toEqual({ kind: "nothing" });
+    // Reading changes nothing: React may read twice before the page is drawn.
+    expect(remembered()).toEqual({ kind: "older" });
   });
   it.each<[string, unknown]>([
     ["no JSON", "{"],

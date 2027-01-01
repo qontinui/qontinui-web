@@ -46,12 +46,26 @@ const useHidden = () =>
     () => false
   );
 
+/** A box over the whole page, as the one for signing in. It stands beside the page, in the body. */
+const OPEN_BOX =
+  ':is([role="dialog"], [role="alertdialog"])[data-state="open"], [aria-modal="true"]';
+const isCovered = () => document.querySelector(OPEN_BOX) !== null;
+const onBodyChange = (changed: () => void) => {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.body, { childList: true });
+  return () => observer.disconnect();
+};
+const useCovered = () =>
+  useSyncExternalStore(onBodyChange, isCovered, () => false);
+
 /** The day of the clock, from one day to another; `onEnd` when it is there. */
 function useClock(from: number, to: number, onEnd: () => void): number {
   const [day, setDay] = useState(from);
   const isHidden = useHidden();
+  const isBehindBox = useCovered();
+  const isWaiting = isHidden || isBehindBox;
   useEffect(() => {
-    if (isHidden) return;
+    if (isWaiting) return;
     if (day >= to) {
       onEnd();
       return;
@@ -59,7 +73,7 @@ function useClock(from: number, to: number, onEnd: () => void): number {
     const { ms, days } = pace(day, to);
     const timer = setTimeout(() => setDay(Math.min(to, day + days)), ms);
     return () => clearTimeout(timer);
-  }, [day, to, isHidden, onEnd]);
+  }, [day, to, isWaiting, onEnd]);
   return day;
 }
 
@@ -125,7 +139,11 @@ export function ClockScreen({
   const day = useClock(from, to, onEnd);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onEnd();
+      // Escape for a box over the page closes that box, and nothing else.
+      if (event.key !== "Escape" || event.defaultPrevented || isCovered()) {
+        return;
+      }
+      onEnd();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
