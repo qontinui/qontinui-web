@@ -120,15 +120,11 @@ import {
 } from "lucide-react";
 import {
   adminDevService,
-  type DevOverview,
-  type DevOverviewQuery,
   type GateOverviewRow,
 } from "@/services/admin-dev-service";
 import { SummaryCards } from "./_components/SummaryCards";
 import { GatesTable } from "./_components/GatesTable";
 import { BackendErrorMessage, GlossaryTerm } from "@/components/console";
-import { operationsErrorReading } from "@/lib/api/operations/base";
-import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
 import {
   LABEL_TICK_MS,
   ROWS_TICK_MS,
@@ -139,6 +135,7 @@ import {
 import { useClearanceRuleSet } from "../_shared/useClearanceRuleSet";
 import { AWAITING_REASON, useActedGates } from "./_hooks/useActedGates";
 import { useConfirmedRows } from "./_hooks/useConfirmedRows";
+import { useGatesList } from "./_hooks/useGatesList";
 import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
 import { RunSweepDialog } from "./_components/RunSweepDialog";
@@ -146,34 +143,27 @@ import { RegisterDecisionGateDialog } from "./_components/RegisterDecisionGateDi
 import {
   MUTED_APPROVALS_FILTERS,
   NEEDS_OPERATOR_FILTERS,
-  PAGE_SIZE,
   RECONNECT_REFRESH_MS,
   SEARCH_DEBOUNCE_MS,
   VERDICT_ALL,
-  WALK_CAP,
-  WALK_PAGE_SIZE,
-  appendRows,
   clientNarrow,
-  continuedFromCursor,
   filtersForView,
   filtersKey,
   hasPagingKeys,
   idStartsWith,
   isCoordDown,
-  isCursorMalformed,
   isDecisionView,
   isIdShaped,
-  isUnprocessable,
   matchingTotalOf,
   mergeQuietLinked,
   parseView,
   patchRow,
   qApplied,
+  queryFor,
   readChipCount,
   readLinked,
   readLinkedError,
   unappliedFilters,
-  walkStaleness,
   type ChipCount,
   type GatesView,
   type LinkedReading,
@@ -210,22 +200,6 @@ function isoAgoLabel(iso: string | null | undefined, now: number): string {
 function KeptAge({ iso }: { iso: string | null | undefined }) {
   const age = isoAgoLabel(iso, useClock(LABEL_TICK_MS));
   return <>{age ? `from ${age}` : "of unknown age"}</>;
-}
-
-/** The request options for one list read of `filters`. */
-function queryFor(
-  f: ListFilters,
-  extra: Partial<DevOverviewQuery>
-): DevOverviewQuery {
-  const q: DevOverviewQuery = { ...extra };
-  if (f.verdict) q.verdict = f.verdict;
-  if (f.audience) q.audience = f.audience;
-  if (f.predicateKind) q.predicateKind = f.predicateKind;
-  if (f.muted !== undefined) q.muted = f.muted;
-  if (f.q) q.q = f.q;
-  if (f.includeArchived) q.includeArchived = true;
-  if (f.wouldReap) q.wouldReap = true;
-  return q;
 }
 
 /** Set (or clear) one query-string key without a navigation. Next's app
@@ -273,44 +247,6 @@ function unpageableHint(enumerateVia: string | null | undefined): string {
     return "this read does not page: pick a Verdict to page through them.";
   return `this read does not page: the server pages them by ${enumerateVia}.`;
 }
-
-function isAbort(e: unknown): boolean {
-  return e instanceof DOMException
-    ? e.name === "AbortError"
-    : e instanceof Error && e.name === "AbortError";
-}
-
-/** The page's list state for one filter set. */
-interface ListState {
-  overview: DevOverview | null;
-  rows: GateOverviewRow[];
-  pagesLoaded: number;
-  nextCursor: string | null;
-  /** The filters these rows were read under. */
-  filters: ListFilters;
-  /** A "Load more" answer did not continue from the last row. */
-  pagingStopped: boolean;
-  /** The Needs-operator walk hit its cap before the set ended. */
-  walkCapped: boolean;
-  /** Coord was unavailable for a later page of the Needs-operator walk (its
-   *  `coord_error`): the set is incomplete for that reason, not for paging. */
-  walkInterrupted: string | null;
-  /** The first-page read for `filters` failed, so nothing is loaded for them
-   *  (the previous filters' rows are NOT kept under the new controls). */
-  readFailed: boolean;
-}
-
-const EMPTY_LIST: ListState = {
-  overview: null,
-  rows: [],
-  pagesLoaded: 0,
-  nextCursor: null,
-  filters: {},
-  pagingStopped: false,
-  walkCapped: false,
-  walkInterrupted: null,
-  readFailed: false,
-};
 
 export default function CoordGatesPage() {
   // `useSearchParams` needs a Suspense boundary in Next 15.
@@ -395,18 +331,6 @@ function CoordGatesPageInner() {
   // Linked panel all see one value; a whitespace-only link is no link.
   const urlGate = searchParams?.get("gate")?.trim() || null;
 
-  const [list, setList] = useState<ListState>(EMPTY_LIST);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<BackendErrorReading | null>(null);
-  const [verdictUnsupported, setVerdictUnsupported] = useState<string | null>(
-    null
-  );
-  const [restarted, setRestarted] = useState(false);
-  // A "Load more" answered by the coord-down envelope: the next page was not
-  // read, and the cursor is kept so the button retries it.
-  const [moreUnavailable, setMoreUnavailable] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   // When on, the gate list includes reaper-archived gates (live-only by
   // default). The `counts.archived` tile is always shown regardless.
@@ -459,14 +383,8 @@ function CoordGatesPageInner() {
     [view, verdict, debouncedQ, includeArchived, wouldReap]
   );
   const fKey = filtersKey(filters);
-  // The CURRENT filters' key, for callbacks that must not act on a list read
-  // under other filters (a "Load more" of the previous search's rows).
-  const fKeyRef = useRef(fKey);
-  fKeyRef.current = fKey;
   const decisionView = isDecisionView(view);
 
-  // Wall-clock of the last successful load; `UpdatedAgo` ticks its label.
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   // Keeps the rows' relative times moving while no list read lands: Auto off,
   // or the list poll paused with more than one page loaded.
   useClock(ROWS_TICK_MS);
@@ -477,284 +395,7 @@ function CoordGatesPageInner() {
   // then makes no band claim at all rather than guessing one.
   const clearanceRules = useClearanceRuleSet();
 
-  // ---- The list read ------------------------------------------------------
-  //
-  // Every list request takes a new sequence number and aborts the previous
-  // one; a response renders only when it answers the NEWEST request. So a
-  // filter change pre-empts a poll, "Load more" pre-empts a poll, and a slow
-  // unfiltered answer can never replace a filtered one. "Load more" never
-  // pre-empts a read for OTHER filters: it continues only the rows on screen,
-  // and only while those rows were read under the current filters.
-  const reqSeq = useRef(0);
-  const inFlight = useRef<number | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const listRef = useRef(list);
-  listRef.current = list;
-
-  const startRequest = () => {
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const seq = ++reqSeq.current;
-    inFlight.current = seq;
-    return { seq, signal: controller.signal };
-  };
-  const finishRequest = (seq: number) => {
-    if (inFlight.current === seq) inFlight.current = null;
-  };
-  // Leaving the page aborts the list read in flight, so a Needs-operator walk
-  // does not go on reading pages for a page nobody is viewing.
-  useEffect(() => () => abortRef.current?.abort(), []);
-  // The seq of the newest manual Refresh. "Load more" must not abort it: the
-  // operator asked for that read, and an aborted refresh would also leave the
-  // Refresh button disabled with nothing left to clear it.
-  const refreshSeq = useRef<number | null>(null);
-  const refreshInFlight = () =>
-    refreshSeq.current !== null && inFlight.current === refreshSeq.current;
-
   const { overlay, confirm } = useConfirmedRows();
-  const newestSeq = useCallback(() => reqSeq.current, []);
-  // The seq of the newest manual Refresh that answered fresh.
-  const [freshRefreshSeq, setFreshRefreshSeq] = useState<number | null>(null);
-
-  const loadFirst = useCallback(
-    async (opts: { refresh: boolean; f: ListFilters; decision: boolean }) => {
-      const { seq, signal } = startRequest();
-      // This read aborts any "Load more" in flight, whose own `finally` then
-      // no longer speaks for the page: release its button here.
-      setLoadingMore(false);
-      refreshSeq.current = opts.refresh ? seq : null;
-      setRefreshing(opts.refresh);
-      try {
-        let data = await adminDevService.getOverview(
-          queryFor(opts.f, {
-            refresh: opts.refresh || undefined,
-            limit: opts.decision ? WALK_PAGE_SIZE : PAGE_SIZE,
-            signal,
-          })
-        );
-        if (seq !== reqSeq.current) return;
-        let rows = overlay(data.gates, data);
-        // Every page the walk read, raw: see the overlay after the walk.
-        const pagesRead: DevOverview[] = [data];
-        let pages = 1;
-        let capped = false;
-        let stopped = false;
-        let interrupted: string | null = null;
-        // The decision view loads its whole (bounded) set, so its oldest-first
-        // order is complete. It follows the cursor only while coord honours it.
-        if (opts.decision) {
-          while (
-            data.next_cursor &&
-            unappliedFilters(opts.f, data).length === 0
-          ) {
-            // Aborted (the page was left, or a newer read pre-empted this
-            // one): read no further page, whatever the transport did with the
-            // signal.
-            if (signal.aborted) return;
-            if (rows.length >= WALK_CAP) {
-              capped = true;
-              break;
-            }
-            let next: DevOverview;
-            try {
-              next = await adminDevService.getOverview(
-                queryFor(opts.f, {
-                  limit: WALK_PAGE_SIZE,
-                  cursor: data.next_cursor,
-                  // A manual Refresh bypasses the backend cache for every page
-                  // of the walk, not page 1 only: a later page's cursor is
-                  // unchanged while page 1 is, so its cached envelope would
-                  // otherwise stand.
-                  refresh: opts.refresh || undefined,
-                  signal,
-                })
-              );
-            } catch (e) {
-              // Coord refusing the cursor it just issued (a sort-key change
-              // during a deploy) leaves the set incomplete, not unreadable:
-              // keep the pages loaded and say so, as for a dropped cursor.
-              if (!isCursorMalformed(e)) throw e;
-              if (seq !== reqSeq.current) return;
-              stopped = true;
-              break;
-            }
-            if (seq !== reqSeq.current) return;
-            // The coord-down envelope (no paging keys, `coord_error`) is an
-            // outage, not a dropped cursor: say which.
-            if (isCoordDown(next)) {
-              interrupted = next.coord_error ?? "coord unavailable";
-              break;
-            }
-            if (!continuedFromCursor(rows, next)) {
-              // The set is incomplete: say so (the notice), never present the
-              // partial set's oldest row as the oldest waiting.
-              stopped = true;
-              break;
-            }
-            rows = appendRows(rows, overlay(next.gates, next));
-            pagesRead.push(next);
-            pages += 1;
-            data = {
-              ...next,
-              matching_total: next.matching_total ?? data.matching_total,
-              // The walk is as stale as its stalest page: a kept last-good
-              // page anywhere in it keeps the reconnecting notice up, dated
-              // by the oldest kept read.
-              ...walkStaleness(data, next),
-            };
-          }
-          // A last page coord marks truncated, with no cursor to continue,
-          // left matching rows unread: the set is incomplete (the notice and
-          // the empty row say so), as for a read the server did not continue.
-          if (
-            !capped &&
-            !stopped &&
-            interrupted === null &&
-            data.truncated === true &&
-            !data.next_cursor
-          )
-            stopped = true;
-          // An action's re-read can confirm a row of an early page while a
-          // later page is still loading: lay the confirmed rows over every
-          // page again, each by its own read time, so the walk's answer never
-          // puts that row's pre-action state back.
-          if (pagesRead.length > 1)
-            rows = pagesRead.reduce<GateOverviewRow[]>(
-              (acc, p) => appendRows(acc, overlay(p.gates, p)),
-              []
-            );
-        }
-        // A manual Refresh bypasses the backend cache: answered fresh, it holds
-        // the new state of every gate acted on before it started.
-        if (
-          opts.refresh &&
-          data.coord_error == null &&
-          !data.coord_reconnecting
-        )
-          setFreshRefreshSeq(seq);
-        setList({
-          overview: data,
-          rows,
-          pagesLoaded: pages,
-          nextCursor: opts.decision ? null : (data.next_cursor ?? null),
-          filters: opts.f,
-          pagingStopped: stopped,
-          walkCapped: capped,
-          walkInterrupted: interrupted,
-          readFailed: false,
-        });
-        setError(null);
-        setMoreUnavailable(null);
-        setVerdictUnsupported(null);
-        setUpdatedAt(Date.now());
-      } catch (e) {
-        if (seq !== reqSeq.current || isAbort(e)) return;
-        if (
-          isUnprocessable(e) &&
-          (opts.f.verdict === "misconfigured" || opts.f.verdict === "withdrawn")
-        ) {
-          setVerdictUnsupported(opts.f.verdict);
-          setList({ ...EMPTY_LIST, filters: opts.f });
-        } else {
-          setError(operationsErrorReading(e));
-          // A failed read for NEW filters must not leave the previous
-          // filters' rows (and their "shown of matching") under the new
-          // controls. A failed poll of the same filters keeps its rows.
-          if (filtersKey(opts.f) !== filtersKey(listRef.current.filters))
-            setList({ ...EMPTY_LIST, filters: opts.f, readFailed: true });
-        }
-      } finally {
-        finishRequest(seq);
-        if (seq === reqSeq.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    // startRequest / finishRequest only touch refs.
-    [overlay]
-  );
-
-  const loadMore = useCallback(async () => {
-    const current = listRef.current;
-    if (!current.nextCursor) return;
-    // The rows on screen belong to other filters (a filter read is in flight,
-    // or failed): their page 2 is not this page's answer.
-    if (filtersKey(current.filters) !== fKeyRef.current) return;
-    // A manual Refresh is reading page 1 again: let it finish (it replaces
-    // the cursor this page would follow) rather than abort it.
-    if (refreshInFlight()) return;
-    const { seq, signal } = startRequest();
-    setLoadingMore(true);
-    try {
-      const data = await adminDevService.getOverview(
-        queryFor(current.filters, {
-          limit: PAGE_SIZE,
-          cursor: current.nextCursor,
-          signal,
-        })
-      );
-      if (seq !== reqSeq.current) return;
-      if (filtersKey(current.filters) !== fKeyRef.current) return;
-      // Coord down (a cold blip, the proxy's timeout): the page was not read.
-      // Keep the rows AND the cursor, so "Load more" retries it; this is not
-      // the server dropping the cursor.
-      if (isCoordDown(data)) {
-        setMoreUnavailable(data.coord_error ?? "coord unavailable");
-        return;
-      }
-      // Both updates apply to the list as it is NOW, not to the snapshot taken
-      // before the await: a row an action's re-read patched meanwhile
-      // (`useActedGates`) keeps its new verdict, and its decisions stay
-      // withdrawn.
-      if (!continuedFromCursor(current.rows, data)) {
-        // An older backend dropped the cursor and answered page 1 again: keep
-        // what is loaded, stop paging, and say so.
-        setList((cur) => ({ ...cur, nextCursor: null, pagingStopped: true }));
-        return;
-      }
-      const page = overlay(data.gates, data);
-      setList((cur) => ({
-        ...cur,
-        // A page whose count failed keeps the count page 1 made, as the
-        // walk does.
-        overview: {
-          ...data,
-          matching_total: data.matching_total ?? cur.overview?.matching_total,
-          // The loaded set is as stale as its stalest page: a kept page 1
-          // keeps the reconnecting notice up after a fresh page 2, as in the
-          // walk.
-          ...walkStaleness(cur.overview ?? data, data),
-        },
-        rows: appendRows(cur.rows, page),
-        pagesLoaded: cur.pagesLoaded + 1,
-        nextCursor: data.next_cursor ?? null,
-      }));
-      setError(null);
-      setMoreUnavailable(null);
-      setRestarted(false);
-    } catch (e) {
-      if (seq !== reqSeq.current || isAbort(e)) return;
-      if (isCursorMalformed(e)) {
-        // A cursor from before a tenant switch or a coord sort-key change:
-        // restart from the newest page rather than showing an error.
-        setRestarted(true);
-        finishRequest(seq);
-        void loadFirst({
-          refresh: false,
-          f: current.filters,
-          decision: false,
-        });
-        return;
-      }
-      setError(operationsErrorReading(e));
-    } finally {
-      finishRequest(seq);
-      if (seq === reqSeq.current) setLoadingMore(false);
-    }
-  }, [loadFirst, overlay]);
-
   // ---- The Needs-operator chip counts (independent of the search) ---------
   const [chip, setChip] = useState<ChipCount>({ count: null, stale: false });
   const [mutedChip, setMutedChip] = useState<ChipCount>({
@@ -867,23 +508,30 @@ function CoordGatesPageInner() {
     });
   }, [debouncedQ, readById, idLookupRun]);
 
-  // ---- Loads ---------------------------------------------------------------
-  // A filter change (and the first render) starts over from page 1.
-  useEffect(() => {
-    // The restart notice explains the list it reset; other filters are
-    // another list.
-    setRestarted(false);
-    void loadFirst({ refresh: false, f: filters, decision: decisionView });
-    // `fKey` captures `filters`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fKey, decisionView, loadFirst]);
+  // ---- The list -------------------------------------------------------------
+  const {
+    list,
+    loading,
+    refreshing,
+    loadingMore,
+    error,
+    verdictUnsupported,
+    restarted,
+    moreUnavailable,
+    updatedAt,
+    loadMore,
+    refresh: refreshList,
+    poll: pollList,
+    patch: patchList,
+    newestSeq,
+    freshRefreshSeq,
+  } = useGatesList({ filters, fKey, decisionView, overlay });
   useEffect(() => {
     void loadChips(false);
   }, [loadChips]);
 
   const refreshReads = useCallback(() => {
-    setRestarted(false);
-    void loadFirst({ refresh: true, f: filters, decision: decisionView });
+    refreshList();
     void loadChips(true);
     // A Linked gate already on screen is re-read quietly, as the poll does:
     // a loading state would remount the pinned table, whose arrival focus
@@ -892,27 +540,9 @@ function CoordGatesPageInner() {
     if (linkedId)
       void loadLinked(linkedId, true, linkedRef.current?.kind === "found");
     setIdLookupRun((r) => ({ n: r.n + 1, q: debouncedQ }));
-  }, [
-    loadFirst,
-    loadChips,
-    loadLinked,
-    filters,
-    decisionView,
-    linkedId,
-    debouncedQ,
-  ]);
+  }, [refreshList, loadChips, loadLinked, linkedId, debouncedQ]);
 
   // ---- Gates acted on ------------------------------------------------------
-  const patchList = useCallback(
-    (row: GateOverviewRow, counts: DevOverview["counts"] | null) =>
-      setList((cur) => ({
-        ...cur,
-        rows: patchRow(cur.rows, row),
-        overview:
-          cur.overview && counts ? { ...cur.overview, counts } : cur.overview,
-      })),
-    []
-  );
   const patchLinked = useCallback(
     (row: GateOverviewRow, stale: boolean) =>
       setLinked((cur) =>
@@ -967,8 +597,7 @@ function CoordGatesPageInner() {
     // one page loaded) or a list read is in flight.
     void loadChips(false);
     if (pollPaused) return;
-    if (inFlight.current !== null) return;
-    void loadFirst({ refresh: false, f: filters, decision: decisionView });
+    pollList();
   };
   useEffect(() => {
     if (!autoRefresh) return;

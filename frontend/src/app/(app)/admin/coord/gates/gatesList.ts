@@ -19,6 +19,7 @@
 import type {
   DevOverview,
   DevOverviewFiltersApplied,
+  DevOverviewQuery,
   GateOverviewRow,
   GateVerdict,
 } from "@/services/admin-dev-service";
@@ -143,6 +144,22 @@ export function filtersForView(
   if (opts.includeArchived) base.includeArchived = true;
   if (opts.wouldReap) base.wouldReap = true;
   return base;
+}
+
+/** The request options for one list read of `filters`. */
+export function queryFor(
+  f: ListFilters,
+  extra: Partial<DevOverviewQuery>
+): DevOverviewQuery {
+  const q: DevOverviewQuery = { ...extra };
+  if (f.verdict) q.verdict = f.verdict;
+  if (f.audience) q.audience = f.audience;
+  if (f.predicateKind) q.predicateKind = f.predicateKind;
+  if (f.muted !== undefined) q.muted = f.muted;
+  if (f.q) q.q = f.q;
+  if (f.includeArchived) q.includeArchived = true;
+  if (f.wouldReap) q.wouldReap = true;
+  return q;
 }
 
 /** A stable key for a filter set (to compare two reads' filters). */
