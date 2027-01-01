@@ -25,3 +25,5 @@
 2027-01-01T15:29:30Z	gates	1							close_gate=6e3395bf-0826-49e1-9f5c-00421a40c6fe backstop_gate=95a6a28d-df1b-4a69-9118-af445b70bf69 pr_gate=none
 2027-01-01T16:35:13Z	gates	1							close_gate=2437d6aa-11a1-4fb3-8afc-f8f0c9a1973f backstop_gate=362fb60e-9ff9-489c-9a27-df32bceddac3 pr_gate=none
 2027-01-01T17:42:13Z	gates	1							close_gate=2fa52ead-84cc-4c22-92f4-a4c065a8544a backstop_gate=abec6a05-489f-4b17-9b66-5373f51532a2 pr_gate=none
+2027-01-01T22:44:59Z	drop	1	2026-12-30-web-redis-subscribers-ignore-a-reconnect	4042bd74f5e6d3872cfeee337f647a22cb083f83	3df6386e612b51f3869f5f317c56f2080b979382				ref=lane-evict/2026-12-30-web-redis-subscribers-ignore-a-reconnect/3df6386e session=257b1ed4-6250-4546-b05e-1f5f07019a10 conflicts_with=none reason=does_not_go_on_origin/main_51324ddbf:_patch_id_changes_at_251994e88;_conflicts_in_runner_command_ws.py,_test_refusal_ratchet.py_and_screenshot-architecture-implementation-summary.md;_to_be_built_again_on_a_fresh_lane_(README_Groups_5)
+2027-01-01T22:44:59Z	guard	1						needs_the_lane.sh_of_origin/main	
