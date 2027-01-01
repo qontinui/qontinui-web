@@ -10,13 +10,9 @@ import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FilterChips, NAVIGATION_ONLY_PROPS } from "@/components/console";
-import type { PipelineRow } from "./prPipeline";
-import {
-  agentHandoverText,
-  hasKnownOwner,
-  STUCK_REASON_LABEL,
-  type StuckReason,
-} from "./repoBacklog";
+import { rowLanding, type PipelineRow } from "./prPipeline";
+import { LANDING_PROBLEM_LABEL, type LandingProblem } from "./prLanding";
+import { agentHandoverText, hasKnownOwner } from "./repoBacklog";
 
 export function StuckToolbar({
   reasons,
@@ -24,9 +20,9 @@ export function StuckToolbar({
   onReason,
   rows,
 }: {
-  reasons: Array<{ reason: StuckReason; count: number }>;
-  reason: StuckReason | null;
-  onReason: (reason: StuckReason | null) => void;
+  reasons: Array<{ problem: LandingProblem; count: number }>;
+  reason: LandingProblem | null;
+  onReason: (reason: LandingProblem | null) => void;
   /** Everything the filters leave, also what is not drawn yet. */
   rows: PipelineRow[];
 }) {
@@ -44,17 +40,21 @@ export function StuckToolbar({
   // A chosen reason keeps its chip when its last row goes, or the filter would
   // stay on with nothing to switch it off.
   const options =
-    reason === null || reasons.some((r) => r.reason === reason)
+    reason === null || reasons.some((r) => r.problem === reason)
       ? reasons
-      : [...reasons, { reason, count: 0 }];
+      : [...reasons, { problem: reason, count: 0 }];
   if (options.length === 0) return null;
+  const conflictAndChecks = rows.filter((row) => {
+    const landing = rowLanding(row);
+    return landing?.problem === "conflict" && landing.also.includes("checks");
+  }).length;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <FilterChips<StuckReason>
+      <FilterChips<LandingProblem>
         label="Why"
         options={options.map((r) => ({
-          value: r.reason,
-          label: STUCK_REASON_LABEL[r.reason],
+          value: r.problem,
+          label: LANDING_PROBLEM_LABEL[r.problem],
           count: r.count,
         }))}
         selected={reason === null ? [] : [reason]}
@@ -64,6 +64,15 @@ export function StuckToolbar({
       />
       {rows.length > 0 && (
         <span className="ml-auto flex flex-wrap items-center gap-2">
+          {conflictAndChecks > 0 && (
+            <span
+              className="text-xs text-muted-foreground"
+              data-testid="stuck-conflict-and-checks"
+            >
+              {conflictAndChecks} of the conflicts also{" "}
+              {conflictAndChecks === 1 ? "has" : "have"} failed checks
+            </span>
+          )}
           {!rows.some(hasKnownOwner) && (
             <span className="text-xs text-muted-foreground">
               Not known here: who already works on them

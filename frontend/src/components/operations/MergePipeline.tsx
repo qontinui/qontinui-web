@@ -130,8 +130,9 @@ import {
   readableBranch,
   stuckReasonOf,
   type LandedRead,
-  type StuckReason,
 } from "./repoBacklog";
+import { alsoWords, countLandings, type LandingProblem } from "./prLanding";
+import { holdViewOf } from "./prHold";
 import { MergeDependencyGraph } from "./MergeDependencyGraph";
 import { relativeTime } from "./utils";
 import {
@@ -159,7 +160,9 @@ import {
   matchesFilter,
   matchesQuery,
   rowAttention,
+  rowLanding,
   rowNextStep,
+  rowStatus,
   rowSubmittedMs,
   UNKNOWN_DWELL_NOTE,
   unstableHasFailure,
@@ -712,6 +715,8 @@ function RowDetail({
   nextStep?: NextStep | null;
 }) {
   const active = row.activeProposal;
+  // Beside coord's step this is the page's own, second reading.
+  const status = nextStep ? row.status : rowStatus(row);
   // The five R5 slots, in the order `<RecordDetail>` fixes them: why →
   // problems → actions → history → raw. Each slot is a fragment, so the
   // panel's `space-y-3` spaces the real content nodes exactly as it did when
@@ -731,18 +736,18 @@ function RowDetail({
               to this PR next", and the derived reason below is the page's
               second opinion. */}
           {nextStep && (
-            <NextStepDetail step={nextStep} derivedLabel={row.status.label} />
+            <NextStepDetail step={nextStep} derivedLabel={status.label} />
           )}
           {/* why, in plain language */}
-          {row.status.reason && (
+          {status.reason && (
             <p className="text-[13px] text-foreground/85 m-0">
-              {row.status.reason}
+              {status.reason}
             </p>
           )}
           {/* The four-word inline marker, spelled out. The glyph is what
               survives the scan; this is what the operator reads once it has
               earned a click. Muted, not red — an unknown age accuses nobody. */}
-          {row.status.dwellEvidence === "unknown" && (
+          {status.dwellEvidence === "unknown" && (
             <p
               className="text-xs text-muted-foreground flex items-center gap-1 m-0"
               data-testid="unknown-dwell-note"
@@ -751,7 +756,7 @@ function RowDetail({
               {UNKNOWN_DWELL_NOTE}
             </p>
           )}
-          {active?.error && active.error !== row.status.reason && (
+          {active?.error && active.error !== status.reason && (
             <p className="text-xs text-red-300 flex items-center gap-1 m-0">
               <AlertTriangle className="h-3 w-3 shrink-0" />
               {redactSecrets(active.error)}
@@ -962,6 +967,9 @@ function PipelineRowDisplay({
   // keeps its "Merged" status. `rowNextStep` / `rowAttention` are the same
   // reads the tabs, the health strip and the sort use.
   const nextStep = rowNextStep(row);
+  const status = rowStatus(row);
+  const landing = rowLanding(row);
+  const also = landing && alsoWords(landing);
   return (
     <RecordRow
       data-testid="pipeline-row"
@@ -994,13 +1002,25 @@ function PipelineRowDisplay({
         </>
       }
       status={
-        nextStep ? (
-          <NextStepCell step={nextStep} />
-        ) : (
-          <StatusBadge status={row.status} palette={PIPELINE_PALETTE} />
-        )
+        <>
+          {nextStep ? (
+            <NextStepCell step={nextStep} />
+          ) : (
+            <StatusBadge status={status} palette={PIPELINE_PALETTE} />
+          )}
+          {also && (
+            <Badge variant="outline" data-testid="row-also">
+              {also}
+            </Badge>
+          )}
+          {landing !== null && holdViewOf(row.pr ?? {}).state === "held" && (
+            <Badge variant="outline" data-testid="row-held">
+              Held
+            </Badge>
+          )}
+        </>
       }
-      reason={nextStep ? (nextStep.summary ?? undefined) : row.status.reason}
+      reason={nextStep ? (nextStep.summary ?? undefined) : status.reason}
       time={<PipelineRowTime row={row} basis={timeBasis} />}
     >
       <RowDetail
@@ -1080,7 +1100,7 @@ export function MergePipeline() {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   /** Full `owner/name` of the one repository shown, or null for all. */
   const [repoFilter, setRepoFilter] = useState<string | null>(null);
-  const [reasonFilter, setReasonFilter] = useState<StuckReason | null>(null);
+  const [reasonFilter, setReasonFilter] = useState<LandingProblem | null>(null);
   const [showAllRows, setShowAllRows] = useState(false);
 
   // `?tab=<id>` opens any tab. Deep link `?tab=train&repo=<owner/name>` — how `/admin/coord/ci`'s repo
@@ -1153,6 +1173,18 @@ export function MergePipeline() {
   );
 
   const backlog = useMemo(() => deriveRepoBacklog(rows), [rows]);
+  // The figures `/admin/coord/prs` gives for the same pull requests.
+  const openCounts = useMemo(
+    () => countLandings(rows.flatMap((r) => rowLanding(r) ?? [])),
+    [rows]
+  );
+  const stuckWithoutPr = useMemo(
+    () =>
+      rows.filter(
+        (r) => rowLanding(r) === null && matchesFilter(r, "attention")
+      ).length,
+    [rows]
+  );
   // The chosen repository narrows the tabs, their counts and the list. The
   // strip and the table keep speaking about all of them.
   const scopedRows = useMemo(
@@ -1298,6 +1330,8 @@ export function MergePipeline() {
         (backlog.length > 0 || repoFilter !== null) && (
           <MergeByRepo
             repos={backlog}
+            counts={openCounts}
+            stuckWithoutPr={stuckWithoutPr}
             landed={landed}
             selected={repoFilter}
             onSelect={chooseRepo}

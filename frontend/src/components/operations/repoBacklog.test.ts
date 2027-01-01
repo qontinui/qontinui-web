@@ -126,8 +126,8 @@ describe("the list of what needs someone", () => {
 
   it("counts the reasons, most frequent first", () => {
     expect(countStuckReasons(rows)).toEqual([
-      { reason: "conflict", count: 2 },
-      { reason: "checks", count: 1 },
+      { problem: "conflict", count: 2 },
+      { problem: "checks", count: 1 },
     ]);
   });
 
@@ -136,7 +136,7 @@ describe("the list of what needs someone", () => {
     expect(text).toContain("These 3 changes");
     expect(text).toContain("no other session already works on it");
     expect(text).toMatch(
-      /https:\/\/github\.com\/o\/a\/pull\/3 \(Checks failing: failing: lint/
+      /https:\/\/github\.com\/o\/a\/pull\/3 \(Failed checks: failing: lint/
     );
   });
 });

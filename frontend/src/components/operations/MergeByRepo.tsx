@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { NAVIGATION_ONLY_PROPS } from "@/components/console";
+import { notStuckWords, type LandingCounts } from "./prLanding";
 import { formatDurationShort } from "./prPipeline";
 import {
   lastLandedWords,
@@ -32,13 +33,46 @@ const TOP_REPOS = 5;
 const HEAD = "h-auto px-1.5 py-1.5 text-right text-xs font-medium align-bottom";
 const CELL = "px-1.5 py-1 text-right text-xs tabular-nums";
 
+/**
+ * "394 open PRs: 253 need someone, 70 held back, 17 unknown, 54 moving, plus 456 drafts" — the figures of `/admin/coord/prs`, and what this page counts more.
+ */
+export function openPrsWords(
+  counts: LandingCounts,
+  stuckWithoutPr: number
+): string {
+  const parts = [
+    counts.stuck > 0
+      ? `${counts.stuck} need${counts.stuck === 1 ? "s" : ""} someone`
+      : null,
+    ...notStuckWords(counts),
+    counts.moving > 0 ? `${counts.moving} moving` : null,
+    counts.draft > 0 && counts.open > 0
+      ? `plus ${counts.draft} draft${counts.draft === 1 ? "" : "s"}`
+      : null,
+  ].filter(Boolean);
+  return [
+    `${counts.open} open PR${counts.open === 1 ? "" : "s"}${parts.length > 0 ? `: ${parts.join(", ")}` : ""}`,
+    stuckWithoutPr > 0
+      ? `also ${stuckWithoutPr} merge attempt${stuckWithoutPr === 1 ? " needs" : "s need"} someone`
+      : null,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
 export function MergeByRepo({
   repos,
+  counts,
+  stuckWithoutPr,
   landed,
   selected,
   onSelect,
 }: {
   repos: RepoBacklog[];
+  /** Every open pull request of every repository, drafts apart. */
+  counts: LandingCounts;
+  /** Merge attempts of their own (several repositories, or no PR) that need somebody. */
+  stuckWithoutPr: number;
   landed: LandedRead;
   selected: string | null;
   onSelect: (repo: string | null) => void;
@@ -71,13 +105,21 @@ export function MergeByRepo({
         >
           Not in main yet
         </h2>
+        <span
+          className="text-xs text-muted-foreground"
+          title="Drafts are not part of the open total. Held back: a hold, a merge rule or another change has to let it go first"
+          data-testid="merge-by-repo-counts"
+        >
+          {openPrsWords(counts, stuckWithoutPr)}
+        </span>
         {oldest !== null && oldest.oldestOpenedMs !== null && (
           <span
             className="text-xs text-muted-foreground"
+            title="Time since the oldest open pull request was opened"
             data-testid="merge-by-repo-oldest"
           >
-            oldest opened {formatDurationShort(now - oldest.oldestOpenedMs)} ago
-            in {oldest.repoShort}
+            oldest {formatDurationShort(now - oldest.oldestOpenedMs)}, in{" "}
+            {oldest.repoShort}
           </span>
         )}
         {(hidden.length > 0 || showAll || selected !== null) && (
@@ -94,7 +136,7 @@ export function MergeByRepo({
               >
                 {showAll
                   ? "Show fewer repositories"
-                  : `${hidden.length} more repositor${hidden.length === 1 ? "y" : "ies"}, ${hiddenStuck} change${hiddenStuck === 1 ? " needs" : "s need"} someone`}
+                  : `${hidden.length} more repositor${hidden.length === 1 ? "y" : "ies"} (${hiddenStuck} change${hiddenStuck === 1 ? " needs" : "s need"} someone)`}
                 <ChevronDown
                   aria-hidden
                   className={showAll ? "size-4 rotate-180" : "size-4"}

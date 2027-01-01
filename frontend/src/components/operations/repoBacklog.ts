@@ -9,12 +9,15 @@ import { redactSecrets } from "./mergeTypes";
 import { actionLabel, ownerReading } from "./nextStepStatus";
 import {
   formatDurationShort,
+  isOpenRow,
   matchesFilter,
+  rowLanding,
   rowNextStep,
+  rowStatus,
   rowSubmittedMs,
   type PipelineRow,
-  type UnifiedStatusKind,
 } from "./prPipeline";
+import { alsoWords, sortProblems, type LandingProblem } from "./prLanding";
 
 const TESTING: ReadonlySet<string> = new Set([
   "dry-rebasing",
@@ -86,7 +89,7 @@ export function deriveRepoBacklog(rows: PipelineRow[]): RepoBacklog[] {
       if (attempt !== undefined && TESTING.has(attempt)) entry.testing += 1;
     }
     // A multi-repo group's own row has no PR; its members have rows of their own.
-    if (row.pr === null || row.status.kind === "draft") continue;
+    if (!isOpenRow(row)) continue;
     const entry = entryFor(row.repo);
     entry.open += 1;
     const opened = rowSubmittedMs(row);
@@ -130,66 +133,24 @@ export function lastLandedWords(
 // Why a stuck one is stuck
 // ----------------------------------------------------------------------------
 
-export type StuckReason =
-  | "conflict"
-  | "checks"
-  | "behind"
-  | "requirements"
-  | "overlap"
-  | "other";
-
-export const STUCK_REASON_LABEL: Record<StuckReason, string> = {
-  conflict: "Merge conflict",
-  checks: "Failing checks",
-  behind: "Behind main",
-  requirements: "Review or missing check",
-  overlap: "Waits too long for another change",
-  other: "Other",
-};
-
-const REASON_BY_KIND: Partial<Record<UnifiedStatusKind, StuckReason>> = {
-  conflict: "conflict",
-  "conflict-stranded": "conflict",
-  "not-mergeable": "conflict",
-  "checks-failing": "checks",
-  "needs-rebase": "behind",
-  "needs-rebase-stale": "behind",
-  "behind-freshen-refused": "behind",
-  "behind-held-author": "behind",
-  "behind-held-stale": "behind",
-  requirements: "requirements",
-  "blocked-stale": "overlap",
-};
-
-/** Coord's own next step, when it serves one, is what put the row here. */
-const REASON_BY_ACTION: Readonly<Record<string, StuckReason>> = {
-  resolve_conflict: "conflict",
-  fix_red: "checks",
-  rerun_infra: "checks",
-  freshen: "behind",
-  rebase_stale_base: "behind",
-  escalate_review: "requirements",
-  wait_dependency: "overlap",
-};
-
-export function stuckReasonOf(row: PipelineRow): StuckReason {
-  const step = rowNextStep(row);
-  if (step) return REASON_BY_ACTION[step.action] ?? "other";
-  return REASON_BY_KIND[row.status.kind] ?? "other";
+/** A row without a pull request has only its merge attempt to speak for it. */
+export function stuckReasonOf(row: PipelineRow): LandingProblem {
+  return (
+    rowLanding(row)?.problem ??
+    (row.status.kind === "conflict" ? "conflict" : "other")
+  );
 }
 
 /** Reasons present in these rows, most frequent first. */
 export function countStuckReasons(
   rows: PipelineRow[]
-): Array<{ reason: StuckReason; count: number }> {
-  const counts = new Map<StuckReason, number>();
+): Array<{ problem: LandingProblem; count: number }> {
+  const counts = new Map<LandingProblem, number>();
   for (const row of rows) {
-    const reason = stuckReasonOf(row);
-    counts.set(reason, (counts.get(reason) ?? 0) + 1);
+    const problem = stuckReasonOf(row);
+    counts.set(problem, (counts.get(problem) ?? 0) + 1);
   }
-  return [...counts]
-    .map(([reason, count]) => ({ reason, count }))
-    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+  return sortProblems(counts);
 }
 
 /** Oldest first; a row whose open time is unknown sorts last. */
@@ -230,8 +191,13 @@ function handoverLine(row: PipelineRow): string {
       ? `${rowRepos(row).join(" + ")}, branch ${row.branch}`
       : `https://github.com/${row.repo}/pull/${row.prNumber}`;
   const step = rowNextStep(row);
-  const label = step ? actionLabel(step.action) : row.status.label;
-  const why = step ? step.summary : row.status.reason;
+  const status = rowStatus(row);
+  const landing = rowLanding(row);
+  const also = landing && alsoWords(landing);
+  const label = [step ? actionLabel(step.action) : status.label, also]
+    .filter(Boolean)
+    .join(", ");
+  const why = step ? step.summary : status.reason;
   const owner = step ? ownerReading(step) : null;
   return [
     `- ${name} (${label}${why ? `: ${redactSecrets(why)}` : ""})`,

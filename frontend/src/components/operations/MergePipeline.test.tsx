@@ -425,9 +425,9 @@ describe("MergePipeline", () => {
     hookData.current.prs = [failingPr()];
 
     render(<MergePipeline />);
-    // The badge now prefixes the ✕ glyph (checks-failing is an author kind),
+    // The badge prefixes the ✕ glyph (checks-failing is an author kind),
     // so match on the label substring rather than the exact text node.
-    fireEvent.click(screen.getByText(/Checks failing/));
+    fireEvent.click(screen.getByText(/Failed checks/));
 
     await waitFor(() =>
       expect(screen.getAllByTestId("failing-check-row")).toHaveLength(2)
@@ -461,9 +461,9 @@ describe("MergePipeline", () => {
     hookData.current.prs = [failingPr()];
 
     render(<MergePipeline />);
-    // The badge now prefixes the ✕ glyph (checks-failing is an author kind),
+    // The badge prefixes the ✕ glyph (checks-failing is an author kind),
     // so match on the label substring rather than the exact text node.
-    fireEvent.click(screen.getByText(/Checks failing/));
+    fireEvent.click(screen.getByText(/Failed checks/));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     // The block still names the checks from the row's own data...
@@ -560,7 +560,9 @@ describe("MergePipeline", () => {
 
     // The badge prefixes an "✕ " glyph, so query it by its status kind.
     const badge = document.querySelector('[data-status-kind="not-mergeable"]');
-    expect(badge?.getAttribute("title")).toContain("Not mergeable — conflict");
+    expect(badge?.getAttribute("title")).toContain(
+      "Merge conflict — conflict with main"
+    );
     expect(screen.getByTestId("row-reason")).toHaveTextContent(/conflict/);
   });
 
@@ -572,23 +574,20 @@ describe("MergePipeline", () => {
   // for them and the page drew the absence exactly like a young PR.
   // --------------------------------------------------------------------------
 
-  /** A DIRTY long-CI PR (amber `conflict-deferred`) with/without a clock. */
-  const deferredPr = (conflictAgeSecs: number | null) =>
+  /** A BEHIND PR (amber `needs-rebase`) with/without a clock. */
+  const waitingPr = (activityAgeSecs: number | null) =>
     pr({
       repo: "qontinui/qontinui-runner",
-      merge_state_status: "DIRTY",
-      mergeable: null,
-      conflict_age_secs: conflictAgeSecs,
+      merge_state_status: "BEHIND",
+      last_activity_secs: activityAgeSecs,
     });
 
   it("marks an unmeasurable amber row with the ? glyph and explains it on hover", () => {
-    hookData.current.prs = [deferredPr(null)];
+    hookData.current.prs = [waitingPr(null)];
 
     render(<MergePipeline />);
 
-    const badge = document.querySelector(
-      '[data-status-kind="conflict-deferred"]'
-    );
+    const badge = document.querySelector('[data-status-kind="needs-rebase"]');
     expect(badge).toBeInTheDocument();
     expect(badge?.getAttribute("data-dwell-evidence")).toBe("unknown");
     // Visible at SCAN distance — a hover-only signal is what failed before.
@@ -601,39 +600,35 @@ describe("MergePipeline", () => {
   });
 
   it("leaves a MEASURED amber row exactly as it renders today", () => {
-    // 1h old, cap is 6h → coord looked and this PR really is young. Every
+    // 1h old, cap is 24h → coord looked and this PR really is young. Every
     // rendered surface must be what shipped before F3 — badge text, badge
     // title, inline reason — so only the unknown case moved.
-    hookData.current.prs = [deferredPr(60 * 60)];
+    hookData.current.prs = [waitingPr(60 * 60)];
 
     render(<MergePipeline />);
 
-    const badge = document.querySelector(
-      '[data-status-kind="conflict-deferred"]'
-    );
+    const badge = document.querySelector('[data-status-kind="needs-rebase"]');
     expect(badge?.getAttribute("data-dwell-evidence")).toBe("measured");
-    expect(badge?.textContent).toBe("Conflict (resolve at merge)");
+    expect(badge?.textContent).toBe("Needs rebase");
     expect(badge?.className).not.toContain("border-dashed");
     expect(badge?.getAttribute("title")).toBe(
-      "Conflict (resolve at merge) — conflict — resolve at merge " +
-        "(repo CI ~2h, deep in queue)"
+      "Needs rebase — behind main — whether coord will update it is UNKNOWN"
     );
     // Expand it — `RowDetail` renders only when open, so asserting the note's
     // absence on a collapsed row would pass even if it were unconditional.
-    fireEvent.click(screen.getByText(/Conflict \(resolve at merge\)/));
+    fireEvent.click(screen.getByText(/Needs rebase/));
     expect(screen.queryByTestId("unknown-dwell-note")).not.toBeInTheDocument();
   });
 
   it("the two rows differ ONLY by the marker — same label, same inline reason", () => {
     hookData.current.prs = [
-      deferredPr(null),
+      waitingPr(null),
       pr({
         pr_number: 762,
         branch: "feat/other",
         repo: "qontinui/qontinui-runner",
-        merge_state_status: "DIRTY",
-        mergeable: null,
-        conflict_age_secs: 60 * 60,
+        merge_state_status: "BEHIND",
+        last_activity_secs: 60 * 60,
       }),
     ];
 
@@ -650,10 +645,10 @@ describe("MergePipeline", () => {
   });
 
   it("spells the marker out in the expanded detail, muted rather than alarming", () => {
-    hookData.current.prs = [deferredPr(null)];
+    hookData.current.prs = [waitingPr(null)];
 
     render(<MergePipeline />);
-    fireEvent.click(screen.getByText(/Conflict \(resolve at merge\)/));
+    fireEvent.click(screen.getByText(/Needs rebase/));
 
     const note = screen.getByTestId("unknown-dwell-note");
     expect(note).toHaveTextContent(UNKNOWN_DWELL_NOTE);
@@ -662,7 +657,7 @@ describe("MergePipeline", () => {
   });
 
   it("does not promote an unmeasurable row into the needs-attention tab", () => {
-    hookData.current.prs = [deferredPr(null)];
+    hookData.current.prs = [waitingPr(null)];
 
     render(<MergePipeline />);
 
@@ -2601,7 +2596,7 @@ describe("MergePipeline as it opens", () => {
     expect(cells(WEB)).toEqual(["qontinui-web", "4", "3", "0", "9d", "3h"]);
     expect(cells(CORE)).toEqual(["qontinui", "1", "0", "0", "2d", ">48h"]);
     expect(screen.getByTestId("merge-by-repo-oldest")).toHaveTextContent(
-      "oldest opened 9d ago in qontinui-web"
+      "oldest 9d, in qontinui-web"
     );
   });
 
@@ -2612,7 +2607,9 @@ describe("MergePipeline as it opens", () => {
     render(<MergePipeline />);
     expect(screen.getAllByTestId("merge-by-repo-row")).toHaveLength(5);
     const more = screen.getByTestId("merge-by-repo-more");
-    expect(more).toHaveTextContent("1 more repository, 1 change needs someone");
+    expect(more).toHaveTextContent(
+      "1 more repository (1 change needs someone)"
+    );
     fireEvent.click(more);
     expect(screen.getAllByTestId("merge-by-repo-row")).toHaveLength(6);
   });

@@ -22,6 +22,17 @@ import {
   type NextStepActorKind,
 } from "./nextStepStatus";
 import {
+  hasPendingChecks,
+  isMergedPr,
+  landingOf,
+  landingProblemLabel,
+  landingReason,
+  landingSummary,
+  WAITING_STALE_MAX_MS,
+  type Landing,
+  type LandingProblem,
+} from "./prLanding";
+import {
   freshenStateOf,
   isFreshenPromiseToken,
   PR_ATTENTION_BY_MERGE_STATUS,
@@ -36,6 +47,10 @@ import type {
   ProposalStatus,
   RepoDetail,
 } from "./mergeTypes";
+
+// Declared in `prLanding`, which both pull request pages share, and re-exported
+// for this module's importers.
+export { hasPendingChecks, isMergedPr, WAITING_STALE_MAX_MS };
 
 // ----------------------------------------------------------------------------
 // Unified status
@@ -589,79 +604,6 @@ export function isNearFrontOfQueue(
 }
 
 /**
- * True when the PR has checks that are still RUNNING (no verdict yet).
- * Prefers coord's named `pending_contexts`; falls back to the aggregate
- * `ci_lifecycle` when the arrays are absent (older coord deploys omit them).
- * This is the "just wait" signal — it must never be reported as a failure.
- */
-export function hasPendingChecks(
-  pr: Pick<PrRow, "pending_contexts" | "ci_lifecycle">
-): boolean {
-  return (
-    (pr.pending_contexts?.length ?? 0) > 0 || pr.ci_lifecycle === "pending"
-  );
-}
-
-/**
- * True when this PR has LANDED.
- *
- * `closed` counts as merged, and that is deliberate — it rests on a guarantee
- * from the FEED, not on GitHub's own flag. coord's two land paths close a PR
- * differently: the merge button sets `pr_state = "merged"`, while coord's
- * rebase-fast-forward land pushes straight to the base branch, so GitHub
- * reports the PR `closed` with `merged = false`. ff-lands are the MAJORITY of
- * this fleet's landings. The only way a non-open row reaches this list at all
- * is coord's `query_recently_merged_prs`, whose WHERE clause already requires
- * `merge_commit_sha IS NOT NULL` — so a closed row here has landed, whether
- * or not the sha is serialized in the payload.
- *
- * A merge sha counts too, and it is the signal that catches what `pr_state`
- * cannot: coord's ff-land pushes a REBASED sha to the base branch, so GitHub's
- * merge-detection never fires and the PR sits "phantom-open" — landed, with
- * `pr_state` still `open` — until the reconcile straggler sweep closes it.
- * Those rows are exactly what coord's `query_recently_merged_prs` deliberately
- * stopped gating on `pr_state` to surface, and reading them as live work made
- * a just-landed PR look unfinished for the whole window.
- *
- * The two clauses are an OR, not a replacement: the open-PR listing never
- * projects `merge_commit_sha`, so this can only fire on a row from the merged
- * read, and gating on the sha ALONE would miss any coord deploy that does not
- * serialize it (older deploys did not) — there the ff-landed rows would fall
- * through to the GitHub derivation and pollute the LIVE list as "Ready".
- *
- * coord's `landed-open` merge_status is the third signal, and the only one a
- * phantom-open row on the OPEN listing carries: coord keeps
- * `merge_commit_sha` null on open rows, while `classify_merge_status` emits
- * `landed-open` when coord ff-landed the PR at its CURRENT head (`land_stamp
- * == current_head`). Without it the row fell through to `statusFromGitHub`,
- * whose GitHub signals froze at the moment before the land — and read as
- * `conflict`, red, about work already on the base branch. Keyed on the
- * current head by coord, so a PR pushed to after its land is NOT covered and
- * falls back to its live signals, as it should.
- */
-export function isMergedPr(
-  pr: Pick<PrRow, "pr_state" | "merge_commit_sha" | "merge_status">
-): boolean {
-  return (
-    pr.pr_state === "merged" ||
-    pr.pr_state === "closed" ||
-    pr.merge_commit_sha != null ||
-    pr.merge_status === "landed-open"
-  );
-}
-
-/**
- * Floor for how long the other two waiting kinds (`needs-rebase`, `blocked`)
- * may sit with no observed activity before their promise reads as expired.
- * 24h, deliberately conservative: a BEHIND branch that coord does freshen
- * moves within minutes and overlaps clear within a few land cycles, so a full
- * day of silence means nothing is demonstrably bringing this PR along — while the goal is catching 340-hour
- * lies, not nagging at hour seven. Per-repo the real cutoff is
- * `max(this, 4 × candidate-CI p90)` — see `waitingDwellCapMs`.
- */
-export const WAITING_STALE_MAX_MS = 24 * 60 * 60 * 1000;
-
-/**
  * Base kind → the kind it escalates to once its dwell cap is exceeded.
  *
  * Every `waiting` kind is a wait on the near future ("behind — coord may
@@ -1059,8 +1001,9 @@ function statusFromGitHub(
     }
     // AMBER — "resolve just-before-merge": long-CI repo, not near the front.
     // coord only rebases this candidate right before it merges it, so resolving
-    // the conflict now would just go stale. De-escalated: NOT counted as
-    // "needs attention" (that count stays true-urgency only). Bounded by the
+    // the conflict now would just go stale. This is the DERIVED status only:
+    // the row is counted all the same (`landingOf`), because it does not land
+    // until somebody resolves it, and it keeps this reason. Bounded by the
     // shared dwell-cap escalation in `buildPipelineRows` (deferred →
     // conflict-stranded past the per-repo window, on the precise
     // `conflictStrandedForMs` clock), so this can never become a permanent
@@ -1705,17 +1648,136 @@ export function rowNextStep(row: PipelineRow): NextStep | null {
 }
 
 /**
- * The row's EFFECTIVE attention: coord's actor attention when it served a
- * next step, else the derived status's. Every consumer of "who must act" —
- * the accent, the Needs-attention tab, the health strip's count, the sort —
- * reads this one value, so the page cannot disagree with itself.
+ * The rule this page shares with `/admin/coord/prs` (`landingOf`), or `null`
+ * for a row it does not speak about: one without a pull request of its own (a
+ * multi-repo group, an attempt nobody opened one for) and a landed one.
+ */
+export function rowLanding(row: PipelineRow): Landing | null {
+  if (row.members !== null || row.pr === null) return null;
+  if (row.status.kind === "merged") return null;
+  // The live attempt is the queue's own word; the row's copy of it can lag.
+  return landingOf({
+    ...row.pr,
+    proposal_status: row.activeProposal?.status ?? row.pr.proposal_status,
+  });
+}
+
+/**
+ * The row's EFFECTIVE attention. "Somebody must act" is `landingOf`'s answer,
+ * so this page counts the same changes as `/admin/coord/prs`; the rest is
+ * coord's step when it served one, else the derived status. Every consumer of
+ * "who must act" — the accent, the tab, the strip's count, the sort — reads
+ * this one value, so the page cannot disagree with itself.
  */
 export function rowAttention(row: PipelineRow): Attention {
+  const landing = rowLanding(row);
+  if (landing?.standing === "stuck") return "author";
   const step = rowNextStep(row);
-  return step ? nextStepAttention(step) : row.status.attention;
+  const own = step ? nextStepAttention(step) : rowStatus(row).attention;
+  if (landing === null || own !== "author") return own;
+  return landing.standing === "draft" ? "none" : "waiting";
+}
+
+const KIND_BY_PROBLEM: Record<LandingProblem, UnifiedStatusKind> = {
+  conflict: "not-mergeable",
+  checks: "checks-failing",
+  behind: "behind-freshen-refused",
+  requirements: "requirements",
+  overlap: "blocked-stale",
+  other: "requirements",
+};
+
+/** Which problem a derived status is about; its reason fits only that one. */
+const PROBLEM_BY_KIND: Partial<Record<UnifiedStatusKind, LandingProblem>> = {
+  conflict: "conflict",
+  "conflict-deferred": "conflict",
+  "conflict-stranded": "conflict",
+  "not-mergeable": "conflict",
+  "checks-failing": "checks",
+  "needs-rebase": "behind",
+  "needs-rebase-stale": "behind",
+  "behind-freshen-refused": "behind",
+  requirements: "requirements",
+  "blocked-stale": "overlap",
+};
+
+/** Derived statuses that promise progress or blame the author. */
+function contradictsWaiting(status: UnifiedStatus): boolean {
+  return status.kind === "ready" || status.attention === "author";
+}
+
+/**
+ * The status a row SHOWS: the derived one, unless it tells another story than
+ * the shared rule. Then the rule's words stand, the ones `/admin/coord/prs`
+ * uses for the same change.
+ */
+export function rowStatus(row: PipelineRow): UnifiedStatus {
+  const landing = rowLanding(row);
+  if (landing === null || row.pr === null) return row.status;
+  const { status, pr } = row;
+  const summary = landingSummary(pr);
+  if (landing.problem !== null) {
+    return {
+      kind: KIND_BY_PROBLEM[landing.problem],
+      label: landingProblemLabel(landing.problem, pr),
+      reason:
+        // One sentence per conflict on both pages.
+        landing.problem !== "conflict" &&
+        PROBLEM_BY_KIND[status.kind] === landing.problem
+          ? status.reason
+          : landingReason(landing.problem, pr) +
+            (status.kind === "conflict-deferred"
+              ? "; it can wait until its turn is near, its checks are slow"
+              : ""),
+      attention: "author",
+    };
+  }
+  if (landing.standing === "draft" && status.kind !== "draft") {
+    return {
+      kind: "draft",
+      label: "Draft",
+      reason: "parked by the author — not in the pipeline until marked ready",
+      attention: "none",
+    };
+  }
+  if (!contradictsWaiting(status)) return status;
+  // No verdict from coord at all: GitHub's "ready" is what there is.
+  if (!pr.merge_status && status.attention !== "author") return status;
+  if (landing.standing === "held") {
+    return {
+      kind: "blocked",
+      label: "Held back",
+      reason: summary,
+      attention: "waiting",
+    };
+  }
+  if (landing.standing === "unknown") {
+    return {
+      kind: "needs-rebase",
+      label: "Status not known",
+      reason: summary,
+      attention: "waiting",
+    };
+  }
+  // It moves. Only blame is taken back; "Ready" stays.
+  return status.attention === "author"
+    ? {
+        kind: "unknown",
+        label: "On its way",
+        reason: summary,
+        attention: "none",
+      }
+    : status;
+}
+
+/** The repositories' rows that are offered for landing and have not landed. */
+export function isOpenRow(row: PipelineRow): boolean {
+  const landing = rowLanding(row);
+  return landing !== null && landing.standing !== "draft";
 }
 
 function rowRank(row: PipelineRow): number {
+  if (rowLanding(row)?.standing === "stuck") return 0;
   const step = rowNextStep(row);
   return step
     ? NEXT_STEP_ACTOR_RANK[actorKindOf(step.actor)]
@@ -1856,7 +1918,7 @@ export function matchesQuery(row: PipelineRow, query: string): boolean {
     row.branch,
     row.prNumber !== null ? `#${row.prNumber}` : "",
     row.prNumber !== null ? String(row.prNumber) : "",
-    row.status.label,
+    rowStatus(row).label,
   ]
     .join(" ")
     .toLowerCase()
@@ -2122,7 +2184,7 @@ export function derivePipelineHealth(
   // (`escalateIfStale`), so — unlike the row-wise sum `conflicted` had to
   // abandon — this IS a distinct-PR count and can be printed as one.
   const unknownDwell = rows.filter(
-    (r) => r.pr !== null && r.status.dwellEvidence === "unknown"
+    (r) => r.pr !== null && rowStatus(r).dwellEvidence === "unknown"
   ).length;
   const behind = deriveBehindCounts(rows);
 

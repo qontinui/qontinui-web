@@ -32,6 +32,7 @@ import {
   isMergedPr,
   lastActivityForMs,
   matchesFilter,
+  rowStatus,
   matchesQuery,
   pickActiveProposal,
   rowActivityMs,
@@ -842,7 +843,7 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     expect(row.status.reason).toContain("needs an author rebase");
   });
 
-  it("counts toward needsAttention once stranded (the whole point)", () => {
+  it("counts toward needsAttention before AND after it is stranded", () => {
     const econ: Record<string, MergeEconomics> = {
       [RUNNER]: { candidate_ci_p90_secs: TWO_HOURS_SECS, queue_depth: 12 },
     };
@@ -856,7 +857,8 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
       NOW,
       econ
     );
-    expect(deferred.needsAttention).toBe(0);
+    // It does not land either way, and `/admin/coord/prs` counts both.
+    expect(deferred.needsAttention).toBe(1);
     expect(stranded.needsAttention).toBe(1);
   });
 
@@ -982,7 +984,7 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
     expect(row.status.kind).toBe("conflict-deferred");
   });
 
-  it("de-escalated (amber) conflicts are NOT counted as needs-attention", () => {
+  it("a deferred conflict is counted, and its row says it can wait for its turn", () => {
     const econ: Record<string, MergeEconomics> = {
       [RUNNER]: { candidate_ci_p90_secs: TWO_HOURS_SECS, queue_depth: 12 },
     };
@@ -991,7 +993,12 @@ describe("statusFromGitHub — CI-duration-aware conflict severity", () => {
       [],
       econ
     );
-    expect(derivePipelineHealth(rows, NOW, econ).needsAttention).toBe(0);
+    expect(derivePipelineHealth(rows, NOW, econ).needsAttention).toBe(1);
+    expect(rowStatus(rows[0]!)).toMatchObject({
+      label: "Merge conflict",
+      attention: "author",
+      reason: expect.stringContaining("it can wait until its turn is near"),
+    });
   });
 
   it("BEHIND stays amber and CLEAN stays neutral regardless of economics", () => {
@@ -1509,6 +1516,13 @@ describe("no-evidence rows render distinctly from measured-and-fine rows", () =>
 
   // --- the top-of-page scan -------------------------------------------------
 
+  /** Behind, without an age. A conflict is counted, so it is not one of these. */
+  const behind = (n: number) =>
+    buildPipelineRows(
+      [pr({ pr_number: n, branch: `b${n}`, merge_state_status: "BEHIND" })],
+      []
+    )[0]!;
+
   it("surfaces the coverage count on the health strip, without moving the level", () => {
     // Two separate properties, asserted separately because one fixture cannot
     // carry both:
@@ -1518,7 +1532,7 @@ describe("no-evidence rows render distinctly from measured-and-fine rows", () =>
     //   (b) coverage is appended LAST, so it never displaces a pipeline
     //       reason in the operator's scan — proved on an AMBER baseline.
     expect(
-      derivePipelineHealth([deferred(null), deferred(null)], NOW, LONG_CI).level
+      derivePipelineHealth([behind(1), behind(3)], NOW, LONG_CI).level
     ).toBe("green");
 
     const withoutUnknowns = buildPipelineRows(
@@ -1530,14 +1544,7 @@ describe("no-evidence rows render distinctly from measured-and-fine rows", () =>
     expect(base.unknownDwell).toBe(0);
     expect(base.detail).not.toContain("unknown age");
 
-    const rows = [
-      ...withoutUnknowns,
-      deferred(null),
-      buildPipelineRows(
-        [pr({ pr_number: 2, branch: "b2", merge_state_status: "BEHIND" })],
-        []
-      )[0],
-    ];
+    const rows = [...withoutUnknowns, behind(3), behind(2)];
     const health = derivePipelineHealth(rows, NOW, LONG_CI);
     expect(health.unknownDwell).toBe(2);
     expect(health.detail).toContain("2 waiting PRs of unknown age");
@@ -1553,7 +1560,7 @@ describe("no-evidence rows render distinctly from measured-and-fine rows", () =>
   });
 
   it("singularises the coverage phrase", () => {
-    const health = derivePipelineHealth([deferred(null)], NOW, LONG_CI);
+    const health = derivePipelineHealth([behind(1)], NOW, LONG_CI);
     expect(health.detail).toContain("1 waiting PR of unknown age");
     expect(health.detail).toContain("it cannot escalate");
   });

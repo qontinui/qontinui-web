@@ -2,19 +2,28 @@
  * prsView — which pull requests `/admin/coord/prs` shows, in what order, and
  * the sentence above them. Pure, so the page and its tests read one answer.
  *
- * A row's group comes from `derivePrStatus`, never from `merge_status` itself:
- * a badge and the tab it is counted under cannot disagree.
+ * A row's group and the badge of a stuck one come from `landingOf`, the rule
+ * `/admin/coord/pipeline` shares: the two pages count the same changes.
  */
 
 import type { HealthStripLevel } from "@/components/console";
-import { formatContextNames } from "@/components/operations/prPipeline";
-import { holdViewOf } from "@/components/operations/prHold";
+import type { RowStatus } from "@/components/console/statusRow";
 import {
-  isFreshenPromiseToken,
-  readBehindFreshen,
-} from "@/components/operations/prMergeStatus";
+  formatContextNames,
+  proposalIsActive,
+} from "@/components/operations/prPipeline";
+import {
+  alsoWords,
+  countLandings,
+  landingOf,
+  landingProblemLabel,
+  landingReason,
+  notStuckWords,
+  type LandingCounts,
+  type LandingProblem,
+} from "@/components/operations/prLanding";
 import type { PrRow } from "@/services/admin-dev-service";
-import { derivePrStatus, type PrRowKind } from "./prStatus";
+import { derivePrStatus, mergeStatusLabel, type PrRowKind } from "./prStatus";
 
 /**
  * Times coord serves on this route and `PrRow` does not declare. Absent means
@@ -33,26 +42,52 @@ export type PrGroup = "stuck" | "held" | "unknown" | "moving" | "draft";
 export type PrGroupFilter = PrGroup | "all";
 
 /**
- * What a row means for somebody asking "will this land by itself?":
- * - `stuck` — no, somebody has to fix it;
- * - `held` — no, a hold, a merge rule or another change has to let it go. A
- *   coord hold counts whatever the checks say: coord names running checks
- *   before it names the hold;
- * - `unknown` — nothing observed answers the question;
- * - `moving` — yes, or it is landed already;
- * - `draft` — it is not offered for landing.
+ * What a row means for somebody asking "will this land by itself?" — the rule
+ * `/admin/coord/pipeline` counts by too. A landed change that GitHub still
+ * shows open is listed under `moving`: nothing is left to do.
  */
 export function prGroupOf(pr: PrListRow): PrGroup {
-  if (pr.pr_state === "draft" || pr.merge_status === "draft") return "draft";
-  const status = derivePrStatus(pr);
-  if (status.attention === "author") return "stuck";
-  if (holdViewOf(pr).state === "held") return "held";
-  if (isFreshenPromiseToken(pr.merge_status)) {
-    return readBehindFreshen(pr).kind === null ? "unknown" : "moving";
-  }
-  if (status.kind === "unknown") return "unknown";
-  return status.attention === "waiting" ? "held" : "moving";
+  const { standing } = landingOf(pr);
+  return standing === "landed" ? "moving" : standing;
 }
+
+/**
+ * The badge of a row. What is stuck is named by the problem to solve first, in
+ * the words of `/admin/coord/pipeline`; everything else keeps coord's own word.
+ */
+export function prRowStatus(pr: PrListRow): RowStatus<PrRowKind> {
+  const own = derivePrStatus(pr);
+  const { problem } = landingOf(pr);
+  if (problem === null) {
+    // coord blames the author and the shared rule does not.
+    if (own.attention !== "author" || prGroupOf(pr) === "draft") return own;
+    // A failed attempt is over; coord is deciding again.
+    return proposalIsActive(pr.proposal_status) &&
+      pr.proposal_status !== "conflict"
+      ? {
+          kind: "queued",
+          label: "in the merge train",
+          reason: "The merge train brings its own copy up to date and tests it",
+          attention: "none",
+        }
+      : { ...own, kind: "behind-freshening", attention: "waiting" };
+  }
+  return {
+    kind: KIND_BY_PROBLEM[problem],
+    label: landingProblemLabel(problem, pr),
+    reason: landingReason(problem, pr) || undefined,
+    attention: "author",
+  };
+}
+
+const KIND_BY_PROBLEM: Record<LandingProblem, PrRowKind> = {
+  conflict: "conflicts",
+  checks: "ci-failed",
+  behind: "behind-freshen-refused",
+  requirements: "review-required",
+  overlap: "ready-but-unlanded",
+  other: "ready-but-unlanded",
+};
 
 export type PrGroupCounts = Record<PrGroup, number>;
 
@@ -80,42 +115,49 @@ export function prsLevel(counts: PrGroupCounts): HealthStripLevel {
   return counts.held + counts.unknown > 0 ? "amber" : "green";
 }
 
-/** "195 with failed checks, 50 with conflicts, 26 other" — adds up to the stuck rows. */
-function stuckCauses(prs: readonly PrListRow[]): string {
-  const stuck = prs.filter((pr) => prGroupOf(pr) === "stuck");
-  const of = (kind: PrRowKind) =>
-    stuck.filter((pr) => derivePrStatus(pr).kind === kind).length;
-  const checks = of("ci-failed");
-  const conflicts = of("conflicts");
-  const other = stuck.length - checks - conflicts;
-  return [
-    checks > 0 ? `${checks} with failed checks` : null,
-    conflicts > 0 ? `${conflicts} with conflicts` : null,
-    other > 0 ? `${other} other` : null,
-  ]
-    .filter(Boolean)
+const CAUSE_WORDS: Record<LandingProblem, (n: number) => string> = {
+  conflict: (n) => `${n} conflict${n === 1 ? "" : "s"}`,
+  checks: (n) => `${n} with failed checks`,
+  overlap: (n) => `${n} wait${n === 1 ? "s" : ""} too long`,
+  behind: (n) => `${n} behind main`,
+  requirements: (n) => `${n} blocked by a review or rule`,
+  other: (n) => `${n} other`,
+};
+
+/** "176 conflicts (121 also failed checks), 54 with failed checks, 6 other" */
+function stuckCauses(counts: LandingCounts): string {
+  const both = counts.conflictAndChecks;
+  return counts.problems
+    .map(
+      ({ problem, count }) =>
+        CAUSE_WORDS[problem](count) +
+        (problem === "conflict" && both > 0
+          ? ` (${both} also failed checks)`
+          : "")
+    )
     .join(", ");
 }
 
 /**
- * Drafts are left out of the total: nobody asked for them to land. A status
- * that is not known is always named, so the sentence is never calmer than what
+ * Drafts are left out of the total: nobody asked for them to land. While
+ * something is stuck the sentence is about that; the tabs under it count what
+ * is held and unknown. Otherwise it names them, so it is never calmer than what
  * was read.
  */
 export function prsHeadline(prs: readonly PrListRow[]): string {
-  const { stuck, held, unknown, moving, draft } = countPrGroups(prs);
-  const total = stuck + held + unknown + moving;
-  if (total === 0) {
+  const counts = countLandings(prs.map(landingOf));
+  const { open, stuck, draft } = counts;
+  if (open === 0) {
     return draft > 0 ? "No open PRs except drafts" : "No open PRs";
   }
-  const parts: string[] = [];
   if (stuck > 0) {
-    parts.push(
-      `${stuck} of ${total} open PR${total === 1 ? "" : "s"} will not land until fixed: ${stuckCauses(prs)}`
-    );
+    return `${stuck} of ${open} open PR${open === 1 ? "" : "s"} ${stuck === 1 ? "needs" : "need"} someone: ${stuckCauses(counts)}`;
   }
-  if (held > 0) parts.push(`${held} held back`);
-  if (unknown > 0) parts.push(`${unknown} with unknown status`);
+  const parts = notStuckWords(counts);
+  // Alone on the line, "3 unknown" would not say what is unknown.
+  if (counts.unknown > 0) {
+    parts[parts.length - 1] = `${counts.unknown} with unknown status`;
+  }
   if (parts.length === 0) return "Every open PR is moving on its own";
   return parts.join(" · ");
 }
@@ -141,7 +183,7 @@ export function matchesPrQuery(pr: PrListRow, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const text =
-    `${pr.repo}#${pr.pr_number} ${pr.branch} ${derivePrStatus(pr).label}`.toLowerCase();
+    `${pr.repo}#${pr.pr_number} ${pr.branch} ${prRowStatus(pr).label} ${mergeStatusLabel(pr.merge_status)}`.toLowerCase();
   const number = String(pr.pr_number);
   return words.every((word) =>
     /^#?\d+$/.test(word)
@@ -213,13 +255,15 @@ export function isMergeStateRecalibrating(
 
 /**
  * The short reason beside the badge: the failing checks by name when there are
- * any, because "ci failed" is already the badge. Otherwise coord's sentence.
+ * any, because "Failed checks" is already the badge. Otherwise coord's sentence.
  */
 export function rowReason(pr: PrListRow): string | null {
-  const status = derivePrStatus(pr);
+  const status = prRowStatus(pr);
   const failing = pr.failing_contexts ?? [];
   const red =
-    status.kind === "ci-failed" || status.kind === "ci-failed-infra-kill";
+    status.kind === "ci-failed" ||
+    status.kind === "ci-failed-infra-kill" ||
+    landingOf(pr).also.includes("checks");
   if (red && failing.length > 0) return formatContextNames(failing);
   return status.reason ?? null;
 }
@@ -230,10 +274,11 @@ export function prGithubUrl(pr: Pick<PrRow, "repo" | "pr_number">): string {
 
 /** What "Copy for agent" puts on the clipboard: enough to start from. */
 export function agentBrief(pr: PrListRow): string {
-  const status = derivePrStatus(pr);
+  const status = prRowStatus(pr);
+  const also = alsoWords(landingOf(pr));
   const failing = pr.failing_contexts ?? [];
   return [
-    `Get ${pr.repo}#${pr.pr_number} ready to land. Status: ${status.label}.`,
+    `Get ${pr.repo}#${pr.pr_number} ready to land. Status: ${status.label}${also ? `, ${also}` : ""}.`,
     status.reason ? `Reason: ${status.reason}` : null,
     failing.length > 0 ? `Failing checks: ${failing.join(", ")}` : null,
     prGithubUrl(pr),

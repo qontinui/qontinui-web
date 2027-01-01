@@ -83,7 +83,7 @@ describe("the sentence on top", () => {
       pr({ pr_state: "draft", merge_status: "draft" }),
     ];
     expect(prsHeadline(rows)).toBe(
-      "4 of 6 open PRs will not land until fixed: 2 with failed checks, 1 with conflicts, 1 other · 1 held back"
+      "4 of 6 open PRs need someone: 2 with failed checks, 1 conflict, 1 other"
     );
     expect(level(rows)).toBe("red");
     expect(defaultPrGroup(countPrGroups(rows))).toBe("stuck");
@@ -177,10 +177,15 @@ describe("search", () => {
     branch: "agent/aa-bb/pages-name-the-cause",
     merge_status: "ci-failed",
   });
-  it.each(["2854", "#28", "web cause", "PAGES", "ci failed", "  "])(
-    "%o finds it",
-    (q) => expect(matchesPrQuery(row, q)).toBe(true)
-  );
+  it.each([
+    "2854",
+    "#28",
+    "web cause",
+    "PAGES",
+    "ci failed",
+    "failed checks",
+    "  ",
+  ])("%o finds it", (q) => expect(matchesPrQuery(row, q)).toBe(true));
   it.each(["854", "web clock", "9"])("%o does not", (q) =>
     expect(matchesPrQuery(row, q)).toBe(false)
   );
@@ -215,14 +220,17 @@ describe("order, names and durations", () => {
     expect(branchTitle("lane/auto-1/2")).toBe("lane/auto-1/2");
   });
 
-  it("names failing checks only on a row whose badge is about checks", () => {
+  it("names failing checks on a row that says it has them, beside a conflict too", () => {
     const failing = { failing_contexts: ["lint"], blocking_summary: "why" };
     expect(rowReason(pr({ merge_status: "ci-failed", ...failing }))).toBe(
       "lint"
     );
     expect(rowReason(pr({ merge_status: "conflicts", ...failing }))).toBe(
-      "why"
+      "lint"
     );
+    expect(
+      rowReason(pr({ merge_status: "conflicts", blocking_summary: "DIRTY" }))
+    ).toMatch(/^conflict with main/);
     expect(rowReason(pr())).toBeNull();
   });
 

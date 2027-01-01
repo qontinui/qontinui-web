@@ -25,6 +25,7 @@ import {
 } from "@/components/operations/prPipeline";
 import { PrHoldControl } from "@/components/operations/PrHoldControl";
 import { holdViewOf } from "@/components/operations/prHold";
+import { alsoWords, landingOf } from "@/components/operations/prLanding";
 import {
   NAVIGATION_ONLY_PROPS,
   RecordDetail,
@@ -33,11 +34,7 @@ import {
   relativeTime,
   rowAccentProps,
 } from "@/components/console";
-import {
-  derivePrStatus,
-  mergeStatusLabel,
-  PR_STATUS_PALETTE,
-} from "../prStatus";
+import { mergeStatusLabel, PR_STATUS_PALETTE } from "../prStatus";
 import {
   activitySecs,
   agentBrief,
@@ -46,6 +43,7 @@ import {
   openForSecs,
   prGithubUrl,
   prGroupOf,
+  prRowStatus,
   repoShortName,
   rowReason,
   shortDuration,
@@ -204,11 +202,12 @@ export function PrRowItem({
   /** FORCED refetch after a hold or release succeeds. */
   onActed?: () => void;
 }) {
-  const status = derivePrStatus(pr);
+  const status = prRowStatus(pr);
   const group = prGroupOf(pr);
   const reason = rowReason(pr);
   const openFor = shortDuration(openForSecs(pr));
   const quiet = shortDuration(activitySecs(pr, readAt));
+  const also = alsoWords(landingOf(pr));
   const held = holdViewOf(pr).state === "held";
   // A hold stops a landing. A stuck PR cannot land, so its row offers the way
   // to get it fixed instead; its hold is in the opened row.
@@ -285,6 +284,15 @@ export function PrRowItem({
               <span data-testid="blocking-badge" className="contents">
                 <StatusBadge status={status} palette={PR_STATUS_PALETTE} />
               </span>
+              {also && (
+                <Badge
+                  variant="outline"
+                  className="shrink-0"
+                  data-testid="row-also"
+                >
+                  {also}
+                </Badge>
+              )}
               {held && (
                 <Badge variant="outline" data-testid="pr-row-held">
                   Held
@@ -372,7 +380,7 @@ function PrDetail({
   holdInRow: boolean;
   onActed?: () => void;
 }) {
-  const status = derivePrStatus(pr);
+  const status = prRowStatus(pr);
   const failing = pr.failing_contexts ?? [];
   const quiet = shortDuration(activitySecs(pr, readAt));
   return (

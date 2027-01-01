@@ -171,7 +171,9 @@ describe("which rows are listed", () => {
   it("opens on the stuck ones, open longest first", () => {
     render(<PrsTable prs={all} />);
     expect(rowIds()).toEqual(["1", "2"]);
-    expect(screen.getByTestId("prs-group-stuck")).toHaveTextContent("Stuck2");
+    expect(screen.getByTestId("prs-group-stuck")).toHaveTextContent(
+      "Needs someone2"
+    );
     expect(screen.getByTestId("prs-group-draft")).toHaveTextContent("Drafts1");
     expect(screen.queryByTestId("prs-group-unknown")).toBeNull();
   });
@@ -215,13 +217,15 @@ describe("which rows are listed", () => {
     render(<PrsTable prs={all} />);
     fireEvent.click(screen.getByTestId("prs-repo-qontinui/qontinui-coord"));
     expect(rowIds()).toEqual(["2"]);
-    expect(screen.getByTestId("prs-group-stuck")).toHaveTextContent("Stuck1");
+    expect(screen.getByTestId("prs-group-stuck")).toHaveTextContent(
+      "Needs someone1"
+    );
   });
 
   it("narrows to one reason", () => {
     render(<PrsTable prs={all} />);
     fireEvent.change(screen.getByTestId("prs-filter-status"), {
-      target: { value: "conflicts" },
+      target: { value: "Merge conflict" },
     });
     expect(rowIds()).toEqual(["2"]);
   });
@@ -312,7 +316,7 @@ describe("the action of a row", () => {
       expect(screen.queryByTestId("pr-hold-place")).toBeNull();
       fireEvent.click(screen.getByTestId("pr-copy-for-agent"));
       expect(writeText).toHaveBeenCalledWith(
-        "Get qontinui/qontinui-web#761 ready to land. Status: ci failed.\n" +
+        "Get qontinui/qontinui-web#761 ready to land. Status: Failed checks.\n" +
           "Reason: CI failed\nFailing checks: lint\n" +
           "https://github.com/qontinui/qontinui-web/pull/761"
       );

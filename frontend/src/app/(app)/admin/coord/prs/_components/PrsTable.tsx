@@ -12,13 +12,13 @@ import {
   FilterTabs,
   NAVIGATION_ONLY_PROPS,
 } from "@/components/console";
-import { derivePrStatus } from "../prStatus";
 import {
   countBy,
   countPrGroups,
   defaultPrGroup,
   matchesPrQuery,
   prGroupOf,
+  prRowStatus,
   repoShortName,
   sortPrs,
   type PrGroup,
@@ -32,7 +32,7 @@ const ALL = "__all__";
 const PAGE_SIZE = 50;
 
 const GROUP_LABEL: Record<PrGroup, { label: string; title: string }> = {
-  stuck: { label: "Stuck", title: "Will not land until somebody fixes it" },
+  stuck: { label: "Needs someone", title: "Will not land until somebody acts" },
   held: {
     label: "Held back",
     title: "A hold, a merge rule or another change has to let it go first",
@@ -103,7 +103,7 @@ export function PrsTable({
     const inRepo = searched.filter((p) => repo === ALL || p.repo === repo);
     const inGroup = inRepo.filter(ofGroup);
     const rows = inGroup.filter(
-      (p) => reason === ALL || derivePrStatus(p).label === reason
+      (p) => reason === ALL || prRowStatus(p).label === reason
     );
     return {
       // A tab's count is what it would list: search and repository apply.
@@ -114,7 +114,7 @@ export function PrsTable({
         repo
       ),
       reasons: withChosen(
-        countBy(inGroup, (p) => derivePrStatus(p).label),
+        countBy(inGroup, (p) => prRowStatus(p).label),
         reason
       ),
       rows: merged ? rows : sortPrs(rows, sort),
