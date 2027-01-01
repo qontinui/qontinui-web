@@ -28,11 +28,9 @@ router = APIRouter()
 async def _abort_arq_job(arq_job_id: str) -> None:
     """Best-effort abort of an ARQ job by ID.
 
-    ARQ exposes ``Job.abort()`` which sets an abort flag the worker
-    checks at task-pickup time and returns ``True`` once the job is
-    actually aborted. We pass a small timeout so this doesn't block the
-    HTTP request — actual cancellation of an in-flight training run is
-    driven by the status flag the caller set in the DB.
+    No route queues a training job any more and no worker task runs one, so
+    this only drops a job queued before both were removed. The small timeout
+    keeps it from blocking the HTTP request.
 
     Errors are swallowed (logged only) so a Redis hiccup can't prevent
     the user from cancelling/deleting a job they have a status-row for.
@@ -234,9 +232,8 @@ async def delete_training_job(
             detail="Not enough permissions",
         )
 
-    # If the job is queued/running, signal cancellation before deleting.
-    # We set the status flag (so a running worker exits its trainer) and
-    # best-effort abort the ARQ job (so a queued one is dropped).
+    # If the job is queued/running, mark it cancelled before deleting and
+    # best-effort abort its ARQ job, so one still in the queue is dropped.
     if job.status in (
         TrainingJobStatus.QUEUED.value,
         TrainingJobStatus.RUNNING.value,
@@ -301,9 +298,8 @@ async def cancel_training_job(
             detail=f"Cannot cancel job with status '{job.status}'",
         )
 
-    # Order matters: set status FIRST so the running ARQ task observes
-    # cancellation on its next poll (every CANCEL_POLL_SECONDS) and
-    # terminates its trainer subprocess cleanly.
+    # The row is the record of the cancellation, so it is committed before
+    # the best-effort abort below.
     job.status = TrainingJobStatus.CANCELLED.value  # type: ignore[assignment]
     job.completed_at = datetime.now(UTC)  # type: ignore[assignment]
     arq_job_id = job.arq_job_id
@@ -317,10 +313,7 @@ async def cancel_training_job(
         user_id=str(current_user.id),
     )
 
-    # Best-effort: also abort the ARQ job if it's still queued or in
-    # flight. If the job is already running, the status flag set above
-    # is the authoritative cancellation signal — abort just stops a
-    # not-yet-started job from being picked up.
+    # Best-effort: also drop the ARQ job if one is still in the queue.
     if arq_job_id:
         await _abort_arq_job(str(arq_job_id))
 

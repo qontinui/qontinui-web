@@ -101,10 +101,8 @@ class TrainingJob(Base):
     model_url = Column(String(500), nullable=True)  # URL for model download
 
     # ARQ background job correlation
-    # Set when the training job is enqueued onto the ARQ worker queue;
-    # lets us look up the underlying ARQ job (status, abort, logs) from
-    # the TrainingJob row and vice versa. Indexed because the worker
-    # callback path queries by arq_job_id to update progress.
+    # Nothing sets this any more: the route that queued a training job is
+    # gone. Cancel and delete still read it, to drop a job queued before then.
     arq_job_id = Column(String(255), nullable=True, index=True)
 
     # Timestamps
