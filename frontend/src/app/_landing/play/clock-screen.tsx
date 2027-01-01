@@ -138,7 +138,7 @@ export function ClockScreen({
   const isOff = s.finishedOn === null && isWeekend(day);
   return (
     <div className="qp-stop">
-      <div className="qp-clock">
+      <div className="qp-clock" data-run="">
         <DayBar
           day={day}
           s={decided}

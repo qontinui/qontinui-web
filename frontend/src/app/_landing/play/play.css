@@ -98,6 +98,10 @@ html:has(.qp-page) {
   gap: 12px;
   height: 31px;
 }
+/* All of Skip lies between the header and the sentence below it. */
+.qn-landing .qp-clock[data-run] {
+  height: 44px;
+}
 .qn-landing .qp-day {
   position: relative;
   flex: none;
@@ -149,13 +153,15 @@ html:has(.qp-page) {
 .qn-landing .qp-finish {
   position: absolute;
   left: 0;
+  /* Early on a short track the name begins before it, and never crosses its pole. */
+  display: flex;
+  justify-content: flex-end;
   padding-right: 5px;
   border-right: 2px solid var(--co);
   color: var(--co);
   font-size: 0.78125rem;
   font-weight: 600;
   line-height: 12px;
-  text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
