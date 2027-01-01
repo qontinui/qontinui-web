@@ -26,8 +26,9 @@
  * Exit codes (read by the workflow's gate + rollback steps):
  *   0 = clean
  *   1 = genuine smoke failure (a critical console error or a same-origin 5xx)
- *   2 = harness error (could not reach the target / launch failure) — must NOT
- *       trigger a rollback of a possibly-fine deploy.
+ *   2 = harness error (could not reach the target / launch failure), or `/play`
+ *       is missing although it is not switched off (play-live-check.ts) — must
+ *       NOT trigger a rollback of a possibly-fine deploy.
  */
 import { chromium, type Page } from "@playwright/test";
 import {
@@ -35,6 +36,13 @@ import {
   type ConsoleErrorEntry,
   type ConsoleLevel,
 } from "./console-policy";
+import {
+  judgePlay,
+  PLAY_HEADING,
+  PLAY_ROUTE,
+  smokeExitCode,
+  type PlaySeen,
+} from "./play-live-check";
 import {
   isSameOriginServerError,
   type ServerErrorEntry,
@@ -47,6 +55,7 @@ import {
 const PUBLIC_ROUTES = [
   "/",
   "/work",
+  "/play",
   "/signup",
   "/login",
   "/privacy-extension",
@@ -130,12 +139,25 @@ async function main(): Promise<number> {
   // behavioral finding. A genuine 5xx is captured by the response listener
   // above and gates as a smoke failure.
   let reachedAny = false;
+  const play: PlaySeen = { status: null, hasHeading: false, isLinked: null };
   for (const route of PUBLIC_ROUTES) {
     currentRoute = route;
     const url = `${base}${route}`;
     try {
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
+      const response = await page.goto(url, {
+        waitUntil: "domcontentloaded",
+        timeout: 30_000,
+      });
       await page.waitForTimeout(2_000);
+      if (route === "/") {
+        const links = page.locator(`a[href="${PLAY_ROUTE}"]`);
+        play.isLinked = (await links.count()) > 0;
+      } else if (route === PLAY_ROUTE) {
+        play.status = response?.status() ?? null;
+        play.hasHeading = await page
+          .getByRole("heading", { level: 1, name: PLAY_HEADING, exact: true })
+          .isVisible();
+      }
       reachedAny = true;
       process.stderr.write(`[verify-deploy] ${route} ok\n`);
     } catch (e) {
@@ -168,13 +190,22 @@ async function main(): Promise<number> {
     );
   }
 
-  const clean = consoleErrors.length === 0 && serverErrors.length === 0;
+  const verdict = judgePlay(play);
   process.stderr.write(
-    `[verify-deploy] result: ${clean ? "CLEAN" : "FAIL"} ` +
+    `[verify-deploy] ${PLAY_ROUTE} ${verdict.state.toUpperCase()}: ${verdict.why}\n`
+  );
+
+  const code = smokeExitCode(
+    consoleErrors.length + serverErrors.length,
+    verdict
+  );
+  const result = { 0: "CLEAN", 1: "FAIL", 2: `${PLAY_ROUTE} MISSING` }[code];
+  process.stderr.write(
+    `[verify-deploy] result: ${result} ` +
       `(${consoleErrors.length} console, ${serverErrors.length} same-origin 5xx across ` +
       `${PUBLIC_ROUTES.length} public routes)\n`
   );
-  return clean ? 0 : 1;
+  return code;
 }
 
 main()
