@@ -1,4 +1,3 @@
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -17,7 +16,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Trash2 } from "lucide-react";
 import { AutomationSettings } from "../types";
 
 interface AdvancedTabProps {
@@ -86,29 +84,6 @@ export function AdvancedTab({ settings, updateSetting }: AdvancedTabProps) {
                 updateSetting("enableTelemetry", checked)
               }
             />
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="border-destructive">
-        <CardHeader>
-          <CardTitle className="text-destructive">Danger Zone</CardTitle>
-          <CardDescription>
-            Irreversible actions - proceed with caution
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-medium">Clear All Data</p>
-              <p className="text-sm text-muted-foreground">
-                Delete all workflows, settings, and data
-              </p>
-            </div>
-            <Button variant="destructive" size="sm">
-              <Trash2 className="w-4 h-4 mr-2" />
-              Clear Data
-            </Button>
           </div>
         </CardContent>
       </Card>
