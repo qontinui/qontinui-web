@@ -308,6 +308,12 @@ describe("the empty answer", () => {
       "No approvals are waiting on an operator",
     ],
     [
+      // A chip view sends no search, so a typed one cannot have emptied it.
+      "the whole chip set, with a search typed",
+      read({ ...chipView, q: "zzz" }, 0),
+      "No approvals are waiting on an operator",
+    ],
+    [
       "the whole muted set",
       read({ view: "muted-approvals" }, 0),
       "No muted approvals are waiting on an operator",

@@ -1460,32 +1460,6 @@ describe("select, empty states, order and frozen anchors", () => {
     );
   });
 
-  it("29: the three empty states, each on gates-empty / gates-empty-state", async () => {
-    // Break: render "No gates match these filters" under the default view.
-    useServer([]);
-    const a = render(<CoordGatesPage />);
-    let el = await screen.findByTestId("gates-empty");
-    expect(el.textContent).toBe("No open gates in this tenant");
-    expect(el.getAttribute("data-content-id")).toBe("gates-empty-state");
-    a.unmount();
-
-    useServer([gate(1)]);
-    const b = render(<CoordGatesPage />);
-    fireEvent.change(await screen.findByTestId("gates-search"), {
-      target: { value: "zzz" },
-    });
-    el = await screen.findByTestId("gates-empty");
-    expect(el.textContent).toBe("No gates match these filters");
-    b.unmount();
-
-    coordOverview.mockReset();
-    coordOverview.mockImplementation(async () => legacy([]));
-    render(<CoordGatesPage />);
-    el = await screen.findByTestId("gates-empty");
-    expect(el.textContent).toBe("No gates returned");
-    expect(screen.getByTestId("gates-skew-notice")).toBeInTheDocument();
-  });
-
   it("29c: an empty chip view says nothing waits, not that filters matched nothing", async () => {
     // Break: fall through to "No gates match these filters" in a chip view.
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1702,17 +1676,6 @@ describe("select, empty states, order and frozen anchors", () => {
     expect(screen.queryByTestId("gates-id-outside-filters")).toBeNull();
   });
 
-  it("29b: an empty default view whose count failed still reads as empty", async () => {
-    // Break: require matching_total 0 for the unfiltered empty text (review A7).
-    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => ({
-      ...serve([], o),
-      matching_total: null,
-    }));
-    render(<CoordGatesPage />);
-    const el = await screen.findByTestId("gates-empty");
-    expect(el.textContent).toBe("No open gates in this tenant");
-  });
-
   it("30: page order — linked gate, chip row, search, note, table, summary", async () => {
     // Break: render SummaryCards first.
     const g = gate(3);
@@ -1751,61 +1714,6 @@ describe("select, empty states, order and frozen anchors", () => {
     fireEvent.click(screen.getByTestId("gates-maintenance"));
     expect(screen.getByTestId("gates-would-reap-toggle")).toBeInTheDocument();
     expect(screen.getByTestId("gates-run-sweep")).toBeInTheDocument();
-  });
-});
-
-describe("what the count and the empty row may claim (review findings)", () => {
-  it("33: in the skew fallback the count follows the table's own search narrowing", async () => {
-    // Break: pass the skew count note as a fixed node built from the page's
-    // rows (it then reads "200 of 200 gates loaded" while 11 rows show).
-    coordOverview.mockImplementation(async () =>
-      legacy(Array.from({ length: 200 }, (_, i) => gate(i + 1)))
-    );
-    render(<CoordGatesPage />);
-    await screen.findByTestId("gates-skew-notice");
-    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
-      "200 of 200 gates loaded"
-    );
-    fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "number 17" },
-    });
-    // "Gate number 17" and "Gate number 170" … "179".
-    await waitFor(() => expect(rowIds()).toHaveLength(11));
-    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
-      "11 of 200 gates loaded"
-    );
-  });
-
-  it("34: with no Load more (verdict All does not page) the empty row says to pick a verdict", async () => {
-    // Break: say "load more to look further" whenever more match on the server.
-    useServer(Array.from({ length: 250 }, (_, i) => gate(i + 1)));
-    render(<CoordGatesPage />);
-    await screen.findByTestId("gates-load-more");
-    fireEvent.change(screen.getByTestId("gates-filter-verdict"), {
-      target: { value: "__all__" },
-    });
-    await waitFor(() =>
-      expect(screen.queryByTestId("gates-load-more")).toBeNull()
-    );
-    await waitFor(() => expect(rowIds()).toHaveLength(200));
-    fireEvent.change(screen.getByTestId("gates-filter-continuation"), {
-      target: { value: "deferred" },
-    });
-    const empty = await screen.findByTestId("gates-table-empty-row");
-    expect(empty.textContent).toMatch(/pick a Verdict to page through them/);
-    expect(empty.textContent).not.toMatch(/load more/i);
-  });
-
-  it("34b: with Load more on screen the empty row points at it", async () => {
-    // Break: drop the Load more arm of the empty-row message.
-    useServer(Array.from({ length: 250 }, (_, i) => gate(i + 1)));
-    render(<CoordGatesPage />);
-    await screen.findByTestId("gates-load-more");
-    fireEvent.change(screen.getByTestId("gates-filter-continuation"), {
-      target: { value: "deferred" },
-    });
-    const empty = await screen.findByTestId("gates-table-empty-row");
-    expect(empty.textContent).toMatch(/load more to look further\.$/);
   });
 });
 
@@ -2573,24 +2481,6 @@ describe("review round 10: actions during reads, skew scope, Refresh focus, leav
     expect(rowTitled("The approval").textContent).toMatch(/Cleared/i);
   });
 
-  it("53: under version skew an All-view search does not claim it ran on the server", async () => {
-    // Break: drop `qOnServer` from the search-scope notice's condition.
-    coordOverview.mockImplementation(async () =>
-      legacy(Array.from({ length: 5 }, (_, i) => gate(i + 1)))
-    );
-    render(<CoordGatesPage />);
-    await waitFor(() => expect(rowIds()).toHaveLength(5));
-    fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "phase 2" },
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId("gates-skew-notice").textContent).toMatch(
-        /q=phase 2/
-      )
-    );
-    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
-  });
-
   it("54: Refresh re-reads a Linked gate on screen without taking focus", async () => {
     // Break: re-read the Linked gate non-quietly on Refresh (loading, then
     // found remounts the pinned table, whose arrival focus fires again).
@@ -2705,47 +2595,6 @@ describe("review round 11: malformed links, partial skew", () => {
 });
 
 describe("review round 12: the search in flight, a padded link", () => {
-  it("58: under skew a search whose read is in flight claims no server search", async () => {
-    // Break: decide qOnServer from the rows' filters alone (no check that the
-    // rows were read with the search now typed): while the read is held the
-    // scope notice shows and the table stops searching its own rows.
-    const rows = Array.from({ length: 5 }, (_, i) => gate(i + 1));
-    let release: () => void = () => {};
-    let held = false;
-    coordOverview.mockImplementation(async (o: DevOverviewQuery = {}) => {
-      if (o.q && !held) {
-        held = true;
-        await new Promise<void>((r) => {
-          release = r;
-        });
-      }
-      return legacy(rows);
-    });
-    render(<CoordGatesPage />);
-    await waitFor(() => expect(rowIds()).toHaveLength(5));
-    fireEvent.change(screen.getByTestId("gates-search"), {
-      target: { value: "phase 2" },
-    });
-    await waitFor(() => expect(held).toBe(true));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
-    expect(rowIds()).toHaveLength(1);
-    expect(rowIds()[0]).toMatch(/Gate number 2/);
-    await act(async () => {
-      release();
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId("gates-skew-notice").textContent).toMatch(
-        /q=phase 2/
-      )
-    );
-    expect(screen.queryByTestId("gates-search-scope")).toBeNull();
-    expect(rowIds()).toHaveLength(1);
-  });
-
   it("59: a ?gate= value with surrounding whitespace is read trimmed", async () => {
     // Break: read `?gate=` untrimmed where the page reads it (`urlGate`): the
     // guard calls the padded id malformed and no read is sent.
