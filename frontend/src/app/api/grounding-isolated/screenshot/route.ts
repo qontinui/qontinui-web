@@ -12,6 +12,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { GROUNDING_TOOL_ENABLED } from "@/lib/grounding-tool";
 
 interface StoredScreenshot {
   sampleIndex: number;
@@ -43,6 +44,7 @@ function evictOldest(): void {
 }
 
 export async function POST(request: NextRequest) {
+  if (!GROUNDING_TOOL_ENABLED) return new NextResponse(null, { status: 404 });
   try {
     const ct = request.headers.get("content-type") ?? "";
     let png: Buffer;
@@ -101,6 +103,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!GROUNDING_TOOL_ENABLED) return new NextResponse(null, { status: 404 });
   const raw = request.nextUrl.searchParams.get("sampleIndex");
   if (raw === null) {
     return NextResponse.json({

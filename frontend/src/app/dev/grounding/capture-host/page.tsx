@@ -25,6 +25,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useUIElement } from "@qontinui/ui-bridge/react";
+import { GROUNDING_TOOL_ENABLED } from "@/lib/grounding-tool";
 
 interface IframeBbox {
   x: number;
@@ -40,6 +41,10 @@ const INITIAL_URL =
   "/api/grounding-isolated?component=Button&variant=default&bg=solid-white&left=50&top=50";
 
 export default function GroundingCaptureHostPage() {
+  return GROUNDING_TOOL_ENABLED ? <CaptureHost /> : null;
+}
+
+function CaptureHost() {
   const [currentUrl, setCurrentUrl] = useState(INITIAL_URL);
   const [sampleIndex, setSampleIndex] = useState(-1);
   const [lastBbox, setLastBbox] = useState<IframeBbox | null>(null);

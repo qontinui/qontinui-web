@@ -10,6 +10,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { GROUNDING_TOOL_ENABLED } from "@/lib/grounding-tool";
 
 interface PageElement {
   tag: string;
@@ -51,6 +52,7 @@ function evictOldest(): void {
 }
 
 export async function POST(request: NextRequest) {
+  if (!GROUNDING_TOOL_ENABLED) return new NextResponse(null, { status: 404 });
   try {
     const body = await request.json();
     const url = String(body?.url ?? "");
@@ -101,6 +103,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!GROUNDING_TOOL_ENABLED) return new NextResponse(null, { status: 404 });
   const key = request.nextUrl.searchParams.get("key");
   const url = request.nextUrl.searchParams.get("url");
   const wantPng = request.nextUrl.searchParams.get("format") === "png";

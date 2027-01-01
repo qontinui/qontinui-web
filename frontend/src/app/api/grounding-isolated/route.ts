@@ -13,6 +13,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { GROUNDING_TOOL_ENABLED } from "@/lib/grounding-tool";
 
 function escapeHtml(str: string): string {
   return str
@@ -123,6 +124,7 @@ function componentHtml(
 // ---------------------------------------------------------------------------
 
 export async function GET(request: NextRequest) {
+  if (!GROUNDING_TOOL_ENABLED) return new NextResponse(null, { status: 404 });
   const sp = request.nextUrl.searchParams;
   const component = escapeHtml(sp.get("component") ?? "Button");
   const variant = escapeHtml(sp.get("variant") ?? "default");
