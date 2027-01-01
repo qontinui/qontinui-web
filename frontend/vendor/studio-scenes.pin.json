@@ -5,5 +5,8 @@
   "studio_repo": "https://github.com/qontinui/qontinui-studio",
   "studio_commit": "afe0e8db245544f3584dd301500ae05ff2beb19a",
   "built_with": "node 24.19.0, npm 11.17.0: cd scenes && pnpm install --frozen-lockfile && pnpm browser:ensure && pnpm embed:pack",
-  "public_copies": ["public/studio/fonts/", "public/studio/posters/"]
+  "public_copies": {
+    "fonts/": "public/media/fonts/studio/fonts/",
+    "posters/": "public/media/images/studio/"
+  }
 }

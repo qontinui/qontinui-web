@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { resolveUpstream, rewriteDestination } from './config/backend-rewrite.mjs';
+import { movedMediaRedirects } from './config/moved-media.mjs';
 import { PROXY_BODY_COPY_BYTES } from './config/proxy-body-limit.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -357,6 +358,8 @@ const nextConfig = {
         destination: '/sessions/:key',
         permanent: true,
       },
+      // Files that moved into `public/media/`, one rule per file.
+      ...movedMediaRedirects(),
       // NOTE: `/admin` -> `/admin/architecture` used to live here. A
       // `redirects()` entry is matched before the filesystem, so it shadowed
       // any page mounted at `/admin` — including cloud-control's admin

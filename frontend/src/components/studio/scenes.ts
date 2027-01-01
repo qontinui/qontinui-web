@@ -24,13 +24,17 @@ export type FactoryScene = {
   mode: "illustrative";
 };
 
-/** Poster frame of a scene, as served from `public/studio/posters/`. */
+/** Poster frame of a scene, as served from `public/media/images/studio/`. */
 export function posterSrc(id: SceneId): string {
-  return `/studio/posters/${id}-16x9.png`;
+  return `/media/images/studio/${id}-16x9.png`;
 }
 
-/** Where the player loads the bundled fonts from (`public/studio/fonts/`). */
-export const STUDIO_ASSET_BASE = "/studio";
+/**
+ * Where the player loads the bundled fonts from. The player appends
+ * `/fonts/<file>` itself, so this is the PARENT of the folder that holds them
+ * (`public/media/fonts/studio/fonts/`).
+ */
+export const STUDIO_ASSET_BASE = "/media/fonts/studio";
 
 export const POSTER_WIDTH = 1920;
 export const POSTER_HEIGHT = 1080;

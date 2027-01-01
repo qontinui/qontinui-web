@@ -69,7 +69,7 @@ export function WorkPage() {
               <a href="#b2b">
                 <Browser address="B2B trade portal">
                   <Image
-                    src="/landing/b2b-hero.webp"
+                    src="/media/images/landing/b2b-hero.webp"
                     width={1600}
                     height={1000}
                     sizes="(max-width: 860px) 1px, (max-width: 1760px) 42vw, 700px"
@@ -80,7 +80,7 @@ export function WorkPage() {
               <a href="#portofino">
                 <div className="ql-phone">
                   <Image
-                    src="/landing/portofino-phone-menu.webp"
+                    src="/media/images/landing/portofino-phone-menu.webp"
                     width={780}
                     height={1688}
                     sizes="210px"
@@ -134,7 +134,7 @@ export function WorkPage() {
                     from={0.145}
                   >
                     <Image
-                      src="/landing/portofino-desktop.webp"
+                      src="/media/images/landing/portofino-desktop.webp"
                       width={1600}
                       height={1000}
                       sizes={WIDE}
@@ -165,7 +165,7 @@ export function WorkPage() {
                     from={0.14}
                   >
                     <Image
-                      src="/landing/portofino-desktop-menu.webp"
+                      src="/media/images/landing/portofino-desktop-menu.webp"
                       width={1600}
                       height={780}
                       sizes={WIDE}
@@ -220,7 +220,7 @@ export function WorkPage() {
                 <div>
                   <div className="ql-phone">
                     <Image
-                      src="/landing/portofino-phone-menu.webp"
+                      src="/media/images/landing/portofino-phone-menu.webp"
                       width={780}
                       height={1688}
                       sizes="210px"
@@ -402,7 +402,7 @@ export function WorkPage() {
                     from={0.225}
                   >
                     <Image
-                      src="/landing/b2b-hero.webp"
+                      src="/media/images/landing/b2b-hero.webp"
                       width={1600}
                       height={1000}
                       sizes={PORTAL}
@@ -430,7 +430,7 @@ export function WorkPage() {
                       from={0.575}
                     >
                       <Image
-                        src="/landing/b2b-documents.webp"
+                        src="/media/images/landing/b2b-documents.webp"
                         width={1600}
                         height={1000}
                         sizes={HALF}
@@ -458,7 +458,7 @@ export function WorkPage() {
                       from={0.225}
                     >
                       <Image
-                        src="/landing/b2b-analytics.webp"
+                        src="/media/images/landing/b2b-analytics.webp"
                         width={1600}
                         height={1000}
                         sizes={HALF}

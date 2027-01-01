@@ -52,7 +52,7 @@ export default function MarketingLayout({
       addressCountry: COMPANY.countryCode,
     },
     url: "https://qontinui.io",
-    logo: "https://qontinui.io/q-logo.png",
+    logo: "https://qontinui.io/media/brand/q-logo.png",
     description:
       "A fleet of AI agents that plans, implements, tests and lands changes on your own codebase, against a digital twin of your development process.",
   };

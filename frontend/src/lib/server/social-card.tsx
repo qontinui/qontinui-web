@@ -12,10 +12,10 @@
  * logo as its first letter, so a link looks like the page it leads to.
  * Rendered in code with `next/og`, never generated. The logo is drawn from
  * the page's own geometry (`_landing/q-mark.tsx`) because the bitmap
- * `public/q-logo.png` is 152×177 and is never scaled up. The colours are the
- * landing page's tokens. The type is Geist, the face the site renders with,
- * read from the `geist` dependency. Satori reads TTF, not the WOFF2 that
- * `next/font` serves.
+ * `public/media/brand/q-logo.png` is 152×177 and is never scaled up. The
+ * colours are the landing page's tokens. The type is Geist, the face the site
+ * renders with, read from the `geist` dependency. Satori reads TTF, not the
+ * WOFF2 that `next/font` serves.
  *
  * Size. 1200×630 (1.91:1) is the link-preview size Meta recommends
  * (developers.facebook.com/docs/sharing/webmasters/images). X documents

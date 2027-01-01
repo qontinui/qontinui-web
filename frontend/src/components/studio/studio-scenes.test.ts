@@ -1,7 +1,8 @@
 /**
  * The vendored studio scene package and its public copies (see
  * frontend/vendor/README.md). Fails when the tarball no longer matches its
- * pin, when public/studio/ drifts from the tarball's own files, or when a scene
+ * pin, when a public copy drifts from the tarball's own files, when the player's
+ * font base or a poster address does not lead to such a copy, or when a scene
  * the site shows is not what the page claims it is (plan D2: illustrative).
  */
 import { createHash } from "node:crypto";
@@ -10,13 +11,18 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
-import { FACTORY_SCENES, posterSrc } from "./scenes";
+import { FACTORY_SCENES, posterSrc, STUDIO_ASSET_BASE } from "./scenes";
 
 const FRONTEND = join(__dirname, "../../..");
 const PACKAGE = join(FRONTEND, "node_modules/@qontinui/studio-scenes");
 const pin = JSON.parse(
   readFileSync(join(FRONTEND, "vendor/studio-scenes.pin.json"), "utf8")
-) as { tarball: string; sha256: string };
+) as {
+  tarball: string;
+  sha256: string;
+  /** Folder in the tarball to the folder under `frontend/` that serves it. */
+  public_copies: Record<"fonts/" | "posters/", string>;
+};
 const sha256Of = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 const sha256 = (file: string) => sha256Of(readFileSync(file));
@@ -58,23 +64,30 @@ describe("vendored @qontinui/studio-scenes", () => {
     ).toBe(`file:vendor/${pin.tarball}`);
   });
 
-  it.each(["fonts", "posters"])(
-    "public/studio/%s is a byte-identical copy of the vendored tarball's",
+  it.each(["fonts/", "posters/"] as const)(
+    "%s has a byte-identical public copy of the vendored tarball's",
     (dir) => {
       const shipped = [
         ...tarballFiles(join(FRONTEND, "vendor", pin.tarball)),
-      ].filter(([path]) => path.startsWith(`${dir}/`));
-      const served = join(FRONTEND, "public/studio", dir);
+      ].filter(([path]) => path.startsWith(dir));
+      expect(shipped.length).toBeGreaterThan(0);
+      const served = join(FRONTEND, pin.public_copies[dir]);
       expect(readdirSync(served).sort()).toEqual(
-        shipped.map(([path]) => path.slice(dir.length + 1)).sort()
+        shipped.map(([path]) => path.slice(dir.length)).sort()
       );
       for (const [path, bytes] of shipped) {
-        expect(sha256(join(FRONTEND, "public/studio", path)), path).toBe(
+        expect(sha256(join(served, path.slice(dir.length))), path).toBe(
           sha256Of(bytes)
         );
       }
     }
   );
+
+  it("gives the player a base whose fonts/ is the served copy", () => {
+    expect(`public${STUDIO_ASSET_BASE}/fonts/`).toBe(
+      pin.public_copies["fonts/"]
+    );
+  });
 
   it("shows S1–S6, each illustrative, each with a served poster", () => {
     const manifest = JSON.parse(
@@ -94,7 +107,12 @@ describe("vendored @qontinui/studio-scenes", () => {
       const entry = manifest.scenes[scene.id];
       expect(entry, scene.id).toBeDefined();
       expect(entry!.mode).toBe(scene.mode);
-      expect(posterSrc(scene.id)).toBe(`/studio/${entry!.poster.file}`);
+      expect(`public${posterSrc(scene.id)}`).toBe(
+        entry!.poster.file.replace(
+          /^posters\//,
+          () => pin.public_copies["posters/"]
+        )
+      );
     }
   });
 });

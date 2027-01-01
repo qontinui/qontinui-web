@@ -32,8 +32,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Icons are file-based, beside this file, all from `public/q-logo.png`, whose
-// 152×177 frame is not square and so cannot serve as an icon itself:
+// Icons are file-based, beside this file, all from
+// `public/media/brand/q-logo.png`, whose 152×177 frame is not square and so
+// cannot serve as an icon itself:
 // `favicon.ico`, `icon1.png` (32×32) and `icon2.png` (48×48) are square
 // downscales; `apple-icon.png` (180×180) is the mark at its own size, centred
 // on an opaque tile of the design-token canvas. There is no `icon.svg` yet.

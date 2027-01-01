@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react";
 
 /**
- * The Q logo (`public/q-logo.png`, 152 by 177) redrawn as geometry, for the places that need it
- * larger than the bitmap, sharp at any size, or in parts: the header, the opening and its lens, the
- * film, the link-preview picture. Coordinates are the bitmap's own pixels.
+ * The Q logo (`public/media/brand/q-logo.png`, 152 by 177) redrawn as geometry, for the places that
+ * need it larger than the bitmap, sharp at any size, or in parts: the header, the opening and its
+ * lens, the film, the link-preview picture. Coordinates are the bitmap's own pixels.
  */
 
 export const Q_VIEWBOX = { width: 152, height: 177 } as const;

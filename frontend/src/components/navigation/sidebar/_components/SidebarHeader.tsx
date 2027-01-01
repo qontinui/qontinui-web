@@ -67,7 +67,7 @@ export function SidebarHeader({
       >
         {isCollapsed ? (
           <Image
-            src="/q-logo.png"
+            src="/media/brand/q-logo.png"
             alt="Qontinui"
             width={32}
             height={32}
@@ -77,7 +77,7 @@ export function SidebarHeader({
         ) : (
           <div className="flex items-center gap-1">
             <Image
-              src="/q-logo.png"
+              src="/media/brand/q-logo.png"
               alt="Qontinui"
               width={28}
               height={28}

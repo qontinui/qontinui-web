@@ -30,7 +30,7 @@ export function Header() {
             }}
           >
             <Image
-              src="/q-logo.png"
+              src="/media/brand/q-logo.png"
               alt="Qontinui"
               width={32}
               height={32}

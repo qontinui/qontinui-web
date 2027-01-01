@@ -52,7 +52,7 @@ export function MobileTopBar() {
         <Menu className="size-5" aria-hidden />
       </button>
       <Image
-        src="/q-logo.png"
+        src="/media/brand/q-logo.png"
         alt="Qontinui"
         width={24}
         height={24}

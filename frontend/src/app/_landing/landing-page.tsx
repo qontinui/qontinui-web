@@ -92,8 +92,8 @@ export function LandingPage() {
             <div className="ql-built-pair">
               <article className="ql-built-one">
                 <BuiltPicture
-                  wide="/landing/portofino-desktop.webp"
-                  phone="/landing/portofino-phone-menu.webp"
+                  wide="/media/images/landing/portofino-desktop.webp"
+                  phone="/media/images/landing/portofino-phone-menu.webp"
                 />
                 <h3>Portofino Pizzeria</h3>
                 <p>
@@ -117,8 +117,8 @@ export function LandingPage() {
               </article>
               <article className="ql-built-one">
                 <BuiltPicture
-                  wide="/landing/b2b-hero.webp"
-                  phone="/landing/b2b-phone.webp"
+                  wide="/media/images/landing/b2b-hero.webp"
+                  phone="/media/images/landing/b2b-phone.webp"
                 />
                 <h3>B2B trade portal</h3>
                 <p>

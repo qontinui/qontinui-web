@@ -14,10 +14,11 @@ for every commit, so anyone can check the vendored copy against that commit.
 `src/components/studio/studio-scenes.test.ts` checks the following:
 
 - the tarball's SHA-256 matches the pin;
-- `public/studio/fonts/` and `public/studio/posters/` are byte-identical
-  copies of the files in the vendored tarball. The page serves
-  them: the posters render before the player loads, and the player loads the
-  fonts from there;
+- the folders named in the pin's `public_copies` are byte-identical copies of
+  the tarball's `fonts/` and `posters/`. The page serves them: the posters
+  render before the player loads, and the player loads the fonts from there.
+  The player appends `/fonts/<file>` to the base it is given
+  (`STUDIO_ASSET_BASE`), which is why the fonts' folder ends in `fonts/`;
 - every scene the site shows is ILLUSTRATIVE in the package manifest.
 
 To update:
@@ -28,9 +29,9 @@ pnpm install --frozen-lockfile && pnpm browser:ensure && pnpm embed:pack
 # in qontinui-web/frontend
 cp <studio>/scenes/out/embed/qontinui-studio-scenes-<version>.tgz vendor/
 npm install ./vendor/qontinui-studio-scenes-<version>.tgz
-rm -rf public/studio/fonts public/studio/posters
-cp -r node_modules/@qontinui/studio-scenes/fonts public/studio/fonts
-cp -r node_modules/@qontinui/studio-scenes/posters public/studio/posters
+rm -rf public/media/fonts/studio/fonts public/media/images/studio
+cp -r node_modules/@qontinui/studio-scenes/fonts public/media/fonts/studio/fonts
+cp -r node_modules/@qontinui/studio-scenes/posters public/media/images/studio
 # then set studio_commit, sha256 and (on a version change) tarball in
 # studio-scenes.pin.json, and delete the old tarball; npm install has already
 # updated package.json and package-lock.json

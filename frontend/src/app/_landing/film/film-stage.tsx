@@ -295,9 +295,12 @@ export function FilmStage() {
         aria-hidden="true"
       >
         <picture>
-          <source media={TALL} srcSet="/landing/film-still-tall.webp" />
+          <source
+            media={TALL}
+            srcSet="/media/images/landing/film-still-tall.webp"
+          />
           <img
-            src="/landing/film-still.webp"
+            src="/media/images/landing/film-still.webp"
             alt=""
             loading="lazy"
             decoding="async"
