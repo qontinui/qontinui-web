@@ -2247,12 +2247,29 @@ or left `undeclared`, never authored. A colour the tenant's visual system
 states (`declared`) may also stand in the source: the light `color.logo.*` /
 `color.landing.*` groups, and `color.text.tertiary` / `color.text.disabled`,
 which alias the package's `text.muted` (domain_spec `visual-system`, "Decided
-by policy 2026-12-04"). `design-kit compile` (from
+by policy 2026-12-04"). The roles in `color.role.*` and the typefaces in
+`type.family.*` record what this app ships. A role whose shipped colour is the
+package's points at the package. A value that ships and differs from the package
+is `in_use(qontinui-web@<sha>)`: it counts as not decided, and its description
+says what the package has instead. Change what the app ships, and change the
+record with it. `design-kit compile` (from
 `qontinui/qontinui-design-kit`, pinned by `frontend/design/kit/package-lock.json`)
 writes the guide and its siblings (`tokens.css`, `tokens.ts`, `theme.css`,
 `compile-report.json`, `design-budgets.json`, `visual-system.thresholds.json`)
 into `frontend/src/config/`. Edit the source and recompile; a hand edit to any
 of those files fails CI.
+
+The same command writes `frontend/design/compiled.json`, which holds the whole
+look and the list of every picture, icon, video and font, for the Project
+Overview's Style page to read (plan
+`2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`).
+Its second source is `frontend/design/assets.json`, where each media file has an
+entry: what it is, what it is used for, where it comes from and by what right it
+is used. To add, change or remove a media file, put it in its folder below
+`frontend/public/media/` (`brand/`, `icons/`, `images/`, `video/` or `fonts/`),
+write its entry, run `design-kit assets sync` and then
+`design-kit compile --root . --out src/config`, both in `frontend/`. A new file
+must state its origin, its licence and whether AI made it.
 
 Three of those siblings are not for this app to consume: `tokens.ts` and
 `tokens.css` are inert unless imported, and **`theme.css` must not be imported
@@ -2266,8 +2283,8 @@ workflow has no `paths:` filter: it runs in full on every pull request and on
 `main`, `develop` and coord's merge-candidate refs, so the check reports on a
 backend-only PR too.
 
-- `design-kit compile --check` fails when the committed outputs differ from a
-  fresh compile of the source.
+- `design-kit compile --check` fails when the committed outputs, among them
+  `design/compiled.json`, differ from a fresh compile of the source.
 - `design-kit validate-guide` runs every rule of the guide through the UI
   Bridge's published `validateElement` (via `@qontinui/ui-bridge-wrapper`'s
   `ui-bridge-inject`) over `frontend/design/fixtures/conforming.html`, which
@@ -2287,8 +2304,10 @@ bite, not that a console page conforms — and today most pages would not:
 - **Colour.** The palette is the package's. A colour taken from
   `src/config/theme.ts` instead (its zinc text greys `#E4E4E7`, `#A1A1AA`,
   `#71717A`, `#52525B`) fails `palette-color`.
-- **Type family.** `fontFamilies` reads `system-ui` / `ui-monospace`: the kit's
-  platform fallbacks for an `undeclared` family, not the app's Geist faces.
+- **Type family.** `fontFamilies` reads `Geist`, `Geist Mono` and `Newsreader`,
+  the faces the app loads. On console pages the text does not show in Geist
+  today: Tailwind sets the font on `<html>`, and `src/app/layout.tsx` defines its
+  variable on `<body>`, so the browser falls back to the device's own typeface.
 - **Rules no longer carried.** Every hand-written rule is gone: the per-class
   `.btn-*`, `.card`, `.input` and `.badge` radius, background and font-size
   rules, the h1–h3 size and weight rules, `btn-font-weight`,

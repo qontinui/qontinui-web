@@ -34,7 +34,10 @@ cp -r node_modules/@qontinui/studio-scenes/fonts public/media/fonts/studio/fonts
 cp -r node_modules/@qontinui/studio-scenes/posters public/media/images/studio
 # then set studio_commit, sha256 and (on a version change) tarball in
 # studio-scenes.pin.json, and delete the old tarball; npm install has already
-# updated package.json and package-lock.json
+# updated package.json and package-lock.json. A scene that is new, renamed or
+# gone also changes its entry in design/assets.json, and so does the commit its
+# entries name as `source`. Then, with the kit design/kit/package-lock.json pins:
+design-kit assets sync && design-kit compile --root . --out src/config
 ```
 
 Remotion (`remotion`, `@remotion/player`) is a peer dependency of the player

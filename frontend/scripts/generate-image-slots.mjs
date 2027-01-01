@@ -10,6 +10,12 @@
  * Run it after adding or editing a slot spec or an authored SVG, and commit
  * the result. `src/lib/image-slots/codegen.test.ts` fails `npm test` (and so
  * Frontend CI) on any drift between the sources and the committed module.
+ *
+ * After a studio publish, which changes `studio-manifest.json`, also run
+ * `design-kit compile --root . --out src/config` and commit
+ * `design/compiled.json`, which lists the published files
+ * (`src/lib/image-slots/manifest.ts`, "PUBLISHING").
+ *
  * The compiler itself is `src/lib/image-slots/codegen.ts`; this file is only
  * its I/O: the slot manifest, the INSTALLED lucide-react's exports (a
  * `lucide` manifest entry is checked against them), and the XML parser it
