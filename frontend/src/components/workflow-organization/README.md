@@ -360,14 +360,6 @@ The component uses Tailwind CSS and shadcn/ui components. Customize with:
 5. **Error Handling**: Show user-friendly errors for failed operations
 6. **Undo/Redo**: Implement undo functionality for better UX
 
-## Integration Example
-
-See `FolderTree.example.tsx` for complete integration examples:
-
-- `WorkflowBrowserExample` - Full workflow browser with folders
-- `SimpleFolderTreeExample` - Minimal integration
-- `FolderTreeWithPersistence` - With localStorage persistence
-
 ## Dependencies
 
 - React 19+
