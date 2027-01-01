@@ -254,6 +254,7 @@ beforeAll(() => {
     words.happenedSince(14),
     words.betterButton(true),
     words.betterButton(false),
+    words.copyYourself("https://qontinui.io/play"),
     ...[0, 20, 148].map(words.ownerSoFar),
   ]);
   all = unique([
@@ -554,11 +555,7 @@ describe("an answer", () => {
 
 describe("a number in a sentence", () => {
   /** What a reader sees of digits that no state gives: facts of the outside world. */
-  const TYPED = [
-    /about 100 people/,
-    /from day 0, planning/,
-    /^Two products so far/,
-  ];
+  const TYPED = [/about 100 people/, /from day 0, planning/];
   it.each(["words.ts", "switches.ts"])(
     "is never typed by hand in %s",
     (file) => {
@@ -1723,6 +1720,59 @@ describe("the last screen", () => {
     expect(words.smallProgramText()).toContain(
       `of about 50 days of work by day ${end.finishedOn}, for about ${cost}. `
     );
+  });
+});
+
+describe("the last screen, of what is real", () => {
+  it("names the two products with the days that `/work` gives", () => {
+    expect(words.REAL_WORK.text).toContain(
+      "a first version from June to August 2026, then three weeks of main work in September."
+    );
+    expect(words.REAL_WORK.text).toContain(
+      "Planning began on 16 October 2026, the code was written from 7 November to 6 December, and no supplier uses it yet."
+    );
+  });
+  it("promises of repairs what the terms say: one year after acceptance", () => {
+    const repairs = [
+      ...textsIn([words.TERMS, words.FIRST]),
+      ...FIGURES.map(({ basis }) => basis),
+    ]
+      .flatMap((text) => text?.split(/(?<=[.;:])\s|, /) ?? [])
+      .filter((text) => /\brepair/i.test(text) && /\byear\b/i.test(text));
+    expect(repairs).toEqual([
+      "and the repair of faults for one year after that.",
+      "repairs for a year.",
+      "and the repair of faults for one year after that.",
+      "repairs after the first year.",
+    ]);
+  });
+});
+describe("a game that the player did not play", () => {
+  const own = decisionsOf("0 four | 14 - | 42 take:tester | 70 -");
+  it.each<[string, string, string]>([
+    ["our own best game", keyOf(BEST), words.SHOWN_GAME.best],
+    [
+      "one answer more",
+      "0 four | 14 agent:build | 42 take:tester | 70 -",
+      words.SHOWN_GAME.one,
+    ],
+    [
+      "one answer for another",
+      "0 four | 14 - | 42 agent:check | 70 -",
+      words.SHOWN_GAME.one,
+    ],
+    [
+      "a later decision gone, too",
+      "0 four | 14 agent:build | 42 - | 70 -",
+      words.SHOWN_GAME.several,
+    ],
+  ])("is called what it is: %s", (_, shown, text) => {
+    expect(words.shownGameText(own, decisionsOf(shown))).toBe(text);
+  });
+  it("has more than one decision changed when one takes the place of two", () => {
+    const two = decisionsOf("0 two | 14 agent:build+take:tester | 42 -");
+    const one = decisionsOf("0 two | 14 take:product | 42 -");
+    expect(words.shownGameText(two, one)).toBe(words.SHOWN_GAME.several);
   });
 });
 

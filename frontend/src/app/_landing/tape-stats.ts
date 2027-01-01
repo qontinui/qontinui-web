@@ -64,6 +64,21 @@ export function tapeFigures(data: TapeSource = tapeData): TapeFigures {
 
 export const TAPE_FIGURES = tapeFigures();
 
+/**
+ * When the two products were made, beside the days on which the portal's code was written
+ * (`TAPE_FIGURES`). `/`, `/work` and the game at `/play` read the dates here, so they cannot differ; what
+ * they rest on stands under "Sources" on `/work`.
+ */
+export const BUILT = {
+  portofino: {
+    /** A first version, in whole months. */
+    first: { from: "2026-06", to: "2026-08" },
+    /** The main work, in whole weeks. */
+    main: { from: "2026-09-10", to: "2026-09-30", weeks: 3, weeksInWords: "three" },
+  },
+  portal: { planningFrom: "2026-10-16" },
+} as const;
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "2026-12-08" as "8 Dec 2026". */
@@ -82,6 +97,13 @@ export function longDate(iso: string, withYear = true): string {
   const [y, m, d] = iso.split("-").map(Number);
   const day = `${d} ${MONTHS_LONG[(m ?? 1) - 1]}`;
   return withYear ? `${day} ${y}` : day;
+}
+
+/** "2026-09-10" as "September 2026", or "September" without the year. */
+export function longMonth(iso: string, withYear = true): string {
+  const [y, m] = iso.split("-").map(Number);
+  const month = MONTHS_LONG[(m ?? 1) - 1] ?? "";
+  return withYear ? `${month} ${y}` : month;
 }
 
 /** Thousands with a comma, independent of the server's locale. */

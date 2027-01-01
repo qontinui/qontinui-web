@@ -12,6 +12,7 @@ import {
   halvornOn,
   type DeskName,
 } from "../film/project";
+import { BUILT, TAPE_FIGURES, longDate, longMonth } from "../tape-stats";
 import {
   FIGURES,
   MOST_ALONE,
@@ -34,6 +35,7 @@ import {
   TEAMS,
   betterGame,
   daysBetween,
+  differences,
   isTeam,
   replay,
   stateAt,
@@ -182,6 +184,10 @@ export const BUTTONS = {
   showGame: "Show that game",
   ownGame: "Back to your own game",
 };
+export const LINK_COPIED = "The link is copied.";
+/** Where the browser does not let the page copy. */
+export const copyYourself = (address: string): string =>
+  `Your browser did not copy it. This is the link: ${address}`;
 export const betterButton = (wasLate: boolean): string =>
   wasLate
     ? "How could you have been in time?"
@@ -1164,7 +1170,7 @@ export const HALVORN_BILL: ReadonlyArray<
 export const TERMS: ReadonlyArray<{ name: string; text: string }> = [
   {
     name: "In it",
-    text: "our own time, the AI models and the computers we use, until the program is accepted; and the repair of faults that the customer reports within a year after that.",
+    text: "our own time, the AI models and the computers we use, until the program is accepted; and the repair of faults for one year after that.",
   },
   {
     name: "Extra",
@@ -1514,21 +1520,22 @@ export function perDayTexts(s: TeamState): { bold: string; rest: string } {
 export const OUR_PRICE = `${usd(NEW_TOTAL_COST)} plus VAT is the price we ask for building this program, as an estimate: our first price, and a low one. We have not finished a project at it yet. Running the program afterwards is extra, and we have not set a price for that yet. ${COMPANY} is invented, and so are its ${NEW_FINISH_DAY} days: ${FINISH_DAY}, and ${NEW_FINISH_DAY - FINISH_DAY} for German and French.`;
 export const STILL_BUILT =
   "Still being built: the web page on which a customer follows the work, the date and the cost. Until it is ready, all of that comes by email.";
+const { first: FIRST_VERSION, main: MAIN_WORK } = BUILT.portofino;
 /** The two products of `/work`, with the days that page gives. */
 export const REAL_WORK = {
   title: "What has Qontinui really built?",
-  text: "Two products so far, both before we set this price. Portofino, the ordering site of a pizzeria, is live: a first version from June to August 2026, then three weeks of main work in September. The other is a showcase on sample data: a portal on which building firms can order from their supplier. Planning began on 16 October 2026, the code was written from 7 November to 6 December, and no supplier uses it yet. They show what we can build, not what it costs; please ask us about that. We have not compared their size with the program of this game.",
+  text: `Two products so far, both before we set this price. Portofino, the ordering site of a pizzeria, is live: a first version from ${longMonth(FIRST_VERSION.from, false)} to ${longMonth(FIRST_VERSION.to)}, then ${MAIN_WORK.weeksInWords} weeks of main work in ${longMonth(MAIN_WORK.from, false)}. The other is a showcase on sample data: a portal on which building firms can order from their supplier. Planning began on ${longDate(BUILT.portal.planningFrom)}, the code was written from ${longDate(TAPE_FIGURES.firstCommit, false)} to ${longDate(TAPE_FIGURES.lastCommit, false)}, and no supplier uses it yet. They show what we can build, not what it costs; please ask us about that. We have not compared their size with the program of this game.`,
   products: {
     pizzeria: {
       name: "Portofino Pizzeria, Essen.",
       text: "Guests order and pay online; the owner changes menu and opening hours without a developer.",
-      picture: "The home page of the pizzeria",
+      picture: "A page of the pizzeria's ordering site",
       link: { text: "Open the live site", url: "https://portofino-essen.com/" },
     },
     portal: {
       name: "Trade portal.",
       text: "Building firms order from their supplier, follow the costs of each building site and find their invoices. A showcase on sample data: no supplier uses it yet.",
-      picture: "The start page of the trade portal",
+      picture: "A page of the trade portal",
     },
   },
 };
@@ -1613,6 +1620,11 @@ export const SHOWN_GAME = {
   several:
     "This is your game with more than one decision changed, not the one you played.",
 };
+/** Which of the three it is. `own` is the game that the player played. */
+export function shownGameText(own: Decisions, shown: Decisions): string {
+  if (differences(BEST, shown) === 0) return SHOWN_GAME.best;
+  return differences(own, shown) > 1 ? SHOWN_GAME.several : SHOWN_GAME.one;
+}
 
 // ---- the last screen: why it came out this way
 

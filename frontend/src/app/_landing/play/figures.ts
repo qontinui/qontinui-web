@@ -417,7 +417,7 @@ export const FIGURES: readonly FigureRow[] = [
     unit: "$",
     at: "halvorn.price",
     kind: "price",
-    basis: `The price we ask for this program: sign-in, searchable files, a chat, slides and reports, company knowledge, for a company of 100 people. In it: our own time, the AI models and the computers we use, until the program is accepted, and the repair of faults that the customer reports within a year after that. Extra: VAT, and running and changing the program afterwards. It is an estimate: ${usd(COST_RANGE[0])} to ${usd(COST_RANGE[1])} as first ordered; ${usd(NEW_TOTAL_COST)} with both languages, at most ${usd(NEW_HIGHEST_COST)}. We do not go above the highest amount unless the customer agrees. It is our first price, and a low one; for later orders it can change. We have not finished a project at it yet. Still being built: the web page on which a customer follows the work.`,
+    basis: `The price we ask for this program: sign-in, searchable files, a chat, slides and reports, company knowledge, for a company of 100 people. In it: our own time, the AI models and the computers we use, until the program is accepted, and the repair of faults for one year after that. Extra: VAT, and running and changing the program afterwards. It is an estimate: ${usd(COST_RANGE[0])} to ${usd(COST_RANGE[1])} as first ordered; ${usd(NEW_TOTAL_COST)} with both languages, at most ${usd(NEW_HIGHEST_COST)}. We do not go above the highest amount unless the customer agrees. It is our first price, and a low one; for later orders it can change. We have not finished a project at it yet. Still being built: the web page on which a customer follows the work.`,
     favours: "us",
   },
   {

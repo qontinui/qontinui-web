@@ -13,7 +13,14 @@ import {
 import { contactMailto } from "./contact";
 import { CopyEmail } from "./copy-email";
 import { ProductionTape } from "./production-tape";
-import { TAPE_FIGURES, count, longDate, shortDate } from "./tape-stats";
+import {
+  BUILT,
+  TAPE_FIGURES,
+  count,
+  longDate,
+  longMonth,
+  shortDate,
+} from "./tape-stats";
 import "./work-page.css";
 
 /**
@@ -26,6 +33,8 @@ import "./work-page.css";
 
 const F = TAPE_FIGURES;
 const AS_OF = shortDate(F.asOf);
+const MAIN = BUILT.portofino.main;
+const PLANNING_FROM = longDate(BUILT.portal.planningFrom);
 const CODE_WINDOW = `${longDate(F.firstCommit, false)} to ${longDate(F.lastCommit)}`;
 const WIDE = "(max-width: 900px) 100vw, (max-width: 1760px) 73vw, 1308px";
 /** The portal's screens, of which a phone shows a part. */
@@ -115,7 +124,9 @@ export function WorkPage() {
                 the web version is live; the same code builds iOS and Android
                 apps
               </span>
-              <span>3 weeks of main development, September 2026</span>
+              <span>
+                {MAIN.weeks} weeks of main development, {longMonth(MAIN.from)}
+              </span>
               <span>73 pull requests merged in those weeks</span>
             </p>
             <p className="ql-intro">
@@ -389,7 +400,7 @@ export function WorkPage() {
               It was built to a real tender specification and runs on sample
               data. It has not been connected to a retailer&apos;s systems; it
               is designed so that connecting one means writing adapters, not
-              rebuilding modules. Planning started on 16 October 2026; the code
+              rebuilding modules. Planning started on {PLANNING_FROM}; the code
               was written from {CODE_WINDOW}.
             </p>
 
@@ -661,13 +672,15 @@ export function WorkPage() {
             Saturday and Sunday, Berlin time. B2B portal: merged pull requests,
             commit dates, acceptance specs and test files in its private
             repository, which has no public build record yet; planning started
-            with the first commit of its private planning repository on 16
-            October 2026. Portofino: merged pull requests in
+            with the first commit of its private planning repository on{" "}
+            {PLANNING_FROM}. Portofino: merged pull requests in
             portofino-pizzeria/mobile (44), backend (26), infra (9) and web (1)
-            on GitHub. Of these 80, 73 were merged in the three weeks from 10 to
-            30 September 2026; a first version came before, from June to August,
-            and three smaller changes followed in October. The change table is
-            from{" "}
+            on GitHub. Of these 80, 73 were merged in the {MAIN.weeksInWords}{" "}
+            weeks from {Number(MAIN.from.slice(-2))} to {longDate(MAIN.to)}; a
+            first version came before, from{" "}
+            {longMonth(BUILT.portofino.first.from, false)} to{" "}
+            {longMonth(BUILT.portofino.first.to, false)}, and three smaller
+            changes followed in October. The change table is from{" "}
             <External href={RECORD}>
               build record &ldquo;portofino&rdquo; v1
             </External>

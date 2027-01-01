@@ -1,7 +1,7 @@
 import { Play } from "lucide-react";
-import { getImageProps } from "next/image";
 import Link from "next/link";
 
+import { BuiltPicture } from "./built-picture";
 import { External, LandingFooter, LandingHeader } from "./chrome";
 import { FilmInWords } from "./film/film-in-words";
 import { FilmStage } from "./film/film-stage";
@@ -9,34 +9,9 @@ import { Opening } from "./opening/opening";
 import { SignedInRedirect } from "./signed-in-redirect";
 import { StartPrompt } from "./start/start-prompt";
 import { WhatHappens } from "./start/what-happens";
-import { TAPE_FIGURES } from "./tape-stats";
+import { BUILT, TAPE_FIGURES, longMonth } from "./tape-stats";
 import { TryIt } from "./try-it/try-it";
 import "./sections.css";
-
-/** A built product's screen. On a phone that is a picture of its own, in which the words can still be read. */
-function BuiltPicture({ wide, phone }: { wide: string; phone: string }) {
-  const sizes = "(max-width: 640px) 100vw, (max-width: 1760px) 47vw, 812px";
-  const { srcSet } = getImageProps({
-    src: phone,
-    fill: true,
-    sizes,
-    alt: "",
-  }).props;
-  const picture = getImageProps({
-    src: wide,
-    width: 1600,
-    height: 1000,
-    sizes,
-    alt: "",
-    loading: "lazy",
-  }).props;
-  return (
-    <picture className="ql-built-picture">
-      <source media="(max-width: 640px)" srcSet={srcSet} sizes={sizes} />
-      <img {...picture} alt="" />
-    </picture>
-  );
-}
 
 /**
  * The public landing page at `/`: the customer's experience of Qontinui, from the first sentence to
@@ -98,7 +73,8 @@ export function LandingPage() {
                 <h3>Portofino Pizzeria</h3>
                 <p>
                   An online ordering site for a pizzeria in Essen. The main
-                  development took three weeks, in September 2026.
+                  development took {BUILT.portofino.main.weeksInWords} weeks, in{" "}
+                  {longMonth(BUILT.portofino.main.from)}.
                 </p>
                 <p className="ql-built-links">
                   <Link
@@ -123,8 +99,9 @@ export function LandingPage() {
                 <h3>B2B trade portal</h3>
                 <p>
                   A showcase on sample data, built to a real tender
-                  specification. Planning began in October 2026, and the code
-                  took {TAPE_FIGURES.codeDays} days. No retailer uses it yet.
+                  specification. Planning began in{" "}
+                  {longMonth(BUILT.portal.planningFrom)}, and the code took{" "}
+                  {TAPE_FIGURES.codeDays} days. No retailer uses it yet.
                 </p>
                 <p className="ql-built-links">
                   <Link href="/work#b2b" data-ui-bridge-id="landing-built-b2b">

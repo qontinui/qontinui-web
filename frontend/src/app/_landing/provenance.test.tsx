@@ -1,5 +1,7 @@
 import { createHash } from "crypto";
 import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -9,9 +11,17 @@ vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ user: null, loading: false }),
 }));
 
+import { LandingPage } from "./landing-page";
 import record from "./portofino-build-record-v1.json";
 import { LEDGER, WorkPage } from "./work-page";
-import { TAPE_FIGURES, count, longDate, tapeFigures } from "./tape-stats";
+import {
+  BUILT,
+  TAPE_FIGURES,
+  count,
+  longDate,
+  longMonth,
+  tapeFigures,
+} from "./tape-stats";
 
 /** qontinui-web's build-record digest: sorted keys, no spaces, UTF-8 (build_records.py, hub canonical.mjs). */
 function canonical(value: unknown): string {
@@ -75,6 +85,37 @@ describe("where the work page's numbers come from", () => {
       expect(row.landed).toBe(landedUtc(pr?.landed_at as string));
       expect(row.ci).toBe(duration(pr?.ci_duration_secs as number));
       expect(row.runs).toBe(pr?.attempts);
+    }
+  });
+
+  it("the days of both products are the same on every page that names them", () => {
+    const { first, main } = BUILT.portofino;
+    expect(main.weeks * 7).toBe(
+      (Date.parse(main.to) - Date.parse(main.from)) / 86_400_000 + 1
+    );
+    expect([longMonth(first.from), longMonth(first.to, false)]).toEqual([
+      "June 2026",
+      "August",
+    ]);
+    const pageOf = (page: ReactElement) =>
+      renderToStaticMarkup(page)
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ");
+    const work = pageOf(<WorkPage />);
+    for (const shown of [
+      "3 weeks of main development, September 2026",
+      "Planning started on 16 October 2026; the code was written from 7 November to 6 December 2026.",
+      "started with the first commit of its private planning repository on 16 October 2026.",
+      "merged in the three weeks from 10 to 30 September 2026; a first version came before, from June to August, and three smaller",
+    ]) {
+      expect(work).toContain(shown);
+    }
+    const home = pageOf(<LandingPage />);
+    for (const shown of [
+      "The main development took three weeks, in September 2026.",
+      "Planning began in October 2026, and the code took 30 days.",
+    ]) {
+      expect(home).toContain(shown);
     }
   });
 
