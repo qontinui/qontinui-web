@@ -26,6 +26,7 @@ import {
   totalDays,
   usd,
   withOwnFigures,
+  type FigureGroup,
   type Figures,
   type Role,
 } from "./figures";
@@ -70,6 +71,7 @@ import {
   type Person,
   type TeamState,
 } from "./rules";
+import { OWN_ROWS, understood } from "./own-numbers";
 import { SWITCHES } from "./switches";
 import {
   decisionsOf,
@@ -249,6 +251,19 @@ beforeAll(() => {
     words.bestGameText(),
     words.smallProgramText(),
     words.figuresIntro(),
+    ...FIGURES.flatMap((row) => [words.originText(row), words.readText(row)]),
+    ...Object.keys(GROUPS).map((id) => words.groupText(id as FigureGroup)),
+    ...OWN_ROWS.flatMap((row) => [
+      words.ownRangeText(row),
+      ...["", "x", "1", "-1", "1.5", "999999"].map((text) =>
+        words.ownFieldText(row, understood(row, text))
+      ),
+    ]).filter((text) => !text.includes("%")),
+    words.ownResultText(
+      { day: 141, cost: 253_650 },
+      { day: null, cost: 400_000 }
+    ),
+    words.ownResultText({ day: 141, cost: 253_650 }, null),
     words.heldText(14, ["take:tester", "agent:plan"]),
     words.backToDay(42),
     words.happenedSince(14),
@@ -1747,6 +1762,110 @@ describe("the last screen, of what is real", () => {
     ]);
   });
 });
+describe("the list of figures", () => {
+  const row = (id: string) => {
+    const found = FIGURES.find((one) => one.id === id);
+    if (!found) throw new Error(`no row ${id}`);
+    return found;
+  };
+  it("says where each comes from, and whom it makes look better", () => {
+    expect(
+      [
+        "halvorn-price",
+        "halvorn-day",
+        "size",
+        "sick",
+        "pay-developer",
+        "left-check",
+      ].map((id) => words.originText(row(id)))
+    ).toEqual([
+      "Our price; makes Halvorn look better.",
+      "Invented; makes Halvorn look better.",
+      "Set by us; makes Halvorn look better.",
+      "Worked out from a source; makes Halvorn look better.",
+      "From a source.",
+      "Set by us; makes your team look better.",
+    ]);
+    expect(words.readText(row("trip"))).toBe("Read on 28 December 2026.");
+    expect(words.readText(row("own-people"))).toBe("Read on 29 December 2026.");
+    expect(words.readText(row("size"))).toBe("");
+  });
+  it("counts the rows of its groups, all of them together", () => {
+    const titles = Object.keys(GROUPS).map((id) =>
+      words.groupText(id as FigureGroup)
+    );
+    expect(titles).toEqual([
+      "These four decide the result (4)",
+      "Halvorn (7)",
+      "The program (5)",
+      "People (25)",
+      "What people need (11)",
+      "The AI agent (14)",
+      "Left out (5)",
+    ]);
+  });
+  it("writes a value with its unit", () => {
+    expect(
+      [
+        "halvorn-price",
+        "size",
+        "pay-developer",
+        "sick",
+        "trip",
+        "manager-share",
+        "halvorn-waits",
+      ].map((id) => words.valueText(row(id)))
+    ).toEqual([
+      "$42,000",
+      "328 days",
+      "€75,250 a year",
+      "5.5%",
+      "€418",
+      "10",
+      "not calculated",
+    ]);
+    expect(words.valueText({ value: 1, unit: "days" })).toBe("1 day");
+    expect(words.valueText({ value: -5, unit: "€ a year" })).toBe("-€5 a year");
+  });
+});
+
+describe("with the visitor's own figures", () => {
+  const own = (id: string, text: string) => {
+    const row = OWN_ROWS.find((one) => one.id === id);
+    if (!row) throw new Error(`${id} cannot be changed`);
+    return words.ownFieldText(row, understood(row, text));
+  };
+  it("says which number was understood, or what is wrong with it", () => {
+    expect(own("pay-developer", "80.000")).toBe("We read: €80,000 a year.");
+    expect(own("speed-large", "2,5")).toBe("We read: 2.5 times as fast.");
+    expect(own("speed-large", "3.400")).toBe(
+      "We read: 3,400 times as fast. Possible: 1 to 20 times as fast. Until then, our figure counts."
+    );
+    expect(own("talk", "-1")).toBe(
+      "We read: -1%. Possible: 0% to 15%. Until then, our figure counts."
+    );
+    expect(own("settle", "10.5")).toBe(
+      "We read: 10.5 days. The game counts in whole days. Until then, our figure counts."
+    );
+    expect(own("settle", "two weeks")).toMatch(
+      /^We cannot read this as a number\. .* Until then, our figure counts\.$/
+    );
+    expect(own("settle", " ")).toBe("Nothing typed: our figure counts.");
+  });
+  it("calls the result an estimate from them, and keeps ours beside it", () => {
+    const ours = { day: 141, cost: 253_647 };
+    expect(words.ownResultText(ours, null)).toBe(
+      "With our figures: done on day 141, for $253,650."
+    );
+    expect(words.ownResultText(ours, { day: 150, cost: 300_004 })).toBe(
+      "Estimate from your own figures: done on day 150, for $300,000. With ours: done on day 141, for $253,650."
+    );
+    expect(words.OWN_FIGURES.note).toContain(
+      "change 39 of the figures here. Your decisions stay the same, and so does Halvorn's side: done on day 148, for $45,500."
+    );
+  });
+});
+
 describe("a game that the player did not play", () => {
   const own = decisionsOf("0 four | 14 - | 42 take:tester | 70 -");
   it.each<[string, string, string]>([

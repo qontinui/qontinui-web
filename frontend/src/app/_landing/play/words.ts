@@ -21,6 +21,8 @@ import {
   figures,
   totalDays,
   usd,
+  GROUPS,
+  type FigureGroup,
   type FigureKind,
   type FigureRow,
   type Figures,
@@ -79,6 +81,7 @@ import {
   type Source,
   type TeamState,
 } from "./rules";
+import { OWN_ROWS, type OwnRow, type Understood } from "./own-numbers";
 import { SMALL_DAYS, SMALL_PROGRAM, type Result } from "./switches";
 
 /**
@@ -1675,6 +1678,8 @@ export function smallProgramText(): string {
   const end = replay([], figures(SMALL_PROGRAM));
   return `Small programs are another matter: two developers alone, without the AI agent at Check and Test, could build one of about ${SMALL_DAYS} days of work by day ${end.finishedOn}, for about ${toHundreds(costOf(end))}. What Qontinui would charge for that one, this game cannot tell.`;
 }
+/** The line above the nine: what they are compared with. */
+export const AS_PLAYED = "As you played";
 export const SWITCHES_NOTE = `Your decisions stay the same, and so does ${COMPANY}'s side. Each amount is what you would spend in all.`;
 export const LEFT_OUT = `Not compared here: a finished program that you rent for a monthly price per person, or hiring an agency. Left out for both companies: the owners' own hours, and running and changing the program afterwards. That makes ${COMPANY} look better. Also left out: what the wait costs your other projects, and faults that only your customers find. All amounts are without VAT.`;
 export const NOT_A_FORECAST =
@@ -1682,26 +1687,43 @@ export const NOT_A_FORECAST =
 
 // ---- the list of figures
 
-export const KIND_TEXT: Readonly<Record<FigureKind, string>> = {
+const KIND_TEXT: Readonly<Record<FigureKind, string>> = {
   sourced: "from a source",
   derived: "worked out from a source",
   chosen: "set by us",
   film: "invented",
   price: "our price",
 };
-export const FAVOURS_TEXT: Readonly<Record<FigureRow["favours"], string>> = {
+const FAVOURS_TEXT: Readonly<Record<FigureRow["favours"], string>> = {
   us: `makes ${COMPANY} look better`,
   you: "makes your team look better",
   neither: "",
 };
+/** "Set by us; makes Halvorn look better." */
+export const originText = ({ kind, favours }: FigureRow): string =>
+  `${upperFirst(KIND_TEXT[kind])}${favours === "neither" ? "" : `; ${FAVOURS_TEXT[favours]}`}.`;
+/** A group, with the number of its rows. */
+export const groupText = (
+  group: FigureGroup,
+  n: number = FIGURES.filter((row) => row.group === group).length
+): string => `${GROUPS[group]} (${n})`;
+export const numberText = (value: number): string =>
+  value.toLocaleString("en-US", { maximumFractionDigits: 4 });
 /** The value of a row with its unit: "$42,000", "€75,250 a year", "12%", "328 days". */
-export function valueText({ value, shown = "", unit = "" }: FigureRow): string {
+export function valueText({
+  value,
+  shown = "",
+  unit = "",
+}: Pick<FigureRow, "value" | "shown" | "unit">): string {
   if (value === null) return shown;
-  const number = value.toLocaleString("en-US", { maximumFractionDigits: 4 });
-  if (/^[$€]/.test(unit)) return `${unit.charAt(0)}${number}${unit.slice(1)}`;
-  return unit.startsWith("%") || !unit
-    ? `${number}${unit}`
-    : `${number} ${unit}`;
+  const number = numberText(Math.abs(value));
+  const sign = value < 0 ? "-" : "";
+  if (/^[$€]/.test(unit)) {
+    return `${sign}${unit.charAt(0)}${number}${unit.slice(1)}`;
+  }
+  if (unit.startsWith("%") || !unit) return `${sign}${number}${unit}`;
+  const one = Math.abs(value) === 1 ? unit.replace(/^days\b/, "day") : unit;
+  return `${sign}${number} ${one}`;
 }
 const MONTHS = [
   "January",
@@ -1731,6 +1753,9 @@ function readOn(rows: readonly FigureRow[]): string {
     [...byMonth].map(([month, on]) => `${listed(on.map(String))} ${month}`)
   );
 }
+/** Behind the name of a source. */
+export const readText = (row: FigureRow): string =>
+  row.read ? `Read on ${readOn([row])}.` : "";
 const ofKind = (rows: readonly FigureRow[], ...kinds: FigureKind[]) =>
   rows.filter(({ kind }) => kinds.includes(kind)).length;
 /** Under "How we chose the figures" on the first screen. */
@@ -1743,6 +1768,35 @@ export const figuresIntro = (rows: readonly FigureRow[] = FIGURES): string =>
 /** "With your own figures", on the last screen. */
 export const OWN_FIGURES = {
   title: "With your own figures",
+  note: `You can change ${OWN_ROWS.length} of the figures here. Your decisions stay the same, and so does ${COMPANY}'s side: ${doneOn(NEW_FINISH_DAY)}, for ${usd(NEW_TOTAL_COST)}. Nothing of it is sent or kept.`,
   result: "Estimate from your own figures",
   reset: "Set back",
 };
+/** What the player's game comes to, with our figures or with theirs. */
+export const ownResultText = (ours: Result, own: Result | null): string =>
+  own
+    ? `${OWN_FIGURES.result}: ${resultText(own)}. With ours: ${resultText(ours)}.`
+    : `With our figures: ${resultText(ours)}.`;
+
+/** "€20,000 to €400,000 a year", "1 to 20 times as fast" */
+function rangeText({ least, most, unit = "" }: OwnRow): string {
+  const sign = /^[$€%]/.exec(unit)?.[0] ?? "";
+  return `${valueText({ value: least, unit: sign })} to ${valueText({ value: most, unit })}`;
+}
+export const ownRangeText = (row: OwnRow): string =>
+  `Ours: ${valueText(row)}. Possible: ${rangeText(row)}.`;
+/** Under a field in which somebody has typed: the number that the page understood, or what is wrong. */
+export function ownFieldText(row: OwnRow, read: Understood): string {
+  const until = "Until then, our figure counts.";
+  if (read.kind === "ours") return "Nothing typed: our figure counts.";
+  if (read.kind === "unreadable") {
+    return `We cannot read this as a number. Use digits, and a comma or a point before decimals. ${until}`;
+  }
+  const understood = `We read: ${valueText({ ...row, value: read.value })}.`;
+  if (read.kind === "outside") {
+    return `${understood} Possible: ${rangeText(row)}. ${until}`;
+  }
+  return read.kind === "parts"
+    ? `${understood} The game counts in whole days. ${until}`
+    : understood;
+}

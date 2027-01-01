@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { DeskName } from "../film/project";
 import { YourBill } from "./bill";
+import { FiguresFold } from "./figures-list";
 import { Floors } from "./floors";
+import { openBox } from "./fold";
 import {
   STOPS,
   cardOf,
@@ -96,13 +98,6 @@ export function StopScreen({
   const request = isAskDay ? words.requestText(was) : null;
   const log = useRef<HTMLDetailsElement>(null);
   const bill = useRef<HTMLDetailsElement>(null);
-  const onBill = () => {
-    const box = bill.current;
-    if (!box) return;
-    box.open = true;
-    box.scrollIntoView({ block: "start", behavior: "instant" });
-    box.querySelector("summary")?.focus({ preventScroll: true });
-  };
   useEffect(() => {
     if (log.current) log.current.open = window.matchMedia(WIDE).matches;
   }, []);
@@ -130,7 +125,7 @@ export function StopScreen({
         <Company
           who="you"
           head={words.yourHead(was)}
-          onBill={onBill}
+          onBill={() => openBox(bill.current)}
           since={
             sinceTexts
               ? { paid: sinceTexts.out, days: sinceTexts.days }
@@ -232,6 +227,7 @@ export function StopScreen({
             <summary>{words.BUTTONS.bill}</summary>
             <YourBill s={was} isOpen />
           </details>
+          <FiguresFold />
         </div>
         <details ref={log}>
           <summary>{words.happenedSince(from)}</summary>

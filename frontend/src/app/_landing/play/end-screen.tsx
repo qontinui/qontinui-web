@@ -1,10 +1,12 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { BuiltPicture } from "../built-picture";
 import { External } from "../chrome";
 import { NEW_FINISH_DAY } from "../film/project";
 import { HalvornBill, YourBill } from "./bill";
+import { FiguresFold } from "./figures-list";
+import { Fold, type FoldHandle } from "./fold";
 import {
   BEST,
   LAST_DAY,
@@ -13,8 +15,12 @@ import {
   replay,
   type Decisions,
 } from "./game";
+import { OwnFiguresFold } from "./own-figures";
+import type { Typed } from "./own-numbers";
 import type { PlayState } from "./play-state";
+import { resultUnder, switchResults } from "./switches";
 import {
+  AS_PLAYED,
   BUTTONS,
   DECIDES_TITLE,
   FIRST,
@@ -25,6 +31,7 @@ import {
   OUR_PRICE,
   REAL_WORK,
   STILL_BUILT,
+  SWITCHES_NOTE,
   WHY_NO_TEAM,
   adviceText,
   backToDay,
@@ -35,27 +42,12 @@ import {
   decisionsText,
   perDayTexts,
   resultLines,
+  resultText,
   scoreText,
   shownGameText,
+  smallProgramText,
   whereDaysWentText,
 } from "./words";
-
-/** Closed at first; what is in it is worked out when somebody opens it. */
-function Fold({
-  title,
-  children,
-}: {
-  title: string;
-  children: () => ReactNode;
-}) {
-  const [wasOpened, setOpened] = useState(false);
-  return (
-    <details onToggle={() => setOpened(true)}>
-      <summary>{title}</summary>
-      {wasOpened ? children() : null}
-    </details>
-  );
-}
 
 const { pizzeria, portal } = REAL_WORK.products;
 /** The screens of `/work`, with one sentence each. */
@@ -186,12 +178,39 @@ function Reasons({ game }: { game: Decisions }) {
   );
 }
 
+/** The player's own decisions under nine other assumptions. */
+function Examples({ decisions }: { decisions: Decisions }) {
+  const rows = useMemo(
+    () => [
+      { id: "as-played", label: AS_PLAYED, result: resultUnder(decisions, {}) },
+      ...switchResults(decisions),
+    ],
+    [decisions]
+  );
+  return (
+    <>
+      <p>{SWITCHES_NOTE}</p>
+      <dl className="qp-rows">
+        {rows.map(({ id, label, result }) => (
+          <div key={id} data-switch={id}>
+            <dt>{label}</dt>
+            <dd className="qp-value">{resultText(result)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>{smallProgramText()}</p>
+    </>
+  );
+}
+
 export function EndScreen({
   state,
   onUndo,
   onAgain,
   onShow,
   onSpeak,
+  typed,
+  onType,
 }: {
   state: PlayState;
   onUndo: () => void;
@@ -199,7 +218,11 @@ export function EndScreen({
   /** Shows a game that the player did not play, or with null their own again. */
   onShow: (game: Decisions | null) => void;
   onSpeak: (text: string) => void;
+  /** The visitor's own figures, as they typed them. */
+  typed: Typed;
+  onType: (typed: Typed) => void;
 }) {
+  const figuresFold = useRef<FoldHandle>(null);
   const { decisions: own, before, shown } = state;
   const game = shown ?? own;
   const end = useMemo(() => replay(game), [game]);
@@ -249,7 +272,7 @@ export function EndScreen({
         </section>
         <section>
           <h2 className="qp-y">{FIRST.you.name}</h2>
-          <YourBill s={end} />
+          <YourBill s={end} onFigures={() => figuresFold.current?.show()} />
         </section>
       </div>
       <p className="qp-bold">{scoreText(game, { isOwnGame: !shown })}</p>
@@ -283,6 +306,16 @@ export function EndScreen({
             </>
           )}
         </Fold>
+        <Fold title={BUTTONS.switches}>
+          {() => <Examples decisions={own} />}
+        </Fold>
+        <FiguresFold ref={figuresFold} decisions={own} />
+        <OwnFiguresFold
+          decisions={own}
+          typed={typed}
+          onType={onType}
+          onSpeak={onSpeak}
+        />
       </div>
     </div>
   );

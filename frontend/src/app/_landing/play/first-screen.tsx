@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 
+import { FiguresFold } from "./figures-list";
 import { Floors, Glyph } from "./floors";
 import { stateAt, type TeamId } from "./game";
 import type { Result } from "./switches";
-import { FIRST, TITLE, lastTime } from "./words";
+import { FIRST, TITLE, figuresCount, lastTime } from "./words";
 
 /** A first answer, worked out on the server, so that its amount is in the page's HTML. */
 export interface FirstAnswer {
@@ -115,7 +116,11 @@ export function FirstScreen({
           </p>
           <p className="qp-note">{hint}</p>
         </div>
-        <p className="qp-wide">{FIRST.favours}</p>
+        <div>
+          <p className="qp-wide">{FIRST.favours}</p>
+          <FiguresFold />
+          <p className="qp-note">{figuresCount()}</p>
+        </div>
       </div>
     </div>
   );

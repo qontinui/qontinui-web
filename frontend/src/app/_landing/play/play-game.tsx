@@ -28,6 +28,7 @@ import {
 } from "./game";
 import { before } from "./heads";
 import { forget, remember, remembered } from "./memory";
+import type { Typed } from "./own-numbers";
 import { NEW_GAME, play, withHeld } from "./play-state";
 import { costOf, outlookOf } from "./rules";
 import { StopScreen } from "./stop-screen";
@@ -92,6 +93,8 @@ function Game({
   const [isOlder, setOlder] = useState(false);
   const [isKept, setKept] = useState(true);
   const [spoken, setSpoken] = useState("");
+  /** Of the last screen; "Play again" goes back to the page's own. */
+  const [typed, setTyped] = useState<Typed>({});
   const root = useRef<HTMLDivElement>(null);
   const quietUntil = useRef(0);
   const { decisions, runs } = state;
@@ -208,6 +211,7 @@ function Game({
   const onAgain = guarded(() => {
     const end = replay(decisions);
     const last = { day: end.finishedOn ?? LAST_DAY, cost: costOf(end) };
+    setTyped({});
     dispatch({ type: "again", last });
   });
   // The clock waits on this one, so it has to stay the same.
@@ -272,6 +276,8 @@ function Game({
           onAgain={onAgain}
           onShow={(game) => dispatch({ type: "show", game })}
           onSpeak={setSpoken}
+          typed={typed}
+          onType={setTyped}
         />
       ) : null}
     </div>

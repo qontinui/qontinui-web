@@ -86,7 +86,8 @@ html:has(.qp-page) {
   white-space: nowrap;
 }
 @media (scripting: none) {
-  .qn-landing .qp-with-script {
+  .qn-landing .qp-with-script,
+  .qn-landing .qp-fine details {
     display: none;
   }
 }
@@ -947,6 +948,10 @@ html:has(.qp-page) {
 .qn-landing .qp-folds > details {
   border-top: 1px solid var(--ql-rule);
 }
+/* A button that leads to one of them brings it up to the header. */
+.qn-landing .qp-folds > details {
+  scroll-margin-top: -18px;
+}
 .qn-landing .qp-folds p {
   margin-bottom: 8px;
 }
@@ -988,6 +993,112 @@ html:has(.qp-page) {
   display: grid;
   justify-items: start;
   gap: 8px;
+}
+
+/* ---------- how we chose the figures, other assumptions, and the visitor's own ---------- */
+/* The open list begins with the same count. */
+.qn-landing .qp-fine details[open] + .qp-note {
+  display: none;
+}
+.qn-landing .qp-figures h3 {
+  margin-top: 14px;
+  font-size: 1.0625rem;
+  line-height: 1.4;
+}
+.qn-landing .qp-rows {
+  margin: 0;
+}
+.qn-landing .qp-rows > div {
+  padding-block: 10px;
+}
+.qn-landing .qp-rows > div + div,
+.qn-landing :is(.qp-figures, .qp-own) > details {
+  border-top: 1px solid var(--ql-rule);
+}
+.qn-landing .qp-rows dt {
+  color: var(--ql-ink);
+  font-weight: 500;
+}
+.qn-landing .qp-rows dd {
+  margin: 0;
+  text-wrap: pretty;
+}
+.qn-landing .qp-rows dd + dd {
+  margin-top: 4px;
+}
+.qn-landing .qp-rows .qp-value,
+.qn-landing .qp-origin {
+  color: var(--ql-ink);
+  font-weight: 600;
+}
+/* As high as a finger, and its mark stays behind the last word. */
+.qn-landing .qp-rows .ql-ext {
+  display: inline-block;
+  min-width: 44px;
+  padding-block: 12px;
+}
+.qn-landing :is(.qp-figures, .qp-own) > details > summary {
+  padding-block: 9px;
+  line-height: 1.4;
+}
+/* The result stays in sight while somebody changes the figures below it. */
+.qn-landing .qp-own-result {
+  position: sticky;
+  z-index: 3;
+  top: 65px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 24px;
+  margin-bottom: 8px;
+  padding-top: 8px;
+  border-bottom: 2px solid var(--ql-violet-ink);
+  background: var(--ql-paper);
+}
+.qn-landing .qp-own-result p {
+  margin: 0;
+}
+.qn-landing .qp-own-row {
+  padding-block: 6px 12px;
+}
+.qn-landing .qp-own-row label {
+  display: block;
+  color: var(--ql-ink);
+  font-weight: 500;
+}
+.qn-landing .qp-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-weight: 400;
+}
+.qn-landing .qp-field .ql-input {
+  flex: none;
+  width: 9rem;
+  min-height: 44px;
+  padding: 8px 12px;
+  /* Below the header and the result when the focus comes from the keyboard. */
+  scroll-margin-top: 220px;
+}
+.qn-landing .qp-field .ql-input[aria-invalid="true"] {
+  border-color: var(--ql-magenta-ink);
+}
+.qn-landing .qp-own-row p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+.qn-landing .qp-read,
+.qn-landing .qp-wrong {
+  color: var(--ql-ink);
+  font-weight: 500;
+}
+.qn-landing .qp-wrong::before {
+  content: "! ";
+  content: "! " / "";
+  color: var(--ql-magenta-ink);
+  font-weight: 700;
 }
 
 /* As on the landing page: of a tall picture, the part at its top. */

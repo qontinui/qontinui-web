@@ -67,8 +67,10 @@ describe("the server's HTML", () => {
     expect(html).toContain('href="/work"');
     expect(html).toContain('href="/impressum"');
   });
-  it("has no link to figures that are not there yet", () => {
-    expect(text()).not.toContain("How we chose the figures");
+  it("leads to the figures directly below what makes Halvorn look better, and counts them", () => {
+    expect(text()).toMatch(
+      /And we chose the size of the program\.How we chose the figures71 figures and rules: /
+    );
   });
   it("never plays a visitor's list: the same page comes out every time", () => {
     const played = game.PLAYED.size(game.stateAt([], 0).f);

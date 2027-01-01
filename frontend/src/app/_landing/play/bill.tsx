@@ -5,6 +5,7 @@ import { usd } from "./figures";
 import { costOf, type TeamState } from "./rules";
 import {
   BILL_NOTE,
+  BUTTONS,
   HALVORN_BILL,
   IN_ALL,
   TERMS,
@@ -77,10 +78,13 @@ function Group({
 export const YourBill = ({
   s,
   isOpen = false,
+  onFigures,
 }: {
   s: TeamState;
   /** Every line at once: whoever asks for the bill at a stop presses only once. */
   isOpen?: boolean;
+  /** Leads to "How we chose the figures"; at a stop that stands directly below. */
+  onFigures?: () => void;
 }) => (
   <div className="qp-bill qp-y">
     {yourBill(s).map(({ sum, groups, ...row }) => (
@@ -92,6 +96,11 @@ export const YourBill = ({
     ))}
     <InAll name={IN_ALL.you} amount={costOf(s)} />
     <p className="qp-small">{BILL_NOTE}</p>
+    {onFigures ? (
+      <button type="button" className="qp-link" onClick={onFigures}>
+        {BUTTONS.figures}
+      </button>
+    ) : null}
   </div>
 );
 
