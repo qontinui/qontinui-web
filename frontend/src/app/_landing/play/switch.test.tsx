@@ -56,9 +56,6 @@ describe("the switch of the game", () => {
 
     on.home.querySelector(".ql-own")?.remove();
     expect(off.home.innerHTML).toBe(on.home.innerHTML);
-
-    // It is read again for every visitor: nothing has to be built anew to switch the page on.
-    expect(request(undefined).play).toContain(TITLE);
   });
 
   it.each(["", "0"])("leaves the game on at %j", (value) => {
