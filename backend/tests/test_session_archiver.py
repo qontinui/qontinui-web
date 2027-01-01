@@ -32,6 +32,7 @@ org fork, which the identity change retired.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 from dataclasses import replace
@@ -510,18 +511,80 @@ class TestMetadataOnlyBoundary:
 
     @pytest.mark.asyncio
     async def test_a_session_on_its_last_chance_goes_first(self) -> None:
-        # The soonest deadline is listed first, and this hour starts elsewhere.
         ages = (6.9, 6.0, 5.9, 5.8, 5.7)
         rows = [
             _session(f"{n}bcb1111-2222-4333-8444-555555555555", closed_days_ago=age)
             for n, age in enumerate(ages)
         ]
-        now = NOW + timedelta(hours=1)
-        assert int(now.timestamp() // 3600) % len(rows) != 0
+        for hour in range(3):
+            store = FakeStore()
+            now = NOW + timedelta(hours=hour)
+            await _run(_reader_for(rows), store, now=now, budget=1)
+            with_body = [p.claude_session_id for p in store.applied if p.body]
+            assert with_body == [rows[0][0]["id"]]
+
+    @pytest.mark.asyncio
+    async def test_a_row_two_tenants_see_is_fetched_once(self) -> None:
+        promotion = Promotion(
+            claude_session_id="abcf1111-2222-4333-8444-555555555555",
+            tenant_id=TENANT,
+            target_id=uuid4(),
+        )
+        # Nothing to store in either: what counts is how often it was tried.
+        jobs = [
+            archiver.BodyJob(replace(promotion), FakeReader(), last_chance=False)
+            for _ in range(2)
+        ]
+        counts = await archiver.store_bodies(jobs, store=FakeStore(), now=NOW)
+        assert sum(counts.values()) == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("slow", ["cold", "warm"])
+    async def test_a_hanging_tier_does_not_cost_the_other_ones_copy(
+        self, monkeypatch, slow: str
+    ) -> None:
+        monkeypatch.setitem(archiver.TIER_TIMEOUTS_S, slow, 0.05)
+        agent_row, coord_row = _session(
+            "abbb1111-2222-4333-8444-555555555555", closed_days_ago=6.9
+        )
+
+        class Hanging(FakeReader):
+            async def resolve_output(
+                self, claude_session_id: str, *, tier: str, limit: int
+            ) -> dict[str, Any] | None:
+                if tier == slow and limit > 1:
+                    await asyncio.Event().wait()
+                return await super().resolve_output(
+                    claude_session_id, tier=tier, limit=limit
+                )
+
+        reader = Hanging(
+            agent_rows=[agent_row],
+            coord_rows=[coord_row],
+            transcripts={agent_row["id"]: b"x"},
+        )
         store = FakeStore()
-        await _run(_reader_for(rows), store, now=now, budget=1)
-        with_body = [p.claude_session_id for p in store.applied if p.body is not None]
-        assert with_body == [rows[0][0]["id"]]
+        stats = await _run(reader, store)
+        assert stats["bodies_written"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_hanging_upload_costs_one_body(self, monkeypatch) -> None:
+        monkeypatch.setattr(archiver, "BODY_TIMEOUT_S", 2.0)
+        rows = [
+            _session(f"{n}bbb1111-2222-4333-8444-555555555555", closed_days_ago=6.9)
+            for n in range(2)
+        ]
+        real, calls = archiver.materialize_body, []
+
+        async def materialize(data: bytes, **kwargs: Any) -> Any:
+            calls.append(data)
+            if len(calls) == 1:
+                await asyncio.Event().wait()
+            return await real(data, **kwargs)
+
+        monkeypatch.setattr(archiver, "materialize_body", materialize)
+        stats = await _run(_reader_for(rows), FakeStore(), seconds=60.0)
+        assert (stats["bodies_failed"], stats["bodies_written"]) == (1, 1)
 
     @pytest.mark.asyncio
     async def test_a_failed_upload_costs_one_body(self) -> None:
@@ -551,13 +614,13 @@ class TestMetadataOnlyBoundary:
         assert [entry["count"] for entry in missing] == [1]
 
     @pytest.mark.asyncio
-    async def test_each_hour_starts_at_another_session(self) -> None:
+    async def test_no_session_is_passed_over_for_long(self) -> None:
         rows = [
             _session(f"{n}bca1111-2222-4333-8444-555555555555", closed_days_ago=6)
             for n in range(3)
         ]
         reached = set()
-        for hour in range(3):
+        for hour in range(24):
             store = FakeStore()
             await _run(
                 _reader_for(rows), store, now=NOW + timedelta(hours=hour), budget=1
@@ -1057,6 +1120,72 @@ class TestConsent:
         result = await archiver.archive_all(_boom)  # type: ignore[arg-type]
         assert result == {"tenants": 0, "inert": True}
 
+    async def _archive_all(
+        self, monkeypatch: Any, make_reader: Any, store: FakeStore
+    ) -> dict[str, Any]:
+        """A whole cycle for both tenants over fakes."""
+
+        async def bearer_for(tenant_id: UUID) -> str:
+            return f"bearer-{tenant_id}"
+
+        class Session:
+            async def __aenter__(self) -> None:
+                return None
+
+            async def __aexit__(self, *_: object) -> None:
+                return None
+
+        monkeypatch.setenv(archiver.ENV_CONSENTED_TENANTS, f"{TENANT},{OTHER_TENANT}")
+        monkeypatch.setattr(archiver, "_resolve_bearer", bearer_for)
+        monkeypatch.setattr(archiver, "ProxyCoordReader", make_reader)
+        monkeypatch.setattr(archiver, "SqlArtifactStore", lambda _session: store)
+        return await archiver.archive_all(Session, now=NOW)  # type: ignore[arg-type]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("broken", [TENANT, OTHER_TENANT])
+    async def test_a_tenant_that_fails_does_not_cost_the_other_its_bodies(
+        self, monkeypatch, broken: UUID
+    ) -> None:
+        async def store_body(job: archiver.BodyJob, **_: Any) -> str:
+            return "written"
+
+        def make_reader(tenant_id: UUID, bearer: str) -> FakeReader:
+            if tenant_id == broken:
+                raise RuntimeError("anything")
+            return _reader_for(
+                [
+                    _session(
+                        "addd2222-2222-4333-8444-555555555555",
+                        tenant=tenant_id,
+                        closed_days_ago=6,
+                    )
+                ]
+            )
+
+        monkeypatch.setattr(archiver, "_store_body", store_body)
+        totals = await self._archive_all(monkeypatch, make_reader, FakeStore())
+        assert (totals["failed_tenants"], totals["bodies_written"]) == (1, 1)
+
+    @pytest.mark.asyncio
+    async def test_slow_metadata_leaves_less_time_for_bodies(self, monkeypatch) -> None:
+        clock = [1000.0]
+        given: list[float] = []
+
+        def make_reader(tenant_id: UUID, bearer: str) -> FakeReader:
+            clock[0] += 200.0
+            return FakeReader()
+
+        async def store_bodies(
+            jobs: Any, *, seconds: float, **_: Any
+        ) -> dict[str, int]:
+            given.append(seconds)
+            return {}
+
+        monkeypatch.setattr(archiver.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(archiver, "store_bodies", store_bodies)
+        await self._archive_all(monkeypatch, make_reader, FakeStore())
+        assert given == [archiver.CYCLE_SECONDS - 400.0]
+
     @pytest.mark.asyncio
     async def test_every_tenants_rows_come_before_any_body(self, monkeypatch) -> None:
         sessions = {
@@ -1080,22 +1209,8 @@ class TestConsent:
             fetched_after.append(len(store.applied))
             return "written"
 
-        async def bearer_for(tenant_id: UUID) -> str:
-            return f"bearer-{tenant_id}"
-
-        class Session:
-            async def __aenter__(self) -> None:
-                return None
-
-            async def __aexit__(self, *_: object) -> None:
-                return None
-
-        monkeypatch.setenv(archiver.ENV_CONSENTED_TENANTS, f"{TENANT},{OTHER_TENANT}")
-        monkeypatch.setattr(archiver, "_resolve_bearer", bearer_for)
-        monkeypatch.setattr(archiver, "ProxyCoordReader", make_reader)
-        monkeypatch.setattr(archiver, "SqlArtifactStore", lambda _session: store)
         monkeypatch.setattr(archiver, "_store_body", store_body)
-        totals = await archiver.archive_all(Session, now=NOW)  # type: ignore[arg-type]
+        totals = await self._archive_all(monkeypatch, make_reader, store)
         assert fetched_after == [2, 2]
         assert (totals["inserted"], totals["bodies_written"]) == (2, 2)
         assert bearers == {t: f"bearer-{t}" for t in sessions}
@@ -1114,12 +1229,22 @@ class TestConsent:
             )
             return {}
 
+        async def restore(**_: Any) -> dict[str, Any]:
+            calls.append((operations._caller_bearer.get(), None))
+            return {"restore_record": {"payload": {"cwd": "/x"}}}
+
         setattr_ops(monkeypatch, "_proxy_coord_get", proxy)
+        setattr_ops(monkeypatch, "get_coord_session_restore_record", restore)
         before = operations._caller_bearer.get()
         reader = archiver.ProxyCoordReader(TENANT, "mine")
         for tier in ("cold", "warm"):
             await reader.resolve_output("x", tier=tier, limit=1)
-        assert calls == [("mine", archiver.COLD_READ_TIMEOUT_S), ("mine", None)]
+        assert await reader.read_restore_record(str(uuid4())) == {"cwd": "/x"}
+        assert calls == [
+            ("mine", archiver.COLD_READ_TIMEOUT_S),
+            ("mine", None),
+            ("mine", None),
+        ]
         assert operations._caller_bearer.get() == before
 
     @pytest.mark.asyncio

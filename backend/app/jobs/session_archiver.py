@@ -126,6 +126,7 @@ import asyncio
 import base64
 import hashlib
 import os
+import random
 import time
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -189,7 +190,7 @@ GC_GRACE_DAYS = 2
 #: still see is a row we can still save.
 SCAN_SLACK_DAYS = 1
 
-#: Per-cycle promotion budget. Bounds the output probe's request count. The
+#: Per-tenant, per-cycle budget of rows written (every session is probed). The
 #: candidate list is ordered nearest-the-horizon-first, so a cycle that hits the
 #: budget still spends it on the sessions with the least time left.
 PROMOTION_BUDGET = 250
@@ -199,9 +200,13 @@ PROMOTION_BUDGET = 250
 #: have no transcript does not use it up; :data:`FALLBACK_SECONDS` bounds those.
 FALLBACK_BUDGET = 25
 
-#: How long one cycle may keep starting body fallbacks. Together with the last
-#: one's :data:`BODY_TIMEOUT_S`, well inside the scheduler's 600 s for the job.
+#: How long one cycle may keep starting body fallbacks.
 FALLBACK_SECONDS = 240.0
+
+#: No body is started later than this into the cycle, however long the metadata
+#: took: with the last one's :data:`BODY_TIMEOUT_S` that stays inside the
+#: scheduler's 600 s for the whole job.
+CYCLE_SECONDS = 480.0
 
 #: The longest one body may take, from its first read to its commit.
 BODY_TIMEOUT_S = 90.0
@@ -217,6 +222,10 @@ FALLBACK_LAST_HOURS = 6
 #: Coord answers ``tier=cold`` only once it has loaded and encoded the whole
 #: object (tens of MiB), which the proxy's default 5 s does not allow for.
 COLD_READ_TIMEOUT_S = 60.0
+
+#: The longest a body's read of each tier may take in all. Together well inside
+#: :data:`BODY_TIMEOUT_S`, so that one slow tier cannot cost the other's copy.
+TIER_TIMEOUTS_S = {"cold": COLD_READ_TIMEOUT_S, "warm": 15.0}
 
 #: Coord's ``GET /coord/agent-sessions`` hard cap.
 AGENT_SESSIONS_PAGE_MAX = 500
@@ -251,8 +260,9 @@ BODY_SOURCE_COORD = "coord_redacted"
 #: toward ``unfinished`` rather than toward ``clean``.
 FINISHED_ITEM_STATES = ("landed", "surfaced")
 
-# Re-mint a service token this many seconds before it expires.
-_TOKEN_REFRESH_BUFFER_S = 300
+# Re-mint a service token this many seconds before it expires: longer than a whole
+# cycle may run, since its last reads still use the token resolved at its start.
+_TOKEN_REFRESH_BUFFER_S = 660
 
 
 # ---------------------------------------------------------------------------
@@ -314,7 +324,7 @@ class CoordReader(Protocol):
 class ProxyCoordReader:
     """:class:`CoordReader` over the shipped web→coord HTTP proxy.
 
-    Every method funnels through :meth:`_get`, which converts the proxy's
+    Every JSON read funnels through :meth:`_get`, which converts the proxy's
     ``HTTPException`` (its way of reporting a 4xx/5xx/transport failure to a
     REQUEST handler) into :class:`CoordUnavailable` — the right shape for a
     background job, which has no response to raise into.
@@ -1588,24 +1598,29 @@ async def store_bodies(
 ) -> dict[str, int]:
     """Fetch and store the last-chance bodies of every tenant, one at a time.
 
-    Sessions on their last chance go first. Within each group every hour starts
-    at another session, so that ones whose reads keep timing out cannot use up
-    each cycle's time before the rest are reached.
+    Sessions on their last chance go first. Each group is in another order every
+    hour, so that ones whose reads keep timing out cannot use up each cycle's
+    time before the rest are reached.
 
-    Every job is counted under exactly one outcome: ``written``, ``empty``
-    (coord has no transcript), ``superseded`` (the row got a body meanwhile),
-    ``put_off`` (a tier was unreadable and there is time to retry), ``failed``
-    or ``not_attempted`` (out of time or budget).
+    Two tenants read through one credential see the same sessions. A row is
+    done once: the object key is the session's, so a second upload could leave
+    the row with the digest of the first.
+
+    Every row is counted under exactly one outcome: ``written``, ``empty``
+    (coord returned no transcript), ``superseded`` (the row got a body meanwhile
+    or is gone), ``put_off`` (a tier was unreadable and there is time to retry),
+    ``failed`` or ``not_attempted`` (out of time or budget).
     """
+    jobs = list({job.promotion.target_id: job for job in jobs}.values())
     counts = dict.fromkeys(
         ("written", "empty", "superseded", "put_off", "failed", "not_attempted"), 0
     )
-    hour = int(now.timestamp() // 3600)
+    shuffle = random.Random(int(now.timestamp() // 3600)).shuffle
     ordered: list[BodyJob] = []
     for last_chance in (True, False):
         group = [job for job in jobs if job.last_chance is last_chance]
-        first = hour % len(group) if group else 0
-        ordered += group[first:] + group[:first]
+        shuffle(group)
+        ordered += group
 
     missed: list[str] = []
     started = time.monotonic()
@@ -1661,21 +1676,24 @@ async def _store_body(
     claude_id = job.promotion.claude_session_id
     data = b""
     unreadable = False
-    for tier in ("cold", "warm"):
+    lengths: dict[str, int] = {}
+    for tier, limit_s in TIER_TIMEOUTS_S.items():
         try:
-            envelope = await job.reader.resolve_output(
-                claude_id, tier=tier, limit=65536
-            )
-        except CoordUnavailable as exc:
+            async with asyncio.timeout(limit_s):
+                envelope = await job.reader.resolve_output(
+                    claude_id, tier=tier, limit=65536
+                )
+        except (CoordUnavailable, TimeoutError) as exc:
             logger.info(
                 "session_archive_fallback_read_failed",
                 claude_session_id=claude_id,
                 tier=tier,
-                error=str(exc),
+                error=repr(exc),
             )
             unreadable = True
             continue
         candidate = await asyncio.to_thread(transcript_bytes, envelope)
+        lengths[tier] = len(candidate)
         if len(candidate) > len(data):
             data = candidate
     if unreadable and not job.last_chance:
@@ -1703,6 +1721,7 @@ async def _store_body(
         claude_session_id=claude_id,
         byte_count=body.byte_count,
         body_source=body.body_source,
+        tier_bytes=lengths,
         note="digest is over REDACTED coord bytes and is not verifiable "
         "against the original transcript file",
     )
@@ -1828,6 +1847,7 @@ async def archive_all(
         return {"tenants": 0, "inert": True}
 
     now = now or datetime.now(UTC)
+    started = time.monotonic()
     jobs: list[BodyJob] = []
     totals: dict[str, Any] = {
         "tenants": 0,
@@ -1836,6 +1856,7 @@ async def archive_all(
         "updated": 0,
         "at_risk_unarchived": 0,
         "unreachable_tenants": 0,
+        "failed_tenants": 0,
         "uncredentialed_tenants": 0,
     }
     for tenant_id in sorted(consented, key=str):
@@ -1851,14 +1872,21 @@ async def archive_all(
                 ),
             )
             continue
-        async with session_maker() as session:
-            stats, tenant_jobs = await promote_tenant_once(
-                tenant_id=tenant_id,
-                reader=ProxyCoordReader(tenant_id, bearer),
-                store=SqlArtifactStore(session),
-                consented=consented,
-                now=now,
-            )
+        try:
+            async with session_maker() as session:
+                stats, tenant_jobs = await promote_tenant_once(
+                    tenant_id=tenant_id,
+                    reader=ProxyCoordReader(tenant_id, bearer),
+                    store=SqlArtifactStore(session),
+                    consented=consented,
+                    now=now,
+                )
+        except Exception:
+            # Its rows are retried next cycle; the other tenants' bodies may
+            # not have one.
+            totals["failed_tenants"] += 1
+            logger.exception("session_archive_tenant_failed", tenant_id=str(tenant_id))
+            continue
         jobs += tenant_jobs
         totals["tenants"] += 1
         if not stats.get("coord_reachable", False):
@@ -1868,7 +1896,12 @@ async def archive_all(
             totals[key] = int(totals[key]) + int(stats.get(key, 0))
 
     async with session_maker() as session:
-        bodies = await store_bodies(jobs, store=SqlArtifactStore(session), now=now)
+        bodies = await store_bodies(
+            jobs,
+            store=SqlArtifactStore(session),
+            now=now,
+            seconds=min(FALLBACK_SECONDS, CYCLE_SECONDS - (time.monotonic() - started)),
+        )
     totals.update({f"bodies_{outcome}": n for outcome, n in bodies.items()})
 
     logger.info("session_archive_run_completed", **totals)
