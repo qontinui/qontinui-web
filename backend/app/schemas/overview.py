@@ -31,6 +31,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.overview.precision import numeric
+from app.services.overview_fx import validate_settings_rates
 
 LabourBilling = Literal["unbilled", "day_rates", "fixed_fee"]
 EstimatePurpose = Literal["budget", "comparison", "forecast"]
@@ -126,7 +127,9 @@ class OverviewSettingsRead(BaseModel):
 
 class OverviewSettingsWrite(_WriteModel):
     base_currency: str = "USD"
-    fx_rates: dict[str, Any] = Field(default_factory=dict)
+    #: ``{"EUR": {"rate": "1.08", "as_of": "2026-12-01", "note": "…"}}`` —
+    #: how many units of ``base_currency`` one unit of each currency is worth.
+    fx_rates: dict[str, Any] = Field(default_factory=dict, max_length=200)
     labour_billing: LabourBilling = "unbilled"
     hours_per_day: HoursPerDay = Decimal("8")
     working_day_factor: WorkingDayFactor = Decimal("1.0")
@@ -160,6 +163,11 @@ class OverviewSettingsWrite(_WriteModel):
                 "may edit, it cannot lock the project's administrators out"
             )
         return sorted(set(v))
+
+    @model_validator(mode="after")
+    def _rates(self) -> OverviewSettingsWrite:
+        self.fx_rates = validate_settings_rates(self.fx_rates, self.base_currency)
+        return self
 
 
 # ---------------------------------------------------------------------------

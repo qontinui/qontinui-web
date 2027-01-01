@@ -20,6 +20,7 @@ from app.overview.costs import (
     cost_entry_store,
     recurring_cost_store,
 )
+from app.overview.effort import effort_entry_store
 from app.overview.estimates import estimate_store
 from app.overview.files import FileRead, file_store
 from app.overview.intent_documents import (
@@ -56,6 +57,9 @@ from app.schemas.overview_costs import (
     CostEntryCreate,
     CostEntryRead,
     CostEntryUpdate,
+    EffortEntryCreate,
+    EffortEntryRead,
+    EffortEntryUpdate,
     RecurringCostCreate,
     RecurringCostRead,
     RecurringCostUpdate,
@@ -195,6 +199,35 @@ REGISTRY: dict[str, ResourceSpec] = {
             list_filters=("category_id", "awaiting_delivery", "recurring_cost_id"),
             store=cost_entry_store,
             tables=("cost_entries",),
+        ),
+        ResourceSpec(
+            name="effort_entries",
+            path="costs/effort-entries",
+            title="Logged time",
+            description=(
+                "Hours somebody worked on a day, optionally against an estimate "
+                "phase and role. Anyone on the team logs their own time; an "
+                "editor may log and change anybody's (else 403 not_your_entry), "
+                "and 'editable' on each entry says which the caller may change. "
+                "Leave out person and person_user_id to log your own. When "
+                "labour is billed by day rate the entry must name a role "
+                "(role_code) the baseline estimate prices, and carries that "
+                "rate from then on (422 role_required, role_not_priced). One "
+                "person's day holds 24 hours at most (422 day_over_24h). Newest "
+                "first. Filters: from, to (dates), phase_id ('none' for no "
+                "phase), person_user_id, mine=true, limit (200; at most 1000). "
+                "Money is integer micros."
+            ),
+            permission="member_self",
+            read_model=EffortEntryRead,
+            create_model=EffortEntryCreate,
+            update_model=EffortEntryUpdate,
+            operations=frozenset({"list", "get", "create", "update", "delete"}),
+            list_filters=("from", "to", "phase_id", "person_user_id", "mine", "limit"),
+            store=effort_entry_store,
+            tables=("effort_entries",),
+            # The caller's own permission, not part of the record.
+            audit_exclude=frozenset({"editable"}),
         ),
         ResourceSpec(
             name="pages",

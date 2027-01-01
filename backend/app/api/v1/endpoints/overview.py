@@ -156,6 +156,27 @@ async def write_settings(
         OverviewSettings, tenant_id, with_for_update=True, populate_existing=True
     )
     before = OverviewSettingsRead.model_validate(existing) if existing else None
+    # A rate is worth so many units of the base currency. Kept across a change
+    # of base it would still look like a rate and convert everything wrongly.
+    if before is not None and before.base_currency != payload.base_currency:
+        kept = sorted(
+            code
+            for code, rate in payload.fx_rates.items()
+            if before.fx_rates.get(code) == rate
+        )
+        if kept:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error": "rates_for_old_currency",
+                    "message": (
+                        f"The rates for {', '.join(kept)} convert to "
+                        f"{before.base_currency}. Changing the project's currency "
+                        f"to {payload.base_currency} needs new ones: clear them, "
+                        "or enter each rate again."
+                    ),
+                },
+            )
     try:
         row = await crud.upsert_settings(
             db,

@@ -202,6 +202,14 @@ def _primary_tier_key(
     return tiers[0][0]
 
 
+def primary_multiplier(tiers: list[PriceTier]) -> Decimal:
+    """What a role's day rate is multiplied by at the estimate's primary price
+    tier — the price the project is run at."""
+    effective = _effective_tiers(tiers)
+    primary = _primary_tier_key(effective)
+    return next(m for key, _name, m, _primary in effective if key == primary)
+
+
 def compute_rollup(
     estimate: Estimate,
     settings: OverviewSettings,

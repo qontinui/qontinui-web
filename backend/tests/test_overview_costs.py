@@ -29,6 +29,8 @@ import pytest_asyncio
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crud.overview_settings import default_settings_row
+from app.models.overview import OverviewSettings
 from app.services.overview_costs import add_months, due_dates, is_due_date, summarize
 
 API = "/api/v1/overview"
@@ -821,6 +823,12 @@ class _Cat:
         self.parent_id = parent_id
 
 
+def _settings(base_currency: str) -> OverviewSettings:
+    row = default_settings_row(TENANT_A)
+    row.base_currency = base_currency
+    return row
+
+
 class TestArithmetic:
     def test_category_totals_roll_up_without_double_counting(self) -> None:
         root, mid, leaf, other = uuid4(), uuid4(), uuid4(), uuid4()
@@ -860,7 +868,7 @@ class TestArithmetic:
             [fixed, variable],
             categories=tree,
             today=date(2026, 10, 27),
-            base_currency="USD",
+            settings=_settings("USD"),
         )
         rows = {r["category_id"]: r for r in out["categories"]}  # type: ignore[attr-defined]
         assert rows[leaf]["own_recorded_micros"] == 4
@@ -895,7 +903,7 @@ class TestArithmetic:
             [],
             categories=[_Cat(a, b), _Cat(b, a)],
             today=date(2026, 1, 2),
-            base_currency="USD",
+            settings=_settings("USD"),
         )
         rows = {r["category_id"]: r for r in out["categories"]}  # type: ignore[attr-defined]
         assert rows[a]["rolled_recorded_micros"] == 3
@@ -950,7 +958,9 @@ class TestArithmetic:
             ),
             _Entry(incurred_on=date(2026, 9, 3), amount_micros=7, currency="USD"),
         ]
-        out = summarize(entries, [sub], today=date(2026, 10, 27), base_currency="USD")
+        out = summarize(
+            entries, [sub], today=date(2026, 10, 27), settings=_settings("USD")
+        )
         usd = out["currencies"][0]  # type: ignore[index]
         assert usd == {
             "currency": "USD",
@@ -977,5 +987,5 @@ class TestArithmetic:
             _Entry(incurred_on=date(2026, 1, 1), amount_micros=1, currency=c)
             for c in ("AUD", "USD", "EUR")
         ]
-        out = summarize(entries, [], today=date(2026, 1, 2), base_currency="EUR")
+        out = summarize(entries, [], today=date(2026, 1, 2), settings=_settings("EUR"))
         assert [c["currency"] for c in out["currencies"]] == ["EUR", "AUD", "USD"]  # type: ignore[attr-defined]

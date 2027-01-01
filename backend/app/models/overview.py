@@ -997,6 +997,87 @@ class CostEntry(_AuditMixin, Base):
     )
 
 
+#: The most hours one person's day holds, and so the most one entry may be.
+MAX_HOURS_PER_DAY = 24
+
+
+class EffortEntry(_AuditMixin, Base):
+    """Time logged against the project: some of one person's hours on one day.
+
+    ``rate_micros_used`` / ``rate_currency`` / ``hours_per_day_used`` are the
+    price it was logged at under ``labour_billing = day_rates``, all three or
+    none, copied so a later rate edit never rewrites history. ``role_code`` is
+    a code rather than a key because an estimate save re-inserts its roles;
+    ``phase_id`` is a key, because a kept phase keeps its row.
+    """
+
+    __tablename__ = "effort_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "hours > 0 AND hours <= 24", name="ck_overview_effort_entries_hours"
+        ),
+        CheckConstraint(
+            "(rate_micros_used IS NULL) = (rate_currency IS NULL) "
+            "AND (rate_micros_used IS NULL) = (hours_per_day_used IS NULL)",
+            name="ck_overview_effort_entries_rate",
+        ),
+        CheckConstraint(
+            "rate_micros_used IS NULL OR rate_micros_used >= 0",
+            name="ck_overview_effort_entries_rate_amount",
+        ),
+        CheckConstraint(
+            "hours_per_day_used IS NULL "
+            "OR (hours_per_day_used > 0 AND hours_per_day_used <= 24)",
+            name="ck_overview_effort_entries_hours_per_day",
+        ),
+        Index("ix_overview_effort_entries_tenant_date", "tenant_id", "work_date"),
+        Index(
+            "ix_overview_effort_entries_person",
+            "tenant_id",
+            "person_user_id",
+            "work_date",
+        ),
+        Index(
+            "ix_overview_effort_entries_phase",
+            "phase_id",
+            postgresql_where=text("phase_id IS NOT NULL"),
+        ),
+        {"schema": _SCHEMA},
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    tenant_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    work_date: Mapped[date] = mapped_column(Date, nullable=False)
+    person: Mapped[str] = mapped_column(Text, nullable=False)
+    person_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True
+    )
+    hours: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    role_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phase_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(f"{_SCHEMA}.phases.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    task_number: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("''"), default=""
+    )
+    rate_micros_used: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    rate_currency: Mapped[str | None] = mapped_column(CHAR(3), nullable=True)
+    hours_per_day_used: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 2), nullable=True
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1"), default=1
+    )
+
+
 class ChangeLog(Base):
     """One row per write to any overview resource — the audit trail.
 

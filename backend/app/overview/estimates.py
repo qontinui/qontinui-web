@@ -61,6 +61,7 @@ from app.models.overview import (
     TaskEffort,
 )
 from app.overview import change_log
+from app.overview.effort import detach_from_phases
 from app.overview.permissions import OverviewAccess, get_overview_access
 from app.overview.resource import (
     ListResult,
@@ -473,8 +474,9 @@ async def _replace_content(
     whatever else is stored against it: the typed progress columns and the
     ``overview.milestones`` rows naming it, both retired (nothing
     writes them) with their stored values kept. Only its plan fields are
-    rewritten. A phase whose code is gone is deleted; the foreign key's
-    SET NULL unties any stored milestone.
+    rewritten. A phase whose code is gone is deleted: the time logged on it is
+    untied first, each entry as a logged write (``detach_from_phases``), and
+    the foreign key's SET NULL unties any stored milestone.
     """
     db = ctx.db
     actor = ctx.access.actor
@@ -497,6 +499,7 @@ async def _replace_content(
     removed = [p.id for code, p in existing.items() if code not in wanted]
     kept_ids = [p.id for code, p in existing.items() if code in wanted]
 
+    await detach_from_phases(ctx, removed)
     # Tasks (and so their efforts) and allocations hang off phases; a kept
     # phase's are rewritten like every other table, so they go first.
     if kept_ids:
@@ -797,6 +800,7 @@ class EstimateStore:
         before = _to_read(row, with_content=True)
         if row.version != expected_version:
             raise StaleVersion(before)
+        await detach_from_phases(ctx, [p.id for p in row.phases])
         # The children cascade in Postgres (ON DELETE CASCADE) and in the ORM
         # (delete-orphan), so one delete is enough. A stored milestone naming
         # one of its phases outlives it, untied by the FK's SET NULL.

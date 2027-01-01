@@ -8,21 +8,33 @@ period with no entry is a **scheduled** charge for a fixed cost (its amount is
 known) and **awaiting its amount** for a variable one — which is left out of
 every total and counted instead, because an unknown is not a zero.
 
-Currencies are kept apart. There is no exchange rate the page could honestly
-apply, so every total is per currency.
+Currencies are kept apart: every total is per currency. Beside them, ``base``
+gives the same money in the project's base currency at the rates somebody
+entered in its settings (:mod:`app.services.overview_fx`); a currency with no
+rate is named and left out, never carried over at 1:1. Logged time is its own
+figure, priced as the project bills labour (:mod:`app.services.overview_labour`).
 """
 
 from __future__ import annotations
 
 import calendar
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
-from app.models.overview import CostCategory, CostEntry, RecurringCost
+from app.models.overview import (
+    CostCategory,
+    CostEntry,
+    EffortEntry,
+    OverviewSettings,
+    RecurringCost,
+)
+from app.services.overview_fx import FxBook
+from app.services.overview_labour import effort_cost, person_days
 
 #: Months per period.
 CADENCE_MONTHS: dict[str, int] = {"monthly": 1, "quarterly": 3, "annual": 12}
@@ -141,16 +153,137 @@ def _category_totals(
     return rows
 
 
+def recurring_periods(
+    entries: Iterable[CostEntry],
+    recurring: Iterable[RecurringCost],
+    *,
+    today: date,
+) -> list[dict[str, Any]]:
+    """Every period that has fallen due by ``today``, newest first, shaped like
+    :class:`app.schemas.overview_costs.RecurringPeriod`: ``recorded`` (an entry
+    carries it), ``scheduled`` (a fixed cost's known amount) or
+    ``awaiting_amount`` (a variable cost's, which nobody knows yet)."""
+    recorded = {
+        (e.recurring_cost_id, e.period_start): e
+        for e in entries
+        if e.recurring_cost_id is not None
+    }
+    periods: list[dict[str, Any]] = []
+    for cost in recurring:
+        for due in due_dates(cost.start_date, cost.end_date, cost.cadence, today):
+            record = recorded.get((cost.id, due))
+            if record is not None:
+                state, amount, currency = (
+                    "recorded",
+                    record.amount_micros,
+                    record.currency,
+                )
+            elif cost.amount_kind == "fixed" and cost.amount_micros is not None:
+                state, amount, currency = (
+                    "scheduled",
+                    cost.amount_micros,
+                    cost.currency,
+                )
+            else:
+                state, amount, currency = "awaiting_amount", None, cost.currency
+            periods.append(
+                {
+                    "recurring_cost_id": cost.id,
+                    "period_start": due,
+                    "state": state,
+                    "entry_id": record.id if record is not None else None,
+                    "amount_micros": amount,
+                    "currency": currency,
+                }
+            )
+    periods.sort(
+        key=lambda p: (p["period_start"], str(p["recurring_cost_id"])), reverse=True
+    )
+    return periods
+
+
+def _labour(
+    effort: Iterable[EffortEntry],
+    settings: OverviewSettings,
+    client_side: Collection[str],
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """The labour figures, and what the time cost per currency. Time worked in
+    a role the client's own people fill costs nobody here anything, so it is
+    never counted as unpriced."""
+    billed = settings.labour_billing == "day_rates"
+    hours = days = Decimal("0")
+    costs: dict[str, int] = defaultdict(int)
+    unpriced = 0
+    for entry in effort:
+        hours += Decimal(entry.hours)
+        days += person_days(entry, Decimal(settings.hours_per_day))
+        if not billed:
+            continue
+        cost = effort_cost(entry)
+        if cost is not None:
+            costs[cost[1]] += cost[0]
+        elif entry.role_code not in client_side:
+            unpriced += 1
+    return {
+        "billing": settings.labour_billing,
+        "hours": hours,
+        "person_days": days.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        "costs": [
+            {"currency": currency, "amount_micros": amount}
+            for currency, amount in sorted(costs.items())
+        ],
+        "unpriced_entries": unpriced,
+    }, dict(costs)
+
+
+def _base(
+    totals: Mapping[str, _Totals],
+    labour: dict[str, Any],
+    labour_costs: Mapping[str, int],
+    settings: OverviewSettings,
+) -> dict[str, Any]:
+    """``base`` and ``missing_rates``: the per-currency totals, each converted
+    once, added up in the base currency."""
+    fx = FxBook.for_settings(settings.base_currency, settings.fx_rates)
+    spent = [fx.to_base(t.spent, currency) for currency, t in totals.items()]
+    worked = [fx.to_base(amount, c) for c, amount in labour_costs.items()]
+    # Converted apart: the rates served are reported over the totals alone.
+    month_fx = FxBook.for_settings(settings.base_currency, settings.fx_rates)
+    month = [month_fx.to_base(t.this_month, c) for c, t in totals.items()]
+    converted = [*spent, *worked]
+    missing = fx.missing()
+    if converted and all(amount is None for amount in converted):
+        return {"base": None, "missing_rates": missing}
+    spent_base = sum(a for a in spent if a is not None)
+    worked_base = sum(a for a in worked if a is not None)
+    billed = settings.labour_billing == "day_rates"
+    return {
+        "base": {
+            "spent_to_date_micros": spent_base,
+            "this_month_micros": sum(a for a in month if a is not None),
+            "labour_micros": worked_base if billed else None,
+            "total_micros": spent_base + worked_base,
+            "partial": bool(missing) or labour["unpriced_entries"] > 0,
+            "rates": fx.applied(),
+        },
+        "missing_rates": missing,
+    }
+
+
 def summarize(
     entries: Iterable[CostEntry],
     recurring: Iterable[RecurringCost],
     *,
     categories: Iterable[CostCategory] = (),
+    effort: Iterable[EffortEntry] = (),
+    client_side: Collection[str] = (),
     today: date,
-    base_currency: str,
+    settings: OverviewSettings,
 ) -> dict[str, object]:
     """The figures ``GET /overview/costs/summary`` serves, as a plain dict
-    shaped like :class:`app.schemas.overview_costs.CostSummary`."""
+    shaped like :class:`app.schemas.overview_costs.CostSummary`.
+    ``client_side`` names the baseline's roles the client's own people fill."""
+    base_currency = settings.base_currency
     entries = list(entries)
     parents: dict[UUID, UUID | None] = {c.id: c.parent_id for c in categories}
     own: dict[tuple[UUID | None, str], _CategoryCell] = defaultdict(_CategoryCell)
@@ -171,58 +304,28 @@ def summarize(
         cell.recorded += entry.amount_micros
         own[(entry.category_id, entry.currency)].recorded += entry.amount_micros
 
-    recorded = {
-        (e.recurring_cost_id, e.period_start): e
-        for e in entries
-        if e.recurring_cost_id is not None
-    }
-    periods: list[dict[str, Any]] = []
+    costs = {cost.id: cost for cost in recurring}
+    periods = recurring_periods(entries, costs.values(), today=today)
     awaiting_amount = 0
-    for cost in recurring:
-        for due in due_dates(cost.start_date, cost.end_date, cost.cadence, today):
-            record = recorded.get((cost.id, due))
-            if record is not None:
-                periods.append(
-                    {
-                        "recurring_cost_id": cost.id,
-                        "period_start": due,
-                        "state": "recorded",
-                        "entry_id": record.id,
-                        "amount_micros": record.amount_micros,
-                        "currency": record.currency,
-                    }
-                )
-                continue
-            if cost.amount_kind == "fixed" and cost.amount_micros is not None:
-                amount = cost.amount_micros
-                t = totals[cost.currency]
-                t.spent += amount
-                t.scheduled += amount
-                if _month(due) == this_month:
-                    t.this_month += amount
-                months[
-                    (_month(due), cost.category_id, cost.currency)
-                ].scheduled += amount
-                own[(cost.category_id, cost.currency)].scheduled += amount
-                state, shown = "scheduled", amount
-            else:
-                awaiting_amount += 1
-                own[(cost.category_id, cost.currency)].awaiting_amount += 1
-                state, shown = "awaiting_amount", None
-            periods.append(
-                {
-                    "recurring_cost_id": cost.id,
-                    "period_start": due,
-                    "state": state,
-                    "entry_id": None,
-                    "amount_micros": shown,
-                    "currency": cost.currency,
-                }
-            )
+    for period in periods:
+        if period["state"] == "recorded":
+            continue  # counted above, as its entry
+        cost = costs[period["recurring_cost_id"]]
+        heading = (cost.category_id, cost.currency)
+        if period["state"] == "awaiting_amount":
+            awaiting_amount += 1
+            own[heading].awaiting_amount += 1
+            continue
+        amount, month = period["amount_micros"], _month(period["period_start"])
+        t = totals[cost.currency]
+        t.spent += amount
+        t.scheduled += amount
+        if month == this_month:
+            t.this_month += amount
+        months[(month, *heading)].scheduled += amount
+        own[heading].scheduled += amount
 
-    periods.sort(
-        key=lambda p: (p["period_start"], str(p["recurring_cost_id"])), reverse=True
-    )
+    labour, labour_costs = _labour(effort, settings, client_side)
     return {
         "today": today,
         "base_currency": base_currency,
@@ -238,6 +341,8 @@ def summarize(
                 totals.items(), key=lambda kv: (kv[0] != base_currency, kv[0])
             )
         ],
+        "labour": labour,
+        **_base(totals, labour, labour_costs, settings),
         "categories": _category_totals(own, parents),
         "months": [
             {
@@ -259,4 +364,11 @@ def summarize(
     }
 
 
-__all__ = ["CADENCE_MONTHS", "add_months", "due_dates", "is_due_date", "summarize"]
+__all__ = [
+    "CADENCE_MONTHS",
+    "add_months",
+    "due_dates",
+    "is_due_date",
+    "recurring_periods",
+    "summarize",
+]

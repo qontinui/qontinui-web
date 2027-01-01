@@ -17,8 +17,12 @@ per write, and the served ``can_edit``. What this module adds:
   a category is never moved under itself or one of its own descendants
   (409 ``category_cycle``). Names stay unique per project across the tree.
 * **One entry per recurring period**, and only on one of its due dates.
-* ``GET /costs/summary`` — the totals, the month-by-category table and every
-  period that has fallen due, computed by :mod:`app.services.overview_costs`.
+* ``GET /costs/summary`` — the totals, the month-by-category table, every
+  period that has fallen due, and the same money and the logged time in the
+  project's base currency, computed by :mod:`app.services.overview_costs`.
+
+Logged time is its own resource (:mod:`app.overview.effort`), and the ledger
+over both is :mod:`app.overview.cost_ledger`.
 
 **Tenancy.** Every query filters on ``ctx.access.tenant_id``; another
 project's id reads as 404.
@@ -37,9 +41,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db
-from app.crud import overview_settings
 from app.db.driver_errors import FOREIGN_KEY_VIOLATIONS, sqlstate, violated_constraint
-from app.models.overview import CostCategory, CostEntry, RecurringCost
+from app.models.overview import CostCategory, CostEntry, EffortEntry, RecurringCost
+from app.overview.cost_ledger import baseline_client_side_codes, project_settings
 from app.overview.permissions import OverviewAccess, get_overview_access
 from app.overview.resource import (
     ListResult,
@@ -662,9 +666,10 @@ async def read_cost_summary(
     access: OverviewAccess = Depends(get_overview_access),
     db: AsyncSession = Depends(get_async_db),
 ) -> CostSummary:
-    """What the project has spent, per currency; the month-by-category table;
-    and every recurring period that has fallen due, recorded or not. Computed
-    on read against today (UTC); readable by any member."""
+    """What the project has spent, per currency and in its base currency; the
+    time logged and what it cost; the month-by-category table; and every
+    recurring period that has fallen due, recorded or not. Computed on read
+    against today (UTC); readable by any member."""
     entries = (
         await db.execute(
             select(CostEntry).where(CostEntry.tenant_id == access.tenant_id)
@@ -680,16 +685,25 @@ async def read_cost_summary(
             select(CostCategory).where(CostCategory.tenant_id == access.tenant_id)
         )
     ).scalars()
-    settings = await overview_settings.get_settings(db, tenant_id=access.tenant_id)
-    if settings is None:
-        settings = overview_settings.default_settings_row(access.tenant_id)
+    effort = (
+        await db.execute(
+            select(EffortEntry).where(EffortEntry.tenant_id == access.tenant_id)
+        )
+    ).scalars()
+    settings = await project_settings(db, access.tenant_id)
     return CostSummary.model_validate(
         summarize(
             entries,
             recurring,
             categories=categories,
+            effort=effort,
+            client_side=(
+                await baseline_client_side_codes(db, access.tenant_id)
+                if settings.labour_billing == "day_rates"
+                else frozenset()
+            ),
             today=_now().date(),
-            base_currency=settings.base_currency,
+            settings=settings,
         )
     )
 

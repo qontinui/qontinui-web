@@ -10,12 +10,17 @@ controls on project B, only to have the save refused. The server gate was
 right; the affordance lied. Every overview surface now renders its controls
 from :class:`OverviewAccess`, resolved for the ACTIVE tenant only.
 
-Four rules, chosen by what a resource is and where it is stored:
+Five rules, chosen by what a resource is and where it is stored:
 
 * ``editing_roles`` — web-owned content. The tenant's
   ``overview.settings.editing_roles`` (default ``{admin}``) names the coord
   roles that may write; a qontinui superuser may always write, as on every
   other web-owned admin surface.
+* ``member_self`` — logged time. Anybody with a team role may write the
+  records that are THEIRS; whoever ``editing_roles`` admits may write
+  anybody's (:meth:`OverviewAccess.can_edit_others`). The store decides per
+  record and serves the answer on each one (``editable``), so the rule's
+  ``can_edit`` says only that the caller may add their own.
 * ``project_admin`` — web-owned AUTHORITY, i.e. the settings that say who may
   edit. An admin of the tenant (or a superuser) only: a setting that widens
   access must not be writable by the people it widens it to.
@@ -93,7 +98,9 @@ from app.services.coord_device_memberships import get_device_memberships
 from app.services.coord_identity import get_coord_identity
 from app.services.coord_jwks import kid_outside_coord_family
 
-PermissionRule = Literal["editing_roles", "project_admin", "spend_admin", "coord_admin"]
+PermissionRule = Literal[
+    "editing_roles", "member_self", "project_admin", "spend_admin", "coord_admin"
+]
 
 #: How a caller WITHOUT a team role reads a resource. ``none`` — not at all
 #: (403 :data:`NOT_SHARED_WITH_YOU`); the default, so a resource that never
@@ -366,10 +373,17 @@ class OverviewAccess:
             return is_admin
         if is_admin or self.qontinui_staff:
             return True
+        if rule == "member_self":
+            return True
         if rule in ("project_admin", "spend_admin"):
             # Admin-only: ``editing_roles`` never widens either rule.
             return False
         return any(role in self.editing_roles for role in self.roles)
+
+    def can_edit_others(self, rule: PermissionRule) -> bool:
+        """Whether the caller may write records that belong to somebody else.
+        Only ``member_self`` tells the two apart."""
+        return self.can_edit("editing_roles" if rule == "member_self" else rule)
 
 
 @dataclass(frozen=True)

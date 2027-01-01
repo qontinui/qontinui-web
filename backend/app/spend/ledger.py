@@ -54,7 +54,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.overview import CostEntry, RecurringCost, Vendor
-from app.services.overview_costs import CADENCE_MONTHS, add_months, summarize
+from app.services.overview_costs import CADENCE_MONTHS, add_months, recurring_periods
 
 #: The one currency every spend total is in. Figures in any other currency are
 #: never converted or summed into it: a window holding one is UNKNOWN for its
@@ -310,10 +310,7 @@ def build_ledger(
     # The periods with NO recorded entry, as the Costs page derives them:
     # ``scheduled`` (a fixed amount) counts; ``awaiting_amount`` is UNKNOWN.
     # ``recorded`` periods were counted above as their entry.
-    derived = summarize(entries, recurring, today=today, base_currency=SUMMARY_CURRENCY)
-    periods = derived["periods"]
-    assert isinstance(periods, list)
-    for period in periods:
+    for period in recurring_periods(entries, recurring, today=today):
         state = period["state"]
         if state == "recorded":
             continue

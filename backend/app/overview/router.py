@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_async_db
 from app.overview import change_log
 from app.overview import http as contract_http
+from app.overview.cost_ledger import router as cost_ledger_routes
 from app.overview.costs import router as costs_routes
 from app.overview.estimates import router as estimates_routes
 from app.overview.files import router as files_routes
@@ -359,7 +360,10 @@ def _mount(spec: ResourceSpec) -> None:  # noqa: C901 — one closure per verb
             store: Any = Depends(store_dep),
         ) -> Any:
             filters = {f: request.query_params.getlist(f) for f in spec.list_filters}
-            result = await store.list(ctx(access, db, request), filters)
+            try:
+                result = await store.list(ctx(access, db, request), filters)
+            except StoreRefused as exc:
+                return _refused(exc)
             return list_model(
                 items=result.items,
                 total=len(result.items),
@@ -653,6 +657,7 @@ for _spec in REGISTRY.values():
 # versions and revert; file upload and download.
 router.include_router(estimates_routes)
 router.include_router(costs_routes)
+router.include_router(cost_ledger_routes)
 router.include_router(schedule_routes)
 router.include_router(objectives_routes)
 router.include_router(pages_routes)
