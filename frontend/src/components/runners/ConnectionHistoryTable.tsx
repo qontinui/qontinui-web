@@ -10,277 +10,418 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { FilterTabs } from "@/components/console/FilterTabs";
+import { RefreshButton } from "@/components/console/RefreshButton";
+import { absoluteTime, relativeTime } from "@/components/console/time";
 import {
   ChevronLeft,
   ChevronRight,
   Download,
   Loader2,
-  Calendar,
   WifiOff,
   RefreshCw,
 } from "lucide-react";
 import { useRegisteredDevices, useRunnerSessions } from "@/hooks/useRunners";
-import { formatDuration, formatRelativeTime } from "@/utils/formatDuration";
+import { isReachable } from "@/lib/runners/reachability";
+import { formatDuration } from "@/utils/formatDuration";
 import { exportRunnerSessionsCSV } from "@/utils/exportCSV";
-import type { DeviceConnectionFilters } from "@/types/runner";
+import type { DeviceConnection } from "@/types/runner";
+import {
+  ACTIVITY_LIMIT,
+  connectionActivity,
+  newestOpenRows,
+} from "./connectionActivity";
+
+const ALL = "all";
+/** Buttons shown before the rest of the runners move into the list. */
+const MAX_BUTTONS = 8;
+
+/** Day and clock time: neighbouring rows stay apart where "1h ago" would not. */
+function clockTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? "time unknown"
+    : d.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
+function Moment({ iso }: { iso: string }) {
+  return (
+    <span title={absoluteTime(iso)}>
+      <span className="whitespace-nowrap text-foreground">
+        {clockTime(iso)}
+      </span>{" "}
+      <span className="whitespace-nowrap">
+        {relativeTime(iso, { absent: "" })}
+      </span>
+    </span>
+  );
+}
 
 /**
- * Session History table, read from `GET /api/v1/devices/connections`. That
+ * Connection history, read from `GET /api/v1/devices/connections`. That
  * route serves device ids only; names are joined from the paired-device list,
  * and a device no longer in it shows its id.
  */
 export function ConnectionHistoryTable() {
-  const [filters, setFilters] = useState<DeviceConnectionFilters>({
-    limit: 25,
-    offset: 0,
-  });
-
+  const [runner, setRunner] = useState(ALL);
   const [pageSize, setPageSize] = useState(25);
+  const [offset, setOffset] = useState(0);
 
-  const { data, isLoading, error, refetch, isRefetching } =
-    useRunnerSessions(filters);
+  const { data, isLoading, error, refetch, isRefetching, dataUpdatedAt } =
+    useRunnerSessions({
+      ...(runner === ALL ? {} : { device_id: runner }),
+      limit: pageSize,
+      offset,
+    });
+  // The newest rows of every runner, whatever the table is filtered to.
+  const recent = useRunnerSessions({ limit: ACTIVITY_LIMIT, offset: 0 });
+  const activity =
+    recent.data && connectionActivity(recent.data, recent.dataUpdatedAt);
 
-  const { data: devices } = useRegisteredDevices();
-  const nameOf = (deviceId: string) =>
-    devices?.find((d) => d.id === deviceId)?.name;
-
-  const handlePageSizeChange = (newSize: number) => {
-    setPageSize(newSize);
-    setFilters({ ...filters, limit: newSize, offset: 0 });
+  const { data: devices, refetch: refetchDevices } = useRegisteredDevices();
+  const deviceOf = (id: string) => devices?.find((d) => d.id === id);
+  const nameOf = (id: string) => deviceOf(id)?.name;
+  /** The name, with the start of the id where the name alone is not enough. */
+  const labelOf = (id: string) => {
+    const name = nameOf(id);
+    if (!name) return id.slice(0, 8);
+    const shared = devices!.filter((d) => d.name === name).length > 1;
+    return shared ? `${name} ${id.slice(0, 8)}` : name;
   };
 
-  const handleNextPage = () => {
-    const limit = filters.limit ?? 25;
-    const offset = filters.offset ?? 0;
-    if (data && offset + limit < data.total) {
-      setFilters({ ...filters, offset: offset + limit });
-    }
+  const show = (next: string) => {
+    setRunner(next);
+    setOffset(0);
   };
+  const refresh = () =>
+    Promise.all([refetch(), recent.refetch(), refetchDevices()]);
 
-  const handlePrevPage = () => {
-    const limit = filters.limit ?? 25;
-    const offset = filters.offset ?? 0;
-    if (offset > 0) {
-      setFilters({
-        ...filters,
-        offset: Math.max(0, offset - limit),
-      });
-    }
+  /** Null while the device list has not been read. */
+  const isOnline = (id: string): boolean | null => {
+    if (!devices) return null;
+    const device = deviceOf(id);
+    return device !== undefined && isReachable(device);
   };
+  const offlineMark = (id: string) =>
+    isOnline(id) === false ? `${labelOf(id)} (offline)` : labelOf(id);
 
-  const handleExport = () => {
-    if (data) {
-      exportRunnerSessionsCSV(data.connections, nameOf);
-    }
-  };
+  const buttons = activity?.runners.slice(0, MAX_BUTTONS) ?? [];
+  const onButton = new Set(buttons.map((b) => b.deviceId));
+  const others = [
+    ...new Set([
+      ...(activity?.runners ?? []).map((r) => r.deviceId),
+      ...(devices ?? []).map((d) => d.id),
+    ]),
+  ]
+    .filter((id) => !onButton.has(id))
+    .sort(
+      (a, b) =>
+        Number(isOnline(a)) - Number(isOnline(b)) ||
+        labelOf(a).localeCompare(labelOf(b))
+    );
 
-  const limit = filters.limit ?? 25;
-  const offset = filters.offset ?? 0;
-  const currentPage = Math.floor(offset / limit) + 1;
-  const totalPages = data ? Math.ceil(data.total / limit) : 0;
+  const cut = activity?.since != null;
+  const countTitle = activity?.since
+    ? `Connections started since ${clockTime(activity.since)}`
+    : "Connections started in the last 24 hours";
 
-  if (error) {
-    const isConnectionError =
-      error.message?.includes("fetch failed") ||
-      error.message?.includes("proxy") ||
-      error.message?.includes("network");
+  /** The runner the sentence is about: the chosen one, else the busiest. */
+  const focusId = runner === ALL ? activity?.runners[0]?.deviceId : runner;
+  const summary = (() => {
+    if (!activity)
+      return recent.error
+        ? "How often each runner connected could not be read."
+        : null;
+    const when = activity.since
+      ? `since ${clockTime(activity.since)}`
+      : "in the last 24 hours";
+    if (!focusId) return `No runner connected ${when}.`;
+    const online = isOnline(focusId);
+    const state =
+      online === null ? "state not read" : online ? "online now" : "offline";
+    const focus = activity.runners.find((r) => r.deviceId === focusId);
+    const name = `${labelOf(focusId)} (${state})`;
+    if (!focus) return `${name} started no connection ${when}.`;
+    return [
+      `${runner === ALL ? "Most often: " : ""}${name} connected ${focus.count} ${focus.count === 1 ? "time" : "times"} ${when}.`,
+      focus.short > 0 && `${focus.short} ended within a minute.`,
+      focus.lastEnded &&
+        `The last one to end did so at ${clockTime(focus.lastEnded)}.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  })();
+
+  if (error && !data) {
     return (
-      <Card className="bg-surface-raised border-border-subtle p-12">
-        <div className="text-center">
-          <WifiOff className="w-16 h-16 mx-auto text-text-muted mb-4" />
-          <h3 className="text-xl font-semibold text-text-muted mb-2">
-            {isConnectionError
-              ? "Unable to Connect to Server"
-              : "Failed to Load History"}
+      <div
+        className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-card/30 p-4"
+        role="alert"
+      >
+        <WifiOff className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0 flex-1 basis-48">
+          <h3 className="text-[14px] font-semibold text-foreground">
+            Failed to Load History
           </h3>
-          <p className="text-text-muted mb-6 max-w-md mx-auto">
-            {isConnectionError
-              ? "The backend server appears to be offline or unreachable. Please ensure the server is running and try again."
-              : error.message ||
-                "An unexpected error occurred while loading session history."}
+          <p className="break-words text-xs text-muted-foreground">
+            {error.message || "An unexpected error occurred."}
           </p>
-          <Button
-            onClick={() => refetch()}
-            disabled={isRefetching}
-            className="bg-brand-primary hover:bg-brand-primary/80 text-black"
-          >
-            {isRefetching ? (
-              <>
-                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                Retrying...
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-4 h-4 mr-2" />
-                Try Again
-              </>
-            )}
-          </Button>
         </div>
-      </Card>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void refresh()}
+          disabled={isRefetching}
+        >
+          {isRefetching ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <RefreshCw className="mr-2 h-4 w-4" />
+          )}
+          Try Again
+        </Button>
+      </div>
     );
   }
 
+  const rows = data?.connections ?? [];
+  const total = data?.total ?? 0;
+  // The rows of this page were removed since it was opened.
+  if (data && offset > 0 && offset >= total) setOffset(0);
+  const liveRows = newestOpenRows([
+    ...(recent.data?.connections ?? []),
+    // A later page cannot show that its newest open row is the runner's newest.
+    ...(offset === 0 ? rows : []),
+  ]);
+
+  /** A row with no end is only a live connection if the runner is online. */
+  const lasted = (row: DeviceConnection) => {
+    if (row.disconnected_at)
+      return row.duration_seconds === null
+        ? "unknown"
+        : formatDuration(row.duration_seconds);
+    const online = isOnline(row.device_id);
+    if (online === null) return "no end yet, state not read";
+    return online && liveRows.has(row.id) ? (
+      <span className="text-brand-success">still connected</span>
+    ) : (
+      "no end recorded"
+    );
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button
-          onClick={handleExport}
-          variant="outline"
-          className="border-border-default"
-          disabled={!data || data.connections.length === 0}
-        >
-          <Download className="w-4 h-4 mr-2" />
-          Export CSV
-        </Button>
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <p
+            className="min-w-0 text-[14px] text-foreground"
+            data-testid="connection-activity-summary"
+          >
+            {summary}
+          </p>
+          <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+            {dataUpdatedAt > 0 && (
+              <span className={error ? "text-amber-200" : undefined}>
+                {error && "Refresh failed. "}Read at{" "}
+                {new Date(dataUpdatedAt).toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            )}
+            <RefreshButton
+              onRefresh={refresh}
+              label="Refresh connection history"
+              title="Reads the history and the counts again"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilterTabs
+            tabs={[
+              {
+                id: ALL,
+                label: "All runners",
+                count: activity?.total,
+                countIsFloor: cut,
+                title: countTitle,
+              },
+              ...buttons.map(({ deviceId, count }) => ({
+                id: deviceId,
+                label: offlineMark(deviceId),
+                count,
+                countIsFloor: cut,
+                title: countTitle,
+              })),
+            ]}
+            active={runner}
+            onChange={show}
+            testIdPrefix="connection-runner"
+          />
+          {others.length > 0 && (
+            <Select
+              value={others.includes(runner) ? runner : ""}
+              onValueChange={show}
+            >
+              <SelectTrigger
+                size="sm"
+                className="max-w-full text-xs"
+                aria-label="Show another runner"
+              >
+                <SelectValue placeholder="Other runners" />
+              </SelectTrigger>
+              <SelectContent>
+                {others.map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {offlineMark(id)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
       </div>
 
-      {/* Table */}
-      <Card className="bg-surface-raised border-border-subtle">
-        <div className="overflow-x-auto">
-          <Table>
+      {isLoading ? (
+        <div className="space-y-2" role="status">
+          <span className="sr-only">Loading connection history</span>
+          {Array.from({ length: 8 }, (_, i) => (
+            <Skeleton key={i} className="h-8 w-full" />
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="py-6 text-center text-xs text-muted-foreground">
+          {runner === ALL
+            ? "No runner has connected yet."
+            : `${labelOf(runner)} has no recorded connection.`}
+        </p>
+      ) : (
+        <div className="rounded-md border border-border bg-card/30">
+          <Table className="text-xs">
             <TableHeader>
-              <TableRow className="border-border-subtle hover:bg-transparent">
-                <TableHead className="text-text-muted">Runner</TableHead>
-                <TableHead className="text-text-muted">Connected</TableHead>
-                <TableHead className="text-text-muted">Disconnected</TableHead>
-                <TableHead className="text-text-muted">Duration</TableHead>
-                <TableHead className="text-text-muted">IP Address</TableHead>
-                <TableHead className="text-text-muted">Status</TableHead>
+              <TableRow className="border-border hover:bg-transparent">
+                <TableHead className="h-8 px-3">Runner</TableHead>
+                <TableHead className="h-8 px-3">Connected</TableHead>
+                <TableHead className="hidden h-8 px-3 sm:table-cell">
+                  Ended
+                </TableHead>
+                <TableHead className="h-8 px-3">Lasted</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {isLoading ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12">
-                    <Loader2 className="w-6 h-6 animate-spin mx-auto text-brand-primary" />
-                    <p className="text-text-muted mt-2">
-                      Loading session history...
-                    </p>
+              {rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  className="border-border text-muted-foreground"
+                  data-testid="connection-row"
+                >
+                  <TableCell className="px-3 py-2 font-medium text-foreground">
+                    {nameOf(row.device_id) ? (
+                      <span className="break-words">
+                        {labelOf(row.device_id)}
+                      </span>
+                    ) : (
+                      <span className="break-all font-mono">
+                        {row.device_id}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="px-3 py-2">
+                    <Moment iso={row.connected_at} />
+                  </TableCell>
+                  <TableCell className="hidden px-3 py-2 sm:table-cell">
+                    {row.disconnected_at ? (
+                      <Moment iso={row.disconnected_at} />
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="px-3 py-2">
+                    {lasted(row)}
+                    {row.disconnected_at && (
+                      <span className="block sm:hidden">
+                        ended {clockTime(row.disconnected_at)}
+                      </span>
+                    )}
                   </TableCell>
                 </TableRow>
-              ) : !data || data.connections.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12">
-                    <Calendar className="w-12 h-12 mx-auto text-text-muted mb-3" />
-                    <p className="text-text-muted">No session history found</p>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                data.connections.map((session) => {
-                  const isActive = !session.disconnected_at;
-                  const duration = isActive
-                    ? "Active"
-                    : session.duration_seconds === null
-                      ? "Unknown"
-                      : formatDuration(session.duration_seconds);
-                  const name = nameOf(session.device_id);
-
-                  return (
-                    <TableRow
-                      key={session.id}
-                      className="border-border-subtle hover:bg-surface-canvas"
-                    >
-                      <TableCell className="font-medium text-white">
-                        {name || (
-                          <span className="font-mono text-xs">
-                            {session.device_id}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-text-muted">
-                        {formatRelativeTime(session.connected_at)}
-                      </TableCell>
-                      <TableCell className="text-text-muted">
-                        {session.disconnected_at
-                          ? formatRelativeTime(session.disconnected_at)
-                          : "—"}
-                      </TableCell>
-                      <TableCell className="text-text-muted">
-                        {duration}
-                      </TableCell>
-                      <TableCell className="text-text-muted font-mono text-xs">
-                        {session.ip_address || "Unknown"}
-                      </TableCell>
-                      <TableCell>
-                        {isActive ? (
-                          <Badge
-                            variant="outline"
-                            className="border-brand-success/50 text-brand-success"
-                          >
-                            Active
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="border-border-default text-text-muted"
-                          >
-                            Disconnected
-                          </Badge>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
+              ))}
             </TableBody>
           </Table>
-        </div>
 
-        {/* Pagination */}
-        {data && data.connections.length > 0 && (
-          <div className="border-t border-border-subtle p-4 flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <span className="text-sm text-text-muted">
-                Showing {offset + 1} to {Math.min(offset + limit, data.total)}{" "}
-                of {data.total} results
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-text-muted">Rows per page:</span>
-                <select
-                  aria-label="Rows per page"
-                  value={pageSize}
-                  onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                  className="px-2 py-1 bg-surface-canvas border border-border-default rounded text-white text-sm"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-              </div>
-            </div>
-
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border px-3 py-2 text-xs text-muted-foreground">
             <div className="flex items-center gap-2">
-              <span className="text-sm text-text-muted">
-                Page {currentPage} of {totalPages}
-              </span>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handlePrevPage}
+                onClick={() => setOffset(Math.max(0, offset - pageSize))}
                 aria-label="Previous page"
                 disabled={offset === 0}
-                className="border-border-default"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="h-4 w-4" />
               </Button>
+              <span>
+                {(offset + 1).toLocaleString()}–
+                {(offset + rows.length).toLocaleString()} of{" "}
+                {total.toLocaleString()}
+              </span>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={handleNextPage}
+                onClick={() => setOffset(offset + pageSize)}
                 aria-label="Next page"
-                disabled={offset + limit >= data.total}
-                className="border-border-default"
+                disabled={offset + pageSize >= total}
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-2">
+                Rows per page
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setOffset(0);
+                  }}
+                  className="h-8 rounded-md border border-border bg-card px-2 text-foreground"
+                >
+                  {[25, 50, 100, 200].map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Button
+                onClick={() => exportRunnerSessionsCSV(rows, nameOf)}
+                variant="outline"
+                size="sm"
+                title="Also holds each connection's IP address"
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Export {rows.length === 1
+                  ? "this row"
+                  : `these ${rows.length}`}{" "}
+                (CSV)
               </Button>
             </div>
           </div>
-        )}
-      </Card>
+        </div>
+      )}
     </div>
   );
 }

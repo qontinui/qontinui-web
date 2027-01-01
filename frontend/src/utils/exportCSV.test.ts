@@ -51,7 +51,7 @@ it("names devices as the table does and defuses formula names", async () => {
   });
   expect(String(text).split("\n").slice(1)).toEqual([
     "box-1,dev-1,2026-12-01T00:00:00Z,2026-12-01T01:00:00Z,1h,10.0.0.1,1",
-    "dev-2,dev-2,2026-12-01T00:00:00Z,Active,Active,10.0.0.1,2",
+    "dev-2,dev-2,2026-12-01T00:00:00Z,No end recorded,No end recorded,10.0.0.1,2",
     `"'=HYPERLINK(""http://x"")",dev-3,2026-12-01T00:00:00Z,2026-12-01T01:00:00Z,1h,10.0.0.1,3`,
   ]);
 });

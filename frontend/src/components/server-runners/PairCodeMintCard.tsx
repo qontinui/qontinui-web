@@ -16,25 +16,40 @@
  * 1. Operator clicks "Generate one-time pair code".
  * 2. POST `/api/v1/devices/pair-codes` returns `{code, expiresAt}`.
  * 3. The code displays in a large monospace block with a countdown.
- * 4. Operator types the code into the runner's Settings → Connection
- *    pair-code field.
+ * 4. Operator types the code into the runner's Settings → Backend Connection
+ *    → Pair with a code.
  * 5. Runner POSTs to `/api/v1/devices/pair-codes/{code}/redeem` and
  *    receives a device JWT.
  *
  * After expiry or on a fresh click, the displayed code is replaced.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Card } from "@/components/ui/card";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Loader2, RefreshCw, Sparkles, Timer } from "lucide-react";
+import Link from "next/link";
+import { Copy, Loader2, RefreshCw, Timer } from "lucide-react";
+import { toast } from "sonner";
+import { useOptionalTenant } from "@/contexts/tenant-context";
+import { useRegisteredDevices } from "@/hooks/useRunners";
 import { mintPairCode, type PairCodeMintResponse } from "@/lib/api/pair_codes";
 
 interface State {
   status: "idle" | "minting" | "active" | "expired" | "error";
   mint: PairCodeMintResponse | null;
   errorMessage: string | null;
+  /** The project the code was made for; the selection may change after. */
+  project: string | null;
+  /** The devices listed when it was made, or null when they were not read. */
+  known: ReadonlySet<string> | null;
 }
+
+const IDLE: State = {
+  status: "idle",
+  mint: null,
+  errorMessage: null,
+  project: null,
+  known: null,
+};
 
 function formatRemaining(seconds: number): string {
   if (seconds <= 0) return "0:00";
@@ -44,11 +59,12 @@ function formatRemaining(seconds: number): string {
 }
 
 export function PairCodeMintCard() {
-  const [state, setState] = useState<State>({
-    status: "idle",
-    mint: null,
-    errorMessage: null,
-  });
+  const [state, setState] = useState<State>(IDLE);
+  // Polls while the card is open, so a runner that pairs shows up below.
+  const { data: devices, error: devicesError } = useRegisteredDevices();
+  const tenants = useOptionalTenant();
+  const project =
+    tenants?.tenants.find((t) => t.id === tenants.activeTenantId)?.name ?? null;
   const [now, setNow] = useState<number>(() => Date.now());
 
   // Tick the clock so the countdown re-renders every second while a
@@ -78,112 +94,155 @@ export function PairCodeMintCard() {
     }
   }, [state.status, remainingSeconds]);
 
-  const handleGenerate = useCallback(async () => {
-    setState({ status: "minting", mint: null, errorMessage: null });
+  const handleGenerate = async () => {
+    const made: State = {
+      ...IDLE,
+      project,
+      known: devices ? new Set(devices.map((d) => d.id)) : null,
+    };
+    setState({ ...made, status: "minting" });
     try {
       const mint = await mintPairCode();
-      setState({ status: "active", mint, errorMessage: null });
+      setState({ ...made, status: "active", mint });
       setNow(Date.now());
     } catch (err) {
       setState({
+        ...made,
         status: "error",
-        mint: null,
         errorMessage:
-          err instanceof Error ? err.message : "Failed to mint pair code.",
+          err instanceof Error ? err.message : "The code could not be made.",
       });
     }
-  }, []);
+  };
+
+  const copyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success("Code copied");
+    } catch {
+      toast.error("The browser did not allow copying. Nothing was copied.");
+    }
+  };
+
+  const { known } = state;
+  const joined = known ? (devices ?? []).filter((d) => !known.has(d.id)) : [];
+  const shownProject = state.mint ? state.project : project;
 
   return (
-    <Card className="bg-surface-raised border-border-subtle">
-      <div className="flex items-center justify-between p-4 border-b border-border-subtle">
-        <div>
-          <h3 className="text-sm font-semibold text-white">
-            One-time pair code
-          </h3>
-          <p className="text-xs text-text-muted">
-            Paste this code into your runner&apos;s Settings to pair a new
-            device.
+    <div className="max-w-2xl space-y-4">
+      <section className="space-y-2">
+        <h3 className="text-[14px] font-semibold text-foreground">
+          The computer has a browser
+        </h3>
+        <p className="text-[14px] text-muted-foreground">
+          Install the runner there and sign in. It needs no code.{" "}
+          <Link href="/download" className="text-primary underline">
+            Download the runner
+          </Link>
+        </p>
+      </section>
+
+      <section className="space-y-3 rounded-md border border-border bg-card/30 p-4">
+        <h3 className="text-[14px] font-semibold text-foreground">
+          The computer has no browser: pair it with a code
+        </h3>
+        <ol className="list-decimal space-y-1 pl-5 text-[14px] text-muted-foreground">
+          <li>
+            Open the runner on that computer and go to{" "}
+            <span className="text-foreground">
+              Settings → Backend Connection → Pair with a code
+            </span>
+            .
+          </li>
+          <li>Make a code here. It works once, for 5 minutes.</li>
+          <li>Type it there and press Pair.</li>
+        </ol>
+        {shownProject && (
+          <p className="text-xs text-muted-foreground">
+            The computer joins the project{" "}
+            <span className="text-foreground">{shownProject}</span>.
           </p>
-        </div>
+        )}
         <Button
-          onClick={handleGenerate}
+          onClick={() => void handleGenerate()}
           disabled={state.status === "minting"}
           size="sm"
-          className="bg-brand-primary hover:bg-brand-primary/80 text-black"
+          variant={state.status === "active" ? "outline" : "default"}
           data-testid="pair-code-generate-button"
         >
           {state.status === "minting" ? (
-            <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+            <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
           ) : (
-            <Sparkles className="w-4 h-4 mr-1.5" />
+            state.mint && <RefreshCw className="mr-1.5 h-4 w-4" />
           )}
-          {state.mint ? "Generate new code" : "Generate one-time pair code"}
+          {state.mint ? "Make a new code" : "Make a pair code"}
         </Button>
-      </div>
-
-      <div className="p-6">
-        {state.status === "idle" && (
-          <div className="text-center text-sm text-text-muted py-6">
-            Click <em>Generate one-time pair code</em> to mint a 6-character
-            code with a 5-minute window for pairing.
-          </div>
-        )}
 
         {state.status === "error" && (
-          <div className="text-center py-6 space-y-3">
-            <p className="text-sm text-red-400">
-              {state.errorMessage ?? "Failed to mint pair code."}
-            </p>
-            <Button variant="outline" size="sm" onClick={handleGenerate}>
-              <RefreshCw className="w-4 h-4 mr-2" />
-              Try again
-            </Button>
-          </div>
+          <p className="text-[14px] text-destructive" role="alert">
+            {state.errorMessage}
+          </p>
         )}
 
-        {(state.status === "active" || state.status === "expired") &&
-          state.mint && (
-            <div className="flex flex-col items-center gap-3 py-2">
-              <div
-                className={`font-mono text-5xl tracking-[0.35em] font-bold select-all ${
+        {state.mint && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="sr-only">One-time pair code:</span>
+              <span
+                className={`select-all font-mono text-[32px] font-bold tracking-[0.2em] ${
                   state.status === "expired"
-                    ? "text-text-muted line-through"
-                    : "text-white"
+                    ? "text-muted-foreground line-through"
+                    : "text-foreground"
                 }`}
-                aria-label="One-time pair code"
                 data-testid="pair-code-value"
               >
                 {state.mint.code}
-              </div>
-              <div className="flex items-center gap-2 text-xs text-text-muted">
-                <Timer className="w-3.5 h-3.5" />
+              </span>
+              {state.status === "active" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copyCode(state.mint!.code)}
+                >
+                  <Copy className="mr-1.5 h-4 w-4" />
+                  Copy
+                </Button>
+              )}
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Timer className="h-3.5 w-3.5" aria-hidden />
                 {state.status === "expired" ? (
-                  <span>
-                    Expired — click <em>Generate new code</em>.
-                  </span>
+                  "Expired"
                 ) : (
                   <span>
                     Expires in{" "}
                     <span
-                      className="font-mono font-medium text-white"
+                      className="font-mono text-foreground"
                       data-testid="pair-code-countdown"
                     >
                       {formatRemaining(remainingSeconds)}
                     </span>
                   </span>
                 )}
-              </div>
-              {state.status === "active" && (
-                <p className="text-xs text-text-muted text-center max-w-md">
-                  Type this code into your runner&apos;s Settings → Connection
-                  pair-code field. The code is single-use and expires in 5
-                  minutes.
-                </p>
-              )}
+              </span>
             </div>
-          )}
-      </div>
-    </Card>
+            <p
+              className="text-[14px] text-muted-foreground"
+              role="status"
+              data-testid="pair-code-result"
+            >
+              {joined.length > 0 ? (
+                <span className="text-foreground">
+                  New runner: {joined.map((d) => d.name || d.id).join(", ")}
+                </span>
+              ) : devicesError ? (
+                "The list of runners could not be read, so this cannot say whether a new one has joined. Look under Devices."
+              ) : (
+                `${known ? "No new runner yet. " : ""}A runner that was paired before shows its state under Devices.`
+              )}
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

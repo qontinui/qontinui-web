@@ -1,6 +1,9 @@
 import type { DeviceConnection } from "@/types/runner";
 import { formatDuration } from "./formatDuration";
 
+/** An open row can be a live connection or one whose end was never written. */
+const NO_END = "No end recorded";
+
 /**
  * Export device-connection history as a CSV file. `nameOf` resolves a device
  * id to its name; an unresolved name is exported as the id, as the table shows it.
@@ -30,7 +33,7 @@ export function exportRunnerSessionsCSV(
   const rows = sessions.map((s) => {
     const duration =
       s.disconnected_at === null
-        ? "Active"
+        ? NO_END
         : s.duration_seconds === null
           ? "Unknown"
           : formatDuration(s.duration_seconds);
@@ -39,7 +42,7 @@ export function exportRunnerSessionsCSV(
       escapeCSVField(nameOf(s.device_id) || s.device_id),
       escapeCSVField(s.device_id),
       escapeCSVField(s.connected_at || ""),
-      escapeCSVField(s.disconnected_at || "Active"),
+      escapeCSVField(s.disconnected_at || NO_END),
       escapeCSVField(duration),
       escapeCSVField(s.ip_address || "Unknown"),
       escapeCSVField(String(s.id)),
