@@ -1,7 +1,7 @@
 """coord.account_model_observations, and the booking columns of coord.launch_ledger
 
 Revision ID: coord_acctmodel_01
-Revises: web_tzkeys_01
+Revises: coord_ci_runs_head_sha_idx_02
 Create Date: 2026-12-28
 
 Phase 2 of plan
@@ -108,7 +108,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_acctmodel_01"
-down_revision: str | Sequence[str] | None = "web_tzkeys_01"
+down_revision: str | Sequence[str] | None = "coord_ci_runs_head_sha_idx_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
