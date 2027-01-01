@@ -34,12 +34,9 @@ _tasks_module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_tasks_module)
 
 # Import task functions from the loaded module
-process_uploaded_image = _tasks_module.process_uploaded_image
 run_training_job_task = _tasks_module.run_training_job_task
 
 __all__ = [
-    # Image processing tasks
-    "process_uploaded_image",
     # Training tasks
     "run_training_job_task",
     # Database cleanup tasks

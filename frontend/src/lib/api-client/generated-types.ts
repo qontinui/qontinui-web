@@ -1425,49 +1425,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Analytics Summary
-         * @description Get what the current user created over a period, plus their totals
-         *
-         *     Query params:
-         *         - days: Number of days to look back (1 to 3650, default 30)
-         */
-        get: operations["api_v1_analytics_summary_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/analytics/usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Usage Analytics
-         * @description Get the current user's project count and storage used.
-         */
-        get: operations["api_v1_analytics_usage_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/annotations/": {
         parameters: {
             query?: never;
@@ -1833,7 +1790,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Users:Current User */
+        /**
+         * Read Users Me
+         * @description Return the current user enriched with their coord tenant identity.
+         *
+         *     Overrides the fastapi-users default ``/users/me`` so the dropdown
+         *     avatar can render ``Tenant: <slug>``. Identity is sourced from coord's
+         *     ``GET /admin/coord/me`` over the HTTP boundary (no cross-schema read).
+         *     An unresolved/unlinked operator (coord 403s) returns ``None`` so the
+         *     UI can render ``(not assigned)`` instead of failing the page.
+         */
         get: operations["api_v1_auth_users_me_get"];
         put?: never;
         post?: never;
@@ -23346,111 +23312,6 @@ export interface paths {
         patch: operations["api_v1_projects_project_id_images_image_id_patch"];
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/images/{image_id}/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Image Processing Status
-         * @description Get processing status for an uploaded image.
-         *
-         *     Checks the storage_usage metadata to determine if thumbnail generation
-         *     is complete, in progress, or failed.
-         *
-         *     Args:
-         *         db: Database session
-         *         project_id: Project ID the image belongs to
-         *         image_id: Image ID to check status for
-         *         current_user: Current authenticated user
-         *
-         *     Returns:
-         *         Dictionary with:
-         *         - status: "processing" | "completed" | "failed"
-         *         - variants: Dictionary of variant names to S3 keys (if completed)
-         *         - error: Error message (if failed)
-         *         - original_s3_key: S3 key of original image
-         *
-         *     Raises:
-         *         HTTPException: If project not found, access denied, or image not found
-         */
-        get: operations["api_v1_projects_project_id_images_image_id_status_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/images/{s3_key}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Image
-         * @description Delete an image from S3 and update storage tracking.
-         *
-         *     Args:
-         *         db: Database session
-         *         project_id: Project ID the image belongs to
-         *         s3_key: S3 storage key (path) of the image
-         *         current_user: Current authenticated user
-         *
-         *     Returns:
-         *         Success message
-         *
-         *     Raises:
-         *         HTTPException: If project not found or access denied
-         */
-        delete: operations["api_v1_projects_project_id_images_s3_key_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/images/{s3_key}/refresh-url": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Refresh Presigned Url
-         * @description Refresh presigned URL for an existing image.
-         *
-         *     Verifies the image exists in S3 and generates a new 7-day presigned URL.
-         *
-         *     Args:
-         *         db: Database session
-         *         project_id: Project ID the image belongs to
-         *         s3_key: S3 storage key (path) of the image
-         *         current_user: Current authenticated user
-         *
-         *     Returns:
-         *         Dictionary with new presigned URL and expiration info
-         *
-         *     Raises:
-         *         HTTPException: If project not found, access denied, or image doesn't exist
-         */
-        post: operations["api_v1_projects_project_id_images_s3_key_refresh_url_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/import": {
         parameters: {
             query?: never;
@@ -29670,44 +29531,6 @@ export interface components {
             max_contour_area?: number | null;
             /** Min Contour Area */
             min_contour_area?: number | null;
-        };
-        /**
-         * AnalyticsSummary
-         * @description What the user created in a period, and what they have in total.
-         */
-        AnalyticsSummary: {
-            /**
-             * Images Uploaded
-             * @description Images uploaded in the period
-             */
-            images_uploaded: number;
-            /** Period Days */
-            period_days: number;
-            /**
-             * Period End
-             * Format: date-time
-             */
-            period_end: string;
-            /**
-             * Period Start
-             * Format: date-time
-             */
-            period_start: string;
-            /**
-             * Projects Created
-             * @description Projects created in the period
-             */
-            projects_created: number;
-            /**
-             * Total Projects
-             * @description Total number of projects owned
-             */
-            total_projects: number;
-            /**
-             * Total Storage Bytes
-             * @description Total storage used, in bytes
-             */
-            total_storage_bytes: number;
         };
         /**
          * AnchoredTo
@@ -49307,6 +49130,32 @@ export interface components {
             tags?: string[] | null;
         };
         /**
+         * ProjectImageUploadResponse
+         * @description What an upload returns: the recorded image and where to fetch it.
+         */
+        ProjectImageUploadResponse: {
+            /** Content Type */
+            content_type: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Image Id
+             * Format: uuid
+             */
+            image_id: string;
+            /** Presigned Url */
+            presigned_url: string;
+            /** S3 Key */
+            s3_key: string;
+            /** Size */
+            size: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "completed";
+        };
+        /**
          * ProjectLimitsResponse
          * @description Response for project limits check.
          */
@@ -60554,22 +60403,6 @@ export interface components {
             key: string;
         };
         /**
-         * UsageSummary
-         * @description What the user currently has.
-         */
-        UsageSummary: {
-            /**
-             * Projects Count
-             * @description Total number of projects owned
-             */
-            projects_count: number;
-            /**
-             * Storage Used
-             * @description Total storage used, in bytes
-             */
-            storage_used: number;
-        };
-        /**
          * UserPreferences
          * @description User preferences stored as JSON.
          */
@@ -65329,57 +65162,6 @@ export interface operations {
             };
         };
     };
-    api_v1_analytics_summary_get: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AnalyticsSummary"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_analytics_usage_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UsageSummary"];
-                };
-            };
-        };
-    };
     api_v1_annotations_get: {
         parameters: {
             query?: {
@@ -66001,13 +65783,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserRead"];
                 };
-            };
-            /** @description Missing token or inactive user. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -96954,7 +96729,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ProjectImageUploadResponse"];
                 };
             };
             /** @description Validation Error */
@@ -97053,102 +96828,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectImageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_images_image_id_status_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                image_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_images_s3_key_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                s3_key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_projects_project_id_images_s3_key_refresh_url_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-                s3_key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

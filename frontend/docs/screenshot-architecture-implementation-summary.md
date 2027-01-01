@@ -106,7 +106,7 @@ This guide covers:
 - Annotations: `src/components/screenshot-annotation/ScreenshotAnnotationTab.tsx`
 - Storage: `src/lib/screenshot-db.ts`
 - WebSocket: `src/lib/runner-websocket.ts`
-- Backend: `backend/app/api/v1/endpoints/images.py`
+- Backend: `backend/app/api/v1/endpoints/project_screenshots.py`
 
 **Key Pages:**
 - Upload: `/automation-builder/screenshots`

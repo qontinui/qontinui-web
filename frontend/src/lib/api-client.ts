@@ -185,40 +185,7 @@ export interface ImageUploadResponse {
   size: number;
   content_type: string;
   created_at: string;
-  status: "processing" | "completed";
-  job_id?: string | null;
-  // Fields returned after thumbnail processing is complete
-  variants?: {
-    original: string;
-    thumb: string;
-    medium: string;
-    large: string;
-  };
-  presigned_urls?: {
-    original: string;
-    thumb: string;
-    medium: string;
-    large: string;
-  };
-  // Legacy fields for backward compatibility
-  url?: string;
-}
-
-export interface ImageProcessingStatus {
-  status: "processing" | "completed" | "failed";
-  variants?: {
-    original: string;
-    thumb: string;
-    medium: string;
-    large: string;
-  };
-  presigned_urls?: {
-    original: string;
-    thumb: string;
-    medium: string;
-    large: string;
-  };
-  error?: string;
+  status: "completed";
 }
 
 /**
@@ -425,7 +392,11 @@ class ApiClient {
         } else {
           try {
             const errorData = JSON.parse(xhr.responseText);
-            reject(new Error(errorData.detail || "Upload failed"));
+            reject(
+              new Error(
+                errorData.message || errorData.detail || "Upload failed"
+              )
+            );
           } catch {
             reject(new Error(`Upload failed with status ${xhr.status}`));
           }
@@ -458,71 +429,9 @@ class ApiClient {
     });
   }
 
-  async getImageUrl(
-    projectId: string,
-    imageId: string,
-    size: "thumb" | "medium" | "large" | "original" = "medium"
-  ): Promise<string> {
+  async deleteProjectImage(projectId: number, imageId: string): Promise<void> {
     const response = await this.fetchWithAuth(
-      `/projects/${projectId}/images/${imageId}/url?size=${size}`,
-      {
-        method: "GET",
-      }
-    );
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Failed to get image URL: ${response.status} - ${errorText}`
-      );
-    }
-
-    const data = await response.json();
-    return data.url;
-  }
-
-  async pollImageProcessingStatus(
-    projectId: string,
-    imageId: string,
-    maxAttempts: number = 30
-  ): Promise<ImageProcessingStatus> {
-    let attempts = 0;
-    const pollInterval = 1000; // 1 second
-
-    while (attempts < maxAttempts) {
-      const response = await this.fetchWithAuth(
-        `/projects/${projectId}/images/${imageId}/status`,
-        {
-          method: "GET",
-        }
-      );
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Failed to get processing status: ${response.status} - ${errorText}`
-        );
-      }
-
-      const status: ImageProcessingStatus = await response.json();
-
-      if (status.status === "completed" || status.status === "failed") {
-        return status;
-      }
-
-      // Wait before next poll
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
-      attempts++;
-    }
-
-    throw new Error(
-      "Image processing timeout - exceeded maximum polling attempts"
-    );
-  }
-
-  async deleteProjectImage(projectId: number, s3Key: string): Promise<void> {
-    const response = await this.fetchWithAuth(
-      `/projects/${projectId}/images/${encodeURIComponent(s3Key)}`,
+      `/projects/${projectId}/images/${encodeURIComponent(imageId)}`,
       {
         method: "DELETE",
       }
@@ -534,35 +443,6 @@ class ApiClient {
         `Failed to delete image: ${response.status} - ${errorText}`
       );
     }
-  }
-
-  async refreshPresignedUrl(
-    projectId: number,
-    s3Key: string
-  ): Promise<{
-    s3_key: string;
-    url: string;
-    expires_in: number;
-  }> {
-    const response = await this.fetchWithAuth(
-      `/projects/${projectId}/images/${encodeURIComponent(s3Key)}/refresh-url`,
-      {
-        method: "POST",
-        // Read-shaped: the handler verifies the object exists in S3 and mints
-        // a fresh CDN/presigned URL. It writes nothing, so re-issuing returns
-        // another equally valid URL for the same key.
-        idempotent: true,
-      }
-    );
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(
-        `Failed to refresh presigned URL: ${response.status} - ${errorText}`
-      );
-    }
-
-    return response.json();
   }
 
   isAuthenticated(): boolean {

@@ -7,7 +7,6 @@ import { HttpClient } from "./http-client";
 import { ProjectService } from "./project-service";
 import { FileUploadService } from "./file-upload-service";
 import { ProfileService } from "./profile-service";
-import { AnalyticsService } from "./analytics-service";
 import type { BillingService } from "./billing-service";
 import { RunnerService } from "./runner-service";
 import type { OrganizationService } from "./collaboration/organization-service";
@@ -70,7 +69,6 @@ export class ServiceFactory {
   public readonly projectService: ProjectService;
   public readonly fileUploadService: FileUploadService;
   public readonly profileService: ProfileService;
-  public readonly analyticsService: AnalyticsService;
   public readonly billingService: BillingService;
   public readonly runnerService: RunnerService;
   public readonly organizationService: OrganizationService;
@@ -117,7 +115,6 @@ export class ServiceFactory {
     this.projectService = new ProjectService(this.httpClient);
     this.fileUploadService = new FileUploadService(this.tokenManager);
     this.profileService = new ProfileService(this.httpClient);
-    this.analyticsService = new AnalyticsService(this.httpClient);
     // billingService / organizationService are slot-backed Proxies — OSS
     // does not instantiate stubs. Cloud-control's `registerCloudExtensions`
     // attaches the real implementations; the Proxy resolves on every method
@@ -208,7 +205,6 @@ export const httpClient = factory.httpClient;
 export const projectService = factory.projectService;
 export const fileUploadService = factory.fileUploadService;
 export const profileService = factory.profileService;
-export const analyticsService = factory.analyticsService;
 export const billingService = factory.billingService;
 export const runnerService = factory.runnerService;
 export const organizationService = factory.organizationService;

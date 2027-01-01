@@ -24,7 +24,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, UploadFile
 from fastapi.testclient import TestClient
 from PIL import Image, ImageCms
 from qontinui_schemas.api.execution import ScreenshotType
@@ -36,19 +36,13 @@ from app.api.deps import (
     get_current_active_user_async,
 )
 from app.api.v1.api import api_router
-from app.api.v1.endpoints import execution, images
-from app.api.v1.endpoints.project_images import upload_image as shadowed_upload_image
+from app.api.v1.endpoints import execution
 from app.api.v1.endpoints.rag_builder import extract_dimensions_from_data_url
 from app.core.config import settings
 from app.repositories.project_image import project_screenshot_repository
-from app.services import image_processing_service
 from app.services.avatar_service import AvatarService
 from app.services.execution_screenshot_service import ExecutionScreenshotService
-from app.services.image_processing_service import (
-    ImageProcessingService,
-    _generate_single_thumbnail,
-)
-from app.services.image_sniff import ImageRefused, sniff_image
+from app.services.image_sniff import sniff_image
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.project_image_service import ProjectImageService
@@ -59,7 +53,6 @@ from app.services.storage_service import StorageService
 from app.services.template_matcher_service import TemplateMatcherService
 from app.utils import permission_utils
 from app.utils.png_save import png_thumbnail, save_png
-from app.worker.tasks import process_uploaded_image
 from tests.test_image_decode_guard import ico_holding, record_decodes
 from tests.test_image_sniff import png_header_only
 
@@ -104,8 +97,8 @@ def project_images() -> ProjectImageService:
 @pytest.mark.parametrize("name", IMAGES)
 def test_project_image_decodes(name: str, project_images: ProjectImageService) -> None:
     fmt, mode, frames = IMAGES[name]
-    width, height, image = project_images.get_image_dimensions(read(name))
-    assert (width, height, image.format, image.mode) == (*SIZE, fmt, mode)
+    image = project_images.decode_image(read(name), "image/png")
+    assert (*image.size, image.format, image.mode) == (*SIZE, fmt, mode)
     for frame in range(frames):
         image.seek(frame)
         image.load()
@@ -119,7 +112,7 @@ def test_project_image_decodes(name: str, project_images: ProjectImageService) -
 def test_project_image_thumbnail_keeps_the_picture(
     name: str, project_images: ProjectImageService
 ) -> None:
-    _, _, image = project_images.get_image_dimensions(read(name))
+    image = project_images.decode_image(read(name), "image/png")
     data, width, height = project_images.generate_thumbnail(image)
     with Image.open(io.BytesIO(data)) as thumbnail:
         assert (thumbnail.format, thumbnail.mode) == ("WEBP", "RGB")
@@ -515,7 +508,6 @@ def client(
 ) -> Iterator[TestClient]:
     """The routes as ``user``, who may edit every project and session."""
     found = AsyncMock(return_value=SimpleNamespace(id=uuid4(), project_id=uuid4()))
-    monkeypatch.setattr(images, "get_project", found)
     monkeypatch.setattr(permission_utils, "get_project", found)
     monkeypatch.setattr(SessionRepository, "get_by_id", found)
     monkeypatch.setattr(
@@ -523,7 +515,6 @@ def client(
     )
     monkeypatch.setattr(StorageService, "track_upload", AsyncMock())
     monkeypatch.setattr(StorageService, "delete_file_record", AsyncMock())
-    monkeypatch.setattr(images, "enqueue_task", AsyncMock(return_value="job"))
     routes.dependency_overrides = {
         get_async_db: lambda: db,
         get_current_active_user_async: lambda: user,
@@ -548,30 +539,6 @@ def test_over_limit_project_image_is_refused(
 ) -> None:
     response = client.post(f"/projects/{uuid4()}/images/upload", files=png_file())
     assert_422(response, "file")
-    assert stored == {}
-
-
-@pytest.mark.usefixtures("client")
-@pytest.mark.asyncio
-async def test_over_limit_project_image_is_refused_by_the_shadowed_handler(
-    db: AsyncMock, user: Any, stored: dict[str, bytes]
-) -> None:
-    """``images.router`` is mounted first and answers this path, so the handler
-    is called as a function."""
-    with pytest.raises(HTTPException) as excinfo:
-        await shadowed_upload_image(
-            db=db,
-            project_id=str(uuid4()),
-            file=UploadFile(
-                io.BytesIO(OVER),
-                filename="shot.png",
-                headers=Headers({"content-type": "image/png"}),
-            ),
-            current_user=user,
-        )
-    assert excinfo.value.status_code == 422
-    detail: Any = excinfo.value.detail
-    assert (detail["message"], detail["field"]) == (REFUSAL, "file")
     assert stored == {}
 
 
@@ -727,45 +694,6 @@ def test_over_limit_template_candidate_is_stored_without_a_thumbnail(
     assert stored == {key: OVER}
     [row] = db.add.call_args.args
     assert (row.pixel_data_path, row.thumbnail_url) == (key, None)
-    assert decoded == []
-
-
-@pytest.mark.asyncio
-async def test_over_limit_image_fails_the_thumbnail_job_before_any_process_starts(
-    stored: dict[str, bytes],
-    decoded: list[tuple[int, int]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pool = Mock(side_effect=AssertionError("a process pool was created"))
-    monkeypatch.setattr(image_processing_service, "ProcessPoolExecutor", pool)
-    monkeypatch.setattr(object_storage.backend, "download_file", lambda key: OVER)
-    result = await process_uploaded_image({}, "k.png", str(uuid4()), "p", "i")
-    assert result == {
-        "status": "failed",
-        "error": f"Failed to generate thumbnails: {REFUSAL}",
-        "s3_key": "k.png",
-    }
-    pool.assert_not_called()
-    assert decoded == []
-    assert stored == {}
-
-
-@pytest.mark.parametrize(
-    "process",
-    [
-        ImageProcessingService.generate_thumbnails,
-        ImageProcessingService.optimize_image,
-        lambda data: _generate_single_thumbnail(data, "thumb", 256, 256),
-    ],
-    ids=["sequential", "optimize", "one-size"],
-)
-def test_over_limit_image_is_refused_by_every_processing_function(
-    process: Any,
-    decoded: list[tuple[int, int]],
-) -> None:
-    with pytest.raises(ImageRefused) as excinfo:
-        process(OVER)
-    assert excinfo.value.message == REFUSAL
     assert decoded == []
 
 

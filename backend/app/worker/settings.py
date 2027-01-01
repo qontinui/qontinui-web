@@ -11,7 +11,6 @@ from app.worker.tasks import (
     cleanup_old_analytics_events,
     cleanup_old_automation_data,
     cleanup_token_blacklist,
-    process_uploaded_image,
     run_training_job_task,
 )
 from app.worker.tasks.partition_tasks import (
@@ -61,8 +60,6 @@ class WorkerSettings:
 
     # Task functions
     functions = [
-        # Image processing tasks
-        process_uploaded_image,
         # Training tasks
         run_training_job_task,
         # Cleanup tasks

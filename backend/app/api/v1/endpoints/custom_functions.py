@@ -172,6 +172,97 @@ async def search_custom_functions(
     )
 
 
+# ===== Utility Endpoints =====
+
+
+@router.get(
+    "/projects/{project_id}/custom-functions/stats", response_model=FunctionStats
+)
+async def get_function_stats(
+    project_id: UUID,
+    current_user: User = Depends(current_active_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    Get custom function statistics for a project.
+
+    Args:
+        project_id: Project ID
+        current_user: Authenticated user
+        db: Database session
+
+    Returns:
+        Function statistics
+
+    Raises:
+        HTTPException: If project not found or not authorized
+    """
+    await verify_project_access(db, project_id, current_user)
+
+    stats = await crud.get_project_stats(db, project_id)
+
+    return FunctionStats(
+        total_functions=stats["total_functions"],
+        categories=stats["categories"],
+        tags=stats["tags"],
+        files_with_functions=stats["files_with_functions"],
+    )
+
+
+@router.get(
+    "/projects/{project_id}/custom-functions/categories", response_model=list[str]
+)
+async def get_function_categories(
+    project_id: UUID,
+    current_user: User = Depends(current_active_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    Get all unique categories used in a project.
+
+    Args:
+        project_id: Project ID
+        current_user: Authenticated user
+        db: Database session
+
+    Returns:
+        List of category names
+
+    Raises:
+        HTTPException: If project not found or not authorized
+    """
+    await verify_project_access(db, project_id, current_user)
+
+    categories = await crud.get_project_categories(db, project_id)
+    return categories
+
+
+@router.get("/projects/{project_id}/custom-functions/tags", response_model=list[str])
+async def get_function_tags(
+    project_id: UUID,
+    current_user: User = Depends(current_active_user),
+    db: AsyncSession = Depends(get_async_db),
+):
+    """
+    Get all unique tags used in a project.
+
+    Args:
+        project_id: Project ID
+        current_user: Authenticated user
+        db: Database session
+
+    Returns:
+        List of tag names
+
+    Raises:
+        HTTPException: If project not found or not authorized
+    """
+    await verify_project_access(db, project_id, current_user)
+
+    tags = await crud.get_project_tags(db, project_id)
+    return tags
+
+
 # ===== Individual Function Endpoints =====
 
 
@@ -319,97 +410,6 @@ async def delete_custom_function(
     )
 
     return None
-
-
-# ===== Utility Endpoints =====
-
-
-@router.get(
-    "/projects/{project_id}/custom-functions/stats", response_model=FunctionStats
-)
-async def get_function_stats(
-    project_id: UUID,
-    current_user: User = Depends(current_active_user),
-    db: AsyncSession = Depends(get_async_db),
-):
-    """
-    Get custom function statistics for a project.
-
-    Args:
-        project_id: Project ID
-        current_user: Authenticated user
-        db: Database session
-
-    Returns:
-        Function statistics
-
-    Raises:
-        HTTPException: If project not found or not authorized
-    """
-    await verify_project_access(db, project_id, current_user)
-
-    stats = await crud.get_project_stats(db, project_id)
-
-    return FunctionStats(
-        total_functions=stats["total_functions"],
-        categories=stats["categories"],
-        tags=stats["tags"],
-        files_with_functions=stats["files_with_functions"],
-    )
-
-
-@router.get(
-    "/projects/{project_id}/custom-functions/categories", response_model=list[str]
-)
-async def get_function_categories(
-    project_id: UUID,
-    current_user: User = Depends(current_active_user),
-    db: AsyncSession = Depends(get_async_db),
-):
-    """
-    Get all unique categories used in a project.
-
-    Args:
-        project_id: Project ID
-        current_user: Authenticated user
-        db: Database session
-
-    Returns:
-        List of category names
-
-    Raises:
-        HTTPException: If project not found or not authorized
-    """
-    await verify_project_access(db, project_id, current_user)
-
-    categories = await crud.get_project_categories(db, project_id)
-    return categories
-
-
-@router.get("/projects/{project_id}/custom-functions/tags", response_model=list[str])
-async def get_function_tags(
-    project_id: UUID,
-    current_user: User = Depends(current_active_user),
-    db: AsyncSession = Depends(get_async_db),
-):
-    """
-    Get all unique tags used in a project.
-
-    Args:
-        project_id: Project ID
-        current_user: Authenticated user
-        db: Database session
-
-    Returns:
-        List of tag names
-
-    Raises:
-        HTTPException: If project not found or not authorized
-    """
-    await verify_project_access(db, project_id, current_user)
-
-    tags = await crud.get_project_tags(db, project_id)
-    return tags
 
 
 @router.get(
