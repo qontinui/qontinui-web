@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "a97d1a2a6e11cf571",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "5aee019156148a189be565a136ba007204299c26",
@@ -131,7 +131,7 @@
   }
  ],
  "merges": [],
- "tools_commit": "d16172cb922f7fc21a2b842779b33e3c5fb1da26",
+ "tools_commit": "b68f69642653955926373d237d702f0d13c4a901",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -142,32 +142,9 @@
    "kind": "conflict",
    "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
    "path": "backend/tests/test_models_match_migrations.py",
-   "released_commit": "b68e04d6007c406e6aed7d5f838f928f5763553b",
-   "resolved_commit": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
-   "line": 85,
-   "above": "        \"foreign key (tenant_id) -> coord.tenants.tenant_id ON DELETE RESTRICT: only \"\n        \"in the migrations\",\n    ),\n",
-   "below": "}\n_DECLARES_A_TABLE = re.compile(\n    r\"^\\s+(def )?__table(name)?__\\s*[:=(]|^\\w.*=\\s*(\\w+\\.)?Table\\(\", re.MULTILINE\n",
-   "before": "    # Nothing reads or writes these since semantic search was removed (#2838). The\n    # model stops mapping them first, so the deployed code never selects a column\n    # that is gone. The migration that drops them deletes these entries.\n    *(\n        (table, f\"column {column} vector(384): only in the migrations\")\n        for table, column in (\n            (\"project.domain_knowledge\", \"content_embedding\"),\n            (\"project.execution_issues\", \"description_embedding\"),\n            (\"project.execution_issues\", \"resolution_embedding\"),\n            (\"project.execution_issues\", \"title_embedding\"),\n        )\n    ),\n",
-   "landed": "",
-   "lane": "    # Nothing reads or writes these since semantic search was removed (#2838). The\n    # model stops mapping them first, so the deployed code never selects a column\n    # that is gone. The migration that drops them deletes these entries.\n    *(\n        (table, f\"column {column} vector(384): only in the migrations\")\n        for table, column in (\n            (\"project.domain_knowledge\", \"content_embedding\"),\n            (\"project.execution_issues\", \"description_embedding\"),\n            (\"project.execution_issues\", \"resolution_embedding\"),\n            (\"project.execution_issues\", \"title_embedding\"),\n        )\n    ),\n    # Nothing reads or writes it: Cognito verifies addresses. The migration that\n    # drops it, Phase 10 of plan\n    # 2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups,\n    # deletes this entry.\n    (\n        \"auth.users\",\n        \"column email_verification_token character varying: only in the migrations\",\n    ),\n",
-   "resolved": "    # Nothing reads or writes it: Cognito verifies addresses. The migration that\n    # drops it, Phase 10 of plan\n    # 2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups,\n    # deletes this entry.\n    (\n        \"auth.users\",\n        \"column email_verification_token character varying: only in the migrations\",\n    ),\n",
-   "other_side": [
-    {
-     "commit": "94c9a3044e412295f7dd8195ae8dd61717723a8e",
-     "subject": "feat: drop four embedding columns nothing reads or writes",
-     "pull_request": null,
-     "plans": [],
-     "side": "landed"
-    }
-   ]
+   "commit": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
+   "state": "accepted",
+   "test": "backend/tests/test_models_match_migrations.py::test_every_model_matches_the_migrated_schema"
   }
- ],
- "hints": {
-  "missing_lines": [],
-  "test_guard": {
-   "state": "read",
-   "why": "",
-   "hits": []
-  }
- }
+ ]
 }

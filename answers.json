@@ -1,15 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "a97d1a2a6e11cf571",
+ "arm": "code-reviewer",
  "answers": {
   "f08121e315c232d7": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Migration project_embed_01 drops the four embedding columns, so their four entries must leave _ACCEPTED, because the test fails when an accepted difference no longer exists.",
+   "lane_needs": "The User model stops mapping auth.users.email_verification_token while the column stays in the database until a later migration, so _ACCEPTED must list that one new difference.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_models_match_migrations.py::test_every_model_matches_the_migrated_schema"
   }
  }
 }
