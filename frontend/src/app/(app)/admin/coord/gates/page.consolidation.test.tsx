@@ -38,6 +38,12 @@ vi.mock("./_components/GatesTable", () => ({ GatesTable: () => null }));
 vi.mock("./_components/RolloutPanel", () => ({ RolloutPanel: () => null }));
 vi.mock("./_components/ShadowReap", () => ({ ShadowReapGroups: () => null }));
 
+// The All view: the gates themselves, not only the operator's approvals.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useSearchParams: () => new URLSearchParams("view=all"),
+}));
+
 import CoordGatesPage from "./page";
 import { stripComments } from "@/test/stripComments";
 
@@ -100,14 +106,12 @@ describe("the surviving gates surface", () => {
     }
   });
 
-  it("says the exclude_orphans filter is gone, where the toggle used to be", async () => {
+  it("says gates on closed pull requests are listed, where the filter's toggle used to be", async () => {
     render(<CoordGatesPage />);
 
     const note = await screen.findByTestId("gates-orphans-note");
-    // The claim has to be legible without the docblock: what is shown, and
-    // that the filter is gone rather than merely unbuilt.
-    expect(note.textContent).toMatch(/orphaned gates are shown/i);
-    expect(note.textContent).toContain("exclude_orphans");
+    // Said in the operator's words, without the API parameter's name.
+    expect(note.textContent).toMatch(/including gates on closed pull requests/);
     // In the filter-control row, beside Archived / Would-reap — not in a
     // footnote at the bottom of the page.
     const archived = screen.getByTestId("gates-archived-toggle");

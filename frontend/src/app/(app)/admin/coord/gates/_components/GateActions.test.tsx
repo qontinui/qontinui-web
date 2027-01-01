@@ -110,7 +110,7 @@ describe("GateActions", () => {
       <GateActions
         gate={gate({ verdict: "cleared", predicate: { kind: "pr_merged" } })}
         onActed={() => {}}
-      />,
+      />
     );
     await openMenu();
     expect(await screen.findByText("Reopen")).toBeInTheDocument();
@@ -130,12 +130,10 @@ describe("GateActions", () => {
       <GateActions
         gate={gate({ continuation_spawn: { initial_prompt: "go" } })}
         onActed={() => {}}
-      />,
+      />
     );
     await openMenu();
-    expect(
-      await screen.findByText("Cancel continuation…"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Cancel continuation…")).toBeInTheDocument();
   });
 
   it("does NOT offer cancel on a continuation coord has already expired", async () => {
@@ -150,13 +148,13 @@ describe("GateActions", () => {
         gate={gate({
           continuation_spawn: { initial_prompt: "go" },
           continuation_dispatched_at: new Date(
-            Date.now() - 700_000_000,
+            Date.now() - 700_000_000
           ).toISOString(),
           continuation_expired_at: new Date(Date.now() - 60_000).toISOString(),
           continuation_expired_reason: "ttl_7d_elapsed",
         })}
         onActed={() => {}}
-      />,
+      />
     );
     await openMenu();
     // The menu itself opened (another item is present), so this is an absent
@@ -179,7 +177,7 @@ describe("GateActions", () => {
           dispatch_held_by: ["a0b810b1-36f5-48cd-a53a-879e8b0f68ed"],
         })}
         onActed={() => {}}
-      />,
+      />
     );
     await openMenu();
     expect(await screen.findByText("Cancel continuation…")).toBeInTheDocument();
@@ -216,5 +214,78 @@ describe("GateActions", () => {
     expect(init.method).toBe("PATCH");
     expect(JSON.parse(init.body as string)).toEqual({ audience: "agent" });
     await waitFor(() => expect(onActed).toHaveBeenCalled());
+  });
+
+  it("inline: the Approve dialog shows the question and what follows, and only the dialog sends", async () => {
+    render(
+      <GateActions
+        gate={gate({
+          continuation_spawn: { initial_prompt: "go" },
+          continuation_will_dispatch: true,
+        })}
+        onActed={vi.fn()}
+        inline
+      />
+    );
+    await user.click(screen.getByTestId("gate-approve-button"));
+    const dialog = await screen.findByTestId("gate-approve-dialog");
+    expect(dialog.textContent).toContain("ship it?");
+    expect(dialog.textContent).toMatch(/an agent can start the follow-up/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("inline: approving a gate that merges a pull request says so, and that reopening does not undo it", async () => {
+    // Break: call every follow-up "an agent".
+    render(
+      <GateActions
+        gate={gate({
+          continuation_spawn: { action: "merge_pr" },
+          continuation_will_dispatch: true,
+          continuation_action: "merge_pr",
+        })}
+        onActed={vi.fn()}
+        inline
+      />
+    );
+    await user.click(screen.getByTestId("gate-approve-button"));
+    const text = (await screen.findByTestId("gate-approve-dialog")).textContent;
+    expect(text).toMatch(
+      /can send the pull request behind this gate to be merged/
+    );
+    expect(text).toMatch(/does not undo a merge/);
+    expect(text).not.toMatch(/agent/);
+  });
+
+  it("inline: a branch clean-up's dialog says the branch is not deleted", async () => {
+    render(
+      <GateActions
+        gate={gate({
+          predicate: {
+            kind: "operator_approval",
+            prompt: "Reap branch a/b:feat/x? No session coverage",
+          },
+        })}
+        onActed={vi.fn()}
+        inline
+      />
+    );
+    await user.click(screen.getByTestId("gate-approve-button"));
+    const text = (await screen.findByTestId("gate-approve-dialog")).textContent;
+    expect(text).toMatch(/It does not delete the branch/);
+    // The whole registered question, not only the page's short wording.
+    expect(text).toContain("Reap branch a/b:feat/x? No session coverage");
+  });
+
+  it("inline: a gate that is not an approval gets no answer buttons", () => {
+    render(
+      <GateActions
+        gate={gate({ predicate: { kind: "pr_merged" } })}
+        onActed={vi.fn()}
+        inline
+      />
+    );
+    expect(screen.queryByTestId("gate-approve-button")).toBeNull();
+    expect(screen.queryByTestId("gate-reject-button")).toBeNull();
+    expect(screen.getByTestId("gate-actions-trigger")).toBeInTheDocument();
   });
 });

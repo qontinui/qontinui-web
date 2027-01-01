@@ -89,10 +89,11 @@ export const MUTED_APPROVALS_FILTERS: Readonly<ListFilters> = {
   muted: true,
 };
 
-/** Parse `?view=`; anything unrecognised is the default view. */
+/** Parse `?view=`; anything unrecognised is the default view: the approvals
+ *  that wait for the operator. The other gates are mostly agents' own waits. */
 export function parseView(raw: string | null | undefined): GatesView {
-  if (raw === "needs-operator" || raw === "muted-approvals") return raw;
-  return "all";
+  if (raw === "all" || raw === "muted-approvals") return raw;
+  return "needs-operator";
 }
 
 /** Whether a view loads its whole (bounded) set, so its search runs over the

@@ -4,7 +4,8 @@
  * GateActions — per-gate operator action controls for the admin gates table.
  *
  * Renders a compact overflow menu (⋯) whose items are gated by the gate's
- * current state, plus confirm dialogs for the destructive verbs. Every action
+ * current state, plus confirm dialogs for the destructive verbs. With `inline`,
+ * Approve and Reject are buttons beside that menu instead. Every action
  * POSTs/PATCHes the EXISTING web-backend coord proxies under
  * `/operations/gates/{id}/*` through the typed client
  * (`@/lib/api/operations/coordGates`) — the same bearer-forwarding +
@@ -76,6 +77,14 @@ import {
 } from "@/lib/api/operations/coordGates";
 import type { GateOverviewRow } from "@/services/admin-dev-service";
 import { heldBySiblingHolders } from "../continuationStatus";
+import {
+  approvalQuestion,
+  branchCleanupOf,
+  followUpOnApproval,
+  isOperatorApproval,
+  shownQuestion,
+  type FollowUp,
+} from "../approvals";
 
 const log = createLogger("GateActions");
 
@@ -102,11 +111,41 @@ type PendingDialog =
   | "cancel-continuation"
   | null;
 
+/** What approving does, by what coord says it sets off. */
+const APPROVE_EFFECT: Readonly<Record<FollowUp, string>> = {
+  none: "Work that waits for this approval can go on. Nothing starts by itself. You can reopen it afterwards.",
+  agent:
+    "Work that waits for this approval can go on, and an agent can start the follow-up. You can reopen the gate afterwards, which does not stop an agent that has started.",
+  merge:
+    "This can send the pull request behind this gate to be merged. Reopening the gate afterwards does not undo a merge.",
+  deploy:
+    "This can start the deploy behind this gate. Reopening the gate afterwards does not undo it.",
+  migrate:
+    "This can start the database migration behind this gate. Reopening the gate afterwards does not undo it.",
+  unknown:
+    "Work that waits for this approval can go on. Something is set to follow, and whether it starts is not known. You can reopen the gate afterwards.",
+};
+
+/** The whole question as registered, so nobody answers one they cannot read. */
+function DialogQuestion({ text }: { text: string }) {
+  return (
+    <p
+      className="max-h-[40vh] overflow-y-auto whitespace-pre-line break-words rounded-md border border-border bg-muted/30 px-3 py-2 text-sm [overflow-wrap:anywhere]"
+      data-testid="gate-dialog-question"
+    >
+      {text}
+    </p>
+  );
+}
+
 export function GateActions({
   gate,
   onActed,
+  inline = false,
 }: {
   gate: GateOverviewRow;
+  /** Show Approve and Reject as buttons beside the menu, not inside it. */
+  inline?: boolean;
   /** Refetch the overview after a successful action (coord is source of
    *  truth — we refetch rather than optimistically mutate). */
   onActed: () => void;
@@ -123,8 +162,9 @@ export function GateActions({
   // undefined until the clearance-authority coord PRs land, so a withdrawn
   // row offers no verdict-changing actions (mute/unmute still applies).
   const isClearedOrFailed = verdict === "cleared" || verdict === "failed";
-  const isOperatorApproval =
-    (gate.predicate?.kind as string | undefined) === "operator_approval";
+  const canDecide = isOpen && isOperatorApproval(gate);
+  const question = shownQuestion(gate);
+  const isCleanup = branchCleanupOf(gate) !== null;
   const audience = gate.clearance_audience ?? "operator";
   // A continuation is cancellable while it is armed (register-time spawn present)
   // or dispatched, and has NOT already been consumed, cancelled or EXPIRED.
@@ -162,7 +202,7 @@ export function GateActions({
   const runAction = useCallback(
     async (
       action: () => Promise<unknown>,
-      opts: { successMsg: string },
+      opts: { successMsg: string }
     ): Promise<boolean> => {
       setBusy(true);
       try {
@@ -188,7 +228,7 @@ export function GateActions({
         setBusy(false);
       }
     },
-    [onActed],
+    [onActed]
   );
 
   const id = gate.gate_id;
@@ -201,7 +241,7 @@ export function GateActions({
     void runAction(() => approveGate(id), { successMsg: "Gate approved" }).then(
       (ok) => {
         if (ok) setDialog(null);
-      },
+      }
     );
   }, [runAction, id]);
 
@@ -225,7 +265,7 @@ export function GateActions({
         successMsg: `Gate snoozed for ${label}`,
       });
     },
-    [runAction, id],
+    [runAction, id]
   );
 
   const onSetAudience = useCallback(
@@ -234,7 +274,7 @@ export function GateActions({
         successMsg: `Audience set to ${next}`,
       });
     },
-    [runAction, id],
+    [runAction, id]
   );
 
   // ---- Destructive actions (reason dialog) --------------------------------
@@ -267,7 +307,7 @@ export function GateActions({
           cancelled_by: OPERATOR_ACTOR,
           reason: reason.trim(),
         }),
-      { successMsg: "Continuation cancelled" },
+      { successMsg: "Continuation cancelled" }
     ).then((ok) => {
       if (ok) closeDialog();
     });
@@ -279,8 +319,37 @@ export function GateActions({
     isOpen || isClearedOrFailed || gate.muted || hasCancellableContinuation;
   if (!hasAnyAction) return null;
 
+  const openReject = () => {
+    setReason("");
+    setDialog("reject");
+  };
+
   return (
     <>
+      {inline && canDecide && (
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => setDialog("approve")}
+            aria-label={`Approve: ${question}`}
+            data-testid="gate-approve-button"
+          >
+            Approve
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={openReject}
+            aria-label={`Reject: ${question}`}
+            data-testid="gate-reject-button"
+          >
+            Reject
+          </Button>
+        </>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -303,7 +372,7 @@ export function GateActions({
           <DropdownMenuSeparator />
 
           {/* Approve / Reject — OPEN operator_approval gates only. */}
-          {isOpen && isOperatorApproval && (
+          {canDecide && !inline && (
             <>
               <DropdownMenuItem
                 onClick={() => setDialog("approve")}
@@ -311,13 +380,7 @@ export function GateActions({
               >
                 Approve…
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => {
-                  setReason("");
-                  setDialog("reject");
-                }}
-                data-action="reject"
-              >
+              <DropdownMenuItem onClick={openReject} data-action="reject">
                 Reject…
               </DropdownMenuItem>
             </>
@@ -415,16 +478,18 @@ export function GateActions({
       >
         <AlertDialogContent data-testid="gate-approve-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>Approve this gate?</AlertDialogTitle>
+            <AlertDialogTitle>Approve?</AlertDialogTitle>
             <AlertDialogDescription>
-              Clears the approval gate as met. Coord stops watching it and any
-              armed continuation fires. You can reopen it afterward if needed.
+              {isCleanup
+                ? "This closes the question. It does not delete the branch. You can reopen it afterwards."
+                : APPROVE_EFFECT[followUpOnApproval(gate)]}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <DialogQuestion text={approvalQuestion(gate) ?? gate.title} />
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <DestructiveButton onClick={onConfirmApprove} disabled={busy}>
-              Approve gate
+              Approve
             </DestructiveButton>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -437,12 +502,15 @@ export function GateActions({
       >
         <AlertDialogContent data-testid="gate-reject-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>Reject this gate?</AlertDialogTitle>
+            <AlertDialogTitle>Reject?</AlertDialogTitle>
             <AlertDialogDescription>
-              Marks the approval gate <span className="font-mono">failed</span>.
-              Coord stops watching it. You can reopen it afterward if needed.
+              {isCleanup
+                ? "This closes the question and leaves the branch as it is."
+                : "The gate is marked failed, so work that waits for this approval stays blocked."}{" "}
+              You can reopen it afterwards.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <DialogQuestion text={approvalQuestion(gate) ?? gate.title} />
           <div className="space-y-1.5">
             <Label htmlFor="gate-reject-reason">Reason (optional)</Label>
             <Textarea
@@ -456,7 +524,7 @@ export function GateActions({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <DestructiveButton onClick={onConfirmReject} disabled={busy}>
-              Reject gate
+              Reject
             </DestructiveButton>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -506,7 +574,9 @@ export function GateActions({
       >
         <AlertDialogContent data-testid="gate-cancel-continuation-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>Cancel this gate&apos;s continuation?</AlertDialogTitle>
+            <AlertDialogTitle>
+              Cancel this gate&apos;s continuation?
+            </AlertDialogTitle>
             <AlertDialogDescription>
               Clearing this gate will no longer spawn the armed follow-up
               session. The gate itself is unaffected.

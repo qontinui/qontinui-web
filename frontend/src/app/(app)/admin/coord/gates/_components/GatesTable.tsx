@@ -11,6 +11,10 @@
  * Controls: filter by verdict, by progress basis (kind) and by continuation
  * state, sort by age / fraction / eta.
  *
+ * The operator's approvals (`view` other than `all`, and a linked approval)
+ * are drawn by `<ApprovalList>` instead: the question leads, and none of the
+ * columns above help answer it.
+ *
  * ## Console style (Phase 3 Wave 4) — D2, on a shadcn `<Table>`
  *
  * Plan `2026-08-16-coord-console-ui-unification-pipeline-style.md` keeps the
@@ -83,6 +87,12 @@ import {
 } from "../../_shared/clearanceRuleBand";
 import { ShadowReapEvidence } from "./ShadowReap";
 import { GateActions } from "./GateActions";
+import { ApprovalList } from "./ApprovalList";
+import {
+  approvalKindOf,
+  isOperatorApproval,
+  type ApprovalKind,
+} from "../approvals";
 import { SEARCH_MAX_LEN } from "../gatesList";
 import {
   GlossaryTerm,
@@ -495,6 +505,26 @@ function ContinuationTimeline({ gate }: { gate: GateOverviewRow }) {
 
 // ---- table ---------------------------------------------------------------
 
+/** An empty kind of approval while the other kind has some: what is known. */
+function emptyKindText({
+  kind,
+  muted,
+  searching,
+  complete,
+}: {
+  kind: ApprovalKind;
+  muted: boolean;
+  searching: boolean;
+  /** Every approval of the view is loaded. */
+  complete: boolean;
+}): string {
+  const what = `${muted ? "muted " : ""}${kind === "decision" ? "decisions" : "branch clean-up questions"}`;
+  const verb = searching ? " match this search" : muted ? "" : " wait for you";
+  return complete
+    ? `No ${what}${verb}.`
+    : `No ${what}${searching ? verb : ""} among the approvals loaded. Not every approval is loaded.`;
+}
+
 type SortKey = "newest" | "age" | "fraction" | "eta";
 
 const ALL = "__all__";
@@ -622,14 +652,14 @@ export function GatesTable({
    */
   clientSearch?: boolean;
   /**
-   * In the decision view, whether the loaded rows are the WHOLE set, so its
-   * oldest-first order puts the oldest waiting gate on top. False in the skew
-   * fallback (the newest page only) or when the walk stopped or was capped:
-   * the sort then says "oldest loaded".
+   * In the decision view, whether the loaded rows are the WHOLE set. False in
+   * the skew fallback (the newest page only) or when the walk stopped or was
+   * capped, and while no read has answered: a count is then a floor or a
+   * dash, and an empty group claims only what was loaded.
    */
   oldestFirstComplete?: boolean;
-  /** `needs-operator`: the decision view — what it blocks and how long it has
-   *  waited lead, the automation columns are dropped, oldest first. */
+  /** `needs-operator` and `muted-approvals`: the operator's approvals, drawn
+   *  as `<ApprovalList>`, oldest first, decisions apart from branch clean-up. */
   view?: "all" | "needs-operator" | "muted-approvals";
   /** `pinned`: the Linked gate above the page — no filter bar, every row's
    *  detail open. */
@@ -661,6 +691,11 @@ export function GatesTable({
   const setSearch = onSearchChange ?? setSearchState;
   const pinned = mode === "pinned";
   const decisionView = view === "needs-operator" || view === "muted-approvals";
+  // A linked approval is read the same way as one in the operator's list.
+  const asApprovals =
+    decisionView ||
+    (pinned && gates.length > 0 && gates.every(isOperatorApproval));
+  const [approvalKind, setApprovalKind] = useState<ApprovalKind>("decision");
   // R5 — one row open at a time, the same model `<RecordList>` holds for a row
   // list, spelled out here because a `<TableBody>` cannot host that primitive.
   // A pinned (Linked) gate opens with its detail showing.
@@ -795,7 +830,7 @@ export function GatesTable({
   );
 
   const searchOnServer = serverSearched ?? serverFiltered;
-  const rows = useMemo(() => {
+  const narrowed = useMemo(() => {
     let r = gates;
     if (pinned) return r;
 
@@ -818,7 +853,7 @@ export function GatesTable({
           g.work_unit_id,
           g.phase_name,
           g.resource_key,
-          // The Blocks cell shows a claim-anchored gate's claim kind.
+          // An approval's row shows a claim-anchored gate's claim kind.
           g.claim_kind,
           g.measures,
           g.verdict,
@@ -836,9 +871,11 @@ export function GatesTable({
 
     if (verdictFilter !== ALL && !serverFiltered)
       r = r.filter((g) => g.verdict === verdictFilter);
-    if (basisFilter !== ALL)
+    // The approvals have no Kind or Continuation select: one left set in the
+    // All view must not narrow them unseen.
+    if (!decisionView && basisFilter !== ALL)
       r = r.filter((g) => g.progress.basis === (basisFilter as ProgressBasis));
-    if (continuationFilter !== ALL)
+    if (!decisionView && continuationFilter !== ALL)
       r = r.filter((g) =>
         matchesContinuationFilter(
           continuationFilter,
@@ -871,19 +908,98 @@ export function GatesTable({
     continuationByGate,
     effectiveSort,
     pinned,
+    decisionView,
     serverFiltered,
     searchOnServer,
     clientSearch,
   ]);
 
-  const colCount = decisionView ? 6 : 10;
+  // The two kinds of approval, each counted after the search, so a search
+  // whose matches are all of the other kind shows where they are.
+  const cleanupCount = useMemo(
+    () =>
+      decisionView
+        ? narrowed.filter((g) => approvalKindOf(g) === "branch-cleanup").length
+        : 0,
+    [decisionView, narrowed]
+  );
+  const decisionCount = narrowed.length - cleanupCount;
+  const rows = useMemo(
+    () =>
+      decisionView
+        ? narrowed.filter((g) => approvalKindOf(g) === approvalKind)
+        : narrowed,
+    [decisionView, narrowed, approvalKind]
+  );
+  const searching = search.trim() !== "";
+  const otherCount = approvalKind === "decision" ? cleanupCount : decisionCount;
+
+  const colCount = 10;
   return (
     <div
       className="space-y-3"
       data-testid={pinned ? "gates-linked-table" : "gates-table"}
       data-view={view}
     >
-      {!pinned && (
+      {decisionView && !pinned && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Kind of approval"
+            className="flex flex-wrap gap-1"
+          >
+            {(
+              [
+                ["decision", "Decisions", decisionCount],
+                ["branch-cleanup", "Branch clean-up", cleanupCount],
+              ] as const
+            ).map(([kind, label, count]) => (
+              <Button
+                key={kind}
+                variant={approvalKind === kind ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={approvalKind === kind}
+                onClick={() => setApprovalKind(kind)}
+                data-testid={`gates-kind-${kind}`}
+              >
+                {label}
+                <span className="font-mono tabular-nums">
+                  {gates.length === 0 && !oldestFirstComplete ? (
+                    <>
+                      <span aria-hidden="true">–</span>
+                      <span className="sr-only">, count unknown</span>
+                    </>
+                  ) : (
+                    count
+                  )}
+                  {/* Not every approval is loaded: the count is a floor. */}
+                  {gates.length > 0 && !oldestFirstComplete && "+"}
+                </span>
+              </Button>
+            ))}
+          </div>
+          <input
+            type="search"
+            aria-label="Search these approvals"
+            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground sm:w-72"
+            placeholder="Search question, plan or gate id"
+            maxLength={SEARCH_MAX_LEN}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            data-testid="gates-search"
+          />
+          <div
+            // The pressed button above already shows this count on a phone.
+            className="sr-only text-xs text-muted-foreground sm:not-sr-only sm:ml-auto"
+            data-testid="gates-count-note"
+          >
+            {typeof countNote === "function"
+              ? countNote(rows.length)
+              : countNote}
+          </div>
+        </div>
+      )}
+      {!decisionView && !pinned && (
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             Search
@@ -910,12 +1026,7 @@ export function GatesTable({
               value={verdictFilter}
               onChange={(e) => setVerdictFilter(e.target.value)}
               data-testid="gates-filter-verdict"
-              disabled={decisionView}
-              title={
-                decisionView
-                  ? "This view is open gates only"
-                  : "All verdicts is a single ranked read, open first; it does not page"
-              }
+              title="All verdicts is a single ranked read, open first; it does not page"
             >
               <option value={ALL}>All</option>
               {verdictOptions.map((v) => (
@@ -980,17 +1091,12 @@ export function GatesTable({
             Sort by
             <select
               className="h-8 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-              disabled={decisionView}
               value={effectiveSort}
               onChange={(e) => setSortKey(e.target.value as SortKey)}
               data-testid="gates-sort"
             >
               <option value="newest">Newest first (as loaded)</option>
-              <option value="age">
-                {decisionView && oldestFirstComplete
-                  ? "Age (oldest first)"
-                  : "Age (oldest loaded first)"}
-              </option>
+              <option value="age">Age (oldest loaded first)</option>
               <option value="fraction">Progress (most first)</option>
               <option value="eta">Expected finish (soonest first)</option>
             </select>
@@ -1030,7 +1136,73 @@ export function GatesTable({
         </div>
       )}
 
-      {!(hideTableWhenEmpty && gates.length === 0) && (
+      {decisionView && approvalKind === "branch-cleanup" && rows.length > 0 && (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="gates-cleanup-note"
+        >
+          Coord asks this when it will not delete a finished branch by itself.
+          Your answer closes the question; it does not delete the branch.
+        </p>
+      )}
+
+      {asApprovals && !(hideTableWhenEmpty && gates.length === 0) && (
+        <div
+          ref={pinned ? pinnedRef : undefined}
+          tabIndex={pinned ? -1 : undefined}
+          className="rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ApprovalList
+            gates={rows}
+            openGate={openGate}
+            onToggle={(id) => setOpenGate(openGate === id ? null : id)}
+            onActed={onActed}
+            withheldReason={withheldReason}
+            waited={formatAge}
+            snoozeBadge={(g) => <SnoozeBadge gate={g} />}
+            renderDetail={(g) => (
+              <GateDetail
+                gate={g}
+                bandIndex={bandIndex}
+                continuation={continuationByGate.get(g.gate_id) ?? null}
+              />
+            )}
+            empty={
+              otherCount > 0 ? (
+                <>
+                  {emptyKindText({
+                    kind: approvalKind,
+                    muted: view === "muted-approvals",
+                    searching,
+                    complete: oldestFirstComplete,
+                  })}{" "}
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    onClick={() =>
+                      setApprovalKind(
+                        approvalKind === "decision"
+                          ? "branch-cleanup"
+                          : "decision"
+                      )
+                    }
+                  >
+                    Show {otherCount}{" "}
+                    {approvalKind === "decision"
+                      ? "under Branch clean-up"
+                      : "under Decisions"}
+                  </Button>
+                </>
+              ) : (
+                (emptyMessage ?? "No approval matches this search.")
+              )
+            }
+          />
+        </div>
+      )}
+
+      {!asApprovals && !(hideTableWhenEmpty && gates.length === 0) && (
         <div
           className="overflow-x-auto rounded-md border border-border focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           ref={pinned ? pinnedRef : undefined}
@@ -1038,35 +1210,22 @@ export function GatesTable({
         >
           <Table>
             <TableHeader>
-              {decisionView ? (
-                <TableRow>
-                  <TableHead>Blocks</TableHead>
-                  <TableHead>Waiting</TableHead>
-                  <TableHead>
-                    <GlossaryTerm id="gate">Gate</GlossaryTerm>
-                  </TableHead>
-                  <TableHead>Verdict</TableHead>
-                  <TableHead>Flags</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              ) : (
-                <TableRow>
-                  <TableHead>
-                    <GlossaryTerm id="gate">Gate</GlossaryTerm>
-                  </TableHead>
-                  <TableHead>Measures</TableHead>
-                  <TableHead>Progress</TableHead>
-                  <TableHead>Expected finish</TableHead>
-                  <TableHead>Verdict</TableHead>
-                  <TableHead>
-                    <GlossaryTerm id="continuation">Continuation</GlossaryTerm>
-                  </TableHead>
-                  <TableHead>Age</TableHead>
-                  <TableHead>Last evaluated</TableHead>
-                  <TableHead>Flags</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              )}
+              <TableRow>
+                <TableHead>
+                  <GlossaryTerm id="gate">Gate</GlossaryTerm>
+                </TableHead>
+                <TableHead>Measures</TableHead>
+                <TableHead>Progress</TableHead>
+                <TableHead>Expected finish</TableHead>
+                <TableHead>Verdict</TableHead>
+                <TableHead>
+                  <GlossaryTerm id="continuation">Continuation</GlossaryTerm>
+                </TableHead>
+                <TableHead>Age</TableHead>
+                <TableHead>Last evaluated</TableHead>
+                <TableHead>Flags</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
             </TableHeader>
             <TableBody>
               {rows.length === 0 ? (
@@ -1091,7 +1250,6 @@ export function GatesTable({
                   const continuation =
                     continuationByGate.get(g.gate_id) ?? null;
                   const Chevron = expanded ? ChevronDown : ChevronRight;
-                  // The cells both row layouts share, written once.
                   const gateCell = (
                     <TableCell className="max-w-[18rem]">
                       <div className="flex items-center gap-1.5">
@@ -1189,76 +1347,44 @@ export function GatesTable({
                         // stays neutral so 40 rows read when 6 are red.
                         {...rowAccentProps(status, "cursor-pointer")}
                       >
-                        {decisionView ? (
-                          <>
-                            <TableCell
-                              className="max-w-[16rem]"
-                              data-testid="gates-cell-blocks"
+                        {gateCell}
+                        <TableCell className="max-w-[16rem]">
+                          <div
+                            className="truncate text-xs text-muted-foreground"
+                            title={g.measures}
+                          >
+                            {g.measures}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <ProgressCell gate={g} />
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm">
+                          {formatEta(g)}
+                        </TableCell>
+                        {verdictCell}
+                        <TableCell>
+                          <ContinuationCell status={continuation} />
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm tabular-nums">
+                          {formatAge(g.age_secs)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          {g.evaluated_at ? (
+                            <span
+                              className="text-sm text-muted-foreground"
+                              title={formatAbsolute(g.evaluated_at)}
                             >
-                              <div className="truncate text-sm font-medium">
-                                {g.plan_slug ??
-                                  g.work_unit_slug ??
-                                  g.work_unit_id ??
-                                  g.resource_key ??
-                                  "—"}
-                              </div>
-                              <div className="truncate text-xs text-muted-foreground">
-                                {g.phase_name ?? g.claim_kind ?? ""}
-                              </div>
-                            </TableCell>
-                            <TableCell
-                              className="whitespace-nowrap text-sm tabular-nums"
-                              data-testid="gates-cell-waiting"
-                            >
-                              {formatAge(g.age_secs)}
-                            </TableCell>
-                            {gateCell}
-                            {verdictCell}
-                            {flagsCell}
-                            {actionsCell}
-                          </>
-                        ) : (
-                          <>
-                            {gateCell}
-                            <TableCell className="max-w-[16rem]">
-                              <div
-                                className="truncate text-xs text-muted-foreground"
-                                title={g.measures}
-                              >
-                                {g.measures}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <ProgressCell gate={g} />
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap text-sm">
-                              {formatEta(g)}
-                            </TableCell>
-                            {verdictCell}
-                            <TableCell>
-                              <ContinuationCell status={continuation} />
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap text-sm tabular-nums">
-                              {formatAge(g.age_secs)}
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap">
-                              {g.evaluated_at ? (
-                                <span
-                                  className="text-sm text-muted-foreground"
-                                  title={formatAbsolute(g.evaluated_at)}
-                                >
-                                  {formatRelative(g.evaluated_at)}
-                                </span>
-                              ) : (
-                                <span className="text-sm text-muted-foreground">
-                                  never
-                                </span>
-                              )}
-                            </TableCell>
-                            {flagsCell}
-                            {actionsCell}
-                          </>
-                        )}
+                              {formatRelative(g.evaluated_at)}
+                            </span>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">
+                              never
+                            </span>
+                          )}
+                        </TableCell>
+                        {flagsCell}
+                        {actionsCell}
                       </TableRow>
                       {expanded && (
                         // D2 — a full-width cell spanning all nine columns.
@@ -1399,6 +1525,7 @@ function GateDetail({
         <div className="break-all font-mono text-[10px] text-muted-foreground/60">
           gate_id: {gate.gate_id} · verdict: {gate.verdict} · audience:{" "}
           {gate.clearance_audience}
+          {gate.gate_class ? ` · class: ${gate.gate_class}` : ""}
           {gate.claim_kind ? ` · claim: ${gate.claim_kind}` : ""}
           {gate.resource_key ? `:${gate.resource_key}` : ""}
           {gate.plan_id ? ` · plan_id: ${gate.plan_id}` : ""}

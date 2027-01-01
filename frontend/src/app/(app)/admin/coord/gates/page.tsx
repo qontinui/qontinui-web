@@ -6,8 +6,14 @@
  * Lives inside the coord operator console (`CoordLayout`), which already
  * enforces the superuser gate and renders the console header + CoordNav.
  * This page therefore does NOT re-implement auth or a top header — it
- * renders a sub-header + summary cards + gates table + rollout panel within
- * the layout's `<main>`.
+ * renders a sub-header + the gates within the layout's `<main>`.
+ *
+ * ## The operator's approvals come first (2027-01-01)
+ *
+ * Plan `2027-01-01-ux-operator-pages-batch-1` phase 4. 7,424 gates were open
+ * and 429 of them waited for the operator; the page opened on the 7,424. Now
+ * no `?view=` is "Waiting for you" (`needs-operator`), and `?view=all` is
+ * every gate with its summary, audit and roll-out panels.
  *
  * Data: `adminDevService.getOverview()` → web backend
  * `GET /api/v1/admin-dev/overview` → coord `GET /coord/dev-overview`. The
@@ -79,12 +85,11 @@
  * on a known-closed PR and a `commit_live` gate on a dead SHA, and
  * `GateOverviewRow` carries neither piece of repo state.
  *
- * So orphaned gate residue is now VISIBLE here, and the page says so where the
- * toggle used to be (`gates-orphans-note`). Keeping a whole duplicate panel
- * alive to preserve one filter was the alternative, and dropping the filter
- * silently was the other; both are worse than a sentence. Adding the param to
- * `/coord/dev-overview` is a coord change, out of scope for a frontend-only
- * plan, and is recorded as that plan's follow-up.
+ * So orphaned gate residue is VISIBLE in the All view, and the page says so
+ * where the toggle used to be (`gates-orphans-note`). Keeping a whole duplicate
+ * panel alive to preserve one filter was the alternative, and dropping the
+ * filter silently was the other; both are worse than a sentence. Adding the
+ * param to `/coord/dev-overview` is a coord change.
  *
  * Deploy resilience (stale-while-revalidate): a coord rolling deploy causes a
  * seconds-long leader failover during which a coord read can time out. The
@@ -430,11 +435,11 @@ function CoordGatesPageInner() {
   const [moreUnavailable, setMoreUnavailable] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   // When on, the gate list includes reaper-archived gates (live-only by
-  // default). The `counts.archived` tile is always shown regardless.
+  // default). The `counts.archived` tile stands in the All view regardless.
   const [includeArchived, setIncludeArchived] = useState(false);
   // When on, the gate list is restricted to the Tier-4 SHADOW would-reap set
   // (shadow_reap_signal IS NOT NULL) so the operator can audit per-class
-  // false-positive rates. The `counts.would_reap` tile is always shown.
+  // false-positive rates. The `counts.would_reap` tile stands in the All view.
   const [wouldReap, setWouldReap] = useState(false);
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   // Controls the "Run land-backfill sweep" dialog (dry-run-first, operator-only).
@@ -450,7 +455,7 @@ function CoordGatesPageInner() {
   useEffect(() => setLinkedIdState(urlGate), [urlGate]);
   const setView = useCallback((v: GatesView) => {
     setViewState(v);
-    setUrlParam("view", v === "all" ? null : v);
+    setUrlParam("view", v);
   }, []);
   const setLinkedId = useCallback((id: string | null) => {
     setLinkedIdState(id);
@@ -1107,6 +1112,9 @@ function CoordGatesPageInner() {
   // The rows on screen were read under filters other than the controls show
   // (a filter read is in flight): "Load more" would continue the old query.
   const listIsForOtherFilters = filtersKey(list.filters) !== fKey;
+  // In an approval view those rows are not drawn at all: agents' gates, or the
+  // muted ones, would stand there as questions with an Approve button.
+  const rowsAreOtherView = decisionView && listIsForOtherFilters;
   const unapplied = overview ? unappliedFilters(list.filters, overview) : [];
   const skew =
     !!overview &&
@@ -1134,6 +1142,10 @@ function CoordGatesPageInner() {
   // not when the walk stopped or hit its cap.
   const oldestFirstComplete =
     decisionView &&
+    // Nothing is known of the set while no read of THIS view has answered.
+    overview !== null &&
+    !coordDown &&
+    !rowsAreOtherView &&
     !skew &&
     // A last page coord marks truncated with no cursor to continue left
     // matching rows unread.
@@ -1164,6 +1176,15 @@ function CoordGatesPageInner() {
     <span data-testid="gates-shown-of-matching">
       Nothing loaded for these filters: the read failed
     </span>
+  ) : rowsAreOtherView ? (
+    <span data-testid="gates-shown-of-matching">Loading…</span>
+  ) : decisionView && !skew ? (
+    (shown: number) => (
+      <span data-testid="gates-shown-of-matching">
+        {shown} shown,{" "}
+        {oldestFirstComplete ? "oldest first" : "oldest loaded first"}
+      </span>
+    )
   ) : matching !== undefined ? (
     (shown: number) => (
       <span data-testid="gates-shown-of-matching">
@@ -1180,7 +1201,12 @@ function CoordGatesPageInner() {
 
   let emptyState: ReactNode = null;
   let emptyText: string | null = null;
-  if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
+  if (
+    overview &&
+    !coordDown &&
+    (list.rows.length === 0 || rowsAreOtherView) &&
+    !verdictUnsupported
+  ) {
     // A chip view read to its end, under the view now selected, is empty
     // because nothing waits on an operator: no filter of the operator's did
     // it (a chip view sends no search to the server, so a typed search
@@ -1493,7 +1519,7 @@ function CoordGatesPageInner() {
     <div className="p-3 sm:p-6 space-y-4" data-testid="coord-gates-page">
       {/* ---- R9: page chrome is ONE line. The console shell
            (`coord/layout.tsx`) already supplies the title bar and nav crumb. ---- */}
-      <div className="flex items-center gap-3 flex-wrap">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         {/* R9 deletes the DUPLICATED VISIBLE title but NOT the content-registry
             anchor the deleted `GatesPanel` owned (`heading-gates`), kept at
             zero vertical cost with `sr-only`. */}
@@ -1504,21 +1530,27 @@ function CoordGatesPageInner() {
         >
           Gates &amp; rollout
         </h2>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-          {/* Exactly where the deleted panel's "Show orphaned gates" checkbox
-              sat, in the filter-control row — a capability that goes away is
-              stated, not quietly dropped. Pinned as a SIBLING of the Archived
-              toggle by `page.consolidation.test.tsx`; never `hidden`. */}
-          <span
-            className="text-xs text-muted-foreground max-w-[22rem] basis-full sm:basis-auto"
-            data-ui-bridge-id="coord.gates-orphans-note"
-            data-testid="gates-orphans-note"
-            title="coord's /coord/dev-overview read has no exclude_orphans param (it pages, searches and filters by verdict, audience, predicate kind, muted, archived and would-reap), and the filter needs repo state this page does not have."
-          >
-            Orphaned gates are shown. The <code>exclude_orphans</code> filter is
-            gone with the old gates panel and cannot be rebuilt here — gates on
-            a closed PR or a dead SHA stay in this list.
-          </span>
+        <ChipRow
+          view={view}
+          chip={chip}
+          mutedChip={mutedChip}
+          openCount={overview && !coordDown ? overview.counts.open : null}
+          onView={setView}
+        />
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {/* What this view holds, and that no filter takes orphaned gates
+              out (coord's read has none; `page.consolidation.test.tsx` pins
+              the sentence beside the Archived toggle). */}
+          {view === "all" && (
+            <span
+              className="basis-full text-xs text-muted-foreground sm:text-right"
+              data-ui-bridge-id="coord.gates-orphans-note"
+              data-testid="gates-orphans-note"
+            >
+              Mostly agents&apos; own waits, including gates on closed pull
+              requests. What needs your answer is under Waiting for you.
+            </span>
+          )}
           {updatedAt !== null && !reconnecting && (
             <span
               className="text-xs text-muted-foreground tabular-nums"
@@ -1532,28 +1564,30 @@ function CoordGatesPageInner() {
               <UpdatedAgo at={updatedAt} />
             </span>
           )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setIncludeArchived((v) => !v)}
-            data-testid="gates-archived-toggle"
-            aria-pressed={includeArchived}
-            disabled={decisionView}
-            title={
-              decisionView
-                ? NOT_IN_DECISION_VIEW
-                : includeArchived
-                  ? "Showing archived gates — click to hide"
-                  : "Show reaper-archived gates"
-            }
-          >
-            <Archive className="h-3.5 w-3.5 mr-1" />
-            {includeArchived
-              ? decisionView
-                ? "Archived: on (not in this view)"
-                : "Archived: on"
-              : "Archived"}
-          </Button>
+          {(view === "all" || includeArchived) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setIncludeArchived((v) => !v)}
+              data-testid="gates-archived-toggle"
+              aria-pressed={includeArchived}
+              disabled={decisionView}
+              title={
+                decisionView
+                  ? NOT_IN_DECISION_VIEW
+                  : includeArchived
+                    ? "Showing archived gates — click to hide"
+                    : "Show reaper-archived gates"
+              }
+            >
+              <Archive className="h-3.5 w-3.5 mr-1" />
+              {includeArchived
+                ? decisionView
+                  ? "Archived: on (not in this view)"
+                  : "Archived: on"
+                : "Archived"}
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -1571,18 +1605,9 @@ function CoordGatesPageInner() {
             ) : (
               <Play className="h-3.5 w-3.5 mr-1" />
             )}
-            {autoRefresh ? "Auto" : "Paused"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setRegisterOpen(true)}
-            data-testid="gates-register-decision"
-            data-ui-bridge-id="coord.gates-register-decision"
-            title="Register a gate that waits for a person's decision on a work unit's phase"
-          >
-            <Plus className="h-3.5 w-3.5 mr-1" />
-            Register decision gate
+            <span className="sr-only sm:not-sr-only">
+              {autoRefresh ? "Auto" : "Paused"}
+            </span>
           </Button>
           <Button
             variant="ghost"
@@ -1590,16 +1615,29 @@ function CoordGatesPageInner() {
             onClick={() => setMaintenanceOpen((v) => !v)}
             data-testid="gates-maintenance"
             aria-expanded={maintenanceOpen}
-            title="Maintenance: the land-backfill sweep and the shadow would-reap audit"
+            title="Register a decision gate, run the land-backfill sweep, show the would-reap audit"
           >
             <Wrench className="h-3.5 w-3.5 mr-1" />
-            Maintenance
+            <span className="sr-only sm:not-sr-only">More</span>
           </Button>
           {(maintenanceOpen || wouldReap) && (
             <span
-              className="flex items-center gap-2"
+              className="flex flex-wrap items-center gap-2"
               data-testid="gates-maintenance-menu"
             >
+              {maintenanceOpen && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setRegisterOpen(true)}
+                  data-testid="gates-register-decision"
+                  data-ui-bridge-id="coord.gates-register-decision"
+                  title="Register a gate that waits for a person's decision on a work unit's phase"
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  Register decision gate
+                </Button>
+              )}
               {/* Kept visible while ON, so an active filter can always be
                   turned off from where it shows. */}
               <Button
@@ -1647,13 +1685,13 @@ function CoordGatesPageInner() {
             <RefreshCw
               className={`h-3.5 w-3.5 mr-1 ${refreshing ? "animate-spin" : ""}`}
             />
-            Refresh
+            <span className="sr-only sm:not-sr-only">Refresh</span>
           </Button>
         </div>
       </div>
 
       {/* ---- The Linked gate: a `?gate=<id>` link, read from the server by
-           id whatever the filters, directly under the title. ---- */}
+           id whatever the filters, under the view buttons. ---- */}
       {/* The Linked gate's status, said from a region that exists before the
            panel mounts (a region mounted with its text is often not read). */}
       {/* The empty-state answer (e.g. that nothing waits on an operator),
@@ -1753,9 +1791,6 @@ function CoordGatesPageInner() {
         )}
       </LiveRegion>
 
-      {/* ---- The Needs-operator chip: coord's `needs_me` set ---- */}
-      <ChipRow view={view} chip={chip} mutedChip={mutedChip} onView={setView} />
-
       {loading && !overview ? (
         <div className="space-y-4" data-testid="gates-loading">
           <Skeleton className="h-24 w-full" />
@@ -1767,7 +1802,7 @@ function CoordGatesPageInner() {
               select are how the operator gets back to filters the backend
               holds a last-known-good copy of (it keeps one per filter set). */}
           <GatesTable
-            gates={coordDown ? [] : tableRows}
+            gates={coordDown || rowsAreOtherView ? [] : tableRows}
             onActed={(id) => void onActed(id)}
             rowActionsDisabledReason={rowActionsDisabledReason}
             clearanceRules={clearanceRules}
@@ -1783,17 +1818,23 @@ function CoordGatesPageInner() {
             countNote={countNote}
             notices={notices}
             emptyMessage={emptyRowMessage}
-            hideTableWhenEmpty={coordDown || list.rows.length === 0}
+            hideTableWhenEmpty={
+              coordDown || rowsAreOtherView || list.rows.length === 0
+            }
             footer={coordDown ? null : footer}
             loadedLabel={loadedNote}
           />
           {emptyState}
 
-          {overview && <SummaryCards overview={overview} />}
-
-          <ShadowReapGroups gates={list.rows} loadedNote={loadedNote} />
-
-          {overview && <RolloutPanel rollouts={overview.rollouts} />}
+          {/* Fleet counts, the reaper audit and the roll-out state answer
+              questions about all gates, not about the operator's approvals. */}
+          {view === "all" && (
+            <>
+              {overview && <SummaryCards overview={overview} />}
+              <ShadowReapGroups gates={list.rows} loadedNote={loadedNote} />
+              {overview && <RolloutPanel rollouts={overview.rollouts} />}
+            </>
+          )}
         </>
       ) : (
         !error && (
@@ -1820,38 +1861,39 @@ function CoordGatesPageInner() {
   );
 }
 
-/** The Needs-operator chip with its server count, and the muted approvals. */
+/** The two views, each with its server count, and the muted approvals. */
 function ChipRow({
   view,
   chip,
   mutedChip,
+  openCount,
   onView,
 }: {
   view: GatesView;
   chip: ChipCount;
   mutedChip: ChipCount;
+  /** Every open gate; `null` while no read has said. */
+  openCount: number | null;
   onView: (v: GatesView) => void;
 }) {
   const now = useClock(LABEL_TICK_MS);
   const active = view === "needs-operator";
   return (
     <div
-      className="flex flex-wrap items-center gap-3"
+      // On a phone its parts wrap with the toolbar's, which saves a line.
+      className="contents sm:flex sm:flex-wrap sm:items-center sm:gap-2"
       data-testid="gates-chip-row"
     >
       <Button
         variant={active ? "default" : "outline"}
         size="sm"
         aria-pressed={active}
-        onClick={() => onView(active ? "all" : "needs-operator")}
+        onClick={() => onView("needs-operator")}
         data-testid="gates-chip-needs-operator"
         title="Open operator-approval gates waiting on a person — the same set as Home's “Needs you”"
       >
-        Needs operator
-        <span
-          className="ml-2 tabular-nums font-mono"
-          data-testid="gates-chip-count"
-        >
+        Waiting for you
+        <span className="tabular-nums font-mono" data-testid="gates-chip-count">
           {chip.count === null ? <span aria-hidden="true">–</span> : chip.count}
           {chip.count !== null && chip.stale && (
             <span
@@ -1869,6 +1911,21 @@ function ChipRow({
           </span>
         )}
       </Button>
+      <Button
+        variant={view === "all" ? "default" : "outline"}
+        size="sm"
+        aria-pressed={view === "all"}
+        onClick={() => onView("all")}
+        data-testid="gates-chip-all"
+      >
+        All gates
+        {openCount !== null && (
+          <span className="tabular-nums font-mono">
+            {openCount.toLocaleString("en-US")}
+            <span className="sr-only sm:not-sr-only"> open</span>
+          </span>
+        )}
+      </Button>
       {/* Hidden only for a COUNTED zero: a count the read could not make is
           UNKNOWN, and the view stays one click away with the count said so. */}
       {mutedChip.count !== 0 && (
@@ -1878,7 +1935,9 @@ function ChipRow({
           className="h-auto p-0 text-xs"
           aria-pressed={view === "muted-approvals"}
           onClick={() =>
-            onView(view === "muted-approvals" ? "all" : "muted-approvals")
+            onView(
+              view === "muted-approvals" ? "needs-operator" : "muted-approvals"
+            )
           }
           data-testid="gates-muted-approvals-link"
           title={
@@ -1900,7 +1959,7 @@ function ChipRow({
   );
 }
 
-/** The gate a `?gate=<id>` link names, pinned under the title. */
+/** The gate a `?gate=<id>` link names, pinned above the list. */
 function LinkedGate({
   id,
   reading,

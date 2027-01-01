@@ -98,7 +98,7 @@ function overviewQuery(
 }
 
 // The URL the page reads. Mutated by a test, then `rerender` (no remount).
-let searchParams = new URLSearchParams();
+let searchParams = new URLSearchParams("view=all");
 vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams,
 }));
@@ -111,13 +111,19 @@ vi.mock("./_components/GateActions", () => ({
   GateActions: ({
     gate,
     onActed,
+    inline,
   }: {
     gate: { gate_id: string };
     onActed: () => void;
+    inline?: boolean;
   }) => {
     rowDrawn();
     return (
-      <button data-testid={`act-${gate.gate_id}`} onClick={() => onActed()}>
+      <button
+        data-testid={`act-${gate.gate_id}`}
+        data-inline={inline ? "true" : "false"}
+        onClick={() => onActed()}
+      >
         act
       </button>
     );
@@ -396,7 +402,7 @@ vi.setConfig({ testTimeout: 60_000 });
 
 beforeEach(() => {
   coordOverview.mockReset();
-  searchParams = new URLSearchParams();
+  searchParams = new URLSearchParams("view=all");
   window.history.replaceState(null, "", "/admin/coord/gates");
 });
 afterEach(() => {
@@ -562,7 +568,7 @@ describe("the Linked gate (?gate=)", () => {
   it("12: a full id is read from the server and pinned above the summary, detail open", async () => {
     // Break: render the linked row inside the table.
     useServer(all);
-    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    searchParams = new URLSearchParams(`view=all&gate=${OLD.gate_id}`);
     render(<CoordGatesPage />);
     const linked = await screen.findByTestId("gates-linked");
     await within(linked).findByText("The old approval");
@@ -761,7 +767,7 @@ describe("the Linked gate (?gate=)", () => {
           }
         : env;
     });
-    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    searchParams = new URLSearchParams(`view=all&gate=${OLD.gate_id}`);
     render(<CoordGatesPage />);
     await screen.findByTestId("gates-linked-stale");
     const other = all[0]!;
@@ -787,7 +793,7 @@ describe("the Linked gate (?gate=)", () => {
           }
         : env;
     });
-    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    searchParams = new URLSearchParams(`view=all&gate=${OLD.gate_id}`);
     render(<CoordGatesPage />);
     const linked = await screen.findByTestId("gates-linked");
     await within(linked).findByText("The old approval");
@@ -891,11 +897,11 @@ describe("the Linked gate (?gate=)", () => {
   it("16: ?gate= is reactive — a new id without remount re-reads", async () => {
     // Break: read window.location once on mount.
     useServer(all);
-    searchParams = new URLSearchParams(`gate=${OLD.gate_id}`);
+    searchParams = new URLSearchParams(`view=all&gate=${OLD.gate_id}`);
     const { rerender } = render(<CoordGatesPage />);
     await screen.findByText("The old approval");
     const other = all[10]!;
-    searchParams = new URLSearchParams(`gate=${other.gate_id}`);
+    searchParams = new URLSearchParams(`view=all&gate=${other.gate_id}`);
     rerender(<CoordGatesPage />);
     await waitFor(() =>
       expect(calls().some((c) => c.gateId === other.gate_id)).toBe(true)
@@ -1144,20 +1150,149 @@ describe("the Needs-operator chip and view", () => {
     expect(rowIds()).toHaveLength(200);
   });
 
-  it("23: the Needs-operator columns lead with what it blocks and how long it waited", async () => {
-    // Break: keep the default column set.
-    useServer(all);
+  it("23: an approval row leads with its question, what it belongs to, how long it waited, and both answers", async () => {
+    // Break: show the gate's title in place of the question.
+    useServer([
+      ...all,
+      approval(600, {
+        predicate: {
+          kind: "operator_approval",
+          prompt: "May the nightly job delete old logs?",
+        },
+      }),
+    ]);
     searchParams = new URLSearchParams("view=needs-operator");
     render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(4));
+    const row = screen.getAllByTestId("gates-table-row")[0]!;
+    expect(within(row).getByTestId("gates-question").textContent).toBe(
+      "May the nightly job delete old logs?"
+    );
+    expect(row.textContent).toMatch(/Waiting 10h · plan-600 · phase 600/);
+    expect(row.textContent).not.toMatch(/No question was recorded/);
+    // Approve and Reject stand in the row (GateActions.test.tsx has them).
+    expect(within(row).getByText("act")).toHaveAttribute("data-inline", "true");
+    // An approval registered without a question says so.
+    expect(rowIds()[1]).toMatch(/Gate number 300.*No question was recorded/);
+  });
+
+  it("23b: no ?view= opens the operator's approvals, and All gates is one click away", async () => {
+    // Break: default parseView to "all".
+    useServer(all);
+    searchParams = new URLSearchParams();
+    render(<CoordGatesPage />);
     await waitFor(() => expect(rowIds()).toHaveLength(3));
-    const table = screen.getByTestId("gates-table");
-    const heads = within(table)
-      .getAllByRole("columnheader")
-      .map((h) => h.textContent);
-    expect(heads.slice(0, 2)).toEqual(["Blocks", "Waiting"]);
-    expect(heads).not.toContain("Progress");
-    expect(heads).not.toContain("Expected finish");
-    expect(heads).not.toContain("Continuation");
+    expect(listCalls().every((c) => c.audience === "operator")).toBe(true);
+    expect(screen.getByTestId("gates-chip-all").textContent).toBe(
+      "All gates55 open"
+    );
+    expect(screen.queryByTestId("summary-open-value")).toBeNull();
+    fireEvent.click(screen.getByTestId("gates-chip-all"));
+    await waitFor(() => expect(rowIds()).toHaveLength(55));
+    expect(window.location.search).toContain("view=all");
+    expect(screen.getByTestId("summary-open-value")).toBeInTheDocument();
+  });
+
+  it("23c: branch clean-up questions are counted and listed apart from decisions", async () => {
+    // Break: list every approval together, or count before the search.
+    const cleanup = (n: number, branch: string) =>
+      approval(n, {
+        plan_slug: null,
+        phase_name: null,
+        claim_kind: "branch_name",
+        resource_key: branch,
+        predicate: {
+          kind: "operator_approval",
+          prompt: `Reap branch acme/shop:${branch}? No session coverage`,
+          coverage_probe: {
+            verdict: "unknown",
+            reason: "head_moved",
+            pr_number: 12,
+          },
+        },
+      });
+    useServer([approval(1), cleanup(2, "feat/old"), cleanup(3, "feat/older")]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(screen.getByTestId("gates-kind-decision").textContent).toBe(
+      "Decisions1"
+    );
+    const other = screen.getByTestId("gates-kind-branch-cleanup");
+    expect(other.textContent).toBe("Branch clean-up2");
+    expect(screen.queryByTestId("gates-cleanup-note")).toBeNull();
+    fireEvent.click(other);
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    expect(rowIds()[0]).toMatch(/Is branch feat\/older in acme\/shop/);
+    expect(rowIds()[0]).toMatch(/changed since its pull request closed/);
+    expect(
+      screen.getAllByRole("link", { name: "Pull request #12" })[0]
+    ).toHaveAttribute("href", "https://github.com/acme/shop/pull/12");
+    expect(screen.getByTestId("gates-cleanup-note").textContent).toMatch(
+      /does not delete the branch/
+    );
+    // A search whose only match is in the other group points there.
+    fireEvent.change(screen.getByTestId("gates-search"), {
+      target: { value: "plan-1" },
+    });
+    await waitFor(() => expect(rowIds()).toHaveLength(0));
+    fireEvent.click(
+      within(screen.getByTestId("gates-table-empty-row")).getByRole("button", {
+        name: "Show 1 under Decisions",
+      })
+    );
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+  });
+
+  it("23e: the kind counts are a dash while coord is down, never 0", async () => {
+    // Break: call the set whole when no read answered.
+    coordOverview.mockImplementation(async () => ({
+      ...legacy([]),
+      coord_error: "coord read timed out",
+    }));
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    const kind = await screen.findByTestId("gates-kind-decision");
+    expect(kind.textContent).toBe("Decisions–, count unknown");
+  });
+
+  it("23f: a view switch never draws the old view's gates as questions", async () => {
+    // Break: hand the table the previous view's rows while the read is out.
+    useServer(all);
+    render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(55));
+    coordOverview.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(screen.getByTestId("gates-chip-needs-operator"));
+    await screen.findByTestId("gates-empty");
+    expect(rowIds()).toHaveLength(0);
+    expect(screen.getByTestId("gates-empty").textContent).toMatch(/^Loading/);
+    expect(screen.getByTestId("gates-kind-decision").textContent).toMatch(
+      /count unknown/
+    );
+  });
+
+  it("23d: with only clean-up questions left, the page says no decision waits", async () => {
+    // Break: fall back to the clean-up list when there is no decision.
+    const predicate = {
+      kind: "operator_approval",
+      prompt: "Reap branch acme/shop:feat/x? No session coverage",
+    };
+    useServer([
+      approval(1, { predicate }),
+      approval(2, { predicate, muted: true }),
+    ]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    render(<CoordGatesPage />);
+    const empty = await screen.findByTestId("gates-table-empty-row");
+    expect(empty.textContent).toMatch(/^No decisions wait for you\./);
+    expect(rowIds()).toHaveLength(0);
+    // The muted view claims only what it holds.
+    fireEvent.click(await screen.findByTestId("gates-muted-approvals-link"));
+    await waitFor(() =>
+      expect(screen.getByTestId("gates-table-empty-row").textContent).toMatch(
+        /^No muted decisions\./
+      )
+    );
   });
 });
 
@@ -1568,7 +1703,7 @@ describe("select, empty states, order and frozen anchors", () => {
       if (o.audience === "operator" && o.limit !== 1) await pending;
       return serve([], o);
     });
-    searchParams = new URLSearchParams();
+    searchParams = new URLSearchParams("view=all");
     render(<CoordGatesPage />);
     expect((await screen.findByTestId("gates-empty")).textContent).toBe(
       "No open gates in this tenant"
@@ -1713,16 +1848,16 @@ describe("select, empty states, order and frozen anchors", () => {
     expect(el.textContent).toBe("No open gates in this tenant");
   });
 
-  it("30: page order — linked gate, chip row, search, note, table, summary", async () => {
+  it("30: page order — chip row, linked gate, search, note, table, summary", async () => {
     // Break: render SummaryCards first.
     const g = gate(3);
     useServer([gate(1), gate(2), g]);
-    searchParams = new URLSearchParams(`gate=${g.gate_id}`);
+    searchParams = new URLSearchParams(`view=all&gate=${g.gate_id}`);
     render(<CoordGatesPage />);
     await screen.findByTestId("gates-linked-head");
     const order = [
-      "gates-linked",
       "gates-chip-row",
+      "gates-linked",
       "gates-search",
       "gates-shown-of-matching",
       "gates-table-row",
@@ -1945,22 +2080,16 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
 
   it("38: the count note counts what the table shows after its own Kind filter", async () => {
     // Break: build the note from the loaded row count alone.
-    const rows = [
-      approval(1),
-      approval(2),
-      approval(3, {
-        progress: { ...gate(3).progress, basis: "sql_count" },
-      }),
-    ];
-    useServer(rows);
-    searchParams = new URLSearchParams("view=needs-operator");
+    useServer([
+      gate(1),
+      gate(2),
+      gate(3, { progress: { ...gate(3).progress, basis: "sql_count" } }),
+    ]);
     render(<CoordGatesPage />);
     await waitFor(() => expect(rowIds()).toHaveLength(3));
     expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
       "3 shown of 3 matching"
     );
-    const sort = screen.getByTestId("gates-sort") as HTMLSelectElement;
-    expect(sort.selectedOptions[0]?.textContent).toBe("Age (oldest first)");
     fireEvent.change(screen.getByTestId("gates-filter-basis"), {
       target: { value: "sql_count" },
     });
@@ -1968,10 +2097,18 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
       "1 shown of 3 loaded (3 matching)"
     );
+    // The approvals have no Kind select: the one left set does not narrow them.
+    useServer([approval(1), approval(2)]);
+    fireEvent.click(screen.getByTestId("gates-chip-needs-operator"));
+    await waitFor(() => expect(rowIds()).toHaveLength(2));
+    expect(screen.queryByTestId("gates-filter-basis")).toBeNull();
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "2 shown, oldest first"
+    );
   });
 
-  it("39: in the skew fallback the decision view says 'oldest loaded', in the sort and the notice", async () => {
-    // Break: label the sort "Age (oldest first)" in every decision view.
+  it("39: in the skew fallback the decision view says 'oldest loaded', never 'oldest first'", async () => {
+    // Break: say "oldest first" in every decision view.
     coordOverview.mockImplementation(async () =>
       legacy([approval(1), approval(2)])
     );
@@ -1979,10 +2116,9 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     render(<CoordGatesPage />);
     const notice = await screen.findByTestId("gates-skew-notice");
     expect(notice.textContent).toMatch(/oldest loaded, not the oldest waiting/);
-    const sort = screen.getByTestId("gates-sort") as HTMLSelectElement;
-    expect(sort.selectedOptions[0]?.textContent).toBe(
-      "Age (oldest loaded first)"
-    );
+    expect(
+      screen.getByTestId("gates-shown-of-matching").textContent
+    ).not.toMatch(/oldest first/);
   });
 
   it("40: the Needs-operator search runs over the loaded set, the approval prompt included", async () => {
@@ -2001,7 +2137,7 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
       target: { value: "gates page" },
     });
     await waitFor(() => expect(rowIds()).toHaveLength(1));
-    expect(rowIds()[0]).toMatch(/Gate number 100000001/);
+    expect(rowIds()[0]).toMatch(/Gate number 1Waiting/);
     // Past the debounce: no list read was sent for the search.
     await act(async () => {
       await new Promise((r) => setTimeout(r, 400));
@@ -2009,7 +2145,7 @@ describe("review round 7: counts, confirmed rows, the Linked poll, chip-view sea
     expect(listCalls().length).toBe(lists);
     expect(listCalls().some((c) => c.q)).toBe(false);
     expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
-      "1 shown of 2 loaded (2 matching)"
+      "1 shown, oldest first"
     );
   });
 });
@@ -2106,7 +2242,7 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     expect(walk.includeArchived).toBeUndefined();
     expect(walk.wouldReap).toBeUndefined();
     expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
-      "3 shown of 3 matching"
+      "3 shown, oldest first"
     );
     const archived = screen.getByTestId("gates-archived-toggle");
     expect(archived).toBeDisabled();
@@ -2211,9 +2347,12 @@ describe("review round 8: confirmed rows, unknown counts, chip views, outages, s
     expect(n.textContent).toMatch(/coord read timed out/);
     expect(n.textContent).toMatch(/oldest loaded, not the oldest waiting/);
     expect(screen.queryByTestId("gates-cursor-stopped")).toBeNull();
-    const sort = screen.getByTestId("gates-sort") as HTMLSelectElement;
-    expect(sort.selectedOptions[0]?.textContent).toBe(
-      "Age (oldest loaded first)"
+    expect(screen.getByTestId("gates-shown-of-matching").textContent).toBe(
+      "200 shown, oldest loaded first"
+    );
+    // The set is not whole, so its count is a floor.
+    expect(screen.getByTestId("gates-kind-decision").textContent).toBe(
+      "Decisions200+"
     );
   });
 
@@ -2890,7 +3029,7 @@ describe("review round 12: the search in flight, a padded link", () => {
   it("61: a whitespace-only ?gate= is no link", async () => {
     // Break: read `gate` untrimmed: the page shows a "malformed" Linked panel.
     useServer([gate(1)]);
-    searchParams = new URLSearchParams("gate=+++");
+    searchParams = new URLSearchParams("view=all&gate=+++");
     render(<CoordGatesPage />);
     await waitFor(() => expect(rowIds()).toHaveLength(1));
     expect(screen.queryByTestId("gates-linked")).toBeNull();
