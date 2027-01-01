@@ -59,25 +59,6 @@ export async function renameProjectInAllRepositories(
 }
 
 /**
- * Convenience function to delete all data for a project
- */
-export async function deleteProjectFromAllRepositories(
-  projectName: string
-): Promise<void> {
-  const { workflowRepository } = await import("./workflow-repository");
-  const { stateRepository } = await import("./state-repository");
-  const { transitionRepository } = await import("./transition-repository");
-  const { imageRepository } = await import("./image-repository");
-
-  await Promise.all([
-    workflowRepository.deleteByProject(projectName),
-    stateRepository.deleteByProject(projectName),
-    transitionRepository.deleteByProject(projectName),
-    imageRepository.deleteByProject(projectName),
-  ]);
-}
-
-/**
  * Convenience function to clear all repositories (for testing/reset)
  */
 export async function clearAllRepositories(): Promise<void> {

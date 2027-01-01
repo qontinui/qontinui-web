@@ -1,18 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigExporter } from "@/lib/config-exporter";
 
-const { info, hydrateFromIndexedDB } = vi.hoisted(() => ({
-  info: vi.fn(),
-  hydrateFromIndexedDB: vi.fn(),
-}));
+const { info } = vi.hoisted(() => ({ info: vi.fn() }));
 
 vi.mock("sonner", () => ({ toast: { info } }));
-vi.mock("./middleware/persistence", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./middleware/persistence")>()),
-  hydrateFromIndexedDB,
-}));
 
-import { hydrateStore, resetStore, useAutomationStore } from "./index";
+import { resetStore, useAutomationStore } from "./index";
 import type { State } from "./types";
 
 const stateImage = (name: string, searchMode?: string) => ({
@@ -88,17 +81,6 @@ describe("projects saved with the removed accessibility search mode", () => {
     );
   });
 
-  it("corrects states hydrated from IndexedDB", async () => {
-    hydrateFromIndexedDB.mockResolvedValue({ states: mixed() });
-
-    await hydrateStore("Saved Project");
-
-    expectOnlySubmitChanged();
-    expectOneToastSaying(
-      "1 state image now uses the default image search: Submit. The removed mode was never supported when an automation runs."
-    );
-  });
-
   it("exports no accessibility search mode after loading", async () => {
     await useAutomationStore.getState().loadConfiguration({ states: mixed() });
 
@@ -135,10 +117,8 @@ describe("projects saved with the removed accessibility search mode", () => {
       stateImage("Logo", "rag"),
       stateImage("Banner"),
     ]);
-    hydrateFromIndexedDB.mockResolvedValue({ states });
 
     await useAutomationStore.getState().loadConfiguration({ states });
-    await hydrateStore("Saved Project");
 
     expect(info).not.toHaveBeenCalled();
   });

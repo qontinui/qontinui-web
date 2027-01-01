@@ -205,7 +205,6 @@ export interface ScreenshotSlice {
   addScreenshot: (screenshot: Screenshot) => void;
   updateScreenshot: (screenshot: Screenshot) => void;
   deleteScreenshot: (screenshotId: string) => void;
-  syncScreenshotsFromBackend: (projectId: string) => Promise<void>;
 }
 
 export interface ScheduleSlice {
@@ -268,7 +267,6 @@ export type AutomationStore = ProjectSlice &
     // Configuration operations
     getConfiguration: () => Record<string, unknown>;
     loadConfiguration: (config: Record<string, unknown>) => Promise<void>;
-    clearAllData: () => void;
 
     // Cross-entity operations (for cascade updates)
     removeImageFromStates: (imageUrl: string) => Promise<number>;

@@ -29,7 +29,6 @@ import {
   createContextSlice,
 } from "./slices";
 import { createCrossEntitySlice } from "./middleware";
-import { hydrateFromIndexedDB, clearIndexedDB } from "./middleware/persistence";
 import {
   workflowRepository,
   stateRepository,
@@ -433,35 +432,6 @@ export const useAutomationStore = create<AutomationStore>()(
           });
         }
       },
-
-      clearAllData: () => {
-        projectLogger.info("AutomationStore", "clearAllData");
-        const projectName = get().projectName;
-
-        set((state) => {
-          state.workflows = [];
-          state.states = [];
-          state.transitions = [];
-          state.images = [];
-          state.screenshots = [];
-          state.schedules = [];
-          state.executionRecords = [];
-          state.contexts = [];
-        });
-
-        // Clear IndexedDB
-        if (projectName) {
-          clearIndexedDB(projectName).catch((error) => {
-            projectLogger.error(
-              "AutomationStore",
-              "Failed to clear IndexedDB",
-              {
-                error,
-              }
-            );
-          });
-        }
-      },
     }))
   )
 );
@@ -632,35 +602,6 @@ if (typeof window !== "undefined") {
       );
     }
   );
-}
-
-/**
- * Hydrate the store from IndexedDB for a specific project
- */
-export async function hydrateStore(projectName: string): Promise<void> {
-  projectLogger.info("AutomationStore", "hydrateStore", { projectName });
-
-  useAutomationStore.getState().setIsLoadingFromBackend(true);
-
-  try {
-    const data = await hydrateFromIndexedDB(projectName);
-    const migrated = data.states && dropRemovedSearchMode(data.states);
-
-    useAutomationStore.setState((state) => {
-      state.projectName = projectName;
-      if (data.workflows) state.workflows = data.workflows;
-      if (migrated) state.states = migrated.states;
-      if (data.transitions) state.transitions = data.transitions;
-      if (data.images) state.images = data.images;
-      if (data.screenshots) state.screenshots = data.screenshots;
-    });
-
-    if (migrated) notifyRemovedSearchMode(migrated.changedImageNames);
-
-    projectLogger.info("AutomationStore", "Store hydrated");
-  } finally {
-    useAutomationStore.getState().setIsLoadingFromBackend(false);
-  }
 }
 
 /**

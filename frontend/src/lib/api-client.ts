@@ -837,60 +837,6 @@ class ApiClient {
   }
 
   /**
-   * List screenshots for a project
-   */
-  async listProjectScreenshots(
-    projectId: string,
-    options?: {
-      source?: "manual_upload" | "runner_capture" | "web_capture";
-      limit?: number;
-      offset?: number;
-    }
-  ): Promise<{
-    screenshots: Array<{
-      id: string;
-      project_id: string;
-      name: string;
-      source: string;
-      monitor_index?: number;
-      metadata?: unknown;
-      storage_path: string;
-      presigned_url: string;
-      thumbnail_url?: string;
-      width: number;
-      height: number;
-      file_size: number;
-      content_type: string;
-      created_at: string;
-      updated_at: string;
-    }>;
-    total: number;
-    limit: number;
-    offset: number;
-  }> {
-    const queryParams = new URLSearchParams();
-    if (options?.source) queryParams.append("source", options.source);
-    if (options?.limit) queryParams.append("limit", options.limit.toString());
-    if (options?.offset)
-      queryParams.append("offset", options.offset.toString());
-
-    const url = `/projects/${projectId}/screenshots${queryParams.toString() ? `?${queryParams.toString()}` : ""}`;
-    const response = await this.fetchWithAuth(url);
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      const error = new Error(
-        errorData.message || "Failed to list project screenshots"
-      ) as Error & { code?: string; status?: number };
-      error.code = errorData.error;
-      error.status = response.status;
-      throw error;
-    }
-
-    return response.json();
-  }
-
-  /**
    * Get a single screenshot by ID
    */
   async getProjectScreenshot(

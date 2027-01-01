@@ -1,13 +1,12 @@
 /**
  * Screenshot Slice
  *
- * Manages screenshots including backend synchronization.
+ * Manages screenshots.
  */
 
 import type { StateCreator } from "zustand";
 import type { AutomationStore, ScreenshotSlice } from "../types";
 import { projectLogger } from "@/lib/project-logger";
-import { apiClient } from "@/lib/api-client";
 
 export const createScreenshotSlice: StateCreator<
   AutomationStore,
@@ -64,70 +63,5 @@ export const createScreenshotSlice: StateCreator<
       }
     });
     get().triggerSave();
-  },
-
-  syncScreenshotsFromBackend: async (projectId) => {
-    projectLogger.info("ScreenshotSlice", "syncScreenshotsFromBackend", {
-      projectId,
-    });
-
-    try {
-      const response = await apiClient.listProjectScreenshots(projectId);
-
-      if (response.screenshots) {
-        const { projectName, screenshots: existingScreenshots } = get();
-
-        // Merge backend screenshots with local ones
-        const mergedScreenshots = [...existingScreenshots];
-
-        response.screenshots.forEach((backendScreenshot) => {
-          const existingIndex = mergedScreenshots.findIndex(
-            (s) => s.id === backendScreenshot.id
-          );
-          if (existingIndex === -1) {
-            // Add new screenshot from backend
-            mergedScreenshots.push({
-              id: backendScreenshot.id,
-              name: backendScreenshot.name,
-              url: backendScreenshot.presigned_url,
-              size: backendScreenshot.file_size,
-              uploadedAt: new Date(backendScreenshot.created_at),
-              description: backendScreenshot.name,
-              projectName,
-            });
-          } else {
-            // Update existing screenshot with backend data (e.g., presigned URL)
-            const existing = mergedScreenshots[existingIndex]!;
-            mergedScreenshots[existingIndex] = {
-              id: existing.id,
-              name: existing.name,
-              url: backendScreenshot.presigned_url,
-              size: existing.size,
-              uploadedAt: existing.uploadedAt,
-              description: existing.description,
-              monitors: existing.monitors,
-              projectName,
-            };
-          }
-        });
-
-        set((state) => {
-          state.screenshots = mergedScreenshots;
-        });
-
-        projectLogger.info(
-          "ScreenshotSlice",
-          "Screenshots synced from backend",
-          {
-            count: response.screenshots.length,
-          }
-        );
-      }
-    } catch (error) {
-      projectLogger.error("ScreenshotSlice", "Failed to sync screenshots", {
-        error,
-      });
-      throw error;
-    }
   },
 });

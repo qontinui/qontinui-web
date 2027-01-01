@@ -489,8 +489,6 @@ export interface AutomationContextType {
   // Configuration
   getConfiguration: () => unknown;
   loadConfiguration: (config: unknown) => Promise<void>;
-  clearAllData: () => void;
-  syncScreenshotsFromBackend: (projectId: string) => Promise<void>;
 
   // Backend loading control - prevents race conditions
   isLoadingFromBackend: boolean;

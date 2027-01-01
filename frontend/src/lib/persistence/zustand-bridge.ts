@@ -140,8 +140,6 @@ export function useAutomationBridge(): AutomationContextType {
     // Configuration
     getConfiguration: store.getConfiguration,
     loadConfiguration,
-    clearAllData: store.clearAllData,
-    syncScreenshotsFromBackend: store.syncScreenshotsFromBackend,
 
     // Backend loading control
     isLoadingFromBackend: store.isLoadingFromBackend,
