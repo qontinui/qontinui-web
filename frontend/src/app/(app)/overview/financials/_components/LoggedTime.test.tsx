@@ -273,6 +273,52 @@ describe("LoggedTime", () => {
     expect(store.update.mock.calls[0]![1]).toEqual({ hours: "3" });
   });
 
+  const saveMine = () =>
+    screen.queryByRole("button", { name: "Save mine over theirs" });
+
+  it("keeps what was typed before a second lost send", async () => {
+    await lostOnce();
+    store.create.mockResolvedValueOnce({
+      ok: false,
+      error: "Still no answer.",
+      lostKey: "k1",
+    });
+    fill("Hours", "3");
+    done();
+    await screen.findByText(/Still no answer/);
+    await screen.findByLabelText("Hours");
+    store.create.mockResolvedValueOnce(stored(2, { hours: "5.00" }));
+    store.update.mockResolvedValue({ ok: true, item: entry({ id: "t9" }) });
+    done();
+    await screen.findByRole("dialog");
+    fireEvent.click(saveMine()!);
+    await waitFor(() => expect(store.update).toHaveBeenCalled());
+    expect(store.update.mock.calls[0]![1]).toEqual({ hours: "3" });
+  });
+
+  it("does not take task 1.10 for task 1.1", async () => {
+    await lostOnce({ Task: "1.1" });
+    store.create.mockResolvedValueOnce(stored(2, { task_number: "1.10" }));
+    store.update.mockResolvedValue({ ok: true, item: entry({ id: "t9" }) });
+    fill("Hours", "3");
+    done();
+    await screen.findByRole("dialog");
+    fireEvent.click(saveMine()!);
+    await waitFor(() => expect(store.update).toHaveBeenCalled());
+    expect(store.update.mock.calls[0]![1]).toEqual({ hours: "3" });
+  });
+
+  it("offers only combining when mine would leave nobody's name", async () => {
+    may.edit = { effort_entries: true, cost_entries: true };
+    await lostOnce({ Who: "Ivo" });
+    store.create.mockResolvedValueOnce(stored(2, { person: "Ivo" }));
+    fill("Who", "");
+    done();
+    const dialog = await screen.findByRole("dialog");
+    expect(saveMine()).toBeNull();
+    expect(dialog.textContent).toContain("Say whose time this is.");
+  });
+
   it("asks, too, when what was emptied is what they changed", async () => {
     await lostOnce({ "What was done": "mine" });
     store.create.mockResolvedValueOnce(stored(2, { note: "theirs" }));

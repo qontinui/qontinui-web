@@ -72,15 +72,6 @@ interface Refused<Row> {
   lost?: { key: string; sent: Row[] };
 }
 
-/** The same value as stored and as typed: "2" is stored as "2.00". */
-const sameValue = (a: unknown, b: unknown): boolean =>
-  a === b ||
-  (typeof a === "string" &&
-    typeof b === "string" &&
-    a !== "" &&
-    b !== "" &&
-    Number(a) === Number(b));
-
 type Pending<Rec, Row> = Overtaken<Rec, Row> | { kind: "delete"; theirs: Rec };
 
 export interface RecordSectionProps<
@@ -200,6 +191,13 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   const addConflict = (c: Pending<Rec, Row>) =>
     setConflicts((all) => [...all, c]);
   const settle = () => setConflicts((all) => all.slice(1));
+
+  /** Whether `field` is stored as it was sent: a decimal "2" comes back "2.00". */
+  const storedAsSent = (field: keyof Row, was: Row, stored: Row): boolean =>
+    was[field] === stored[field] ||
+    (was[field] !== "" &&
+      table.fields.some((f) => f.field === field && f.kind === "decimal") &&
+      Number(was[field]) === Number(stored[field]));
 
   const recordOf = (id: string) => held.find((r) => r.id === id);
 
@@ -340,17 +338,22 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
             lost?.sent.some((was) => was[f] !== row[f]) &&
             (row[f] !== "" ||
               result.item.version > 1 ||
-              lost.sent.some((was) => sameValue(was[f], stored[f])))
+              lost.sent.some((was) => storedAsSent(f, was, stored)))
         );
         if (lost && edited.length > 0) {
           // Somebody has changed it since it was stored: theirs to settle.
           if (result.item.version > 1) {
-            // What was stored at first: what they left alone, and the last
-            // send for what they changed.
+            // What was stored at first. A field that matches no send is one
+            // they changed; which send was stored is not known, so one that
+            // differs from mine is taken and the field is asked about.
             const base = { ...lost.sent.at(-1)!, id: stored.id };
             for (const f of writable as readonly (keyof Row)[])
-              if (lost.sent.some((was) => sameValue(was[f], stored[f])))
+              if (lost.sent.some((was) => storedAsSent(f, was, stored)))
                 base[f] = stored[f];
+              else
+                base[f] = (lost.sent.find((was) => was[f] !== row[f]) ?? base)[
+                  f
+                ];
             addConflict({
               kind: "update",
               base,
