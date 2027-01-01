@@ -164,6 +164,20 @@ export function isMigrationPending(err: unknown): boolean {
 }
 
 /**
+ * The list is not there to be read: coord's router knows no such route (404
+ * `no_such_route` — the state of every deployment until coord's half ships),
+ * or its table is not migrated. Nothing can be said about the operator's
+ * to-dos then, and asking again soon will not change it. Any other failure is
+ * an ordinary read failure and stays loud.
+ */
+export function isListUnavailable(err: unknown): boolean {
+  return (
+    isMigrationPending(err) ||
+    (httpStatusOf(err) === 404 && coordErrorCode(err) === "no_such_route")
+  );
+}
+
+/**
  * Coord's 409 `already_resolved`: the item was resolved first, with the other
  * status, by someone else (the phone, an agent). Both the status and coord's
  * code must agree — a 409 with any other code is an ordinary refusal.
@@ -381,19 +395,21 @@ export interface ActionItemsHealth {
 
 export function deriveActionItemsHealth(state: {
   loaded: boolean;
-  migrationPending: boolean;
+  /** {@link isListUnavailable}. */
+  unavailable: boolean;
   readFailed: boolean;
+  /** Approvals and questions were both read and both are empty. */
+  nothingElsewhere: boolean;
   tab: ActionItemsTab;
   response: ActionItemsResponse | null;
   counts: ActionItemCounts | null;
 }): ActionItemsHealth {
-  const { loaded, migrationPending, readFailed, tab, response, counts } = state;
-  if (migrationPending) {
+  const { loaded, unavailable, readFailed, tab, response, counts } = state;
+  if (unavailable) {
     return {
       level: "amber",
-      headline: "Action items are not available yet",
-      detail:
-        "coord's action-item table has not been migrated on this deployment",
+      headline: "This list is not available",
+      detail: "It cannot say whether a job is waiting for you",
       undelivered: null,
       undeliveredIsFloor: false,
     };
@@ -438,7 +454,9 @@ export function deriveActionItemsHealth(state: {
         ? "push delivery is counted on the Open tab"
         : undelivered > 0
           ? `${undelivered}${undeliveredIsFloor ? "+" : ""} did not reach your phone — read why on each row`
-          : "every one reached your phone or is about to";
+          : undeliveredIsFloor
+            ? "the newest reached your phone or are about to; older ones were not checked"
+            : "every one reached your phone or is about to";
     return {
       level: "red",
       headline: `${open} action item${open === 1 ? "" : "s"} owed by you`,
@@ -447,10 +465,14 @@ export function deriveActionItemsHealth(state: {
       undeliveredIsFloor,
     };
   }
+  // An empty list is an all-clear only when nothing waits on the neighbouring
+  // pages either; approvals and questions are not action items.
   return {
-    level: "green",
-    headline: "Nothing owed",
-    detail: `${counts.done} done · ${counts.dismissed} dismissed`,
+    level: state.nothingElsewhere ? "green" : "amber",
+    headline: "No action items",
+    detail: state.nothingElsewhere
+      ? "No approvals or questions wait for you either"
+      : "See approvals and questions below",
     undelivered,
     undeliveredIsFloor,
   };

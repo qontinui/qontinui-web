@@ -11,18 +11,25 @@
  *
  * Composed from `components/console` (`frontend/docs/console-ui-style-guide.md`):
  *
- * - **R1** — a `<HealthStrip>` derived from the envelope already fetched:
- *   red when anything is owed (an open item is the operator's own move — R3),
- *   with push delivery as its own "not on phone" signal; amber when the read
- *   failed or has not answered; green when nothing is owed.
+ * - **R1** — a `<HealthStrip>`: red when anything is owed (an open item is the
+ *   operator's own move — R3), with push delivery as its own "not on phone"
+ *   signal when there is one; amber when the read failed or has not answered,
+ *   or when the list is empty but approvals or questions wait; green only when
+ *   nothing waits on any of the three.
  * - **R6** — Open / Done / Dismissed tabs whose counts are coord's
  *   server-computed `counts` (never `items.length`, which is the page size),
  *   and `–` until the first read answers.
  * - **R2/R5** — one item per `<ActionItemRow>`, detail in place.
  *
- * Coord answers `503 schema_migration_pending` until the
- * `coord.operator_action_items` revision deploys; that renders as "not
- * available yet", never as an error and never as "nothing owed".
+ * "Also waiting for you" names the approvals and questions that wait on the
+ * neighbouring pages (`_components/WaitingElsewhere.tsx`), always: this list
+ * says nothing about them. It comes first while there are no items to show.
+ *
+ * Until coord's half ships, the list route answers 404 `no_such_route` (or 503
+ * `schema_migration_pending`). That renders as "not available" with where such
+ * jobs are filed today — never as an error, as loading, or as "nothing owed" —
+ * and, after one immediate re-read, is asked for again only every
+ * {@link UNAVAILABLE_POLL_MS}.
  *
  * Paging: one page of up to {@link PAGE_LIMIT} (coord's clamp). When coord
  * says there is more, the page says so rather than implying the list is whole.
@@ -43,7 +50,7 @@ import {
   ALREADY_RESOLVED_SENTENCE,
   deriveActionItemsHealth,
   isAlreadyResolved,
-  isMigrationPending,
+  isListUnavailable,
   type ActionItemCounts,
   type ActionItemResolution,
   type ActionItemsResponse,
@@ -57,8 +64,15 @@ import {
 import { operationsErrorReading } from "@/lib/api/operations/base";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
+import {
+  WaitingElsewhere,
+  useWaitingElsewhere,
+} from "./_components/WaitingElsewhere";
+import { nothingElsewhere } from "./_lib/waitingElsewhere";
 
 const POLL_INTERVAL_MS = 15_000;
+/** While the list is unavailable: a route that is not deployed stays so. */
+const UNAVAILABLE_POLL_MS = 5 * 60_000;
 const PAGE_LIMIT = 200;
 
 const TAB_LABEL: Record<ActionItemsTab, string> = {
@@ -103,9 +117,18 @@ export default function CoordActionItemsPage() {
     [tab]
   );
 
-  const { refresh } = useSingleFlightPoll(poll, POLL_INTERVAL_MS, {
-    supersedeOnChange: true,
-  });
+  const unavailable = readError != null && isListUnavailable(readError);
+  const { refresh } = useSingleFlightPoll(
+    poll,
+    unavailable ? UNAVAILABLE_POLL_MS : POLL_INTERVAL_MS,
+    { supersedeOnChange: true }
+  );
+  const elsewhere = useWaitingElsewhere();
+  const refreshElsewhere = elsewhere.refresh;
+  const refreshAll = useCallback(
+    () => Promise.all([refresh(), refreshElsewhere()]).then(() => undefined),
+    [refresh, refreshElsewhere]
+  );
 
   const changeTab = useCallback((next: ActionItemsTab) => {
     setTab(next);
@@ -154,8 +177,11 @@ export default function CoordActionItemsPage() {
     [refresh]
   );
 
-  const migrationPending = readError != null && isMigrationPending(readError);
-  const readFailed = readError != null && !migrationPending;
+  const readFailed = readError != null && !unavailable;
+  const allClearElsewhere = nothingElsewhere(
+    elsewhere.approvals,
+    elsewhere.questions
+  );
   const loaded = response !== null;
   const items = useMemo(() => response?.items ?? [], [response]);
 
@@ -163,41 +189,29 @@ export default function CoordActionItemsPage() {
     () =>
       deriveActionItemsHealth({
         loaded,
-        migrationPending,
+        unavailable,
         readFailed,
+        nothingElsewhere: allClearElsewhere,
         tab,
         response,
         counts,
       }),
-    [loaded, migrationPending, readFailed, tab, response, counts]
+    [loaded, unavailable, readFailed, allClearElsewhere, tab, response, counts]
   );
 
-  const badges: HealthBadge[] = [
-    {
-      key: "open",
-      label: <>open {counts ? counts.open : "–"}</>,
-      tone: counts && counts.open > 0 ? "attention" : "muted",
-      "data-testid": "action-items-open-count",
-    },
-    {
-      key: "undelivered",
-      label: (
-        <>
-          not on phone{" "}
-          {health.undelivered === null
-            ? "–"
-            : `${health.undelivered}${health.undeliveredIsFloor ? "+" : ""}`}
-        </>
-      ),
-      tone:
-        health.undelivered !== null && health.undelivered > 0
-          ? "attention"
-          : "muted",
-      title:
-        "open items whose push failed, could not be sent, or had nobody to go to — counted on the Open tab",
-      "data-testid": "action-items-undelivered-count",
-    },
-  ];
+  // Only when something did not arrive: a zero answers a question nobody asked.
+  const badges: HealthBadge[] =
+    health.undelivered !== null && health.undelivered > 0
+      ? [
+          {
+            key: "undelivered",
+            label: `not on phone ${health.undelivered}${health.undeliveredIsFloor ? "+" : ""}`,
+            tone: "attention",
+            title: "To-dos that did not reach your phone; open one to see why",
+            "data-testid": "action-items-undelivered-count",
+          },
+        ]
+      : [];
 
   const tabs = (Object.keys(TAB_LABEL) as ActionItemsTab[]).map((id) => ({
     id,
@@ -210,15 +224,55 @@ export default function CoordActionItemsPage() {
 
   const tabTotal = counts ? counts[tab] : null;
 
+  const refreshButton = (
+    <RefreshButton
+      onRefresh={refreshAll}
+      label="Refresh action items, approvals and questions"
+      title="Read everything on this page again now"
+      data-testid="action-items-refresh"
+    />
+  );
+  const strip = (
+    <HealthStrip
+      level={health.level}
+      headline={health.headline}
+      detail={health.detail}
+      badges={badges}
+      data-testid="coord-action-items-health"
+    />
+  );
+
+  if (unavailable) {
+    return (
+      <div
+        className="p-3 sm:p-6 space-y-3"
+        data-testid="coord-action-items-page"
+        data-list="unavailable"
+      >
+        {strip}
+        <WaitingElsewhere
+          approvals={elsewhere.approvals}
+          questions={elsewhere.questions}
+          listUnavailable
+          action={refreshButton}
+        />
+      </div>
+    );
+  }
+
+  // With rows on screen they come first; otherwise what waits elsewhere does.
+  const waiting = (
+    <WaitingElsewhere
+      approvals={elsewhere.approvals}
+      questions={elsewhere.questions}
+    />
+  );
+  const rowsFirst = items.length > 0;
+
   return (
     <div className="p-3 sm:p-6 space-y-4" data-testid="coord-action-items-page">
-      <HealthStrip
-        level={health.level}
-        headline={health.headline}
-        detail={health.detail}
-        badges={badges}
-        data-testid="coord-action-items-health"
-      />
+      {strip}
+      {!rowsFirst && waiting}
 
       <div className="flex flex-wrap items-center gap-2">
         <FilterTabs
@@ -227,12 +281,7 @@ export default function CoordActionItemsPage() {
           onChange={changeTab}
           testIdPrefix="action-items-tab"
         />
-        <RefreshButton
-          onRefresh={refresh}
-          label="Refresh action items"
-          title="Re-read the action items and their push state from coord now"
-          data-testid="action-items-refresh"
-        />
+        {refreshButton}
       </div>
 
       {readFailed && (
@@ -245,15 +294,8 @@ export default function CoordActionItemsPage() {
         </p>
       )}
 
-      {migrationPending ? (
-        <p
-          className="text-sm text-muted-foreground italic"
-          data-testid="action-items-migration-pending"
-        >
-          Action items are not available on this deployment yet — coord has not
-          migrated its action-item table.
-        </p>
-      ) : (
+      {/* A failed first read has no rows coming: no loading bars after it. */}
+      {(loaded || !readFailed) && (
         <div data-testid="coord-actions-list">
           <RecordList
             items={items}
@@ -277,7 +319,7 @@ export default function CoordActionItemsPage() {
                   data-testid="action-items-empty"
                 >
                   {tab === "open"
-                    ? "Nothing is owed by you right now."
+                    ? "No jobs for you to do yourself right now."
                     : `No ${TAB_LABEL[tab].toLowerCase()} action items.`}
                 </p>
               )
@@ -295,6 +337,7 @@ export default function CoordActionItemsPage() {
           )}
         </div>
       )}
+      {rowsFirst && waiting}
     </div>
   );
 }

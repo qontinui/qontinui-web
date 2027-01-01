@@ -6,6 +6,7 @@ import {
   coordErrorCode,
   deriveActionItemStatus,
   deriveActionItemsHealth,
+  isListUnavailable,
   isMigrationPending,
   presentLink,
   pushLabel,
@@ -175,6 +176,18 @@ describe("isMigrationPending", () => {
     expect(isMigrationPending(new TypeError("Failed to fetch"))).toBe(false);
   });
 
+  it("the list is unavailable on a missing route or table, and on nothing else", () => {
+    expect(isListUnavailable(err(404, '{"error":"no_such_route"}'))).toBe(true);
+    expect(
+      isListUnavailable(err(503, '{"error":"schema_migration_pending"}'))
+    ).toBe(true);
+    expect(isListUnavailable(err(404, '{"error":"not_found"}'))).toBe(false);
+    expect(isListUnavailable(err(500, '{"error":"no_such_route"}'))).toBe(
+      false
+    );
+    expect(isListUnavailable(err(504, "timeout"))).toBe(false);
+  });
+
   it("reads coord's code as data", () => {
     expect(coordErrorCode(err(409, '{"error":"already_resolved"}'))).toBe(
       "already_resolved"
@@ -188,10 +201,29 @@ describe("deriveActionItemsHealth", () => {
   const response = (items: CoordActionItem[], next: string | null = null) =>
     ({ items, next_cursor: next, counts }) as ActionItemsResponse;
 
+  it("does not claim every push landed when older items were not read", () => {
+    const h = deriveActionItemsHealth({
+      loaded: true,
+      unavailable: false,
+      nothingElsewhere: true,
+      readFailed: false,
+      tab: "open",
+      response: {
+        items: [],
+        next_cursor: "more",
+        counts: { open: 250, done: 0, dismissed: 0 },
+      } as unknown as ActionItemsResponse,
+      counts: { open: 250, done: 0, dismissed: 0 },
+    });
+    expect(h.detail).toContain("older ones were not checked");
+    expect(h.detail).not.toContain("every one");
+  });
+
   it("is amber and unknown before the first read", () => {
     const h = deriveActionItemsHealth({
       loaded: false,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: false,
       tab: "open",
       response: null,
@@ -201,10 +233,11 @@ describe("deriveActionItemsHealth", () => {
     expect(h.undelivered).toBeNull();
   });
 
-  it("says not-available-yet on migration pending, never nothing owed", () => {
+  it("says not available when the list is not served, even with nothing elsewhere", () => {
     const h = deriveActionItemsHealth({
       loaded: false,
-      migrationPending: true,
+      unavailable: true,
+      nothingElsewhere: true,
       readFailed: false,
       tab: "open",
       response: null,
@@ -217,7 +250,8 @@ describe("deriveActionItemsHealth", () => {
   it("is red when items are owed, and counts undelivered pushes separately", () => {
     const h = deriveActionItemsHealth({
       loaded: true,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: false,
       tab: "open",
       response: response([item({ push: push("no_devices") }), item()], "c1"),
@@ -233,7 +267,8 @@ describe("deriveActionItemsHealth", () => {
   it("is still red when items are owed and every push landed", () => {
     const h = deriveActionItemsHealth({
       loaded: true,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: false,
       tab: "open",
       response: response([item(), item()]),
@@ -246,7 +281,8 @@ describe("deriveActionItemsHealth", () => {
   it("does not claim zero push problems off another tab", () => {
     const h = deriveActionItemsHealth({
       loaded: true,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: false,
       tab: "done",
       response: response([]),
@@ -258,7 +294,8 @@ describe("deriveActionItemsHealth", () => {
   it("a failed read after a success is amber and says it shows the last answer", () => {
     const h = deriveActionItemsHealth({
       loaded: true,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: true,
       tab: "open",
       response: response([item({ push: push("failed") })]),
@@ -274,7 +311,8 @@ describe("deriveActionItemsHealth", () => {
   it("a failed first read is amber and unknown", () => {
     const h = deriveActionItemsHealth({
       loaded: false,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: true,
       tab: "open",
       response: null,
@@ -287,12 +325,27 @@ describe("deriveActionItemsHealth", () => {
   it("is green when nothing is owed", () => {
     const h = deriveActionItemsHealth({
       loaded: true,
-      migrationPending: false,
+      unavailable: false,
+      nothingElsewhere: true,
       readFailed: false,
       tab: "open",
       response: response([]),
       counts: { open: 0, done: 3, dismissed: 0 },
     });
     expect(h.level).toBe("green");
+  });
+
+  it("an empty list is amber while anything may wait elsewhere", () => {
+    const h = deriveActionItemsHealth({
+      loaded: true,
+      unavailable: false,
+      nothingElsewhere: false,
+      readFailed: false,
+      tab: "open",
+      response: response([]),
+      counts: { open: 0, done: 3, dismissed: 0 },
+    });
+    expect(h.level).toBe("amber");
+    expect(h.headline).toBe("No action items");
   });
 });

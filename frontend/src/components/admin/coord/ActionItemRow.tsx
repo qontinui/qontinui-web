@@ -177,7 +177,9 @@ export function ActionItemRow({
       status={
         <StatusBadge status={status} palette={ACTION_ITEM_STATUS_PALETTE} />
       }
-      reason={status.reason}
+      // What to do, before how it was delivered: the phone state is in the
+      // badge (when it failed) and in the detail.
+      reason={item.body || status.reason}
       time={
         <RowTime
           at={isOpen ? item.created_at : (item.resolved_at ?? item.updated_at)}
