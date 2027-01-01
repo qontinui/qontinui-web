@@ -5,7 +5,7 @@ import { NEW_FINISH_DAY } from "../film/project";
 import { pace } from "./clock-screen";
 import type { FirstAnswer } from "./first-screen";
 import { TYPICAL } from "./fixtures/typical";
-import { LAST_DAY, TEAM_IDS, stateAt, type Decisions } from "./game";
+import { LAST_DAY, TEAM_IDS, replay, stateAt, type Decisions } from "./game";
 import { PlayGame } from "./play-game";
 import { costOf, inTens, outlookOf, ownDaysOf, start, sumsOf } from "./rules";
 import { answerText, firstHint, teamMonth, teamMonthShort } from "./words";
@@ -110,6 +110,19 @@ describe("a game", () => {
     expect(text(".qp-led")).toContain(
       "That was your final decision: the clock now runs to the end."
     );
+    press("Skip");
+    const end = replay(decisions);
+    expect(heading()).toContain("You kept up with Halvorn.");
+    expect(heading()).toContain(
+      `You were done first: day ${end.finishedOn} against day 148.`
+    );
+    expect(heading()).toContain(`gave ${ownDaysOf(end)} days of your people`);
+    expect(
+      screen.getByText(/^So each of those days saved you \$62\./)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Describe your own project" })
+    ).toHaveAttribute("href", "/#start");
   });
   it("names where the first answer leads, with the whole amount", () => {
     open();
@@ -130,7 +143,7 @@ describe("a game", () => {
       "Last decision: 55 days earlier, $22,230 less."
     );
   });
-  it("takes back the last decision at a stop and while the clock runs", () => {
+  it("takes back the last decision at a stop, while the clock runs, and on the last screen", () => {
     begin(/^Two people/);
     press("Leave it as it is");
     press("Undo the last decision");
@@ -145,10 +158,30 @@ describe("a game", () => {
         expect(text(".qp-day")).toContain("your final decision");
       }
       press("Leave it as it is");
-      if (day < 126) press("Skip");
+      press("Skip");
     }
+    expect(heading()).toContain("You did not keep up with Halvorn.");
     press("Undo the last decision");
     expect(heading()).toBe("Day 126");
+  });
+  it("goes to the end without another decision, and back to the same stop", () => {
+    begin(/^Four people/);
+    press("Skip to the end");
+    expect(heading()).toContain(
+      "Halvorn was done first: day 148 against day 227."
+    );
+    press("Back to day 14");
+    expect(heading()).toBe("Day 14");
+  });
+  it("starts anew with how the last one ended", () => {
+    begin(/^Four people/);
+    press("Skip to the end");
+    press("Play again");
+    expect(heading()).toBe("Can your team keep up?");
+    expect(
+      screen.getByText("Last time: done on day 227, for $300,410 in all.")
+    ).toBeInTheDocument();
+    expect(sessionStorage).toHaveLength(0);
   });
 });
 
@@ -393,6 +426,8 @@ describe("with a keyboard and a screen reader", () => {
     press(/^Four people/);
     check();
     press("Skip");
+    check();
+    press("Skip to the end");
     check();
   });
   it("reads out where an answer led, and at a stop the numbers of both", () => {

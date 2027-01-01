@@ -15,6 +15,7 @@ import {
 
 import { NEW_FINISH_DAY, type DeskName } from "../film/project";
 import { ClockScreen } from "./clock-screen";
+import { EndScreen } from "./end-screen";
 import { FirstScreen, type FirstAnswer } from "./first-screen";
 import {
   LAST_DAY,
@@ -28,7 +29,7 @@ import {
 import { before } from "./heads";
 import { forget, remember, remembered } from "./memory";
 import { NEW_GAME, play, withHeld } from "./play-state";
-import { outlookOf } from "./rules";
+import { costOf, outlookOf } from "./rules";
 import { StopScreen } from "./stop-screen";
 import {
   NO_MORE,
@@ -200,6 +201,11 @@ function Game({
     }
     dispatch({ type: "toTheEnd", decisions: all });
   });
+  const onAgain = guarded(() => {
+    const end = replay(decisions);
+    const last = { day: end.finishedOn ?? LAST_DAY, cost: costOf(end) };
+    dispatch({ type: "again", last });
+  });
   // The clock waits on this one, so it has to stay the same.
   const onArrive = useCallback(() => dispatch({ type: "arrive" }), []);
 
@@ -253,6 +259,9 @@ function Game({
           onEnd={onArrive}
           onUndo={onUndo}
         />
+      ) : null}
+      {screen === "end" ? (
+        <EndScreen state={state} onUndo={onUndo} onAgain={onAgain} />
       ) : null}
     </div>
   );
