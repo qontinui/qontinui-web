@@ -33,7 +33,6 @@ from app.api.v1.endpoints.digital_twin import (
     _classify,
     _declared_probes,
     _is_operator_gated,
-    _wrapper_reading,
 )
 
 API_PREFIX = "/api/v1/digital-twin"
@@ -1297,7 +1296,8 @@ class TestSubspaceRawEndpoint:
         body = {"subspace": "x", "tool": "coord_query_x", "verdict": _releases()}
         served = _raw_body(body)
         assert served["verdict"] == body["verdict"]
-        assert served["reading"] == _wrapper_reading(body["verdict"])
+        graded = _wrapper_cell(body["verdict"])["metrics"]
+        assert {field: served["reading"][field] for field in graded} == graded
         assert served["reading"]["surfaces_unread"] == 5
 
     def test_a_report_gets_no_reading(self):
@@ -1450,6 +1450,11 @@ def _wrapper_cell(verdict: dict[str, Any]) -> dict:
     return resp.json()["subspaces"][0]
 
 
+def _reading(verdict: dict[str, Any]) -> dict:
+    """The reading the raw route serves beside coord's own ``verdict``."""
+    return _raw_body({"subspace": "x", "tool": "t", "verdict": verdict})["reading"]
+
+
 class TestCompositeReadings:
     def test_releases_say_how_many_surfaces_did_not_settle(self):
         cell = _wrapper_cell(_releases())
@@ -1461,7 +1466,7 @@ class TestCompositeReadings:
         assert metrics["staleness_seconds"] == _RELEASE_AGE
         assert metrics["age_basis"] == "oldest_surface"
 
-        reading = _wrapper_reading(_releases())
+        reading = _reading(_releases())
         assert reading is not None
         # The least credible of the surfaces that share the worst class.
         assert reading["credibility"] == 0.7
@@ -1484,7 +1489,7 @@ class TestCompositeReadings:
         # coord omits the age of a surface it read live.
         assert metrics["staleness_seconds"] is None
         assert metrics["age_basis"] == "answer"
-        reading = _wrapper_reading(_service_health())
+        reading = _reading(_service_health())
         assert reading is not None
         assert reading["worst_surface"] == {"surface": "fleet", "target": None}
         assert "a-computer" not in json.dumps(reading)
@@ -1507,7 +1512,7 @@ class TestCompositeReadings:
             # Not read, so its class is no finding.
             _surface("d", "divergent", 0, 0.0),
         ]
-        reading = _wrapper_reading({"surfaces": surfaces})
+        reading = _reading({"surfaces": surfaces})
         assert reading is not None
         # ``divergent`` and ``active_negation`` rank alike.
         assert reading["drift_class"] == "active_negation"
@@ -1516,7 +1521,7 @@ class TestCompositeReadings:
         assert reading["surfaces_unread"] == 1
 
     def test_a_class_coord_added_later_counts_as_unread(self):
-        reading = _wrapper_reading(
+        reading = _reading(
             {
                 "surfaces": [
                     _surface("a", "a_new_class", 1, 0.9),
@@ -1529,7 +1534,7 @@ class TestCompositeReadings:
         assert reading["surfaces_unread"] == 1
 
     def test_the_oldest_surface_is_not_the_worst_one(self):
-        reading = _wrapper_reading(
+        reading = _reading(
             {
                 "surfaces": [
                     _surface("a", "divergent", 1, 0.9, staleness_seconds=10),
