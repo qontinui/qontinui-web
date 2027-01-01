@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
+from app.api.execution_access import require_project_link
 from app.crud import library as crud
 from app.models.library import (
     Check,
@@ -101,6 +102,7 @@ async def create_check(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new check."""
+    await require_project_link(db, current_user, data.project_id)
     item = await crud.create_item(db, Check, current_user.id, data.model_dump())
     logger.info("check_created", check_id=item.id, user_id=current_user.id)
     return CheckResponse.model_validate(item)
@@ -198,6 +200,7 @@ async def create_check_group(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new check group."""
+    await require_project_link(db, current_user, data.project_id)
     item = await crud.create_item(db, CheckGroup, current_user.id, data.model_dump())
     logger.info("check_group_created", check_group_id=item.id, user_id=current_user.id)
     return CheckGroupResponse.model_validate(item)
@@ -295,6 +298,7 @@ async def create_shell_command(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new shell command."""
+    await require_project_link(db, current_user, data.project_id)
     item = await crud.create_item(db, ShellCommand, current_user.id, data.model_dump())
     logger.info(
         "shell_command_created", shell_command_id=item.id, user_id=current_user.id
@@ -398,6 +402,7 @@ async def create_api_request(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new saved API request."""
+    await require_project_link(db, current_user, data.project_id)
     item = await crud.create_item(
         db, SavedApiRequest, current_user.id, data.model_dump()
     )
@@ -503,6 +508,7 @@ async def create_context(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new context."""
+    await require_project_link(db, current_user, data.project_id)
     item = await crud.create_item(db, Context, current_user.id, data.model_dump())
     logger.info("context_created", context_id=item.id, user_id=current_user.id)
     return ContextResponse.model_validate(item)
@@ -598,6 +604,7 @@ async def create_macro(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new macro."""
+    await require_project_link(db, current_user, data.project_id)
     # Convert steps to dicts for JSONB storage
     payload = data.model_dump()
     payload["steps"] = [
@@ -705,6 +712,7 @@ async def create_prompt_snippet(
     current_user: User = Depends(current_active_user),
 ):
     """Create a new prompt snippet."""
+    await require_project_link(db, current_user, data.project_id)
     item = await crud.create_item(db, PromptSnippet, current_user.id, data.model_dump())
     logger.info(
         "prompt_snippet_created", prompt_snippet_id=item.id, user_id=current_user.id

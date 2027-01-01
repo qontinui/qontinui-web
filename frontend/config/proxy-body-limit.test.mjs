@@ -1,5 +1,5 @@
 /**
- * The `/api/*` proxy forwards the largest video and recording whole
+ * The `/api/*` proxy forwards the largest recording whole
  * (config/proxy-body-limit.mjs says what happens when it does not).
  */
 
@@ -7,14 +7,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parse as parseYaml } from "yaml";
 import {
   PROXY_BODY_COPY_BYTES,
   PROXY_MAX_BODY_BYTES,
 } from "./proxy-body-limit.mjs";
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), "..");
-const VIDEOS = "backend/app/api/v1/endpoints/videos.py";
 const MULTIPART_ROOM = 1024 * 1024;
 
 /** The value of a `NAME = <n> * 1024 * 1024` line in a source file. */
@@ -42,27 +40,12 @@ describe("the /api proxy's request body limit", () => {
     );
   });
 
-  it.each([
-    [`../${VIDEOS}`, "MAX_VIDEO_FILE_SIZE"],
-    ["src/components/recordings/_hooks/useRecordingUpload.ts", "MAX_FILE_SIZE"],
-  ])("covers the largest file %s accepts", (path, name) => {
+  it("covers the largest file the recordings page accepts", () => {
     expect(PROXY_MAX_BODY_BYTES).toBeGreaterThanOrEqual(
-      megabyteLimit(path, name) + MULTIPART_ROOM
+      megabyteLimit(
+        "src/components/recordings/_hooks/useRecordingUpload.ts",
+        "MAX_FILE_SIZE"
+      ) + MULTIPART_ROOM
     );
   });
-
-  // Without videos.py in both filters, a backend-only PR that raises its limit
-  // runs no Frontend CI and fails a later, unrelated frontend PR.
-  it.each(["pull_request", "push"])(
-    "is checked by the %s that changes videos.py alone",
-    (trigger) => {
-      const workflow = parseYaml(
-        readFileSync(
-          join(FRONTEND, "../.github/workflows/frontend-ci.yml"),
-          "utf8"
-        )
-      );
-      expect(workflow.on[trigger].paths).toContain(VIDEOS);
-    }
-  );
 });

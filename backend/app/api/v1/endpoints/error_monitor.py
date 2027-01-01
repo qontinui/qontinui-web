@@ -1,7 +1,7 @@
 """
 API endpoints for error monitor management.
 
-Provides CRUD and aggregation for error monitoring entries.
+Provides reads, updates, deletes and aggregation for error monitoring entries.
 """
 
 from datetime import UTC
@@ -15,9 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import current_active_user, get_async_db
 from app.models.error_monitor import ErrorMonitorEntry
 from app.models.user import User
-from app.repositories.task_run import TaskRunRepository
 from app.schemas.error_monitor import (
-    ErrorMonitorEntryCreate,
     ErrorMonitorEntryResponse,
     ErrorMonitorEntryUpdate,
     ErrorMonitorListResponse,
@@ -129,36 +127,6 @@ async def get_error_summary(
         by_status=by_status,
         by_category=by_category,
     )
-
-
-@router.post(
-    "", response_model=ErrorMonitorEntryResponse, status_code=status.HTTP_201_CREATED
-)
-async def create_error(
-    data: ErrorMonitorEntryCreate,
-    db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
-):
-    """Create a new error monitor entry."""
-    fields = data.model_dump()
-    if data.task_run_id is not None:
-        fields["task_run_id"] = str(data.task_run_id)
-        owner = await TaskRunRepository.get_task_run_owner(db, data.task_run_id)
-        # One answer for both, so the route does not tell which run ids exist.
-        if owner is None or (
-            owner.created_by_user_id != current_user.id
-            and not current_user.is_superuser
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Task run {data.task_run_id} not found",
-            )
-    entry = ErrorMonitorEntry(created_by_user_id=current_user.id, **fields)
-    db.add(entry)
-    await db.commit()
-    await db.refresh(entry)
-    logger.info("error_created", error_id=entry.id, error_type=entry.error_type)
-    return ErrorMonitorEntryResponse.model_validate(entry)
 
 
 @router.get("/{error_id}", response_model=ErrorMonitorEntryResponse)

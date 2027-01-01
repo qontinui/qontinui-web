@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
+from app.api.execution_access import EditableProjectId
 from app.models.capture import (
     CaptureDetectedElement,
     CaptureScreenshot,
@@ -58,7 +59,7 @@ router = APIRouter()
     status_code=status.HTTP_201_CREATED,
 )
 async def create_capture_session(
-    project_id: UUID,
+    project_id: EditableProjectId,
     session_data: CaptureSessionCreate,
     current_user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_db),

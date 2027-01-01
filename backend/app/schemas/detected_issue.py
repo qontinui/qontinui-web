@@ -43,14 +43,6 @@ class DetectedIssueBase(BaseModel):
     source: IssueSource
 
 
-class DetectedIssueCreate(DetectedIssueBase):
-    """Schema for creating a detected issue."""
-
-    session_id: str = Field(..., max_length=255)
-    project_id: UUID | None = None
-    detected_at: datetime
-
-
 class DetectedIssueUpdate(BaseModel):
     """Schema for updating a detected issue."""
 

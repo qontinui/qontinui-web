@@ -73,19 +73,6 @@ export interface DetectedIssue {
   updated_at: string;
 }
 
-export interface DetectedIssueCreate {
-  session_id: string;
-  project_id?: string;
-  type: IssueType;
-  severity: IssueSeverity;
-  title: string;
-  description?: string;
-  file?: string;
-  line?: number;
-  source: IssueSource;
-  detected_at: string;
-}
-
 export interface DetectedIssueUpdate {
   status?: IssueStatus;
   resolution?: string;

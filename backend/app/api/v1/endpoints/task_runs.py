@@ -138,7 +138,7 @@ OwnedTaskRunId = Annotated[UUID, Depends(_owned_task_run_id)]
     response_model=TaskRunResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create a new task run",
-    description="Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot edit that project.",
+    description="Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot see that project, 403 if you can see but not edit it.",
 )
 async def create_task_run(
     task_data: TaskRunCreate,
@@ -147,7 +147,7 @@ async def create_task_run(
     service: TaskRunService = Depends(get_task_run_service),
 ) -> TaskRunResponse:
     """Create a new task run."""
-    return await service.create_task_run(db, task_data, current_user.id)
+    return await service.create_task_run(db, task_data, current_user)
 
 
 @router.get(

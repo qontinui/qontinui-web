@@ -7,7 +7,6 @@
 import { HttpClient } from "./http-client";
 import type {
   DetectedIssue,
-  DetectedIssueCreate,
   DetectedIssueUpdate,
   IssueFilters,
   IssueListResponse,
@@ -88,13 +87,6 @@ export class IssuesService {
    */
   async getIssue(id: string): Promise<DetectedIssue> {
     return this.httpClient.get<DetectedIssue>(`${BASE_URL}/${id}`);
-  }
-
-  /**
-   * Create a new detected issue
-   */
-  async createIssue(data: DetectedIssueCreate): Promise<DetectedIssue> {
-    return this.httpClient.post<DetectedIssue>(BASE_URL, data);
   }
 
   /**
