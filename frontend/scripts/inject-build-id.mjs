@@ -3,9 +3,11 @@
  * Build-ID injection for qontinui-web.
  *
  * Two modes, controlled by argv[2]:
- *   "pre"   — runs before `next build`. Computes a build-id of the form
- *             `<git-sha-short>-<unix-ms>` (or just `<unix-ms>` if git is
- *             unavailable) and writes it into `src/generated/build-id.ts`
+ *   "pre"   — runs before `next build`. The build-id is `WEB_COMMIT_SHA` when
+ *             that is set (the production image: frontend/Dockerfile), so a
+ *             deployment's `/api/health` answers the exact commit it was built
+ *             from. Otherwise it is `<git-sha-short>-<unix-ms>` (or just
+ *             `<unix-ms>` if git is unavailable). Writes it into `src/generated/build-id.ts`
  *             which exports `BUILD_ID` as a constant. Also emits the value
  *             into `.env.production.local` so `process.env.NEXT_PUBLIC_BUILD_ID`
  *             is populated for the build.
@@ -57,6 +59,17 @@ function gitShaShort() {
 }
 
 function computeBuildId() {
+  const commit = process.env.WEB_COMMIT_SHA?.trim();
+  if (commit) {
+    if (!/^[0-9a-f]{40}$/.test(commit)) {
+      // eslint-disable-next-line no-console
+      console.error(
+        `[inject-build-id] WEB_COMMIT_SHA must be a full 40-character lowercase commit sha; got '${commit}'`
+      );
+      process.exit(1);
+    }
+    return commit;
+  }
   const sha = gitShaShort();
   const ms = Date.now();
   return sha ? `${sha}-${ms}` : `${ms}`;

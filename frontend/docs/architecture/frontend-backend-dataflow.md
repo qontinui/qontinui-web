@@ -568,7 +568,7 @@ sequenceDiagram
 
 #### 3. CDN for Static Assets
 - Next.js images optimized and cached
-- Vercel Edge Network (global distribution)
+- Cloudflare in front of the site (static assets cached at the edge)
 
 ---
 

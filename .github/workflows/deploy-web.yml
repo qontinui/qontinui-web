@@ -37,7 +37,7 @@ on:
       - 'backend/**'
       - '.github/workflows/deploy-web.yml'
       # The composed backend is pinned by this file. Without it here, bumping
-      # the pin would redeploy the FRONTEND half (Vercel builds every push)
+      # the pin would redeploy the FRONTEND half (deploy-frontend.yml)
       # while the backend kept serving the old cloud-control commit — the two
       # halves of one deployment silently drifting apart, which is the failure
       # this shared pin exists to prevent.

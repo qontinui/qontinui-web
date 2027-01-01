@@ -79,19 +79,19 @@ describe("seedAuthMarkerCookie", () => {
 describe("the smokes seed the cookie on the context before navigating", () => {
   // Source-level, because the smokes are scripts run against production and
   // have no harness to drive here. What matters is the ORDER: the context
-  // seed must come before the first `page.goto`.
-  for (const script of [
-    "verify-deploy-authed-smoke.ts",
-    "verify-operator-smoke.ts",
-  ]) {
+  // seed must come before the first navigation.
+  for (const [script, navigation] of [
+    ["verify-deploy-authed-smoke.ts", "loadRoute(page,"],
+    ["verify-operator-smoke.ts", "page.goto("],
+  ] as const) {
     it(script, () => {
       const source = readFileSync(join(__dirname, script), "utf8");
       const seed = source.indexOf("await seedAuthMarkerCookie(context,");
-      const firstGoto = source.indexOf("page.goto(");
+      const firstNavigation = source.indexOf(navigation);
 
       expect(seed).toBeGreaterThan(-1);
-      expect(firstGoto).toBeGreaterThan(-1);
-      expect(seed).toBeLessThan(firstGoto);
+      expect(firstNavigation).toBeGreaterThan(-1);
+      expect(seed).toBeLessThan(firstNavigation);
     });
   }
 });

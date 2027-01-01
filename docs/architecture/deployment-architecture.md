@@ -4,61 +4,55 @@ This document provides a comprehensive overview of the deployment architecture f
 
 ## Architecture Overview
 
+Production runs on one host, Nilan, as a Docker Compose stack defined in
+qontinui-stack (`local/prod`). Nothing on it accepts connections from the
+internet: a Cloudflare Tunnel carries every request to a Caddy edge, which
+routes by host name. Email and user accounts stay on AWS (SES and Cognito).
+
 ```mermaid
 graph TB
-    subgraph "Production Environment"
-        subgraph "Client Layer"
-            Client[Client Browser]
-            CDN[Vercel CDN]
-        end
+    Client[Client Browser]
+    CF[Cloudflare<br/>TLS, CDN, DDoS protection]
 
-        subgraph "Frontend - Vercel"
-            NextJS[Next.js Application<br/>SSR & Routing]
-            VercelEdge[Vercel Edge Functions]
-        end
-
-        subgraph "Backend - AWS ECS Fargate"
-            ALB[Application Load Balancer]
-            subgraph "ECS Service - Fargate Tasks"
-                Uvicorn1[Uvicorn ASGI Server<br/>Fargate task<br/>desiredCount 1]
-                FastAPI[FastAPI Application]
-            end
-        end
-
-        subgraph "Data Layer - AWS"
-            RDS[(AWS RDS PostgreSQL<br/>Database)]
-            S3[AWS S3<br/>Object Storage<br/>Files & Assets]
-            SES[AWS SES<br/>Email Service]
-        end
-
-        subgraph "Cache Layer"
-            RedisCloud[(Upstash Redis<br/>rediss:// DSN<br/>Caching & Sessions)]
-        end
-
-        subgraph "External Services"
-            QontinuiAPI[qontinui-api<br/>Core ML Service]
-        end
+    subgraph "Nilan - Docker Compose"
+        Tunnel[cloudflared<br/>Cloudflare Tunnel]
+        Edge[Caddy edge<br/>routes by host name]
+        NextJS[frontend<br/>Next.js standalone server<br/>port 3000]
+        FastAPI[web<br/>Uvicorn + FastAPI<br/>port 8000]
+        Coord[coord<br/>port 9870]
+        Redis[(Redis<br/>Caching & Sessions)]
+        S3[versitygw<br/>S3-compatible object storage]
     end
 
-    %% Production Flow
-    Client -->|HTTPS| CDN
-    CDN -->|Static Assets| NextJS
-    NextJS -->|API Requests| ALB
-    ALB -->|Route| Uvicorn1
-    Uvicorn1 --> FastAPI
-    FastAPI -->|Read/Write| RDS
-    FastAPI -->|Store/Retrieve| S3
-    FastAPI -->|Send Emails| SES
-    FastAPI -->|Cache/Session| RedisCloud
-    FastAPI -->|ML Processing| QontinuiAPI
-    NextJS -->|SSR Data| RedisCloud
+    Postgres[(PostgreSQL<br/>native on the host)]
+
+    subgraph "AWS"
+        SES[SES<br/>Email]
+        Cognito[Cognito<br/>User accounts]
+    end
+
+    Client -->|HTTPS| CF
+    CF --> Tunnel
+    Tunnel --> Edge
+    Edge -->|qontinui.io| NextJS
+    Edge -->|api.qontinui.io| FastAPI
+    Edge -->|coord.qontinui.io| Coord
+    NextJS -->|proxied /api requests| FastAPI
+    NextJS -->|proxied /coord requests| Coord
+    NextJS -->|UI Bridge relay| Redis
+    FastAPI --> Postgres
+    FastAPI --> S3
+    FastAPI --> Redis
+    FastAPI --> SES
+    FastAPI --> Cognito
+    Coord --> Postgres
 
     style NextJS fill:#0070f3
     style FastAPI fill:#009688
-    style RDS fill:#527FFF
+    style Postgres fill:#336791
     style S3 fill:#569A31
     style SES fill:#DD344C
-    style RedisCloud fill:#DC382D
+    style Redis fill:#DC382D
 ```
 
 ## Development Environment
@@ -124,63 +118,48 @@ graph TB
 ```mermaid
 sequenceDiagram
     participant Client
-    participant Vercel as Vercel/Next.js
-    participant CDN as Vercel CDN
-    participant ALB as AWS Load Balancer
-    participant Backend as Uvicorn/FastAPI
+    participant CF as Cloudflare
+    participant Next as Next.js (frontend)
+    participant Backend as Uvicorn/FastAPI (web)
     participant Redis
-    participant RDS as PostgreSQL
-    participant S3
+    participant DB as PostgreSQL
+    participant S3 as Object storage
     participant SES
-    participant API as qontinui-api
 
-    Note over Client,API: Static Asset Request
-    Client->>CDN: Request Static Assets
-    CDN-->>Client: Cached Assets (HTML/CSS/JS)
+    Note over Client,SES: Static Asset Request
+    Client->>CF: Request Static Assets
+    CF->>Next: On a cache miss, through the tunnel
+    Next-->>Client: Assets (JS/CSS/images)
 
-    Note over Client,API: SSR Page Request
-    Client->>Vercel: Request Page
-    Vercel->>Redis: Check Cache
-    alt Cache Hit
-        Redis-->>Vercel: Cached Data
-    else Cache Miss
-        Vercel->>Backend: Fetch Data
-        Backend->>RDS: Query Data
-        RDS-->>Backend: Return Data
-        Backend-->>Vercel: JSON Response
-        Vercel->>Redis: Store Cache
-    end
-    Vercel-->>Client: Rendered HTML
+    Note over Client,SES: Page Request
+    Client->>CF: Request Page
+    CF->>Next: Through the tunnel and the edge
+    Next-->>Client: Rendered HTML
 
-    Note over Client,API: API Request with File Upload
-    Client->>Vercel: Form Submission
-    Vercel->>ALB: API Request
-    ALB->>Backend: Route to Instance
+    Note over Client,SES: API Request with File Upload
+    Client->>Next: /api request
+    Next->>Backend: Proxied, with the visitor's address
     Backend->>S3: Upload File
-    S3-->>Backend: File URL
-    Backend->>RDS: Save Metadata
-    RDS-->>Backend: Confirmation
-    Backend->>API: Process with ML
-    API-->>Backend: ML Results
+    S3-->>Backend: Stored
+    Backend->>DB: Save Metadata
+    DB-->>Backend: Confirmation
     Backend->>Redis: Cache Results
-    Backend-->>Vercel: Success Response
-    Vercel-->>Client: UI Update
+    Backend-->>Client: Success Response
 
-    Note over Client,API: Email Notification
+    Note over Client,SES: Email Notification
     Backend->>SES: Send Email
-    SES-->>Backend: Delivery Status
+    SES-->>Backend: Accepted
 ```
 
 ## Service Responsibilities
 
 ### Frontend Layer
 
-#### Vercel (Production)
-- **Hosting**: Serverless deployment of Next.js application
-- **CDN**: Global content delivery network for static assets
-- **Edge Functions**: Server-side logic at edge locations
-- **SSL/TLS**: Automatic HTTPS certificates
-- **Build & Deploy**: CI/CD pipeline integration
+#### Frontend container (Production)
+- **Image**: `frontend/Dockerfile`, the composed cloud shape (`frontend/docs/composed-cloud-build.md`)
+- **Server**: Next.js standalone server on port 3000, as a non-root user
+- **Health**: `/api/health` answers the commit the image was built from
+- **Edge**: Cloudflare terminates TLS and caches; Caddy routes to the container
 
 #### Next.js Framework
 - **SSR (Server-Side Rendering)**: Dynamic page generation
@@ -192,11 +171,10 @@ sequenceDiagram
 
 ### Backend Layer
 
-#### AWS ECS Fargate
-- **Container Runtime**: The backend image runs as Fargate tasks in an ECS service
-- **Load Balancing**: An Application Load Balancer routes traffic to the service's tasks (desiredCount 1)
-- **Health Monitoring**: Load balancer target health checks replace unhealthy tasks
-- **Rolling Deployments**: ECS service updates replace tasks without downtime
+#### Backend container (Production)
+- **Container Runtime**: The backend image runs as the `web` Compose service
+- **Health Monitoring**: The container health check gates every deploy
+- **Deployments**: `deploy.sh` replaces the container and puts the previous image back if the new one is not healthy
 
 #### Uvicorn ASGI Server
 - **ASGI Protocol**: Async server gateway interface
@@ -215,21 +193,14 @@ sequenceDiagram
 
 ### Data Layer
 
-#### AWS RDS PostgreSQL
-- **Primary Database**: Persistent data storage
+#### PostgreSQL
+- **Primary Database**: Persistent data storage, native on the production host
 - **Transactions**: ACID compliance
-- **Backups**: Automated daily backups
-- **Read Replicas**: Read scaling (if configured)
-- **High Availability**: Multi-AZ deployment option
 - **Schema**: User data, application state, metadata
 
-#### AWS S3
-- **Object Storage**: File and asset storage
-- **Versioning**: File version control
-- **Lifecycle Policies**: Automatic archival
-- **CDN Integration**: CloudFront distribution
-- **Security**: Bucket policies and encryption
-- **Storage Classes**: Cost optimization
+#### Object storage
+- **Production and development**: versitygw, an S3-compatible server
+- **Use**: Files and assets the backend stores through the S3 API
 
 #### Redis
 - **Session Storage**: User session management
@@ -276,29 +247,29 @@ sequenceDiagram
 
 | Component | Development | Production |
 |-----------|------------|------------|
-| Frontend | Next.js Dev Server (localhost:3001) | Vercel + CDN (HTTPS) |
-| Backend | Uvicorn Dev (localhost:8000) | AWS ECS Fargate + ALB |
-| Database | PostgreSQL (Docker) | AWS RDS PostgreSQL |
-| Cache | Redis (Docker) | Upstash Redis (`rediss://` DSN) |
-| Storage | versitygw (Docker) | AWS S3 |
+| Frontend | Next.js Dev Server (localhost:3001) | Next.js standalone container on Nilan |
+| Backend | Uvicorn Dev (localhost:8000) | Uvicorn container on Nilan |
+| Database | PostgreSQL (Docker) | PostgreSQL (native on Nilan) |
+| Cache | Redis (Docker) | Redis (Docker) |
+| Storage | versitygw (Docker) | versitygw (Docker) |
 | Email | Mailpit (Docker) | AWS SES |
 | ASGI Server | Uvicorn (single worker) | Uvicorn (multi-worker) |
-| SSL | None (HTTP) | Automatic (HTTPS) |
-| Scaling | Fixed single instance | ECS service (desiredCount 1) |
-| Monitoring | Console logs | CloudWatch + APM |
+| SSL | None (HTTP) | Cloudflare (HTTPS) |
+| Scaling | Fixed single instance | One container per service |
+| Monitoring | Console logs | Container logs |
 
 ## Communication Protocols
 
 ### HTTP/HTTPS
 - **Frontend to Backend**: REST API calls
-- **Backend to RDS**: PostgreSQL wire protocol
-- **Backend to S3**: AWS SDK (HTTPS)
+- **Backend to PostgreSQL**: PostgreSQL wire protocol
+- **Backend to object storage**: S3 API
 - **Backend to SES**: AWS SDK (HTTPS)
 - **Backend to qontinui-api**: REST API (HTTPS)
 
 ### Redis Protocol
 - **Backend to Redis**: Redis protocol (TCP)
-- **Frontend to Redis**: Via backend proxy
+- **Frontend to Redis**: Redis protocol, for the UI Bridge relay
 
 ### WebSocket (Optional)
 - **Real-time Updates**: Uvicorn WebSocket support
@@ -306,13 +277,12 @@ sequenceDiagram
 
 ## Security Layers
 
-1. **Edge Security**: Vercel DDoS protection, WAF
+1. **Edge Security**: Cloudflare DDoS protection; the host is reached only through the tunnel
 2. **Transport**: TLS 1.3 encryption
 3. **Authentication**: JWT tokens, OAuth
 4. **Authorization**: RBAC policies
-5. **Network**: AWS VPC, Security Groups
-6. **Data**: Encryption at rest (RDS, S3)
-7. **Secrets**: AWS Secrets Manager/Environment variables
+5. **Network**: Private Compose networks; no service is published to the internet
+6. **Secrets**: Root-only files on the production host
 
 ## Deployment Flow
 
@@ -320,15 +290,19 @@ sequenceDiagram
 
 ```mermaid
 graph LR
-    A[Git Push] --> B[GitHub Actions]
-    B --> C{Environment}
-    C -->|Frontend| D[Vercel Build]
-    C -->|Backend| E[Docker Build]
-    D --> F[Vercel Deploy]
-    E --> G[ECS Deploy - deploy-web.yml]
-    F --> H[CDN Invalidation]
-    G --> I[Health Check]
-    I --> J[Rolling Update]
+    A[Push to main] --> B{Paths changed}
+    B -->|backend/**| C[deploy-web.yml]
+    B -->|frontend/**| D[deploy-frontend.yml]
+    B -->|cloud-control.pin| C
+    B -->|cloud-control.pin| D
+    C --> E[Build the image on Nilan]
+    D --> E
+    E --> F[deploy.sh]
+    F --> G{Healthy?}
+    G -->|no| H[Previous image restored]
+    G -->|yes| I[Serving]
+    I -->|frontend only| J[Public and signed-in smokes]
+    J -->|finding| H
 ```
 
 ### Development Workflow
@@ -344,27 +318,20 @@ graph LR
 
 ## Monitoring & Observability
 
-- **Frontend**: Vercel Analytics, Web Vitals
-- **Backend**: AWS CloudWatch, Application logs
-- **Database**: RDS Performance Insights
-- **Cache**: Redis monitoring metrics
-- **APM**: Error tracking (Sentry/DataDog)
-- **Logs**: Centralized logging (CloudWatch Logs)
+- **Frontend**: Google Analytics on the marketing pages, and Qontinui's own telemetry
+- **Services**: Container logs and health checks on the production host
+- **Deploys**: `/data/prod/logs/deploys.log` on the host, and each workflow run's summary
 
 ## Disaster Recovery
 
-- **RDS Backups**: Automated daily snapshots
-- **S3 Versioning**: Object version history
-- **Database Replicas**: Read replicas for failover
-- **Multi-Region**: Optional cross-region replication
-- **Rollback**: Git-based deployment rollback
+- **Rollback**: The previous images stay on the host. For the frontend, dispatch `deploy-frontend.yml` with `rollback=true` and `source_image_or_commit=<commit>` (`frontend/docs/composed-cloud-build.md` says what a later push does to it). For the backend, `deploy-web.yml` refuses that mode; on Nilan, as root: `/opt/qontinui-prod/local/prod/scripts/deploy.sh web <prior-sha> --migrator-tag <current MIGRATOR_TAG>`
+- **Data**: PostgreSQL backups are configured in qontinui-stack (`local/postgres`)
 
 ## Performance Optimization
 
 - **CDN Caching**: Static asset caching at edge
 - **Redis Caching**: Database query caching
 - **Connection Pooling**: Database connection reuse
-- **Load Balancing**: Horizontal scaling
 - **Lazy Loading**: On-demand resource loading
 - **Code Splitting**: Reduced bundle sizes
 - **Image Optimization**: WebP, responsive images

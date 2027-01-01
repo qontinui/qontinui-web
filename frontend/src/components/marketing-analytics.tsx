@@ -3,15 +3,13 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { GoogleAnalytics } from "@next/third-parties/google";
-import { Analytics } from "@vercel/analytics/next";
 import { isMarketingAnalyticsPath } from "@/lib/marketing-analytics-paths";
 import { reloadDocument } from "@/lib/reload-document";
 
 const GA_MEASUREMENT_ID = "G-HVSXBK77XN";
 
 /**
- * Google Analytics and Vercel Web Analytics, loaded only in a document that
- * was ENTERED on a marketing page (plan
+ * Google Analytics, loaded only in a document that was ENTERED on a marketing page (plan
  * `2026-12-07-google-analytics-runs-on-token-bearing-qontinui-io-pages`,
  * Phase 1). Mounted once, by the root layout.
  *
@@ -23,7 +21,6 @@ const GA_MEASUREMENT_ID = "G-HVSXBK77XN";
  *   it, so on the render in which the path first leaves the allowlist this
  *   sets Google's documented per-property off-switch, then reloads the
  *   document so the console path loads fresh, with no tag at all.
- * - Vercel Web Analytics does not run on `/`.
  */
 export function MarketingAnalytics() {
   const pathname = usePathname();
@@ -46,10 +43,5 @@ export function MarketingAnalytics() {
     if (leaving) reloadDocument(); // D5: the console path loads as a fresh, untagged document
   }, [leaving]);
   if (!armed || !here) return null;
-  return (
-    <>
-      <GoogleAnalytics gaId={GA_MEASUREMENT_ID} />
-      {pathname !== "/" && <Analytics />}
-    </>
-  );
+  return <GoogleAnalytics gaId={GA_MEASUREMENT_ID} />;
 }

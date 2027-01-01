@@ -249,7 +249,7 @@ def get_user_identifier(request: Request) -> str:
     ``access_token`` cookie, else the ``Authorization`` bearer — see
     :func:`_presented_token`; on keying the token rather than the user, see
     :func:`_bearer_key`), and ``peer:<rightmost X-Forwarded-For>`` (see
-    :func:`peer_ip`) for a request carrying neither. Behind Vercel/ALB every
+    :func:`peer_ip`) for a request carrying neither. Behind the frontend proxy and the edge every
     request arrives from a handful of source IPs, so an IP-keyed limit would
     collapse every caller into one bucket.
 
@@ -654,7 +654,7 @@ def _get_refresh_token_subject(request: Request) -> str:
     """Extract user subject from the refresh token cookie for per-user rate
     limiting.
 
-    All Vercel-proxied traffic arrives from a small pool of ALB IPs, so pure
+    All traffic the frontend proxies arrives from the frontend host, so pure
     IP-based rate limiting collapses every user into one bucket.  When the
     refresh token is in an HttpOnly cookie (web dashboard), we can decode the
     ``sub`` claim synchronously and give each user their own bucket.
@@ -758,7 +758,7 @@ def auth_rate_limit(limit_string: str):
 def refresh_rate_limit(limit_string: str):
     """Rate limit keyed on the refresh token's user subject, not client IP.
 
-    Behind Vercel/ALB, all traffic shares a handful of source IPs so IP-based
+    Behind the frontend proxy and the edge, all traffic shares a handful of source IPs so IP-based
     limits collapse every user into one bucket.  This decorator extracts the
     ``sub`` claim from the refresh token and gives each user their own bucket.
     """

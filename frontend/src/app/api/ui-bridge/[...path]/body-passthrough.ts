@@ -5,9 +5,9 @@
  * request body once and re-wraps it in a fresh `NextRequest` carrying the
  * same bytes, with an explicit `Content-Type: application/json` header set.
  *
- * Why: when the proxy is served behind Vercel (or any other CDN layer that
- * touches `Request` internals), passing the original `NextRequest` straight
- * through to the SDK has been observed to drop JSON fields by name — e.g.
+ * Why: when the proxy was served behind Vercel (and it holds for any host
+ * layer that touches `Request` internals), passing the original `NextRequest` straight
+ * through to the SDK was observed to drop JSON fields by name — e.g.
  * `POST /ai/find {"text":"X"}` arrived at the relay with `text` missing, so
  * the downstream `elementText` came out empty.
  *
@@ -181,7 +181,7 @@ export async function passThroughBodyWithPeek(
   // `request.nextUrl.searchParams` keeps working downstream. We use the
   // constructor pulled off the original request (instead of `new
   // NextRequest(...)` literally) so this helper stays compatible with any
-  // NextRequest subclass Vercel / Next.js may swap in at runtime.
+  // NextRequest subclass the host or Next.js may swap in at runtime.
   const NextRequestCtor = request.constructor as new (
     input: string | URL,
     init?: RequestInit

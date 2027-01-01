@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
+import { MAX_RECORDING_MB } from "../src/components/recordings/_upload-limit";
 import {
   PROXY_BODY_COPY_BYTES,
   PROXY_MAX_BODY_BYTES,
@@ -43,12 +44,10 @@ describe("the /api proxy's request body limit", () => {
   });
 
   it.each([
-    [`../${VIDEOS}`, "MAX_VIDEO_FILE_SIZE"],
-    ["src/components/recordings/_hooks/useRecordingUpload.ts", "MAX_FILE_SIZE"],
-  ])("covers the largest file %s accepts", (path, name) => {
-    expect(PROXY_MAX_BODY_BYTES).toBeGreaterThanOrEqual(
-      megabyteLimit(path, name) + MULTIPART_ROOM
-    );
+    ["video", megabyteLimit(`../${VIDEOS}`, "MAX_VIDEO_FILE_SIZE")],
+    ["recording", MAX_RECORDING_MB * 1_000_000],
+  ])("covers the largest %s accepted", (_kind, bytes) => {
+    expect(PROXY_MAX_BODY_BYTES).toBeGreaterThanOrEqual(bytes + MULTIPART_ROOM);
   });
 
   // Without videos.py in both filters, a backend-only PR that raises its limit

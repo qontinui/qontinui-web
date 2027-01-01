@@ -576,7 +576,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  vercel-install-script:
+  composed-install-script:
     # Job cap (plan 2026-09-07-nothing-escalates-a-pr-wedged-on-one-block-reason Phase 2): 40 green runs measured 2026-09-23,
     # p50 2.12 / p90 2.30 / max 2.40 min; network-bound npm installs,
     # so 10 rather than the formula's 5. Replaces the 360-min default.
@@ -597,19 +597,14 @@ jobs:
     # (2026-12-12T05:10Z), none since, and the slowest green run took 657 s
     # (run 48947621435). 2 x 10.95 min = 21.9, so 22.
     timeout-minutes: 22
-    # `frontend/scripts/vercel-install.sh` is what Vercel runs to build the
-    # COMPOSED shape for qontinui.io, and it is the one step in that path that
-    # nothing else exercises. `composed-cloud-build` below hand-rolls its own
-    # checkout + overlay against cloud-control's pinned
-    # commit, so it stays green while the deploy script itself is broken. Without this job the production deploy would be the
-    # FIRST execution of that script on Linux, and its designed failure mode is
-    # "the build fails loudly", which is the correct behaviour and a terrible
-    # place to discover a typo.
-    #
-    # So: run the real script, end to end, at the pinned sha, and assert the
-    # two things the deployment depends on — the overlay resolves, and the
-    # marker the deployment serves is valid JSON naming that same pin.
-    name: Vercel install script (composed deploy path)
+    # `frontend/scripts/composed-install.sh` is what the production image
+    # build runs to install the COMPOSED shape. `frontend-image` below runs it
+    # inside that build; this job runs it directly, at the pinned sha, so its
+    # two contracts are asserted by name: the overlay resolves and the marker is
+    # valid JSON naming that same pin, and a composition it cannot make is
+    # REFUSED rather than replaced by the OSS shape. `composed-cloud-build`
+    # hand-rolls its own checkout + overlay, so it proves neither.
+    name: Composed install script
     # ram-16g, not ram-4g: the pinned-composition tsc pulls cloud-control's
     # sources into the strict graph and needs more than node's default ~2 GB
     # heap (run 50517658363 died at 2037 MB on msi). The `type-check` script
@@ -631,10 +626,10 @@ jobs:
           package-manager-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: frontend/package-lock.json
 
-      # Invoked from the repo root, not from `frontend/` where Vercel runs it,
-      # so a path that only resolves from `frontend/` fails here.
-      - name: Run the deploy install command
-        run: bash frontend/scripts/vercel-install.sh --config-source ci
+      # Invoked from the repo root, not from `frontend/` where the image build
+      # runs it, so a path that only resolves from `frontend/` fails here.
+      - name: Run the composed install script
+        run: bash frontend/scripts/composed-install.sh --config-source ci
 
       - name: Assert the overlay resolved and the marker is honest
         run: |
@@ -665,7 +660,7 @@ jobs:
         run: npm run type-check
 
       # The guard the deploy leans on: if the overlay is NOT there, the script
-      # must fail rather than quietly hand Vercel the OSS shape. Asserting the
+      # must fail rather than quietly leave the OSS shape. Asserting the
       # success path alone would leave that branch untested — and it is the
       # branch the whole design is about.
       - name: Assert it refuses to fall back to the OSS shape
@@ -682,7 +677,7 @@ jobs:
           # moment the install command exits non-zero, which is the very thing
           # this test is trying to observe. An `if` condition suspends errexit
           # for the command it tests, so the exit code survives to be asserted.
-          if bash frontend/scripts/vercel-install.sh --config-source ci; then
+          if bash frontend/scripts/composed-install.sh --config-source ci; then
             rc=0
           else
             rc=$?
@@ -697,6 +692,75 @@ jobs:
             exit 1
           fi
           echo "refusal path OK (exit $rc, no marker written)"
+
+  # The production image itself (frontend/Dockerfile): built as
+  # deploy-frontend.yml builds it, with stand-in build values, then run. This is
+  # what proves on a pull request that the container serves the composed shape of
+  # this commit; the deploy workflow only runs after a merge.
+  frontend-image:
+    name: Frontend production image
+    # An estimate, not a measurement: one composed `next build` plus one
+    # `npm ci`, an image export and the pull of a ~1 GB browser image on a loaded
+    # slot. `composed-cloud-build`, which lints and type-checks as well, is
+    # bounded at 62.
+    timeout-minutes: 55
+    # DB LANE, not light: the light pool's `runner` user has no docker (see
+    # backend-ci.yml `build-test`). ram-16g for the composed `next build`, as
+    # `composed-cloud-build`.
+    # coord-pools: [self-hosted, docker-rootless, qontinui-host-nawa, ram-16g] | [ubuntu-latest]
+    runs-on: ${{ fromJSON(((vars.WEB_CI_DB_LANE_FRONTEND_CI || vars.WEB_CI_DB_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","docker-rootless","qontinui-host-nawa","ram-16g"]' || '"ubuntu-latest"') }}
+    steps:
+      - name: Checkout qontinui-web
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: "Self-hosted: host provisioned"
+        if: runner.environment == 'self-hosted'
+        uses: ./.github/actions/self-hosted-host-provisioned
+        with:
+          tools: docker
+          python-version: ''
+
+      # The CI pool's docker has no buildx plugin, and the Dockerfile's secret
+      # mount needs BuildKit. `driver: docker` builds in the job's own daemon, so
+      # no builder container is created and `--load` has nothing to copy.
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver: docker
+
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          # `echo` is the stand-in backend verify-frontend-image.sh runs. The
+          # telemetry address is left out on purpose: the build must accept that.
+          cat > "$RUNNER_TEMP/frontend.env" <<'ENV'
+          BACKEND_URL=http://echo:8000
+          COORD_URL=http://echo:8000
+          NEXT_PUBLIC_API_URL=https://api.example.invalid
+          NEXT_PUBLIC_TELEMETRY_BEACON_ENABLED=0
+          NEXT_PUBLIC_UI_BRIDGE_REMOTE_COMMANDS=0
+          ENV
+          docker buildx build --progress plain -f frontend/Dockerfile \
+            --build-arg WEB_COMMIT_SHA="$(git rev-parse HEAD)" \
+            --build-arg CLOUD_CONTROL_SHA="$(bash .github/scripts/cloud-control-pin.sh)" \
+            --secret "id=frontend_build_env,src=$RUNNER_TEMP/frontend.env" \
+            -t "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --load .
+
+      # Also builds the browser image the post-deploy smokes run in and smokes
+      # this container with it, so a smoke that cannot start fails here rather
+      # than after a deploy.
+      - name: Run it and check what it serves
+        run: |
+          bash frontend/scripts/verify-frontend-image.sh \
+            "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            "$(git rev-parse HEAD)" "$(bash .github/scripts/cloud-control-pin.sh)"
+
+      - name: Remove the images
+        if: always()
+        run: docker image rm -f "qontinui-frontend:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "qontinui-frontend-smoke:ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null 2>&1 || true
 
   # The cloud-control commit the composed lane builds against, read once from
   # frontend/cloud-control.pin: the commit qontinui.io ships. All seven
@@ -899,7 +963,7 @@ jobs:
           # The per-site text the shared body interpolates.
           JOB_LABEL: Frontend CI composed cloud build
           BUDGET_STAKES: >-
-            This is the only job in Frontend CI that runs next build, here on the composed shape, so a cancel at the bound leaves that build unproven on the head, and coord holds the pull request on the red row until a re-run turns it green.
+            This job lints, type-checks and builds the composed shape with its warnings visible, so a cancel at the bound leaves that build unproven on the head, and coord holds the pull request on the red row until a re-run turns it green.
         run: |
           set -uo pipefail
 
