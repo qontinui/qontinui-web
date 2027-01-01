@@ -746,8 +746,8 @@ html:has(.qp-page) {
 .qn-landing .qp-sum > .qp-small {
   padding-bottom: 8px;
 }
-/* On a phone the name of a group can take two lines. */
-.qn-landing .qp-sum summary {
+/* On a phone the name of a fold can take two lines. */
+.qn-landing :is(.qp-sum, .qp-folds) summary {
   padding-block: 9px;
   line-height: 1.4;
 }
@@ -897,7 +897,7 @@ html:has(.qp-page) {
   line-height: 1.5;
 }
 /* Lines that are easy to read; only the heading, the bills and the pictures go further. */
-.qn-landing .qp-end :is(p, ul, .qp-folds) {
+.qn-landing .qp-end :is(p:not(.qp-row), ul, .qp-folds) {
   max-width: 46rem;
   text-wrap: pretty;
 }

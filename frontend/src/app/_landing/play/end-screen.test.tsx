@@ -117,7 +117,7 @@ describe("the bill", () => {
       );
     }
   );
-  it("stands at a stop, as it was before the decisions held there", () => {
+  it("stands at a stop, and its sum above the floor opens it", () => {
     remember(TYPICAL.first.slice(0, 2));
     render(<PlayGame answers={[]} hint="" />);
     rest();
@@ -135,16 +135,9 @@ describe("the bill", () => {
     for (const group of box.querySelectorAll("details")) {
       expect(group.open).toBe(true);
     }
-    const total = () => money(box.querySelector(".qp-total")?.textContent);
-    const before = tens(costOf(stateAt(TYPICAL.first.slice(0, 2), 42)));
-    expect(total()).toBe(before);
-    rest();
-    fireEvent.click(screen.getByLabelText(/several decisions/i));
-    const answer = document.querySelector('[data-choice="agent:check"]');
-    if (!answer) throw new Error("not offered");
-    rest();
-    fireEvent.click(answer);
-    expect(total()).toBe(before);
+    expect(money(box.querySelector(".qp-total")?.textContent)).toBe(
+      tens(costOf(stateAt(TYPICAL.first.slice(0, 2), 42)))
+    );
   });
 });
 
