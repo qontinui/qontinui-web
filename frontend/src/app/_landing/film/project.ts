@@ -93,6 +93,8 @@ export const LANGUAGES: Phase = {
 };
 export const NEW_FINISH_DAY = 148;
 export const NEW_TOTAL_COST = 45_500;
+/** The highest amount with both languages: what `COST_RANGE` allows, and the change on top. */
+export const NEW_HIGHEST_COST = COST_RANGE[1] + (NEW_TOTAL_COST - TOTAL_COST);
 
 /** Cost accrued by the end of a day, for the days the film shows. */
 export function costByDay(day: number): number {
@@ -181,6 +183,82 @@ export const DAILY: ReadonlyArray<{ day: number; done: readonly string[] }> = [
     ],
   },
 ];
+
+/** The desks that a part of the work passes: planned, written, checked, tried out. */
+export type DeskName = "plan" | "build" | "check" | "test";
+export const DESK_NAMES: readonly DeskName[] = [
+  "plan",
+  "build",
+  "check",
+  "test",
+];
+
+const FINISH_MOVED = NEW_FINISH_DAY - FINISH_DAY;
+/** The seven parts once the customer has asked for the two languages on day 14. */
+export const PARTS_WITH_LANGUAGES: readonly Phase[] = [
+  ...PHASES.slice(0, -1),
+  LANGUAGES,
+  ...PHASES.slice(-1).map((last) => ({
+    ...last,
+    from: last.from + FINISH_MOVED,
+    to: last.to + FINISH_MOVED,
+  })),
+];
+
+/**
+ * Where a part is drawn, as shares of its own days. An illustration, and the page says so: the agents
+ * plan, write, check and test at the same time, so a part stands at several desks at once.
+ */
+const AT_DESK: Record<DeskName, readonly [from: number, to: number]> = {
+  plan: [0, 0.4],
+  build: [0.1, 0.8],
+  check: [0.2, 0.9],
+  test: [0.35, 1],
+};
+
+const clampShare = (share: number) => Math.max(0, Math.min(1, share));
+
+export interface HalvornPart {
+  name: string;
+  /** From 0 to 1. */
+  done: number;
+  desks: readonly DeskName[];
+}
+export interface HalvornDay {
+  /** What Halvorn has paid by the end of the day. */
+  bill: number;
+  parts: readonly HalvornPart[];
+  /** The checks that found something, the day's own included. */
+  found: ReadonlyArray<{ day: number; problems: number }>;
+}
+
+/** Halvorn's side of a day, for the game: with the change of day 14, to the end on day 148. */
+export function halvornOn(day: number): HalvornDay {
+  const change = clampShare(
+    (day - LANGUAGES.from) / (NEW_FINISH_DAY - LANGUAGES.from)
+  );
+  return {
+    bill:
+      costByDay(Math.min(day, FINISH_DAY)) +
+      Math.round((change * (NEW_TOTAL_COST - TOTAL_COST)) / 10) * 10,
+    parts: PARTS_WITH_LANGUAGES.map(({ name, from, to }) => {
+      const share = (day - from) / (to - from);
+      return {
+        name,
+        done: clampShare(share),
+        desks: DESK_NAMES.filter(
+          (desk) => share > AT_DESK[desk][0] && share < AT_DESK[desk][1]
+        ),
+      };
+    }),
+    found: DAILY.filter((daily) => daily.day <= day).flatMap((daily) =>
+      daily.done.flatMap((line) => {
+        const problems = /^(\d+) problems? found and fixed$/.exec(line)?.[1];
+        return problems ? [{ day: daily.day, problems: Number(problems) }] : [];
+      })
+    ),
+  };
+}
 
 /** The night of the first day, as the log beside the build shows it. */
 export const NIGHT: ReadonlyArray<{ time: string; what: string }> = [
