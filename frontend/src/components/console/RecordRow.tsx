@@ -33,7 +33,9 @@
  * the line below and wrap instead of being cut. Only the visual order changes:
  * the DOM keeps the slot order above. A page does not build its own phone
  * layout for a row, though a label that sets its own line limit keeps it
- * (notifications three, session names one).
+ * (notifications three, session names one). Where the identity IS the name and
+ * the label is a constant or a count, `identityIsName` keeps the slot order
+ * there instead, so rows do not all start with the same words.
  *
  * `status` and `time` are ReactNode SLOTS rather than typed data, deliberately:
  * each surface renders its own `<StatusBadge status palette={…}>` from
@@ -89,11 +91,38 @@ const NARROW_LABEL = [
   "@max-[36rem]/record-row:[&>*]:max-w-full",
 ].join(" ");
 
+/**
+ * The same three, for a row whose identity is its name (`identityIsName`): the
+ * slots flow in their own order, the label whole, and the chevron holds the
+ * corner so the flow cannot push it to another line.
+ */
+const NARROW_NAMED_LINE =
+  "@max-[36rem]/record-row:relative @max-[36rem]/record-row:pr-9";
+const NARROW_NAMED_LABEL = [
+  "@max-[36rem]/record-row:grow-0",
+  "@max-[36rem]/record-row:basis-auto",
+  "@max-[36rem]/record-row:overflow-visible",
+  "@max-[36rem]/record-row:whitespace-normal",
+  "@max-[36rem]/record-row:[overflow-wrap:anywhere]",
+  "@max-[36rem]/record-row:[&>*]:max-w-full",
+  "@max-[36rem]/record-row:[&>*]:flex-wrap",
+].join(" ");
+const NARROW_CHEVRON = "@max-[36rem]/record-row:-order-1";
+const NARROW_NAMED_CHEVRON =
+  "@max-[36rem]/record-row:absolute @max-[36rem]/record-row:right-3 @max-[36rem]/record-row:top-3";
+
 export interface RecordRowProps {
   /** Mono identity chip: `repo#123`, a worktree name, a drive letter. */
   identity: ReactNode;
   /**
-   * The primary label. Truncates (after two lines on a row under 36rem);
+   * The identity is what tells this row from the next, and the label is a
+   * constant, a count or figures: a repository beside "GitHub-hosted CI". On a
+   * row under 36rem the identity then comes first. Wider rows do not change.
+   */
+  identityIsName?: boolean;
+  /**
+   * The primary label. Truncates (after two lines on a row under 36rem, and
+   * not at all there with `identityIsName`);
    * supply a `title` inside if it can overflow.
    */
   label: ReactNode;
@@ -179,6 +208,7 @@ export interface RecordRowProps {
 
 export function RecordRow({
   identity,
+  identityIsName = false,
   label,
   status,
   reason,
@@ -228,6 +258,7 @@ export function RecordRow({
         className={[
           "w-full flex items-center gap-3 px-3 py-2 text-sm border border-border rounded-md bg-card/30 hover:bg-accent/60 transition-colors text-left",
           NARROW_LINE,
+          identityIsName ? NARROW_NAMED_LINE : "",
           attention ? rowAccentClass({ attention }) : "",
           expanded ? "rounded-b-none bg-accent/60" : "",
         ]
@@ -239,7 +270,7 @@ export function RecordRow({
           {identity}
         </Badge>
         <span
-          className={`min-w-0 grow basis-48 truncate text-sm ${NARROW_LABEL}`}
+          className={`min-w-0 grow basis-48 truncate text-sm ${identityIsName ? NARROW_NAMED_LABEL : NARROW_LABEL}`}
         >
           {label}
         </span>
@@ -262,7 +293,9 @@ export function RecordRow({
           </span>
         )}
         {time}
-        <Chevron className="h-3.5 w-3.5 text-muted-foreground shrink-0 @max-[36rem]/record-row:-order-1" />
+        <Chevron
+          className={`h-3.5 w-3.5 text-muted-foreground shrink-0 ${identityIsName ? NARROW_NAMED_CHEVRON : NARROW_CHEVRON}`}
+        />
       </button>
       {expanded && children}
     </div>

@@ -251,3 +251,59 @@ describe("every RecordRow slot in the app answers to the row", () => {
     ).toEqual([]);
   });
 });
+
+/** Lines of the `<RecordRow>`s whose label is one fixed text on every row. */
+function constantLabelsWithoutName(file: string, text: string): string[] {
+  const source = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  );
+  const out: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+      isRecordRowTag(node.tagName)
+    ) {
+      const attr = (name: string) =>
+        node.attributes.properties.find(
+          (p): p is ts.JsxAttribute =>
+            ts.isJsxAttribute(p) && p.name.getText(source) === name
+        );
+      const label = attr("label")?.initializer?.getText(source) ?? "";
+      if (
+        /^("|\{"|\{[A-Z][A-Z0-9_]*\}$)/.test(label) &&
+        !attr("identityIsName")
+      ) {
+        const { line } = source.getLineAndCharacterOfPosition(
+          node.getStart(source)
+        );
+        out.push(`${file}:${line + 1}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
+describe("a row with one fixed label says its identity is the name", () => {
+  it("catches the shape", () => {
+    const row = (props: string) => `const R = () => <RecordRow ${props} />;`;
+    const found = (props: string) =>
+      constantLabelsWithoutName("a.tsx", row(props)).length;
+    expect(found('identity={repo} label="Follow-up on merge"')).toBe(1);
+    expect(found("identity={repo} label={LABEL}")).toBe(1);
+    expect(found("identity={repo} identityIsName label={LABEL}")).toBe(0);
+    expect(found("identity={kind} label={name}")).toBe(0);
+  });
+
+  it("holds for every RecordRow in the app", () => {
+    const offenders = sourceFiles(SRC).flatMap((path) =>
+      constantLabelsWithoutName(relative(SRC, path), readFileSync(path, "utf8"))
+    );
+    expect(offenders).toEqual([]);
+  });
+});

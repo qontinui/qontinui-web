@@ -278,6 +278,7 @@ function RepoRow({
   return (
     <RecordRow
       data-testid="repo-followup-row"
+      identityIsName
       identity={repo}
       label="Follow-up on merge"
       status={<StatusBadge status={status} palette={FOLLOWUP_SCOPE_PALETTE} />}

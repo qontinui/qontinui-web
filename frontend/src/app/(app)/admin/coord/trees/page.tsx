@@ -291,6 +291,7 @@ function ContentionPanel({ onCount }: { onCount: (n: number | null) => void }) {
               rowKey={o.repo}
               expanded={ctx.expanded}
               onToggle={ctx.onToggle}
+              identityIsName
               identity={o.repo}
               label={
                 <span className="text-xs text-muted-foreground">

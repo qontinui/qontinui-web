@@ -403,6 +403,7 @@ function RepoRow({
   return (
     <RecordRow
       data-testid="ci-model-access-repo-row"
+      identityIsName
       identity={reading.repo}
       label={LABEL}
       status={

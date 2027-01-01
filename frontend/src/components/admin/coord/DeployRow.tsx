@@ -135,6 +135,7 @@ export function DeployRow({
       expanded={expanded}
       onToggle={onToggle}
       attention={status.attention}
+      identityIsName
       identity={
         <span title={sig.service ?? "no service recorded"}>
           {sig.service ?? "—"}

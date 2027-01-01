@@ -745,6 +745,7 @@ function BindingRow({
       data-unbind-busy={unbindState.busy ? "true" : undefined}
     >
       <RecordRow
+        identityIsName
         identity={binding.repo}
         label={<span title={label}>{label}</span>}
         status={

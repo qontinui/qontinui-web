@@ -150,14 +150,11 @@ function CellText({
 /**
  * On a row narrower than 45rem (a phone) the identity, badge and stamp leave
  * the label slot no width at all, so the row line wraps and the figures take
- * the next line. Same threshold at which `RecordRow` drops its reason.
- *
- * Under 36rem `RecordRow` itself stacks, its label first and cut after two
- * lines. Here the identity is the name and the label is figures, so the slot
- * order stays and no figure is cut.
+ * the next line. Same threshold at which `RecordRow` drops its reason. Under
+ * 36rem the row's own layout for `identityIsName` does this.
  */
 const NARROW_ROW_WRAPS =
-  "@max-[45rem]/record-row:[&>button]:flex-wrap @max-[45rem]/record-row:[&>button>*]:max-w-full @max-[36rem]/record-row:[&>button>*]:order-none @max-[36rem]/record-row:[&>button>.grow]:line-clamp-none";
+  "@max-[45rem]/record-row:[&>button]:flex-wrap @max-[45rem]/record-row:[&>button>*]:max-w-full";
 
 /**
  * A row's figures. `RecordRow`'s label slot is one clipped line (`truncate`),
@@ -262,6 +259,7 @@ function PoolRow({
     <RecordRow
       data-testid={`ci-pool-row-${group.pool}`}
       className={NARROW_ROW_WRAPS}
+      identityIsName
       rowKey={group.pool}
       expanded={expanded}
       onToggle={onToggle}
@@ -446,6 +444,7 @@ function RepoRow({
     <RecordRow
       data-testid={`ci-repo-row-${row.repo}`}
       className={NARROW_ROW_WRAPS}
+      identityIsName
       rowKey={row.repo}
       expanded={expanded}
       onToggle={onToggle}

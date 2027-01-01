@@ -1070,6 +1070,7 @@ function PrRow({
   return (
     <RecordRow
       rowKey={rowKey}
+      identityIsName
       identity={`#${pr.number}`}
       label={<span title={`${pr.repo}#${pr.number}`}>{pr.repo}</span>}
       reason={prStateWords(pr.state)}

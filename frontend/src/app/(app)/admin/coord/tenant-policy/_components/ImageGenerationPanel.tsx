@@ -491,6 +491,7 @@ function OverrideRow({
   return (
     <RecordRow
       data-testid="image-generation-override-row"
+      identityIsName
       identity={override.repo}
       label="image generation"
       status={

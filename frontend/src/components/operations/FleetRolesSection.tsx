@@ -579,6 +579,7 @@ export function FleetRolesSection() {
             }
             renderRow={(m, { expanded, onToggle }) => (
               <RecordRow
+                identityIsName
                 identity={machineName(roleIdentity(m), m.name)}
                 label={roleWords(m)}
                 status={

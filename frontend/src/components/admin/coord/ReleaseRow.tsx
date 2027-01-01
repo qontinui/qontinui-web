@@ -125,6 +125,7 @@ export function ReleaseRow({
       expanded={expanded}
       onToggle={onToggle}
       attention={status.attention}
+      identityIsName
       identity={
         <span data-testid="coord-release-expand-btn">
           {releaseIdentity(entry)}

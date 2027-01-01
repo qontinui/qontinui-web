@@ -726,6 +726,43 @@ describe("RecordRow (R2, R4)", () => {
     expect(button.firstElementChild).not.toBe(label);
   });
 
+  it("keeps the identity first under a 36rem row when it is the name", () => {
+    const { rerender } = render(
+      <RecordRow {...base} expanded={false} onToggle={() => {}} />
+    );
+    const button = screen.getByRole("button");
+    const parts = () =>
+      [
+        button,
+        screen.getByText("feat/thing"),
+        button.querySelector("svg")!,
+      ].map((el) => el.getAttribute("class")!.split(" "));
+    const wide = (cs: string[]) =>
+      cs.filter((c) => !c.startsWith("@max-[36rem]/record-row:"));
+    const before = parts().map(wide);
+    rerender(
+      <RecordRow
+        {...base}
+        identityIsName
+        expanded={false}
+        onToggle={() => {}}
+      />
+    );
+    const at = (c: string) => `@max-[36rem]/record-row:${c}`;
+    const [line, label, chevron] = parts();
+    // No slot is moved ahead of the identity, and the label is not cut.
+    expect(label).not.toContain(at("order-first"));
+    expect(label).not.toContain(at("line-clamp-2"));
+    expect(label).toContain(at("whitespace-normal"));
+    expect(label).toContain(at("overflow-visible"));
+    expect(label).toContain(at("[&>*]:flex-wrap"));
+    expect(line).toContain(at("flex-wrap"));
+    expect(line).toContain(at("relative"));
+    expect(chevron).toContain(at("absolute"));
+    // A wider row is the same with and without the prop.
+    expect(parts().map(wide)).toEqual(before);
+  });
+
   it("composes a consumer's className with the row's container", () => {
     render(
       <RecordRow

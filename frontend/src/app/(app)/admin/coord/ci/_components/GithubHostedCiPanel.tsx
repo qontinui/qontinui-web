@@ -520,6 +520,7 @@ function RepoRow({
   return (
     <RecordRow
       data-testid="github-hosted-ci-repo-row"
+      identityIsName
       identity={reading.repo}
       label={LABEL}
       status={

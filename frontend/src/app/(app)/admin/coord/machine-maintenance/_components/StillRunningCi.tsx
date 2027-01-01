@@ -118,6 +118,7 @@ function RegistrationRow({
   return (
     <RecordRow
       data-testid="coord-maintenance-ci-registration"
+      identityIsName
       identity={r.runnerName}
       label={<span title={r.repo}>{r.repo}</span>}
       status={<StatusBadge status={status} palette={CI_REGISTRATION_PALETTE} />}

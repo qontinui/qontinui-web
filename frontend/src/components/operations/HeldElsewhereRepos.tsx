@@ -540,6 +540,7 @@ export function HeldElsewhereRepos() {
                         data-classification={r.classification}
                       >
                         <RecordRow
+                          identityIsName
                           identity={r.repo}
                           label={<span>governed by {owner}</span>}
                           time={<RowTime at={r.heldSince} verb="Held since" />}
