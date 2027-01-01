@@ -4,7 +4,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -13,7 +13,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -22,7 +22,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -31,7 +31,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -40,7 +40,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -49,7 +49,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -58,7 +58,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -67,7 +67,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -76,7 +76,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -85,7 +85,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -94,7 +94,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -103,7 +103,7 @@
     "package": "aiohttp",
     "scope": "prod",
     "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -112,7 +112,7 @@
     "package": "dnspython",
     "scope": "prod",
     "reason": "Installed only as a dependency of email-validator. Fixed by dnspython 2.9.2 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -121,7 +121,7 @@
     "package": "dnspython",
     "scope": "prod",
     "reason": "Installed only as a dependency of email-validator. Fixed by dnspython 2.9.2 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -130,16 +130,25 @@
     "package": "filelock",
     "scope": "dev",
     "reason": "Dev groups only, used by virtualenv, pre-commit and tox, never in production. Fixed by filelock 4.2.1 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
+  },
+  {
+    "id": "GHSA-9v8h-qqgm-4m35",
+    "package": "pyarrow",
+    "scope": "prod",
+    "reason": "In the Brotli decoder; backend/app only writes Snappy parquet and never reads it. Fixed by pyarrow 26.0.1, which that plan ships with fixes to the archive deletion the upgrade would otherwise turn on",
+    "expires": "2027-01-31",
+    "plan": "2026-12-30-qontinui-web-pyarrow-brotli-advisory",
+    "phase": 1
   },
   {
     "id": "GHSA-8988-9cw3-xx77",
     "package": "urllib3",
     "scope": "prod",
     "reason": "Reached through botocore, requests and sentry-sdk, against the hosts the backend is configured with. Fixed by urllib3 2.8.0 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -148,7 +157,7 @@
     "package": "urllib3",
     "scope": "prod",
     "reason": "Reached through botocore, requests and sentry-sdk, against the hosts the backend is configured with. Fixed by urllib3 2.8.0 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 5
   },
@@ -157,7 +166,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -166,7 +175,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -175,7 +184,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -184,7 +193,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -193,7 +202,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -202,7 +211,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -211,7 +220,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -220,7 +229,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -229,7 +238,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   },
@@ -238,7 +247,7 @@
     "package": "virtualenv",
     "scope": "dev",
     "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
-    "expires": "2027-01-25",
+    "expires": "2027-01-31",
     "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
     "phase": 7
   }

@@ -361,15 +361,15 @@ def test_two_failed_setup_rows_name_the_first_in_row_order(clean_pr):
 
 @requires_bash_and_git
 def test_a_verdict_step_that_passed_before_the_setup_death_is_listed(clean_pr):
-    """security-scan runs `Run Trivy` BEFORE its setup steps (plan, at vet)."""
+    """A job may run one scan, then die setting up a second (invented steps)."""
     setup = (
         "Install Trivy|success|success\n"
         "Set up Python|success|success\n"
-        "Install safety|failure|failure\n"
+        "Install scanner two|failure|failure\n"
     )
     verdict = (
         "Run Trivy vulnerability scanner|success|success\n"
-        "Run safety check (dependency vulnerabilities)|skipped|skipped\n"
+        "Run scanner two|skipped|skipped\n"
     )
     _, out, _ = _run(
         _pr_env(clean_pr, setup=setup, verdict=verdict, job="Security Scanning")
@@ -377,11 +377,11 @@ def test_a_verdict_step_that_passed_before_the_setup_death_is_listed(clean_pr):
     assert _declarations(out) == [
         (
             "Security Scanning SETUP FAILED (not a verdict on this PR)",
-            "step 'Install safety' failed, and no scan/test step in this job "
+            "step 'Install scanner two' failed, and no scan/test step in this job "
             "concluded failure (passed: Run Trivy vulnerability scanner; did not "
-            "run: Run safety check (dependency vulnerabilities)). Re-run the job "
+            "run: Run scanner two). Re-run the job "
             "once; if the same setup step fails again, the setup itself is broken "
-            "and needs a fix. Failed setup step(s): Install safety.",
+            "and needs a fix. Failed setup step(s): Install scanner two.",
         )
     ], _defang(out)
 
@@ -932,8 +932,9 @@ FRONTEND_LOCKFILE_CARRIERS = frozenset(
 #: because the step's `toolchain-file` input names the schemas checkout's file.
 STYLE_GATE_LOCK_CARRIERS = frozenset({"style-gate.yml"})
 
-# backend-ci's `Install safety` resolves its interpreter through poetry, which
-# reads the PR's own backend/poetry.toml (`create = false`, `no-pip = true`).
+# backend-ci's poetry steps read the PR's own backend/poetry.toml (`create =
+# false`, `no-pip = true`). No SETUP row does, but the pattern stays: withholding
+# a declaration is the safe side.
 POETRY_TOML_CARRIERS = frozenset({"backend-ci.yml"})
 #: The carriers whose SETUP rows run `.github/scripts/fetch-pinned-binary.sh`
 #: (plan 2026-11-08-ci-tool-binaries-survive-a-github-release-cdn-outage): a PR
@@ -993,21 +994,11 @@ CARRIERS: dict[tuple[str, str], dict[str, object]] = {
     },
     ("backend-ci.yml", "security-scan"): {
         "declare_job": "Security Scanning",
-        "setup": [
-            "Install Trivy",
-            "Free disk space",
-            SIBLINGS,
-            "Set up Python",
-            "Install Poetry",
-            "Install safety",
-        ],
-        # Neither reds on a FINDING (trivy-action sets no `exit-code`; the
-        # safety check ends `|| true`), but a Trivy or safety ERROR is still
-        # read as a verdict: the conservative arm.
-        "verdict": [
-            "Run Trivy vulnerability scanner",
-            "Run safety check (dependency vulnerabilities)",
-        ],
+        "setup": ["Install Trivy"],
+        # It does not red on a FINDING (trivy-action sets no `exit-code`), but a
+        # Trivy ERROR is still read as a verdict: the conservative arm. Python
+        # packages are audited by backend-pip-audit.yml.
+        "verdict": ["Run Trivy vulnerability scanner"],
     },
     ("memory-recall-eval.yml", "recall-eval"): {
         "declare_job": "Recall eval (report only)",
@@ -1701,11 +1692,6 @@ _Start = tuple[str, str, str | None]
 SETUP_PYTHON_STEPS: dict[tuple[str, str], list[tuple[str, list[_Start]]]] = {
     ("backend-ci.yml", "lint"): [("Install Poetry", [("python", "P", "-")])],
     ("backend-ci.yml", "test"): [("Install Poetry", [("python", "P", "-")])],
-    ("backend-ci.yml", "security-scan"): [
-        ("Install Poetry", [("python", "P", "-")]),
-        # The venv's interpreter by path, with -P: never `poetry run pip`.
-        ("Install safety", [("python", "P", "-m")]),
-    ],
     ("memory-recall-eval.yml", "recall-eval"): [
         ("Install Poetry", [("python", "P", "-")])
     ],
@@ -2163,7 +2149,6 @@ def test_the_guard_has_exactly_one_copy():
 POETRY_INSTALLER_STEPS = [
     ("backend-ci.yml", "lint"),
     ("backend-ci.yml", "test"),
-    ("backend-ci.yml", "security-scan"),
     ("memory-recall-eval.yml", "recall-eval"),
 ]
 
@@ -2215,7 +2200,7 @@ def test_backend_ci_harness_is_the_lint_jobs_own_pattern():
 
 @requires_bash_and_git
 @pytest.mark.parametrize(("workflow", "job_id"), list(CARRIERS), ids=CARRIER_IDS)
-def test_a_poetry_toml_edit_withholds_only_where_setup_reads_it(
+def test_a_poetry_toml_edit_withholds_only_for_the_poetry_toml_carriers(
     tmp_path, home, workflow, job_id
 ):
     """The YAML's own pattern, against a PR that adds only backend/poetry.toml."""
