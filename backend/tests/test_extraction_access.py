@@ -482,35 +482,29 @@ async def test_a_session_deleted_after_the_check_is_not_found(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", SESSION_WRITES, ids=_route_id)
-async def test_a_session_cannot_be_deleted_during_a_write(
+async def test_a_write_and_a_delete_take_turns(
     world: World, route: Route, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A delete that arrives just before the handler's commit has to wait."""
+    """A delete waits for the handler's commit, and one right after it is no error."""
     commit = AsyncSession.commit
-    waited: list[bool] = []
+    drop = delete(ExtractionSession).where(ExtractionSession.id == world.extraction_id)
 
-    async def delete_then_commit(self: AsyncSession) -> None:
+    async def commit_between_deletes(self: AsyncSession) -> None:
         monkeypatch.setattr(AsyncSession, "commit", commit)
         async with world.factory() as db:
             await db.execute(text("SET LOCAL lock_timeout = '300ms'"))
-            try:
-                await db.execute(
-                    delete(ExtractionSession).where(
-                        ExtractionSession.id == world.extraction_id
-                    )
-                )
-                await db.commit()
-                waited.append(False)
-            except DBAPIError as error:
-                assert "lock timeout" in str(error)
-                waited.append(True)
+            with pytest.raises(DBAPIError, match="lock timeout"):
+                await db.execute(drop)
         await self.commit()
+        async with world.factory() as db:
+            await db.execute(drop)
+            await db.commit()
 
-    monkeypatch.setattr(AsyncSession, "commit", delete_then_commit)
+    monkeypatch.setattr(AsyncSession, "commit", commit_between_deletes)
     response = await world.call(world.owner, route)
 
-    assert waited == [True]
     assert response.status_code == 200, response.text
+    assert (await world.rows())["sessions"] == []
 
 
 @pytest.mark.asyncio

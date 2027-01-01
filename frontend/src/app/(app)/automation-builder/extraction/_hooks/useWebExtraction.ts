@@ -362,12 +362,24 @@ export function useWebExtraction({
     return [];
   }, [state.extractionDetail?.state_machine?.states, state.annotations]);
 
+  // The fetched annotations last put in the editor.
+  const loadedAnnotationsRef = useRef<typeof state.annotations | null>(null);
+
   // Load web elements into annotation store
   const loadWebElementsToAnnotationStore = useCallback(() => {
     if (!state.annotations.length && !stateMachineStates.length) return;
 
     const extractionId = state.webExtractionProgress.extractionId;
     if (!extractionId) return;
+
+    // The editor's copy is newer than what it was loaded from: loading that
+    // again would drop the edits, and the next save would overwrite them.
+    if (
+      annotationStore.extractionId === extractionId &&
+      loadedAnnotationsRef.current === state.annotations
+    ) {
+      return;
+    }
 
     const firstAnnotation = state.annotations[0];
     const sourceUrl = firstAnnotation?.source_url;
@@ -420,6 +432,7 @@ export function useWebExtraction({
 
     if (elements.length > 0) {
       annotationStore.setElements(elements);
+      loadedAnnotationsRef.current = state.annotations;
 
       if (firstAnnotation?.screenshot_id) {
         const screenshotUrl = `${ApiConfig.getBaseUrl()}/api/v1/extractions/${extractionId}/screenshots/${firstAnnotation.screenshot_id}`;

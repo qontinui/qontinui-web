@@ -150,7 +150,6 @@ async def update_extraction_session(
         setattr(session, field, value)
 
     await db.commit()
-    await db.refresh(session)
 
     return session
 
@@ -207,7 +206,6 @@ async def update_annotations(
         db.add(annotation)
 
     await db.commit()
-    await db.refresh(annotation)
 
     return annotation
 
@@ -266,7 +264,6 @@ async def update_state_machine(
     }
 
     await db.commit()
-    await db.refresh(session)
 
     logger.info(
         "state_machine_uploaded",
