@@ -318,6 +318,39 @@ describe("BaseCurrency", () => {
       expect((rate("CHF") as HTMLInputElement).value).toBe("0.95");
     });
 
+    it("doesn't offer another base currency while rates for this one are being typed", async () => {
+      show();
+      await openRates();
+      const change = () =>
+        screen.getByRole("button", { name: "Change" }) as HTMLButtonElement;
+      expect(change().disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(change().disabled).toBe(false);
+    });
+
+    it("drops the typed rates, and says so, when the settings come back in another currency", async () => {
+      api.writeSettings.mockRejectedValueOnce(
+        new ResourceError(503, null, "unavailable")
+      );
+      show();
+      await openRates();
+      type(rate("CHF"), "0.95");
+      read.fetchSettings.mockRejectedValueOnce(new Error("offline"));
+      saveRates();
+      const again = await screen.findByRole("button", { name: "Try again" });
+      read.fetchSettings.mockResolvedValue({
+        ...STORED,
+        base_currency: "EUR",
+        fx_rates: {},
+        version: 9,
+      });
+      fireEvent.click(again);
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "The base currency is now EUR"
+      );
+      expect(screen.queryByRole("button", { name: "Save rates" })).toBeNull();
+    });
+
     it("brings back what was typed once the settings can be read again", async () => {
       api.writeSettings.mockRejectedValueOnce(
         new ResourceError(503, null, "unavailable")

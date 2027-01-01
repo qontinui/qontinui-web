@@ -200,6 +200,17 @@ export function BaseCurrency({
     }
   }, [loaded, onChanged]);
 
+  // Rates typed for one base currency mean nothing in another.
+  useEffect(() => {
+    if (loaded.state !== "ready" || !ratesDraft) return;
+    const now = loaded.settings.base_currency;
+    if (ratesDraft.base === now) return;
+    setRatesDraft(null);
+    setError(
+      `The base currency is now ${now}, so the exchange rates you typed no longer apply. Nothing was saved.`
+    );
+  }, [loaded, ratesDraft]);
+
   useEffect(() => {
     if (draft === null && returnFocus.current) {
       returnFocus.current = false;
@@ -429,7 +440,6 @@ export function BaseCurrency({
     }
   };
 
-  // Rates typed for one base currency mean nothing in another.
   const typedRates =
     ratesDraft?.base === settings.base_currency ? ratesDraft : null;
 
@@ -536,7 +546,8 @@ export function BaseCurrency({
               type="button"
               size="sm"
               variant="outline"
-              disabled={saving}
+              // Changing it would drop the rates being typed.
+              disabled={saving || typedRates !== null}
               onClick={() => {
                 setNotice(null);
                 setDraft(settings.base_currency);

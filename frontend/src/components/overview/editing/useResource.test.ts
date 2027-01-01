@@ -169,6 +169,31 @@ describe("useResourceList", () => {
     expect(result).toEqual({ ok: false, conflict: theirs });
   });
 
+  it("hands back the key of a create that got no clear answer, and reuses it", async () => {
+    const hook = await loaded();
+    const create = (options = {}) =>
+      act(async () => {
+        answer = await hook.result.current.create({ body: "b" }, options);
+      });
+    let answer: unknown;
+    api.createResource.mockRejectedValueOnce(
+      new ResourceError(504, null, "no answer")
+    );
+    await create();
+    const key = api.createResource.mock.calls[0]![2];
+    expect(answer).toMatchObject({ ok: false, lostKey: key });
+
+    // Resent, it may answer with a record that is listed already.
+    api.createResource.mockResolvedValueOnce({ ...vision, version: 4 });
+    await create({ key });
+    expect(api.createResource.mock.calls[1]![2]).toBe(key);
+    expect(items(hook)).toEqual([{ ...vision, version: 4 }]);
+
+    api.createResource.mockRejectedValueOnce(new ResourceError(422, "x", "no"));
+    await create();
+    expect(answer).not.toHaveProperty("lostKey");
+  });
+
   it("adds a created record, sending a retry-safe key", async () => {
     const hook = await loaded();
     const created = { id: "initiative:launch", version: 1, body: "# Launch" };

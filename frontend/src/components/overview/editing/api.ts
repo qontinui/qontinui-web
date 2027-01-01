@@ -150,10 +150,13 @@ export class VersionConflictError<T> extends ResourceError {
   }
 }
 
+/** 403s about this one write, from somebody who may otherwise make them. */
+const OWN_MESSAGE_403 = new Set(["not_your_entry", "project_not_active"]);
+
 /** A plain sentence for a failed write, for a reader who is not an engineer. */
 export function describeWriteFailure(err: unknown): string {
   if (err instanceof ResourceError) {
-    if (err.status === 403)
+    if (err.status === 403 && !OWN_MESSAGE_403.has(err.code ?? ""))
       return "You can read this project's overview but not change it.";
     if (err.status === 401) return "Your session has expired. Sign in again.";
     if (err.status >= 500)

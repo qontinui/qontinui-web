@@ -10,7 +10,7 @@
  * and that "Estimate against actual" compares with.
  */
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import { Skeleton } from "@/components/ui/skeleton";
 import { deleteEffortEntry } from "@/components/overview/editing/api";
@@ -72,6 +72,8 @@ export function LoggedTime({
   const canEditCosts = useCanEdit(COST_ENTRIES);
   const forOthers = canLog && canEditCosts;
   const [shown, setShown] = usePinnedState<Shown>(pin, ALL_TIME);
+  // Narrowing the list reads it again, which would drop what is being typed.
+  const [active, setActive] = useState(false);
   const { list, create, update, drop, replace } = useResourceList<EffortEntry>(
     EFFORT_ENTRIES_PATH,
     {
@@ -88,9 +90,14 @@ export function LoggedTime({
   const dayRates = billing === "day_rates";
   const known = choices !== null;
   const { roles, phases } = choices ?? NO_CHOICES;
+  const narrowed = shown.from !== "" || shown.to !== "" || shown.mine;
   const table = useMemo(
-    () => effortTable({ roles, phases, known, forOthers, dayRates }, entries),
-    [roles, phases, known, forOthers, dayRates, entries]
+    () =>
+      effortTable(
+        { roles, phases, known, narrowed, forOthers, dayRates },
+        entries
+      ),
+    [roles, phases, known, narrowed, forOthers, dayRates, entries]
   );
   const arrange = useCallback(
     (items: EffortEntry[], added: readonly string[][]) =>
@@ -106,6 +113,7 @@ export function LoggedTime({
           <input
             type="date"
             value={shown[edge]}
+            disabled={active}
             onChange={(e) => {
               const day = e.target.value;
               setShown((was) => ({ ...was, [edge]: day }));
@@ -120,6 +128,7 @@ export function LoggedTime({
           <input
             type="checkbox"
             checked={shown.mine}
+            disabled={active}
             onChange={(e) => {
               const mine = e.target.checked;
               setShown((was) => ({ ...was, mine }));
@@ -195,6 +204,13 @@ export function LoggedTime({
           time.
         </p>
       )}
+      {forOthers && (
+        <p className="text-sm text-muted-foreground">
+          Putting another name on a team member&apos;s entry hands it to that
+          person: it stops counting as the member&apos;s, and they can no longer
+          change it.
+        </p>
+      )}
       <RecordSection<EffortEntry, EffortRow>
         resource={EFFORT_ENTRIES}
         table={table}
@@ -213,6 +229,7 @@ export function LoggedTime({
         remove={(id, version) => deleteEffortEntry(id, version, { pin })}
         drop={drop}
         replace={replace}
+        onActiveChange={setActive}
         onWritten={onWritten}
         uiBridgeId="overview.costs.time"
         arrange={arrange}

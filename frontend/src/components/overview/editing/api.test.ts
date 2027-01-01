@@ -10,6 +10,7 @@ vi.mock("@/services/api-config", () => ({
 
 import {
   deleteFile,
+  describeWriteFailure,
   fetchChangeLog,
   fetchFileBlob,
   ResourceError,
@@ -18,6 +19,13 @@ import {
   VersionConflictError,
   writeSettings,
 } from "./api";
+
+it("says why one write was refused, where the reader may make others", () => {
+  const said = (code: string | null) =>
+    describeWriteFailure(new ResourceError(403, code, "That isn't yours."));
+  expect(said("not_your_entry")).toBe("That isn't yours.");
+  expect(said(null)).toContain("but not change it");
+});
 
 function lastCall(): { url: string; init: Record<string, unknown> } {
   const [url, init] = fetchMock.mock.calls.at(-1) as [

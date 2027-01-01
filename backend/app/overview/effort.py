@@ -512,6 +512,11 @@ class EffortEntryStore:
             and sent.get("person_user_id") is None
             and access.can_edit_others("member_self")
             and _same_name(sent["person"], await self._own_name(ctx))
+            # Not a respelling of somebody else's entry who shares my name.
+            and (
+                seen.person_user_id is None
+                or not _same_name(sent["person"], seen.person)
+            )
         ):
             sent["person_user_id"] = access.user_id
         elif (
@@ -521,7 +526,7 @@ class EffortEntryStore:
             and not _same_name(sent["person"], seen.person)
             and not _same_name(
                 sent["person"],
-                _full_name_of(await ctx.db.get(User, seen.person_user_id)),
+                _name_of(await ctx.db.get(User, seen.person_user_id)),
             )
         ):
             # Another name hands the entry to somebody else. Left linked, the
@@ -621,8 +626,9 @@ def _same_name(a: str, b: str | None) -> bool:
     return " ".join(a.split()).lower() == " ".join((b or "").split()).lower()
 
 
-def _full_name_of(user: User | None) -> str | None:
-    return None if user is None else _full_name(user)
+def _name_of(user: User | None) -> str | None:
+    """What the account goes by: its full name, or its e-mail without one."""
+    return None if user is None else _full_name(user) or user.email
 
 
 def _full_name(user: User) -> str | None:

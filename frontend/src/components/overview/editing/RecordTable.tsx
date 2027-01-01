@@ -97,9 +97,10 @@ export function RecordTable<Row extends object>({
   // An open edit or removal names a row by its INDEX. When the rows are
   // replaced from outside (a paste, a version taken from a peer) that index
   // can name a different row, and "Done" would overwrite it — so both are
-  // dropped. The table's own commits replace `rows` too, with nothing open.
+  // dropped. A row being added names none, and stays open. The table's own
+  // commits replace `rows` too, with nothing open.
   useEffect(() => {
-    setEditing(null);
+    setEditing((was) => (was?.at === "new" ? was : null));
     setRemoving(null);
   }, [rows]);
   // Declared after the effect above, so a reopen arriving with new rows is

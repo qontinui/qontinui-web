@@ -13,7 +13,14 @@
  * Controls are absent for a reader who may not edit.
  */
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ChangeLogPanel } from "@/components/overview/editing/ChangeLogPanel";
 import { ConflictDialog } from "@/components/overview/editing/ConflictDialog";
 import { RecordTable } from "@/components/overview/editing/RecordTable";
@@ -57,6 +64,14 @@ interface Overtaken<Rec, Row> {
   theirs: Rec;
 }
 
+/** A row typed here that was refused or lost, to put right and send again. */
+interface Refused<Row> {
+  row: Row;
+  /** A create that got no clear answer: its key, and the row as sent each
+   *  time, any of which may be what is stored. */
+  lost?: { key: string; sent: Row[] };
+}
+
 type Pending<Rec, Row> = Overtaken<Rec, Row> | { kind: "delete"; theirs: Rec };
 
 export interface RecordSectionProps<
@@ -89,7 +104,7 @@ export interface RecordSectionProps<
   rowEditable?: (row: Row) => boolean;
   create: (
     body: Record<string, unknown>,
-    options?: { source?: WriteSource }
+    options?: { source?: WriteSource; key?: string }
   ) => Promise<SaveResult<Rec>>;
   update: (
     current: Rec,
@@ -99,6 +114,9 @@ export interface RecordSectionProps<
   remove: (id: string, version: number) => Promise<void>;
   drop: (id: string) => void;
   replace: (item: Rec) => void;
+  /** Told whether something here would be lost if this went away: an open
+   *  editor, a write under way, a conflict to settle. */
+  onActiveChange?: (active: boolean) => void;
   /** Called after any write landed, so derived figures can be re-read. */
   onWritten: () => void;
   uiBridgeId: string;
@@ -131,6 +149,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   remove,
   drop,
   replace,
+  onActiveChange,
   onWritten,
   uiBridgeId,
   arrange,
@@ -141,8 +160,9 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   const [pinned, setPinned] = useState<string[][]>([]);
   // The conflict being combined: its row is open in the table's editor.
   const [combining, setCombining] = useState<Overtaken<Rec, Row> | null>(null);
-  // A row typed here that the server refused, for its editor to open again.
-  const [refused, setRefused] = useState<Row | null>(null);
+  // For its editor to open again.
+  const [refused, setRefused] = useState<Refused<Row> | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const combiningNote = useRef<HTMLDivElement>(null);
   const combiningId = useId();
   const focusAfterRender = useFocusAfterRender();
@@ -201,22 +221,30 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     // not reopen the editor over what has been typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [combining, rows]);
+  // A row being added has no place among `rows`, so their changing must not
+  // reopen it over what has been typed since.
+  const placed = refused?.row.id ? rows : null;
   const reopened = useMemo(() => {
     if (!refused) return null;
-    if (refused.id === "") return { at: "new" as const, row: refused };
-    const at = rows.findIndex((r) => r.id === refused.id);
-    return at < 0 ? null : { at, row: refused };
-  }, [refused, rows]);
+    if (!placed) return { at: "new" as const, row: refused.row };
+    const at = placed.findIndex((r) => r.id === refused.row.id);
+    return at < 0 ? null : { at, row: refused.row };
+  }, [refused, placed]);
   // Stable, so the table calls it only when its editor opens or closes —
   // closing it (Done or Cancel) ends the combine, and what was wrong with the
   // row that was open goes with it. What a write answered comes later, and
   // stays said.
   const editorChanged = useCallback((open: boolean) => {
+    setEditorOpen(open);
     if (open) return;
     setCombining(null);
     setRefused(null);
     setProblems((was) => (was.from === "rule" ? NO_PROBLEMS : was));
   }, []);
+
+  const active = editorOpen || busy || conflicts.length > 0;
+  useEffect(() => onActiveChange?.(active), [active, onActiveChange]);
+  useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
 
   const removeRecord = async (record: Rec): Promise<string | null> => {
     try {
@@ -264,35 +292,63 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     }
     setCombining(null);
     setRefused(null);
-    void send(plan, how === "import" ? "import" : "ui");
+    // Only the row given back is the lost one; pasted rows are new.
+    if (how === "import") void send(plan, "import");
+    else void send(plan, "ui", refused?.lost);
     return true;
   };
 
-  const send = async (plan: Writes<Row>, source: WriteSource) => {
+  const send = async (
+    plan: Writes<Row>,
+    source: WriteSource,
+    lost?: Refused<Row>["lost"]
+  ) => {
     setBusy(true);
     const failures: string[] = [];
     let wrote = false;
     const created: string[] = [];
-    let typed: Row | null = null;
+    let typed: Refused<Row> | null = null;
+    const updates: { record: Rec; row: Row; patch: Partial<Row> }[] = [];
     for (const row of plan.creates) {
       const body = toBody(bodyOf(row, writable) as Partial<Row>, "create");
       if (typeof body === "string") {
         failures.push(`${label(row)}: ${body}`);
         continue;
       }
-      const result = await create(body, { source });
+      const result = await create(body, {
+        source,
+        ...(lost ? { key: lost.key } : {}),
+      });
       if (result.ok) {
         wrote = true;
         created.push(result.item.id);
+        // The answer may be what an earlier send made, without what has been
+        // changed since.
+        const edited = (writable as readonly (keyof Row)[]).filter((f) =>
+          lost?.sent.some((was) => was[f] !== row[f])
+        );
+        if (edited.length > 0)
+          updates.push({
+            record: result.item,
+            row: toRow(result.item),
+            patch: bodyOf(row, edited as string[]) as Partial<Row>,
+          });
       } else if ("error" in result) {
         failures.push(`${label(row)}: ${result.error}`);
-        typed = row;
+        // A clear refusal of a resend means the first one never landed.
+        const key = result.lostKey;
+        typed = {
+          row,
+          ...(key ? { lost: { key, sent: [...(lost?.sent ?? []), row] } } : {}),
+        };
       }
     }
     if (created.length > 0) setPinned((all) => [created, ...all]);
     for (const { row, patch } of plan.updates) {
       const record = recordOf(row.id);
-      if (!record) continue;
+      if (record) updates.push({ record, row, patch });
+    }
+    for (const { record, row, patch } of updates) {
       const body = toBody(patch, "update");
       if (typeof body === "string") {
         failures.push(`${label(row)}: ${body}`);
@@ -309,7 +365,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         });
       else {
         failures.push(`${label(row)}: ${result.error}`);
-        typed = { ...row, ...patch };
+        typed = { row: { ...row, ...patch } };
       }
     }
     for (const row of plan.deletes) {

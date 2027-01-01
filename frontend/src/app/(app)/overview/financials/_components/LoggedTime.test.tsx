@@ -191,6 +191,49 @@ describe("LoggedTime", () => {
     });
   });
 
+  it("holds the filters while an entry is being typed", () => {
+    store.items = [];
+    show();
+    fireEvent.click(screen.getByLabelText("Only my time"));
+    expect(screen.getByText("No time matches.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
+    for (const label of ["From", "To", "Only my time"])
+      expect((screen.getByLabelText(label) as HTMLInputElement).disabled).toBe(
+        true
+      );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect((screen.getByLabelText("From") as HTMLInputElement).disabled).toBe(
+      false
+    );
+  });
+
+  it("resends a lost entry as the same one, and then what was changed since", async () => {
+    store.create.mockResolvedValueOnce({
+      ok: false,
+      error: "No answer.",
+      lostKey: "k1",
+    });
+    store.create.mockResolvedValueOnce({
+      ok: true,
+      item: entry({ id: "t9", hours: "2.00", note: "" }),
+    });
+    store.update.mockResolvedValue({ ok: true, item: entry({ id: "t9" }) });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
+    fill("Day", "2026-11-02");
+    fill("Hours", "2");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await screen.findByText(/No answer/);
+    await screen.findByLabelText("Hours");
+    fill("Hours", "3");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(store.update).toHaveBeenCalled());
+    expect(store.create.mock.calls[0]![1]).not.toHaveProperty("key");
+    expect(store.create.mock.calls[1]![1]).toMatchObject({ key: "k1" });
+    expect(store.update.mock.calls[0]![0]).toMatchObject({ id: "t9" });
+    expect(store.update.mock.calls[0]![1]).toEqual({ hours: "3" });
+  });
+
   it("gives a refused entry back, open, with what was typed", async () => {
     store.create.mockResolvedValueOnce({ ok: false, error: "Over 24 hours." });
     show();

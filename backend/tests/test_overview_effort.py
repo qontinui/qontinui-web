@@ -298,6 +298,10 @@ class TestMemberSelf:
         for name in ("bobby", "Bob"):
             nick = (await _patch(admin, nick, person=name)).json()["item"]
             assert (nick["person"], nick["person_user_id"]) == (name, bob_id)
+        # Nor does an editor who shares the name take the entry over.
+        monkeypatch.setattr(users["amy"], "full_name", "Bob")
+        nick = (await _patch(admin, nick, person="BOB", hours="2")).json()["item"]
+        assert nick["person_user_id"] == bob_id
         given = (await _patch(admin, nick, person="Ivo")).json()["item"]
         assert (given["person"], given["person_user_id"]) == ("Ivo", None)
         # An entry that changes hands takes the new person's name with it.

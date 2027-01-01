@@ -55,6 +55,8 @@ export interface EffortTableOptions {
   /** The baseline's roles and phases are known. Until they are, a name that
    *  isn't among them means nothing, and a paste can't be matched to them. */
   known: boolean;
+  /** Only some of the entries are listed (a day, or the viewer's own). */
+  narrowed?: boolean;
   /** The viewer may log and change other people's time. */
   forOthers: boolean;
   /** Labour is billed by day rate: a role is needed, and prices the time. */
@@ -256,7 +258,7 @@ export function effortTable(
   options: EffortTableOptions,
   entries: Pick<EffortEntry, "role_code" | "phase_id">[] = []
 ): TableDeclaration<EffortRow> {
-  const { roles, phases, known, forOthers, dayRates } = options;
+  const { roles, phases, known, narrowed, forOthers, dayRates } = options;
   const cost: FieldDeclaration<EffortRow> = {
     field: "cost_micros",
     currencyField: "rate_currency",
@@ -270,7 +272,7 @@ export function effortTable(
     schemaDef: "EffortEntryCreate",
     singular: "time entry",
     plural: "time entries",
-    emptyText: "No time logged yet.",
+    emptyText: narrowed ? "No time matches." : "No time logged yet.",
     // The same hours on the same work, twice in a day, are two entries.
     identity: [],
     fields: [

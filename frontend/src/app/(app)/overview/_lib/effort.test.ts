@@ -77,7 +77,7 @@ describe("effortBody", () => {
     });
   });
 
-  it("unlinks the old account when an entry is given another name", () => {
+  it("leaves it to the server what another name does to the account", () => {
     expect(effortBody({ person: "Ivo" }, "update")).toEqual({ person: "Ivo" });
     expect(effortBody({ person: "Ivo" }, "create")).toEqual({ person: "Ivo" });
   });

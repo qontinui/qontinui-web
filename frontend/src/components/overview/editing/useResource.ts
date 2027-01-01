@@ -20,6 +20,7 @@ import {
   createResource,
   describeWriteFailure,
   getResource,
+  isRefusal,
   listResource,
   updateResource,
   type VersionedRecord,
@@ -44,7 +45,15 @@ export type SaveResult<T> =
   | { ok: false; conflict: T }
   /** `code` is the server's machine reason when it gave one (e.g.
    *  `source_page_not_found`), so a caller can offer the fix it implies. */
-  | { ok: false; error: string; code?: string | null };
+  | {
+      ok: false;
+      error: string;
+      code?: string | null;
+      /** A create that got no clear answer, so the record may exist. Sent
+       *  again with this key, the server answers with that record instead of
+       *  making a second one. */
+      lostKey?: string;
+    };
 
 export interface UpdateOptions<T> {
   /** What the record will look like once saved, shown until the server
@@ -180,18 +189,29 @@ export function useResourceList<T extends VersionedRecord>(
   const create = useCallback(
     async (
       body: Record<string, unknown>,
-      { source = "ui" }: { source?: WriteSource } = {}
+      {
+        source = "ui",
+        key = newKey(),
+      }: { source?: WriteSource; key?: string } = {}
     ): Promise<SaveResult<T>> => {
       try {
-        // One key per attempt the reader made; the client's own retries of
-        // that attempt reuse it, so a lost response cannot create twice.
-        const created = await createResource<T>(path, body, newKey(), {
+        // One key per record the reader meant to make; the client's own
+        // retries reuse it, and so does a caller resending a lost create
+        // (`lostKey`), so a lost response cannot create twice.
+        const created = await createResource<T>(path, body, key, {
           source,
           pin,
         });
         setList((prev) =>
           prev.state === "ready"
-            ? { ...prev, items: [...prev.items, created] }
+            ? {
+                ...prev,
+                // A resent create may answer with one that is listed already.
+                items: [
+                  ...prev.items.filter((i) => i.id !== created.id),
+                  created,
+                ],
+              }
             : prev
         );
         return { ok: true, item: created };
@@ -200,6 +220,7 @@ export function useResourceList<T extends VersionedRecord>(
           ok: false,
           error: describeWriteFailure(err),
           code: err instanceof ResourceError ? err.code : null,
+          ...(isRefusal(err) ? {} : { lostKey: key }),
         };
       }
     },
