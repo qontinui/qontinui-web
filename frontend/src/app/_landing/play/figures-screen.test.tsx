@@ -7,15 +7,18 @@ import { BEST, replay, type Decisions } from "./game";
 import { remember } from "./memory";
 import { OWN_ROWS } from "./own-numbers";
 import { PlayGame } from "./play-game";
-import { costOf } from "./rules";
+import { costOf, start } from "./rules";
 import { SWITCHES, resultUnder, switchResults } from "./switches";
 import {
   BUTTONS,
   OWN_FIGURES,
+  answerText,
   figuresIntro,
   originText,
   resultText,
   smallProgramText,
+  teamMonth,
+  teamMonthShort,
   valueText,
 } from "./words";
 
@@ -38,9 +41,15 @@ const foldOf = (title: string | RegExp) => {
 const open = (title: string | RegExp) => openBox(foldOf(title));
 const openAll = (box: HTMLElement) =>
   box.querySelectorAll("details").forEach(openBox);
+const FOUR = {
+  id: "four" as const,
+  ...answerText(start(), "four"),
+  month: teamMonth("four"),
+  monthShort: teamMonthShort("four"),
+};
 const at = (decisions: Decisions) => {
   if (decisions.length > 0) remember(decisions);
-  render(<PlayGame answers={[]} hint="" />);
+  render(<PlayGame answers={[FOUR]} hint="" />);
   rest();
 };
 const press = (name: string, in_: HTMLElement = document.body) => {
@@ -174,6 +183,19 @@ describe("Nine examples", () => {
       expected(TYPICAL.first)
     );
     expect(expected(BEST)).not.toEqual(expected(TYPICAL.first));
+    // So do the examples in the list of figures.
+    const box = open(BUTTONS.figures);
+    openAll(box);
+    const all = FIGURES.flatMap(({ whatIf }) => (whatIf ? [whatIf] : []));
+    expect(all.length).toBeGreaterThan(1);
+    expect(
+      [...box.querySelectorAll(".qp-what-if")].map((line) => line.textContent)
+    ).toEqual(
+      all.map(
+        ({ label, instead }) =>
+          `${label}: ${resultText(resultUnder(TYPICAL.first, instead))}.`
+      )
+    );
   });
 });
 
@@ -236,6 +258,9 @@ describe("With your own figures", () => {
     type("talk", "15");
     type("sick", "x");
     press(OWN_FIGURES.reset, box);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "With our figures: done on day 141, for $253,650."
+    );
     expect(result()).toBe("With our figures: done on day 141, for $253,650.");
     expect(field("talk")).toHaveValue("5");
     expect(field("sick")).toHaveValue("5.5");
@@ -268,5 +293,13 @@ describe("With your own figures", () => {
       `done on day 141, for ${usd(costOf(replay(TYPICAL.first)))}`
     );
     expect(screen.queryByText(OWN_FIGURES.title)).toBeNull();
+    // At the end of the next game our figures count again.
+    rest();
+    fireEvent.click(screen.getByRole("button", { name: /^Four people/ }));
+    press(BUTTONS.skip);
+    press(BUTTONS.toTheEnd);
+    openOwn();
+    expect(field("talk")).toHaveValue("5");
+    expect(result()).toMatch(/^With our figures: /);
   });
 });
