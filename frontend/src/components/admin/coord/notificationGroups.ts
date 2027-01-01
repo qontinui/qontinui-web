@@ -80,7 +80,16 @@ const ownLine = (rank: number = RANK.unusual): Placement => ({
  * line in Look first. `main` and its like have no such prefix.
  */
 const WORK_BRANCH_RE =
-  /^(?:branch )?(?:refs\/heads\/)?(?:origin\/)?(?:agent|verify|wip|probe|lane|plan)\/[\w./-]+(?:@\w+)?(?: tip \w+…?)?(?: \(may have been .*)?$/;
+  /^(?:branch )?(?:refs\/heads\/)?(?:origin\/)?(?:agent|verify|wip|probe|lane|plan)\/[\w./-]+(?:@\w+)?(?: tip \w+…?)?(?: on [\w.-]+\/[\w.-]+)?(?: \(at \w+\))?(?: \(may have been .*)?$/;
+
+/**
+ * The work branches an artifact names, or 0 when any part of it is something
+ * else. One event can cover several: `branch a tip 1; branch b tip 2`.
+ */
+function workBranchCount(artifact: string): number {
+  const parts = artifact.split("; ");
+  return parts.every((part) => WORK_BRANCH_RE.test(part)) ? parts.length : 0;
+}
 
 /**
  * A script variable coord's git watcher recorded before it was filled in. What
@@ -96,7 +105,7 @@ function placeSensitiveAction(n: CoordNotificationRow): Placement {
   const reversible = text(n.detail, "reversible");
   const artifact = text(n.detail, "artifact") ?? "";
   const removes = action === "delete" || action === "force_push";
-  const onWorkBranch = removes && WORK_BRANCH_RE.test(artifact);
+  const onWorkBranch = removes && workBranchCount(artifact) > 0;
   const unconfirmed = UNCONFIRMED_RE.test(artifact);
 
   if (removes && UNFILLED_TARGET_RE.test(artifact)) {
@@ -114,7 +123,9 @@ function placeSensitiveAction(n: CoordNotificationRow): Placement {
           section: "look",
           fold: `branch:no:${unconfirmed ? "unconfirmed" : "done"}`,
           title: (c) =>
-            `${c} deletes or overwrites of a work branch with no way back${unconfirmed ? ", result unknown" : ""}`,
+            unconfirmed
+              ? `Tried to delete or overwrite work branches ${c} times with no way back, result unknown`
+              : `Deleted or overwrote work branches ${c} times with no way back`,
           rank: RANK.branch,
         }
       : ownLine();
@@ -152,8 +163,8 @@ function placeSensitiveAction(n: CoordNotificationRow): Placement {
       fold: `branch:${action}:${unconfirmed ? "unconfirmed" : "done"}`,
       title: (c) =>
         unconfirmed
-          ? `Tried to ${verb} a work branch ${c} times, result unknown`
-          : `${done} a work branch ${c} times`,
+          ? `Tried to ${verb} work branches ${c} times, result unknown`
+          : `${done} work branches ${c} times`,
     };
   }
   return ownLine();
@@ -199,8 +210,14 @@ const DESCRIPTIVE_KINDS: ReadonlySet<string> = new Set([
 
 function placeDocument(n: CoordNotificationRow): Placement {
   const label = documentLabel(n);
-  if (n.detail?.["loosening"] === true || n.detail?.["withdrawn"] === true) {
-    return ownLine();
+  if (n.detail?.["withdrawn"] === true) return ownLine();
+  if (n.detail?.["loosening"] === true) {
+    return {
+      section: "look",
+      fold: label ? `loosened:${label}` : null,
+      title: (c) => `${label} changed ${c} times, and may loosen a rule`,
+      rank: RANK.unusual,
+    };
   }
   if (!label) return { section: "documents", fold: null };
   const kind = text(n.detail, "document_kind") ?? "policy";
@@ -406,6 +423,14 @@ export function notificationLine(n: CoordNotificationRow): string {
       : `${label} changed`;
   }
 
+  const artifact = text(n.detail, "artifact") ?? "";
+  const branches = workBranchCount(artifact);
+  if (branches > 1 && text(n.detail, "action") === "delete") {
+    return UNCONFIRMED_RE.test(artifact)
+      ? `Tried to delete ${branches} work branches, result unknown`
+      : `Deleted ${branches} work branches`;
+  }
+
   let line = full;
   if (isSensitiveActionKind(n.kind)) {
     line = line.replace(
@@ -431,12 +456,18 @@ export function notificationLine(n: CoordNotificationRow): string {
   line = line
     .replace(/^took a sensitive action on /, "")
     .replace(
+      /^FORCE-MERGED past the merge predicate (?:[\w.-]+\/)?([\w.-]+#\d+)(?: merged directly)?/,
+      "$1 merged past the merge checks"
+    )
+    .replace(
       /^FORCE-MERGED past the merge predicate /,
       "Merged past the merge checks: "
     )
     .replace(/\brefs\/heads\//g, "")
     .replace(/\bagent\/[0-9a-f]+-[0-9a-f]+\//g, "");
   if (!line || line === full) return full;
+  // A pull request keeps its own spelling.
+  if (/^[\w.-]+#\d/.test(line)) return line;
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 

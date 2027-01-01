@@ -101,6 +101,8 @@ describe("which section an event lands in", () => {
       "agent/a1-b2/x and the production database",
       "agent/a1-b2/x (and refs/heads/main)",
       "agent/a tip 12, refs/heads/main tip 34",
+      "branch agent/a/x tip 12; branch main tip 34",
+      "branch agent/a/x tip 12; the production database",
     ].map((artifact): [string, CoordNotificationRow] => [
       `a delete of "${artifact}"`,
       deleted(artifact, "restore"),
@@ -153,6 +155,20 @@ describe("which section an event lands in", () => {
     [
       "a deleted agent branch",
       deleted("branch agent/a1-b2/x tip 83…", "restore"),
+    ],
+    [
+      "several agent branches in one event",
+      deleted(
+        "branch agent/a1-b2/x tip 83ab; branch verify/y tip 12",
+        "restore"
+      ),
+    ],
+    [
+      "a branch named with its repository",
+      deleted(
+        "branch verify/x-7a on qontinui/qontinui-coord (at 7a65)",
+        "restore"
+      ),
     ],
     [
       "a force-pushed branch",
@@ -229,7 +245,7 @@ describe("folding and order", () => {
       "merge",
       "CI",
       "2 uses of a label that overrides a check",
-      "2 deletes or overwrites of a work branch with no way back",
+      "Deleted or overwrote work branches 2 times with no way back",
     ]);
   });
 
@@ -251,8 +267,8 @@ describe("folding and order", () => {
     // Both releases are on ONE pull request.
     expect(routine!.groups.map((g) => g.title)).toEqual([
       "Released a review hold 2 times",
-      "Deleted a work branch 2 times",
-      "Tried to delete a work branch 2 times, result unknown",
+      "Deleted work branches 2 times",
+      "Tried to delete work branches 2 times, result unknown",
     ]);
   });
 
@@ -265,8 +281,22 @@ describe("folding and order", () => {
       deleted(unsure, "no"),
     ]);
     expect(look!.groups.map((g) => g.title)).toEqual([
-      "2 deletes or overwrites of a work branch with no way back",
-      "2 deletes or overwrites of a work branch with no way back, result unknown",
+      "Deleted or overwrote work branches 2 times with no way back",
+      "Tried to delete or overwrite work branches 2 times with no way back, result unknown",
+    ]);
+  });
+
+  it("keeps one line per loosened policy, however often it changed", () => {
+    const loosened = (name: string) =>
+      document(name, "policy", { loosening: true });
+    const [look] = groupNotifications([
+      loosened("git-operations"),
+      loosened("planning-and-scope"),
+      loosened("git-operations"),
+    ]);
+    expect(look!.groups.map((g) => [g.title, g.rows.length])).toEqual([
+      ["Policy git-operations changed 2 times, and may loosen a rule", 2],
+      [null, 1],
     ]);
   });
 
@@ -302,7 +332,7 @@ describe("notificationLine", () => {
     ],
     [
       "A device FORCE-MERGED past the merge predicate qontinui/qontinui-runner#3862 merged directly (head fc3, rebase). Why: Red main… (roll-forward reversible) — pre-flight: 47 checks green",
-      "Merged past the merge checks: qontinui/qontinui-runner#3862 merged directly (head fc3, rebase). Why: Red main…",
+      "qontinui-runner#3862 merged past the merge checks (head fc3, rebase). Why: Red main…",
     ],
     [
       "Github:jspinak applied a gate-overriding label to qontinui/qontinui-web#2873 (applied on GitHub) (reversible by restore; undo: remove it)",
@@ -310,6 +340,29 @@ describe("notificationLine", () => {
     ],
   ])("shortens %s", (summary, expected) => {
     expect(notificationLine(action({}, { summary }))).toBe(expected);
+  });
+
+  it("says how many branches one event deleted", () => {
+    expect(
+      notificationLine(
+        action(
+          {
+            action: "delete",
+            artifact: "branch agent/a/x tip 1; branch agent/b/y tip 2",
+          },
+          { summary: "A device deleted branch agent/a/x tip 1; branch agen…" }
+        )
+      )
+    ).toBe("Deleted 2 work branches");
+    expect(
+      notificationLine(
+        action({
+          action: "delete",
+          artifact:
+            "branch agent/a/x tip 1; branch agent/b/y tip 2 (may have been deleted: the call failed)",
+        })
+      )
+    ).toBe("Tried to delete 2 work branches, result unknown");
   });
 
   it("names a released hold and an unreviewed workflow by pull request", () => {
