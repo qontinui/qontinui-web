@@ -58,7 +58,7 @@ export interface TimeAwaySummaryProps {
 /**
  * Who is away now, then the longest time away, then what is normal. Only a
  * runner that is away now for long is coloured: a long gap that is over asks
- * nothing of anyone, so it is stated and no more.
+ * nothing of anyone, so it is emphasised but not coloured.
  */
 export function TimeAwaySummary({
   away,
