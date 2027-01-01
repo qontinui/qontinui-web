@@ -14,6 +14,7 @@ import {
   NEW_TOTAL_COST,
   TOTAL_COST,
   halvornOn,
+  type DeskName,
 } from "../film/project";
 import {
   FIGURES,
@@ -47,6 +48,7 @@ import {
   BILL_LINES,
   FAR,
   HOME,
+  copyOf,
   costOf,
   groupsOf,
   inTens,
@@ -60,6 +62,7 @@ import {
   start,
   sumsOf,
   teamOn,
+  tick,
   waitingAt,
   type BillLine,
   type Change,
@@ -107,11 +110,12 @@ function stopTexts({ s, card, decisions }: Stop): string[] {
     words.daysSoFarText(s),
     words.happened(decisions, from, day, f),
     words.otherProjects("you", words.missingElsewhere(s)),
+    words.underDesks(s).name + words.underDesks(s).text,
     DESK_NAMES.flatMap((desk) => [
       words.deskPeople(s, desk),
-      words.deskPeopleShort(s, desk),
+      words.deskRoles(s, desk),
       words.markText(s, desk),
-      words.openedText(desk),
+      words.openedText(s, desk),
       words.halvornDesk(day, desk),
     ]),
     day === f.askDay ? words.requestText(s) : [],
@@ -497,16 +501,16 @@ describe("an answer", () => {
       }
     }
   });
-  it("leads first to a day, the amount paid to others and the days of the own people", () => {
+  it("leads first to a day, the whole amount, the amount paid to others and the days of the own people", () => {
     for (const team of TEAM_IDS) {
       const now = outlookOf(stateAt([[0, [team]]], 0, f));
       const text = words.teamLedTo(team, now);
       expect(text).toContain(`you finish on day ${now.day}, `);
       expect(text).toContain(
-        `${Math.abs(now.day - FINISH_DAY)} days ${now.day > FINISH_DAY ? "after" : "before"} Halvorn.`
+        `${Math.abs(now.day - FINISH_DAY)} days ${now.day > FINISH_DAY ? "after" : "before"} Halvorn, for ${usd(now.cost)} in all: `
       );
-      expect(text).toContain(`You pay others ${usd(now.out)} (`);
-      expect(text).toContain(`your people give ${now.days} days.`);
+      expect(text).toContain(`: ${usd(now.out)} to others (`);
+      expect(text).toContain(`the rest is ${now.days} days of your people.`);
     }
   });
   it(
@@ -654,6 +658,23 @@ describe("a number in a sentence", () => {
       ({ role, from, until }) =>
         HOME[role] === desk && from >= Math.max(1, s.day) && until > from
     );
+  const atDesk = (s: TeamState, desk: DeskName) =>
+    s.people.filter(
+      ({ role, from, until }) =>
+        HOME[role] === desk &&
+        from < Math.max(1, s.day) &&
+        until >= Math.max(1, s.day)
+    );
+  /** The first later day on which somebody is not on vacation. */
+  function backAgain(s: TeamState, person: Person): number {
+    const i = s.people.indexOf(person);
+    const then = copyOf(s);
+    do tick(then);
+    while (then.people[i]?.at === "vacation");
+    // A vacation begins on a Monday and lasts a week.
+    must(then.day % 7 === 1, `back on day ${then.day}`);
+    return then.day;
+  }
   const isCoder = ({ role }: { role: Role }) =>
     role === "developer" || role === "senior";
 
@@ -749,6 +770,10 @@ describe("a number in a sentence", () => {
         head.done,
         [s.finishedOn === null ? percent(shareDone(s)) : s.finishedOn],
       ],
+      [
+        head.doneShort,
+        [s.finishedOn === null ? percent(shareDone(s)) : "100%"],
+      ],
       [head.partsReady, [readyOf(partShares(s)), PARTS.length]],
       [head.paid.amount, [usd(inTens(sumsOf(s)).out)]],
       [head.ownDays.amount, [ownDaysOf(s)]],
@@ -795,6 +820,7 @@ describe("a number in a sentence", () => {
     const price = usd(day < f.askDay ? TOTAL_COST : NEW_TOTAL_COST);
     return [
       [head.done, [isDone ? NEW_FINISH_DAY : percent(done / all)]],
+      [head.doneShort, [isDone ? "100%" : percent(done / all)]],
       [head.partsReady, [readyOf(parts.map((part) => part.done)), 7]],
       [head.paid.amount, [usd(bill)]],
       [head.ownDays.amount, [0]],
@@ -848,14 +874,14 @@ describe("a number in a sentence", () => {
   }
   function deskSaid(s: TeamState, desk: DeskName): Said[] {
     const starts = comingTo(s, desk).map(({ from }) => from + 1);
-    const here = s.people.filter(
-      ({ role, from, until }) =>
-        HOME[role] === desk &&
-        from < Math.max(1, s.day) &&
-        until >= Math.max(1, s.day)
-    );
-    const away = here.filter(({ at }) => at === "vacation").length;
-    const there = here.length - away;
+    const here = atDesk(s, desk);
+    const gone = here.filter(({ at }) => at === "vacation");
+    const back = gone.map((person) => backAgain(s, person));
+    const dates = [...new Set(back)];
+    const countOf = (source: Person["source"], people = here) =>
+      people.filter((person) => person.source === source).length;
+    const there = here.filter(({ at }) => at !== "vacation");
+    const roles = words.deskRoles(s, desk);
     const tasks = Math.round(
       desk === "plan"
         ? s.queue.plan.reduce((all, pieces) => all + pieces, 0)
@@ -864,12 +890,29 @@ describe("a number in a sentence", () => {
     const isPile = desk === "plan" || waitingSoon(s, desk) >= 3;
     const mark = words.markText(s, desk);
     return [
-      [words.deskPeople(s, desk).join(", "), starts],
+      // Nobody who is there already starts later, so the days back come first.
+      [words.deskPeople(s, desk).join(", "), [...back, ...starts]],
       [
-        words.deskPeopleShort(s, desk).join(", "),
-        [there, away, starts.length].filter((n) => n > 0),
+        roles.short,
+        [
+          ...[countOf("own", there), countOf("freelance", there)].filter(
+            (n) => n > 1
+          ),
+          ...(there.length === 0 && gone.length ? [gone.length] : []),
+          ...(starts.length ? [starts.length] : []),
+        ],
       ],
-      [mark.short, isPile ? [tasks] : []],
+      [
+        roles.long,
+        [
+          ...[countOf("own"), countOf("freelance")].filter((n) => n > 1),
+          ...(gone.length && here.length > 1 ? [gone.length] : []),
+          ...(starts.length ? [starts.length] : []),
+        ],
+      ],
+      [roles.away, dates],
+      [words.openedText(s, desk), back],
+      [mark.short, isPile ? (desk === "plan" ? [tasks] : [2, tasks]) : []],
       [mark.long, isPile ? (desk === "plan" ? [tasks] : [2, tasks]) : []],
       ...deskCardOf(s, desk).offers.flatMap(({ id }): Said[] => {
         const answer = words.answerText(s, id, { mark: desk });
@@ -1152,6 +1195,17 @@ describe("a number in a sentence", () => {
     const before = stateAt(decisions, from, s.f, { beforeDeciding: true });
     return [
       [other.missing, inWords(missing)],
+      [
+        words.underDesks(s).text,
+        [
+          ...(missing ? [missing] : []),
+          ...new Set(
+            DESK_NAMES.flatMap((desk) => atDesk(s, desk))
+              .filter(({ at }) => at === "vacation")
+              .map((person) => backAgain(s, person))
+          ),
+        ],
+      ],
       ...sinceSaid(before, s),
       ...newsSaid(decisions, from, s.day, s.f),
       ...(s.finishedOn === null ? costSaid(decisions, s) : []),
@@ -1280,7 +1334,7 @@ describe("a number in a sentence", () => {
       const late = Math.abs(now.day - FINISH_DAY);
       return [
         words.teamLedTo(team, now),
-        [people, now.day, late, usd(now.out), now.days],
+        [people, now.day, late, usd(now.cost), usd(now.out), now.days],
       ];
     });
     const later = taps.flatMap(({ was, now }): Said[] =>
@@ -1330,6 +1384,12 @@ describe("who and what is at a desk", () => {
     stateAt(decisions, day, f, { beforeDeciding: isBefore });
   const four: Decisions = [[0, ["four"]]];
 
+  /** With plain spaces instead of those at which no line breaks. */
+  const rolesOf = (s: TeamState, desk: DeskName) =>
+    Object.values(words.deskRoles(s, desk)).map((text: string) =>
+      text.replaceAll("\u00a0", " ")
+    );
+
   it("names people, those on their way, and the AI agent", () => {
     const s = at(14, [
       ...four,
@@ -1346,36 +1406,93 @@ describe("who and what is at a desk", () => {
       "freelance senior developer (from day 15)",
       "AI agent (being set up)",
     ]);
-    expect(words.deskPeopleShort(s, "build")).toEqual([
-      "1 person",
-      "1 to come",
-      "AI agent",
+    expect(rolesOf(s, "build")).toEqual([
+      "Dev + 1 soon + AI",
+      "developer + 1 soon + AI agent",
+      "",
     ]);
-    expect(words.deskPeopleShort(s, "check")).toEqual([
-      "1 person",
-      "1 to come",
-      "AI agent soon",
+    expect(rolesOf(s, "check")).toEqual([
+      "Senior dev + 1 soon + AI soon",
+      "senior developer + 1 soon + AI agent soon",
+      "",
     ]);
     const six = at(14, [[0, ["six"]]]);
-    expect(words.deskPeopleShort(six, "build")).toEqual([
-      "3 people",
-      "AI agent",
+    expect(rolesOf(six, "build")).toEqual([
+      "3 devs + AI",
+      "3 developers + AI agent",
+      "",
+    ]);
+    expect(rolesOf(at(14, [[0, ["two"]]]), "plan")).toEqual([
+      "Nobody",
+      "nobody",
+      "",
     ]);
     expect(words.deskPeople(at(14, [[0, ["two"]]]), "plan")).toEqual([
       "nobody",
     ]);
   });
-  it("says who is on vacation", () => {
+  it("says who is on vacation, and until when", () => {
     const s = daysBetween(four, 0, 200).find(({ people }) =>
       people.some(
         ({ role, at: desk }) => role === "tester" && desk === "vacation"
       )
     );
-    expect(s && words.deskPeople(s, "test")).toEqual(["tester (on vacation)"]);
-    expect(s && words.deskPeopleShort(s, "test")).toEqual([
-      "nobody now",
-      "1 away",
+    if (!s) throw new Error("nobody is ever on vacation");
+    // A vacation begins on a Monday and lasts a week: back on the Monday after it.
+    const back = s.day + 7;
+    expect(words.deskPeople(s, "test")).toEqual([
+      `tester (on vacation, back on day ${back})`,
     ]);
+    expect(rolesOf(s, "test")).toEqual([
+      "1 off",
+      "tester, off",
+      `on vacation, back on day ${back}`,
+    ]);
+    expect(words.underDesks(s)).toEqual({
+      name: "You",
+      text: `: 4 missing in other projects. Tester back on day ${back}.`,
+    });
+    expect(words.openedText(s, "test")).toContain(
+      `The tester is on vacation, back on day ${back}.`
+    );
+  });
+  it("calls the absent senior under the desks as the desk does", () => {
+    const s = at(42, [...four, [14, ["take:developer"]]], true);
+    const off = s.people.filter(({ at: desk }) => desk === "vacation");
+    expect(off.map(({ role }) => role)).toEqual(["senior"]);
+    // The week ends with the weekend before day 43, a Monday.
+    expect(words.underDesks(s).text).toBe(
+      ": 5 missing in other projects. Senior\u00a0dev back on day 43."
+    );
+  });
+  it("says of two with the same job which one is there", () => {
+    const s = at(70, [...four, [14, ["take:developer"]]], true);
+    const off = s.people.filter(({ at: desk }) => desk === "vacation");
+    expect(off.map(({ role }) => role)).toEqual(["developer"]);
+    const [short, long] = rolesOf(s, "build");
+    expect(short).toBe("Dev + AI");
+    expect(long).toBe("2 developers, 1 off + AI agent");
+    expect(words.openedText(s, "build")).toMatch(
+      /^Build: somebody writes the program\. One of your developers is on vacation, back on day \d+\. Work waits there on: /
+    );
+  });
+  it("names under an opened desk the parts that wait there", () => {
+    for (const { s } of stops.filter(({ s: { day } }) => day > 0)) {
+      for (const desk of DESK_NAMES) {
+        const waiting = PARTS.filter(
+          (_, i) => (s.queue[desk][i] ?? 0) > 0.05
+        ).map(({ name }) => name);
+        const text = words.openedText(s, desk);
+        expect(PARTS.filter(({ name }) => text.includes(name))).toHaveLength(
+          waiting.length
+        );
+        expect(text).toContain(
+          waiting.length
+            ? `Work waits there on: ${waiting.join(", ")}.`
+            : "No work waits there now."
+        );
+      }
+    }
   });
   it("marks a desk with the work that waits there in two weeks", () => {
     const marks = (day: number) =>
@@ -1383,13 +1500,13 @@ describe("who and what is at a desk", () => {
         words.markText(at(day, TYPICAL.first, true), desk)
       );
     const little = {
-      short: "more help would speed it up",
+      short: "more help speeds it up",
       long: "More help would speed this up",
     };
     expect(marks(14)).toEqual([
       { short: "58 tasks to plan", long: "58 tasks still to plan" },
       {
-        short: "30 days of work soon",
+        short: "In 2 weeks: 30\u00a0days’ work waiting",
         long: "In two weeks, 30 days of work wait here",
       },
       little,
@@ -1398,12 +1515,12 @@ describe("who and what is at a desk", () => {
     expect(marks(98)).toEqual([
       { short: "24 tasks to plan", long: "24 tasks still to plan" },
       {
-        short: "8 days of work soon",
+        short: "In 2 weeks: 8\u00a0days’ work waiting",
         long: "In two weeks, 8 days of work wait here",
       },
       little,
       {
-        short: "4 days of work soon",
+        short: "In 2 weeks: 4\u00a0days’ work waiting",
         long: "In two weeks, 4 days of work wait here",
       },
     ]);
@@ -1526,9 +1643,8 @@ describe("a stop", () => {
   it("gives the page's own words for the day of the request", () => {
     const s = stateAt([[0, ["four"]]], 14, f);
     expect(words.requestText(s)).toEqual({
-      first:
-        "New for both companies: customers write in German and French, too.",
-      rest: "For Halvorn that is 12 days and $3,500 more, so $45,500. For you, 21 days and $27,390 more.",
+      first: "New for both: customers also write German and French.",
+      rest: "For Halvorn, 12 days and $3,500 more, so $45,500. For you, 21 days and $27,390 more.",
     });
   });
 });
@@ -1541,7 +1657,7 @@ describe("what happened", () => {
       expect(on).toEqual([...on].sort((a, b) => a - b));
     }
     expect(whole.halvorn.at(-1)?.[1]).toBe(
-      "Halvorn's owner tries the program out: it is good enough."
+      "Its owner tries the program out: it is good enough."
     );
     expect(whole.you[0]).toEqual([
       1,
@@ -1610,7 +1726,33 @@ describe("the last screen", () => {
   });
 });
 
+describe("the floors", () => {
+  it("say of Halvorn's that it is an illustration without the work that waits", () => {
+    const { halvorn, halvornNarrow } = words.DESKS_TEXT;
+    for (const text of [halvorn, halvornNarrow]) {
+      expect(text).toMatch(
+        /^Halvorn: .*illustration.* waits is not calculated\.$/
+      );
+    }
+    expect(words.WHAT_AMOUNTS_MEAN).toMatch(
+      /our own people, who work behind the scenes, are not drawn/
+    );
+  });
+  it("name both finishing days on the track", () => {
+    expect(words.trackLabel("halvorn", 148)).toBe("Halvorn 148");
+    expect(words.trackLabel("you", 227)).toBe("You 227");
+  });
+});
+
 describe("the first screen", () => {
+  it("says once how long a game takes and that every decision can be taken back", () => {
+    expect(words.FIRST.length).toBe(
+      "About five minutes. You can undo every decision."
+    );
+    expect(matching(firstScreen(), /minutes|take back|undo/)).toEqual([
+      words.FIRST.length,
+    ]);
+  });
   it("says how many figures there are, and where they come from", () => {
     expect(words.figuresCount()).toBe(
       "70 figures and rules: 23 from sources or worked out from them, read on 28 and 29 December 2026; 43 set by us; 3 invented; 1 our price."

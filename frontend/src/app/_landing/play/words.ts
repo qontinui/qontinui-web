@@ -67,6 +67,7 @@ import {
   start,
   sumsOf,
   teamOn,
+  tick,
   type BillGroup,
   type BillLine,
   type BillSum,
@@ -166,6 +167,7 @@ export const PAGE = {
 
 export const BUTTONS = {
   undo: "Undo the last decision",
+  suggestions: "Back to the suggestions",
   several: "Make several decisions at this stop",
   toTheEnd: "Skip to the end",
   bill: "See the bill",
@@ -218,6 +220,8 @@ export const FIRST = {
   } satisfies Introduction,
   goal: `Be done no later than ${COMPANY}. Spend as little money, and as few days of your people, as you can.`,
   question: "Whom do you take from other projects?",
+  /** Directly under the question at every width: three players did not know either before the first tap. */
+  length: "About five minutes. You can undo every decision.",
   why: "You pay them anyway, so this is no extra money. But their other projects wait from today, so we count their time. They work at full speed at once. Extra: the AI agent, training, servers.",
   price: {
     first: `About ${usd(TOTAL_COST)} plus VAT is the price we really ask`,
@@ -227,7 +231,7 @@ export const FIRST = {
 };
 /** In small type below the answers. Names the goal to beat. */
 export const firstHint = (): string =>
-  `You will see how long they need once you have chosen. You can take back every decision. A game takes about five minutes. Our own best game, with several decisions at one stop, was done in time for ${usd(costOf(replay(BEST)))} in all, including the time of its people. Can you beat it?`;
+  `You will see how long they need once you have chosen. Our own best game, with several decisions at one stop, was done in time for ${usd(costOf(replay(BEST)))} in all, including the time of its people. Can you beat it?`;
 
 export const doneOn = (day: number | null): string =>
   day === null || day >= LAST_DAY
@@ -453,7 +457,7 @@ function agentDetails(s: TeamState, desk: DeskName, isAtMark: boolean): string {
           : "each developer";
     const small =
       isAtMark && s.level.build === 0 ? "Until now only small parts. " : "";
-    return `${small}It costs ${usd(next?.month ?? 0)} instead of ${usd(now?.month ?? 0)} a month for ${whom}`;
+    return `${small}${usd(next?.month ?? 0)} instead of ${usd(now?.month ?? 0)} a month for ${whom}`;
   }
   const servers =
     desk === "test" ? `, servers ${usd(f.testSystem)} a month more` : "";
@@ -484,11 +488,11 @@ export const NO_MORE =
 /** Beside the day of the last stop. */
 export const FINAL = "your final decision";
 
-/** Where the first answer led. Both of the numbers that each company shows are in it. */
+/** Where the first answer led: the whole amount, and both of the numbers that each company shows. */
 export function teamLedTo(team: TeamId, now: Outlook): string {
   const people = `With ${lowerFirst(TEAM_TEXT[team].title)} you`;
   return Number.isFinite(now.day)
-    ? `${people} finish on day ${now.day}, ${against(now.day - FINISH_DAY)}. You pay others ${usd(now.out)} (AI agent, training, servers), and your people give ${days(now.days)}.`
+    ? `${people} finish on day ${now.day}, ${against(now.day - FINISH_DAY)}, for ${usd(now.cost)} in all: ${usd(now.out)} to others (AI agent, training, servers), and the rest is ${days(now.days)} of your people.`
     : `${people} are not done by day ${FAR}.`;
 }
 const differenceText = (was: Outlook, now: Outlook) => {
@@ -540,6 +544,8 @@ export interface CompanyHead {
   name: string;
   /** "52% done", or the day on which it was done. */
   done: string;
+  /** "52% done" to the end: on a phone the finishing day has no room here, and it is on the track. */
+  doneShort: string;
   share: number;
   parts: readonly number[];
   partsReady: string;
@@ -558,6 +564,7 @@ export function halvornHead(day: number): CompanyHead {
   return {
     name: COMPANY,
     done: isDone ? doneOn(NEW_FINISH_DAY) : doneText(halvornShareDone(day)),
+    doneShort: doneText(isDone ? 1 : halvornShareDone(day)),
     share: halvornShareDone(day),
     parts: shares,
     partsReady: partsReady(shares),
@@ -573,6 +580,7 @@ export function yourHead(s: TeamState): CompanyHead {
   return {
     name: "You",
     done: s.finishedOn === null ? doneText(shareDone(s)) : doneOn(s.finishedOn),
+    doneShort: doneText(s.finishedOn === null ? shareDone(s) : 1),
     share: shareDone(s),
     parts: shares,
     partsReady: partsReady(shares),
@@ -640,8 +648,8 @@ export function requestText(s: TeamState): { first: string; rest: string } {
     ? `For you, ${days(withThem.day - without.day)} and ${usd(withThem.cost - without.cost)} more.`
     : "For you it is more work, too.";
   return {
-    first: "New for both companies: customers write in German and French, too.",
-    rest: `For ${COMPANY} that is ${days(NEW_FINISH_DAY - FINISH_DAY)} and ${usd(NEW_TOTAL_COST - TOTAL_COST)} more, so ${usd(NEW_TOTAL_COST)}. ${more}`,
+    first: "New for both: customers also write German and French.",
+    rest: `For ${COMPANY}, ${days(NEW_FINISH_DAY - FINISH_DAY)} and ${usd(NEW_TOTAL_COST - TOTAL_COST)} more, so ${usd(NEW_TOTAL_COST)}. ${more}`,
   };
 }
 export const WHAT_DO_YOU_DO = "What do you do?";
@@ -742,11 +750,24 @@ const DESK_TASK: Readonly<Record<DeskName, string>> = {
   test: "somebody tries out what is finished",
 };
 /** Above the answers of a desk that the player opened. */
-export const openedText = (desk: DeskName): string =>
-  `${DESK_LABEL[desk]}: ${DESK_TASK[desk]}. This is what you can change there.`;
+export function openedText(s: TeamState, desk: DeskName): string {
+  const parts = PARTS.filter((_, i) => (s.queue[desk][i] ?? 0) > 0.05).map(
+    ({ name }) => name
+  );
+  return [
+    `${DESK_LABEL[desk]}: ${DESK_TASK[desk]}.`,
+    ...awayFrom(s, desk).map(
+      (person) =>
+        `${oneOf(s, person)} is on vacation, back on day ${backOn(s, person)}.`
+    ),
+    parts.length
+      ? `Work waits there on: ${parts.join(", ")}.`
+      : "No work waits there now.",
+  ].join(" ");
+}
 
 /** Below the answers of every stop. */
-export const WHAT_AMOUNTS_MEAN = `“To others” is what you pay for the AI agent, the training for it, servers and freelancers. Your own hours as the owner are not counted, and neither are those of ${COMPANY}’s owner. The clock counts weekends, too; days of your people are working days. Amounts a month run until the program is done, or until somebody leaves. Check is reading the code, Test is trying the program out. Everybody does their own work first, then helps where most work waits. Press ${listed(Object.values(DESK_LABEL), "or")} to see what you can change there. More people can cost less in all: the sooner this is done, the sooner everybody is back on other projects.`;
+export const WHAT_AMOUNTS_MEAN = `“To others” is what you pay for the AI agent, the training for it, servers and freelancers. Your own hours as the owner are not counted, and neither are those of ${COMPANY}’s owner. The clock counts weekends, too; days of your people are working days. Amounts a month run until the program is done, or until somebody leaves. Check is reading the code, Test is trying the program out. Everybody does their own work first, then helps where most work waits. Press ${listed(Object.values(DESK_LABEL), "or")} to see what you can change there. More people can cost less in all: the sooner this is done, the sooner everybody is back on other projects. The floor of ${COMPANY} is an illustration: our own people, who work behind the scenes, are not drawn, and how much work waits there is not calculated.`;
 
 // ---- the desks
 
@@ -756,7 +777,7 @@ export const deskPeople = (s: TeamState, desk: DeskName): string[] => {
     .filter(({ role }) => HOME[role] === desk)
     .map(
       (person) =>
-        `${nameOf(person)}${person.at === "vacation" ? " (on vacation)" : ""}`
+        `${nameOf(person)}${person.at === "vacation" ? ` (on vacation, back on day ${backOn(s, person)})` : ""}`
     );
   const coming = onTheWay(s, desk).map(
     (person) => `${nameOf(person)} (from day ${person.from + 1})`
@@ -773,29 +794,102 @@ export const deskPeople = (s: TeamState, desk: DeskName): string[] => {
   ];
   return all.length ? all : ["nobody"];
 };
-/** The same for a narrow screen. */
-export const deskPeopleShort = (s: TeamState, desk: DeskName): string[] => {
+/** The first day on which somebody works again after a vacation. */
+function backOn(s: TeamState, person: Person): number {
+  const i = s.people.indexOf(person);
+  const ahead = copyOf(s);
+  do tick(ahead);
+  while (ahead.people[i]?.at === "vacation");
+  return ahead.day;
+}
+const awayFrom = (s: TeamState, desk: DeskName): Person[] =>
+  teamOn(s, Math.max(1, s.day)).filter(
+    ({ role, at }) => HOME[role] === desk && at === "vacation"
+  );
+const SHORT_ROLE: Readonly<
+  Record<DeskName, readonly [one: string, many: string]>
+> = {
+  plan: ["Product\u00a0mgr", "product\u00a0mgrs"],
+  build: ["Dev", "devs"],
+  check: ["Senior\u00a0dev", "senior\u00a0devs"],
+  test: ["Tester", "testers"],
+};
+/** Who is at a desk, as it stands under it. */
+export interface DeskRoles {
+  /** On a phone only who is there now: "Dev + AI"; `underDesks` says when the others are back. */
+  short: string;
+  /** "2 developers, 1 off + AI agent", and since when that changes again. */
+  long: string;
+  away: string;
+}
+/** Freelancers are named apart from the company's own people. */
+export function deskRoles(s: TeamState, desk: DeskName): DeskRoles {
   const crew = teamOn(s, Math.max(1, s.day)).filter(
     ({ role }) => HOME[role] === desk
   );
-  const away = crew.filter(({ at }) => at === "vacation").length;
-  const there = crew.length - away;
+  const away = awayFrom(s, desk);
+  const own = crew.filter(({ source }) => source === "own").length;
+  const hired = crew.length - own;
   const soon = onTheWay(s, desk).length;
   const agent = agentAt(s, desk);
-  const all = [
-    ...(crew.length === 0
-      ? []
-      : [there === 0 ? "nobody now" : counted(there, "person", "people")]),
-    ...(away ? [`${away} away`] : []),
-    ...(soon ? [`${soon} to come`] : []),
-    ...(agent === "no"
-      ? []
-      : agent === "yes"
-        ? ["AI agent"]
-        : ["AI agent soon"]),
+  const many = (n: number, one: string, more: string) =>
+    n === 0 ? [] : [n === 1 ? one : `${n} ${more}`];
+  const rest = (ai: string) => [
+    ...(soon ? [`${soon} soon`] : []),
+    ...(agent === "no" ? [] : [agent === "yes" ? ai : `${ai} soon`]),
   ];
-  return all.length ? all : ["nobody"];
-};
+  const isPresent = ({ at }: Person) => at !== "vacation";
+  const ownHere = crew.filter(
+    (person) => person.source === "own" && isPresent(person)
+  ).length;
+  const hiredHere = crew.filter(isPresent).length - ownHere;
+  const short = [
+    ...many(ownHere, ...SHORT_ROLE[desk]),
+    ...many(hiredHere, "freelancer", "freelancers"),
+    ...(away.length > 0 && away.length === crew.length
+      ? [`${away.length} off`]
+      : []),
+    ...rest("AI"),
+  ];
+  const name = crew[0] ? ROLE_NAME[crew[0].role] : "";
+  const isOff = away.length
+    ? [`, ${crew.length > 1 ? `${away.length} ` : ""}off`]
+    : [];
+  const people = [
+    ...many(own, name, `${name}s`),
+    ...many(hired, `freelance ${name}`, `freelance ${name}s`),
+  ].join(" + ");
+  const back = [...new Set(away.map((person) => backOn(s, person)))];
+  return {
+    short: upperFirst(short.join(" +\u00a0")) || "Nobody",
+    long:
+      [...(people ? [people + isOff.join("")] : []), ...rest("AI agent")].join(
+        " +\u00a0"
+      ) || "nobody",
+    away: back.length
+      ? `on vacation, back on day ${listed(back.map(String))}`
+      : "",
+  };
+}
+/**
+ * Under the player's desks on a phone: who is missing elsewhere, as a fact about the player and not
+ * about the person above it, and when somebody absent is back. As short as the names above it, so that
+ * on the smallest phone the first answer stays on the screen.
+ */
+export function underDesks(s: TeamState): { name: string; text: string } {
+  const back = DESK_NAMES.flatMap((desk) => awayFrom(s, desk)).map(
+    (person) =>
+      ` ${upperFirst(nameOf(person)).replace(" developer", "\u00a0dev")} back on day ${backOn(s, person)}.`
+  );
+  return {
+    name: FIRST.you.name,
+    text: `: ${missingElsewhere(s) || "nobody"} missing in other projects.${[...new Set(back)].join("")}`,
+  };
+}
+/** At the two finishing days on the track. */
+export const trackLabel = (company: "halvorn" | "you", day: number): string =>
+  `${company === "you" ? FIRST.you.name : COMPANY} ${day}`;
+
 /** At Build the AI agent helps from the first day. */
 const agentAt = (s: TeamState, desk: DeskName): "no" | "soon" | "yes" =>
   desk === "build" || s.level[desk] > 0
@@ -817,23 +911,33 @@ export function markText(
   const waiting = waitingInTwoWeeks(s)[desk];
   if (waiting < SMALL_PILE) {
     return {
-      short: "more help would speed it up",
+      short: "more help speeds it up",
       long: "More help would speed this up",
     };
   }
-  const work = `${days(Math.round(waiting))} of work`;
-  return { short: `${work} soon`, long: `In two weeks, ${work} wait here` };
+  const n = Math.round(waiting);
+  return {
+    short: `In ${shortWeeks(14)}: ${n}\u00a0days’ work waiting`,
+    long: `In two weeks, ${days(n)} of work wait here`,
+  };
 }
 
 /** So many waiting tasks are drawn at most. */
-export const MOST_DRAWN = 15;
+export const MOST_DRAWN = 48;
 export const DESKS_TEXT = {
   /** Halvorn's desks are an illustration: only the parts and their days are the film's. */
-  halvorn: `${COMPANY}: Qontinui's AI agents at work (illustration)`,
+  halvorn: `${COMPANY}: Qontinui's AI agents (illustration). Work that waits is not calculated.`,
+  /** The same in one line of the smallest phone. */
+  halvornNarrow: `${COMPANY}: illustration. What waits is not calculated.`,
   halvornShort: "AI agents",
-  nothingWaits: "nothing waits",
-  you: `You: each small square is a task that waits at Build, Check or Test (at most ${MOST_DRAWN} drawn)`,
-  weekend: "Weekend: your people are off, and your AI agent waits for them.",
+  you: "You: each square is a task that waits now at Build, Check or Test; + means more.",
+  youNarrow: "You: each square is a task waiting now",
+  /** While the clock runs there is work on its way, too. */
+  youRuns:
+    "You: each square is a task that waits now, each round dot is work on its way.",
+  youRunsNarrow: "You: square tasks wait, round ones are on their way.",
+  /** Beside the day, while the people are drawn pale. */
+  weekend: "Weekend",
 };
 /** The parts that stand at one of Halvorn's desks. */
 export const halvornDesk = (day: number, desk: DeskName): string[] =>
@@ -1181,11 +1285,11 @@ export function decisionsText(decisions: Decisions, end: TeamState): string {
 
 export type News = readonly [day: number, sentence: string];
 const partReady = (name: string) => `The part “${name}” is ready.`;
-/** Halvorn's events are the film's. */
+/** Halvorn's events are the film's. They stand under or behind its name. */
 const HALVORN_NEWS: readonly News[] = [
   [
     0,
-    `${COMPANY}'s owner says what the program must do, and agrees to the plan.`,
+    "Its owner says what the program must do, and agrees to the plan.",
   ] as const,
   ...halvornOn(NEW_FINISH_DAY).found.map(
     ({ day, problems }) =>
@@ -1194,14 +1298,11 @@ const HALVORN_NEWS: readonly News[] = [
         `A check found ${counted(problems, "problem")}. Repaired and checked again.`,
       ] as const
   ),
-  [
-    figures().askDay,
-    `${COMPANY}'s owner asks for German and French, too.`,
-  ] as const,
+  [figures().askDay, "Its owner asks for German and French, too."] as const,
   ...PARTS_WITH_LANGUAGES.map(({ name, to }) => [to, partReady(name)] as const),
   [
     NEW_FINISH_DAY,
-    `${COMPANY}'s owner tries the program out: it is good enough.`,
+    "Its owner tries the program out: it is good enough.",
   ] as const,
 ].sort(([a], [b]) => a - b);
 
