@@ -26,10 +26,16 @@
  * Exit codes (read by the workflow's gate + rollback steps):
  *   0 = clean
  *   1 = genuine smoke failure (a critical console error or a same-origin 5xx)
- *   2 = harness error (could not reach the target / launch failure), or `/play`
- *       is missing although it is not switched off (play-live-check.ts) — must
- *       NOT trigger a rollback of a possibly-fine deploy.
+ *   2 = harness error (could not reach the target / launch failure) — must NOT
+ *       trigger a rollback of a possibly-fine deploy.
+ *
+ * A `/play` that is missing although it is not switched off (play-live-check.ts)
+ * changes none of these: the run writes `play_missing=true` and `play_why` to
+ * GITHUB_OUTPUT, and the last step of the workflow's job fails for it, after the
+ * authed smoke and the rollback decision.
  */
+import { appendFileSync } from "node:fs";
+
 import { chromium, type Page } from "@playwright/test";
 import {
   classifyConsole,
@@ -37,10 +43,12 @@ import {
   type ConsoleLevel,
 } from "./console-policy";
 import {
+  endOfSmoke,
   judgePlay,
+  lookAtPlay,
   PLAY_HEADING,
   PLAY_ROUTE,
-  smokeExitCode,
+  type PlayLook,
   type PlaySeen,
 } from "./play-live-check";
 import {
@@ -140,11 +148,11 @@ async function main(): Promise<number> {
   // above and gates as a smoke failure.
   let reachedAny = false;
   const play: PlaySeen = { status: null, hasHeading: false, isLinked: null };
-  for (const route of PUBLIC_ROUTES) {
+  /** Opens one route; null when that failed. */
+  const visit = async (route: string): Promise<PlayLook | null> => {
     currentRoute = route;
-    const url = `${base}${route}`;
     try {
-      const response = await page.goto(url, {
+      const response = await page.goto(`${base}${route}`, {
         waitUntil: "domcontentloaded",
         timeout: 30_000,
       });
@@ -152,14 +160,15 @@ async function main(): Promise<number> {
       if (route === "/") {
         const links = page.locator(`a[href="${PLAY_ROUTE}"]`);
         play.isLinked = (await links.count()) > 0;
-      } else if (route === PLAY_ROUTE) {
-        play.status = response?.status() ?? null;
-        play.hasHeading = await page
-          .getByRole("heading", { level: 1, name: PLAY_HEADING, exact: true })
-          .isVisible();
       }
+      const hasHeading =
+        route === PLAY_ROUTE &&
+        (await page
+          .getByRole("heading", { level: 1, name: PLAY_HEADING, exact: true })
+          .isVisible());
       reachedAny = true;
       process.stderr.write(`[verify-deploy] ${route} ok\n`);
+      return { status: response?.status() ?? null, hasHeading };
     } catch (e) {
       // A navigation throw on a single route is recorded but is not by itself a
       // behavioral finding (could be a transient timeout). The gate is console +
@@ -167,6 +176,16 @@ async function main(): Promise<number> {
       process.stderr.write(
         `[verify-deploy] ${route} NAV-FAIL: ${e instanceof Error ? e.message : String(e)}\n`
       );
+      return null;
+    }
+  };
+  for (const route of PUBLIC_ROUTES) {
+    if (route === PLAY_ROUTE) {
+      const look = async () =>
+        (await visit(route)) ?? { status: null, hasHeading: false };
+      Object.assign(play, await lookAtPlay(look));
+    } else {
+      await visit(route);
     }
   }
 
@@ -195,11 +214,14 @@ async function main(): Promise<number> {
     `[verify-deploy] ${PLAY_ROUTE} ${verdict.state.toUpperCase()}: ${verdict.why}\n`
   );
 
-  const code = smokeExitCode(
+  const { code, outputs } = endOfSmoke(
     consoleErrors.length + serverErrors.length,
     verdict
   );
-  const result = { 0: "CLEAN", 1: "FAIL", 2: `${PLAY_ROUTE} MISSING` }[code];
+  if (outputs && process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, outputs);
+  }
+  const result = code === 0 ? "CLEAN" : "FAIL";
   process.stderr.write(
     `[verify-deploy] result: ${result} ` +
       `(${consoleErrors.length} console, ${serverErrors.length} same-origin 5xx across ` +

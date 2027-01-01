@@ -49,7 +49,9 @@ name: Verify Frontend Deploy (run)
 # token, couldn't find a prior deployment, couldn't reach the Vercel API, or
 # the authed smoke could not obtain ci-bot creds) fails/skips WITHOUT rolling
 # back — we never roll back a possibly-fine deploy because our own tooling or a
-# missing credential broke.
+# missing credential broke. A missing `/play` (the game, which has an off
+# switch) is neither: both smokes and the rollback decision run as if it were
+# there, and the job's last step then ends it RED.
 #
 # WHY THE TRIGGER IS `push` TO MAIN, NOT `deployment_status` (plan
 # 2026-10-02-frontend-post-deploy-smoke-misses-most-production-deploys). The
@@ -780,6 +782,11 @@ jobs:
       #   1  -> GENUINE smoke failure (console error / same-origin 5xx found)
       #   2  -> HARNESS error (couldn't reach the public prod URL at all / launch
       #         failure). A harness error must NOT roll back.
+      # A `/play` that is missing although it is not switched off is none of the
+      # three: the script leaves the code as it is and writes two outputs of
+      # this step, play_missing=true and play_why (one line). So the authed
+      # smoke still runs, nothing is rolled back for it, and the job's LAST step
+      # ("Fail when /play is missing") ends the job red.
       # Supersession guard, read as late as possible before the smokes. Both
       # smokes crawl PROD_PUBLIC_URL, so they judge whatever the production
       # alias serves NOW. If that is no longer THIS deployment (a newer push
@@ -1541,3 +1548,15 @@ jobs:
           # non-cancelled path above has already returned. Kept so an unforeseen
           # state says what it knows instead of falling through silently.
           echo "::notice title=No infrastructure verdict::Job status '$JOB_STATUS', no apt-dependent step red the job, none mid-flight. This marker has nothing to add about the code under test. $ref"
+
+      # A missing `/play` (see the exit-code contract of the public smoke). It
+      # comes last, so it can neither keep the authed smoke from running nor be
+      # taken by the rollback, flag and page steps for a finding about the
+      # deploy. `!cancelled()`, so that it is also said after another failure.
+      - name: Fail when /play is missing
+        if: ${{ !cancelled() && steps.smoke.outputs.play_missing == 'true' }}
+        env:
+          PLAY_WHY: ${{ steps.smoke.outputs.play_why }}
+        run: |
+          echo "::error title=/play is missing::The game at /play ${PLAY_WHY}. When it is switched off (PLAY_GAME_OFF=1), it answers 404 and / has no link to it. Nothing is rolled back for this. Look at ${PROD_PUBLIC_URL}/play."
+          exit 1

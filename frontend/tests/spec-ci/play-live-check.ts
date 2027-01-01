@@ -5,8 +5,9 @@
  * it can be taken away (`PLAY_GAME_OFF`), and because a page that asks for a sign-in throws no error.
  *
  * Neither a switched-off page nor a missing one may roll a deploy back: the rollback would take away
- * everything else that the deploy brought, and would not bring the page back. So a page that is missing
- * ends the run red with exit code 2, which the workflow reports without a rollback.
+ * everything else that the deploy brought, and would not bring the page back. A missing one does not hold
+ * up the signed-in check either, which finds what has to be rolled back. So the run only notes it
+ * (`play_missing`), and the last step of the workflow's job ends red for it.
  *
  * Pure (no Playwright import), so it can be unit-tested.
  */
@@ -23,9 +24,24 @@ export interface PlaySeen {
   /** Whether `/` links to it; null when `/` could not be read. */
   isLinked: boolean | null;
 }
+/** What one visit of the page itself saw. */
+export type PlayLook = Pick<PlaySeen, "status" | "hasHeading">;
 export interface PlayVerdict {
   state: "on" | "off" | "missing";
   why: string;
+}
+
+/**
+ * Looks at the page, and once more when the first look may have been bad luck: it could not be opened, or
+ * it answered 200 and its heading was not there yet.
+ */
+export async function lookAtPlay(
+  look: () => Promise<PlayLook>
+): Promise<PlayLook> {
+  const first = await look();
+  const isDoubtful =
+    first.status === null || (first.status === 200 && !first.hasHeading);
+  return isDoubtful ? look() : first;
 }
 
 export function judgePlay({
@@ -57,10 +73,18 @@ export function judgePlay({
 }
 
 /**
- * The exit code of a run that reached the site. An error that any page threw decides first: it is a
- * finding about the deploy (1, rolled back), whatever `/play` does.
+ * How a run that reached the site ends. Only an error that a page threw is a finding about the deploy (1,
+ * rolled back). A missing `/play` goes to the workflow as outputs of the step, and the run ends with 0.
  */
-export function smokeExitCode(findings: number, play: PlayVerdict): 0 | 1 | 2 {
-  if (findings > 0) return 1;
-  return play.state === "missing" ? 2 : 0;
+export function endOfSmoke(
+  findings: number,
+  play: PlayVerdict
+): { code: 0 | 1; outputs: string } {
+  return {
+    code: findings > 0 ? 1 : 0,
+    outputs:
+      play.state === "missing"
+        ? `play_missing=true\nplay_why=${play.why}\n`
+        : "",
+  };
 }
