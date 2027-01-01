@@ -96,16 +96,8 @@
  * never blanks the page or requires a manual Refresh.
  */
 
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -118,10 +110,6 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import {
-  adminDevService,
-  type GateOverviewRow,
-} from "@/services/admin-dev-service";
 import { SummaryCards } from "./_components/SummaryCards";
 import { GatesTable } from "./_components/GatesTable";
 import { BackendErrorMessage, GlossaryTerm } from "@/components/console";
@@ -135,39 +123,27 @@ import {
 import { useClearanceRuleSet } from "../_shared/useClearanceRuleSet";
 import { AWAITING_REASON, useActedGates } from "./_hooks/useActedGates";
 import { useConfirmedRows } from "./_hooks/useConfirmedRows";
+import { useGateChipCounts } from "./_hooks/useGateChipCounts";
+import { useGatesFilters } from "./_hooks/useGatesFilters";
 import { useGatesList } from "./_hooks/useGatesList";
+import { useLinkedGate } from "./_hooks/useLinkedGate";
 import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
 import { RunSweepDialog } from "./_components/RunSweepDialog";
 import { RegisterDecisionGateDialog } from "./_components/RegisterDecisionGateDialog";
 import {
-  MUTED_APPROVALS_FILTERS,
-  NEEDS_OPERATOR_FILTERS,
   RECONNECT_REFRESH_MS,
-  SEARCH_DEBOUNCE_MS,
-  VERDICT_ALL,
   clientNarrow,
-  filtersForView,
   filtersKey,
   hasPagingKeys,
   idStartsWith,
   isCoordDown,
-  isDecisionView,
-  isIdShaped,
   matchingTotalOf,
-  mergeQuietLinked,
-  parseView,
-  patchRow,
   qApplied,
-  queryFor,
-  readChipCount,
-  readLinked,
-  readLinkedError,
   unappliedFilters,
   type ChipCount,
   type GatesView,
   type LinkedReading,
-  type ListFilters,
   type VerdictChoice,
 } from "./gatesList";
 
@@ -200,16 +176,6 @@ function isoAgoLabel(iso: string | null | undefined, now: number): string {
 function KeptAge({ iso }: { iso: string | null | undefined }) {
   const age = isoAgoLabel(iso, useClock(LABEL_TICK_MS));
   return <>{age ? `from ${age}` : "of unknown age"}</>;
-}
-
-/** Set (or clear) one query-string key without a navigation. Next's app
- *  router syncs `useSearchParams` with `history.replaceState`. */
-function setUrlParam(name: string, value: string | null) {
-  if (typeof window === "undefined") return;
-  const url = new URL(window.location.href);
-  if (value === null) url.searchParams.delete(name);
-  else url.searchParams.set(name, value);
-  window.history.replaceState(window.history.state, "", url.toString());
 }
 
 function shortId(id: string): string {
@@ -325,65 +291,31 @@ function linkedHeadText(reading: LinkedReading, id: string): string {
 }
 
 function CoordGatesPageInner() {
-  const searchParams = useSearchParams();
-  const urlView = parseView(searchParams?.get("view") ?? null);
-  // Trimmed once here, so the guard, the read, the poll, Refresh and the
-  // Linked panel all see one value; a whitespace-only link is no link.
-  const urlGate = searchParams?.get("gate")?.trim() || null;
-
+  const {
+    view,
+    setView,
+    decisionView,
+    linkedId,
+    setLinkedId,
+    searchText,
+    setSearchText,
+    debouncedQ,
+    verdict,
+    setVerdict,
+    includeArchived,
+    setIncludeArchived,
+    wouldReap,
+    setWouldReap,
+    filters,
+    fKey,
+    showEverything,
+  } = useGatesFilters();
   const [autoRefresh, setAutoRefresh] = useState(true);
-  // When on, the gate list includes reaper-archived gates (live-only by
-  // default). The `counts.archived` tile is always shown regardless.
-  const [includeArchived, setIncludeArchived] = useState(false);
-  // When on, the gate list is restricted to the Tier-4 SHADOW would-reap set
-  // (shadow_reap_signal IS NOT NULL) so the operator can audit per-class
-  // false-positive rates. The `counts.would_reap` tile is always shown.
-  const [wouldReap, setWouldReap] = useState(false);
   const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   // Controls the "Run land-backfill sweep" dialog (dry-run-first, operator-only).
   const [sweepOpen, setSweepOpen] = useState(false);
   // Controls the "Register decision gate" dialog (project Overview, Phase 8).
   const [registerOpen, setRegisterOpen] = useState(false);
-
-  // The view and the Linked gate follow the URL (a soft navigation to another
-  // `?gate=` or `?view=` updates the page), and a click here writes the URL.
-  const [view, setViewState] = useState<GatesView>(urlView);
-  const [linkedId, setLinkedIdState] = useState<string | null>(urlGate);
-  useEffect(() => setViewState(urlView), [urlView]);
-  useEffect(() => setLinkedIdState(urlGate), [urlGate]);
-  const setView = useCallback((v: GatesView) => {
-    setViewState(v);
-    setUrlParam("view", v === "all" ? null : v);
-  }, []);
-  const setLinkedId = useCallback((id: string | null) => {
-    setLinkedIdState(id);
-    setUrlParam("gate", id);
-  }, []);
-
-  // Search: the box is immediate, the server read is debounced.
-  const [searchText, setSearchText] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  useEffect(() => {
-    const id = setTimeout(
-      () => setDebouncedQ(searchText.trim()),
-      SEARCH_DEBOUNCE_MS
-    );
-    return () => clearTimeout(id);
-  }, [searchText]);
-  const [verdict, setVerdict] = useState<VerdictChoice>("open");
-
-  const filters = useMemo(
-    () =>
-      filtersForView(view, {
-        verdict,
-        q: debouncedQ,
-        includeArchived,
-        wouldReap,
-      }),
-    [view, verdict, debouncedQ, includeArchived, wouldReap]
-  );
-  const fKey = filtersKey(filters);
-  const decisionView = isDecisionView(view);
 
   // Keeps the rows' relative times moving while no list read lands: Auto off,
   // or the list poll paused with more than one page loaded.
@@ -395,120 +327,17 @@ function CoordGatesPageInner() {
   // then makes no band claim at all rather than guessing one.
   const clearanceRules = useClearanceRuleSet();
 
+  // ---- The reads ------------------------------------------------------------
+  // Each hook takes what it needs from the ones before it, and none calls a
+  // later one. Their order is also the order of the first requests.
   const { overlay, confirm } = useConfirmedRows();
-  // ---- The Needs-operator chip counts (independent of the search) ---------
-  const [chip, setChip] = useState<ChipCount>({ count: null, stale: false });
-  const [mutedChip, setMutedChip] = useState<ChipCount>({
-    count: null,
-    stale: false,
-  });
-  const chipSeq = useRef(0);
-  const loadChips = useCallback(async (refresh: boolean) => {
-    const seq = ++chipSeq.current;
-    const read = async (f: ListFilters): Promise<ChipCount> => {
-      try {
-        const o = await adminDevService.getOverview(
-          queryFor(f, { limit: 1, refresh: refresh || undefined })
-        );
-        return readChipCount(f, o);
-      } catch {
-        return { count: null, stale: false };
-      }
-    };
-    const [a, b] = await Promise.all([
-      read(NEEDS_OPERATOR_FILTERS),
-      read(MUTED_APPROVALS_FILTERS),
-    ]);
-    if (seq !== chipSeq.current) return;
-    setChip(a);
-    setMutedChip(b);
-  }, []);
-
-  // ---- The Linked gate (`?gate=`) and the id-shaped search ---------------
-  const [linked, setLinked] = useState<LinkedReading | null>(null);
-  const linkedRef = useRef(linked);
-  linkedRef.current = linked;
-  const linkedSeq = useRef(0);
-  const readById = useCallback(
-    async (id: string, refresh = false): Promise<LinkedReading> => {
-      try {
-        const o = await adminDevService.getOverview({
-          gateId: id,
-          includeArchived: true,
-          refresh: refresh || undefined,
-        });
-        const reading = readLinked(id, o);
-        return reading.kind === "found"
-          ? { ...reading, rows: overlay(reading.rows, o) }
-          : reading;
-      } catch (e) {
-        return readLinkedError(e);
-      }
-    },
-    [overlay]
-  );
-  const loadLinked = useCallback(
-    async (raw: string | null, refresh = false, quiet = false) => {
-      const seq = ++linkedSeq.current;
-      if (!raw) {
-        setLinked(null);
-        return;
-      }
-      // `urlGate` arrives trimmed (a link's `+`/`%20` padding is not part of
-      // the id) and row clicks pass ids. The guard judges the value the read
-      // sends: padding it would refuse is malformed here too.
-      const id = raw;
-      // A link whose value is not id-shaped can never be found: say so and
-      // send no read (the poll and Refresh come back here, and stop here too).
-      if (id !== id.trim() || !isIdShaped(id)) {
-        setLinked((cur) =>
-          cur?.kind === "malformed" ? cur : { kind: "malformed" }
-        );
-        return;
-      }
-      // A quiet re-read (the poll's) keeps what is shown until it answers.
-      if (!quiet) setLinked({ kind: "loading" });
-      const reading = await readById(id, refresh);
-      if (seq !== linkedSeq.current) return;
-      // A quiet re-read that confirms nothing keeps the gate on screen, stale.
-      if (quiet) setLinked((cur) => mergeQuietLinked(cur, reading));
-      else setLinked(reading);
-    },
-    [readById]
-  );
-  useEffect(() => {
-    void loadLinked(linkedId);
-  }, [linkedId, loadLinked]);
-
-  // The by-id reading, tagged with the search it answers: a reading for an
-  // earlier search is never shown under a new one while its lookup runs.
-  const [idHitsFor, setIdHitsFor] = useState<{
-    q: string;
-    reading: LinkedReading;
-  } | null>(null);
-  const idHits: LinkedReading | null =
-    idHitsFor !== null && idHitsFor.q === debouncedQ ? idHitsFor.reading : null;
-  const idHitSeq = useRef(0);
-  // Set by Refresh, which re-runs the current id lookup, whatever its last
-  // answer (one that timed out or failed included), bypassing the backend
-  // cache: the run count and the search it was made for. Only that search
-  // bypasses the cache: another id is read through it, and typing back to
-  // the id the Refresh ran for bypasses it again (until the next Refresh
-  // names another search).
-  const [idLookupRun, setIdLookupRun] = useState({ n: 0, q: "" });
-  useEffect(() => {
-    const seq = ++idHitSeq.current;
-    if (!isIdShaped(debouncedQ)) {
-      setIdHitsFor(null);
-      return;
-    }
-    const refresh = idLookupRun.n > 0 && idLookupRun.q === debouncedQ;
-    void readById(debouncedQ, refresh).then((r) => {
-      if (seq === idHitSeq.current) setIdHitsFor({ q: debouncedQ, reading: r });
-    });
-  }, [debouncedQ, readById, idLookupRun]);
-
-  // ---- The list -------------------------------------------------------------
+  const {
+    linked,
+    idHits,
+    refresh: refreshLinked,
+    poll: pollLinked,
+    patch: patchLinked,
+  } = useLinkedGate({ linkedId, debouncedQ, overlay });
   const {
     list,
     loading,
@@ -526,34 +355,12 @@ function CoordGatesPageInner() {
     newestSeq,
     freshRefreshSeq,
   } = useGatesList({ filters, fKey, decisionView, overlay });
-  useEffect(() => {
-    void loadChips(false);
-  }, [loadChips]);
-
+  const { chip, mutedChip, load: loadChips } = useGateChipCounts();
   const refreshReads = useCallback(() => {
     refreshList();
     void loadChips(true);
-    // A Linked gate already on screen is re-read quietly, as the poll does:
-    // a loading state would remount the pinned table, whose arrival focus
-    // would then pull the operator back to it on every Refresh. One that is
-    // not on screen (loading, failed, timed out) shows its re-read.
-    if (linkedId)
-      void loadLinked(linkedId, true, linkedRef.current?.kind === "found");
-    setIdLookupRun((r) => ({ n: r.n + 1, q: debouncedQ }));
-  }, [refreshList, loadChips, loadLinked, linkedId, debouncedQ]);
-
-  // ---- Gates acted on ------------------------------------------------------
-  const patchLinked = useCallback(
-    (row: GateOverviewRow, stale: boolean) =>
-      setLinked((cur) =>
-        cur &&
-        cur.kind === "found" &&
-        cur.rows.some((g) => g.gate_id === row.gate_id)
-          ? { ...cur, rows: patchRow(cur.rows, row), stale }
-          : cur
-      ),
-    []
-  );
+    refreshLinked();
+  }, [refreshList, loadChips, refreshLinked]);
   const {
     act,
     disabledReason: rowActionsDisabledReason,
@@ -590,8 +397,7 @@ function CoordGatesPageInner() {
     // is paused: it is one by-id read, and the operator acts on what it shows
     // (a gate decided elsewhere must not keep offering Approve). A re-read
     // that confirms nothing keeps it on screen with its decisions withheld.
-    if (linkedId && linked?.kind !== "loading")
-      void loadLinked(linkedId, false, true);
+    pollLinked();
     // The chip counts too: two one-row reads that answer "is anything waiting
     // on me", which must not freeze while the list poll is paused (more than
     // one page loaded) or a list read is in flight.
@@ -757,12 +563,7 @@ function CoordGatesPageInner() {
               variant="link"
               size="sm"
               className="h-auto p-0"
-              onClick={() => {
-                setView("all");
-                setVerdict(VERDICT_ALL);
-                setWouldReap(false);
-                setIncludeArchived(true);
-              }}
+              onClick={showEverything}
               data-testid="gates-clear-filters"
             >
               Clear filters
