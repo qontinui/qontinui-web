@@ -189,17 +189,19 @@ _EXCLUSIONS: dict[str, str] = {
 # module-keyed table below names the PACKAGE, and :func:`_module_key` folds
 # any module under it onto that key, so a route moved to
 # ``operations.<domain>`` stays covered by the entries it had — rather than
-# reding, or, worse, silently dropping out of the check.
+# reding, or, worse, silently dropping out of the check. ``design_refs`` is
+# folded for the same reason: only its ``_deps`` module, which has no route,
+# still names a resolver.
 _OPERATIONS_PACKAGE = "app.api.v1.endpoints.operations"
+_DESIGN_REFS_PACKAGE = "app.api.v1.endpoints.design_refs"
 
 
 def _module_key(module_name: str) -> str:
-    """The table key for ``module_name``: the operations package for the
-    package and any module under it, the module itself otherwise."""
-    if module_name == _OPERATIONS_PACKAGE or module_name.startswith(
-        _OPERATIONS_PACKAGE + "."
-    ):
-        return _OPERATIONS_PACKAGE
+    """The table key for ``module_name``: the package for a folded package and
+    any module under it, the module itself otherwise."""
+    for package in (_OPERATIONS_PACKAGE, _DESIGN_REFS_PACKAGE):
+        if module_name == package or module_name.startswith(package + "."):
+            return package
     return module_name
 
 
@@ -281,6 +283,19 @@ _VALIDATED_LOCALLY: dict[str, str] = {
 # Each entry is ``module -> (reason, paths)``. The reason says why the module
 # names a resolver at all and what these routes are scoped by instead.
 _UNTRACED: dict[str, tuple[str, frozenset[str]]] = {
+    "app.api.v1.endpoints.design_refs": (
+        "the vocabulary writes (style families, perception dimensions, "
+        "personality traits) are GLOBAL rows written by a qontinui superuser "
+        "(current_superuser); they resolve no tenant, so the selection does "
+        "not change what they do",
+        frozenset(
+            {
+                "/api/v1/design-refs/vocab/dimensions",
+                "/api/v1/design-refs/vocab/style-families",
+                "/api/v1/design-refs/vocab/traits",
+            }
+        ),
+    ),
     "app.api.v1.endpoints.users": (
         "names get_tenant_id only in a comment; /users/me* is the caller's own "
         "web-DB profile, /users is a superuser web-DB listing",
@@ -842,6 +857,7 @@ def test_operations_domain_modules_key_to_the_package():
     assert _module_key(_OPERATIONS_PACKAGE) == _OPERATIONS_PACKAGE
     assert _module_key(_OPERATIONS_PACKAGE + ".fleet") == _OPERATIONS_PACKAGE
     assert _module_key(_OPERATIONS_PACKAGE + "_x") == _OPERATIONS_PACKAGE + "_x"
+    assert _module_key(_DESIGN_REFS_PACKAGE + ".vocab") == _DESIGN_REFS_PACKAGE
     assert _module_key(plan_library.__name__) == plan_library.__name__
     assert operations in _key_modules(_OPERATIONS_PACKAGE)
     assert _package_of(_module_key) == __package__
@@ -1199,8 +1215,8 @@ def _key_modules(key: str) -> list[types.ModuleType]:
 
 def _names_a_resolver(module_name: str, cache: dict[str, bool]) -> bool:
     """Whether the source of ``module_name``'s KEY names a resolver or the
-    header — for the operations package, the source of every module under it,
-    so a domain module is judged as it was while it shared one file."""
+    header — for a folded package, the source of every module under it, so a
+    domain module is judged as it was while it shared one file."""
     if module_name not in cache:
         sources = []
         for module in _key_modules(module_name):

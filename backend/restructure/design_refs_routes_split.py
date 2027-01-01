@@ -19,6 +19,12 @@ statements only:
 Each step writes only if its engine accepts it, so a refusal in a later step
 leaves the earlier ones applied: restore the checkout and fix the table. A
 second run is a no-op.
+
+Edit the callers by hand BEFORE the run: what ``app/core/evidence_posture.py``
+and the tests take from the old file by name (``get_source_reader``,
+``get_design_refs_storage``, ``get_principle_approver``, ``PrincipleApprover``)
+comes from ``_deps``. A name still reached through the package is re-exported
+by its ``__init__``.
 """
 
 from __future__ import annotations
@@ -218,9 +224,10 @@ The capture queue's routes. Every rule and every write is in
         """\
 The agent-facing reads: search, one example, and the two rankings.
 
-They never return a holdout site, nor one whose context is not yet confirmed:
-they serve a CONFIRMED REFERENCE site only. Only an operator principal may pass
-``include_holdout=true`` (the review UI); any other caller sending it gets 403
+They never return a holdout site. A CONFIRMED REFERENCE site is served in full;
+a page of a reference site whose context is not yet confirmed is served as
+measured facts only. Only an operator principal may pass ``include_holdout=true``
+(the review UI); any other caller sending it gets 403
 (``_deps.gate_include_holdout``). The queries are in
 ``services.design_refs.search`` and ``services.design_refs.examples``.
 """,

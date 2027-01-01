@@ -3,8 +3,9 @@
 The one owner of a capture job's state: :func:`create_job`, :func:`create_jobs`,
 :func:`claim_job`, :func:`patch_job`, :func:`retry_job` and
 :func:`complete_job` for the routes, and :func:`_cancel_covered_jobs` for the
-takedown. Each checks who may make the move (``access``), under the row lock
-where the job already exists. None commits: the caller does.
+takedown. The first six check who may make the move (``access``), under the row
+lock where the job already exists. :func:`_cancel_covered_jobs` checks nobody:
+its caller has passed the operator gate. None commits: the caller does.
 """
 
 from __future__ import annotations

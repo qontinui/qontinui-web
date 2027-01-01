@@ -1,8 +1,9 @@
 """The agent-facing reads: search, one example, and the two rankings.
 
-They never return a holdout site, nor one whose context is not yet confirmed:
-they serve a CONFIRMED REFERENCE site only. Only an operator principal may pass
-``include_holdout=true`` (the review UI); any other caller sending it gets 403
+They never return a holdout site. A CONFIRMED REFERENCE site is served in full;
+a page of a reference site whose context is not yet confirmed is served as
+measured facts only. Only an operator principal may pass ``include_holdout=true``
+(the review UI); any other caller sending it gets 403
 (``_deps.gate_include_holdout``). The queries are in
 ``services.design_refs.search`` and ``services.design_refs.examples``.
 """

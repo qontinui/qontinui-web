@@ -27,7 +27,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
+import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
@@ -94,11 +96,24 @@ def test_no_design_refs_route_shadows_another() -> None:
     assert not pairs, [(a[1].path, b[1].path) for a, b in pairs]
 
 
-def test_an_unknown_query_key_is_refused() -> None:
+@pytest.mark.parametrize(
+    "path",  # one GET per route module
+    [
+        "/sites",
+        "/captures",
+        "/capture-jobs",
+        f"/examples/site/{UUID(int=0)}",
+        "/ratings",
+        "/principles",
+        "/do-not-capture",
+        "/vocab",
+    ],
+)
+def test_an_unknown_query_key_is_refused(path: str) -> None:
     """The check runs before any dependency, so no database is needed."""
     from app.main import app
 
-    resp = TestClient(app).get(f"{PREFIX}/sites", params={"not_a_filter": "x"})
+    resp = TestClient(app).get(f"{PREFIX}{path}", params={"not_a_filter": "x"})
     assert resp.status_code == 422, resp.text
     body = resp.json()
     assert body["error"] == "unknown_query_parameter", body

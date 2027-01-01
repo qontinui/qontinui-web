@@ -857,7 +857,14 @@ def test_the_router_expression_and_docstring_are_written_with_their_imports(toy)
     assert _by_domain(after) == _by_domain(before)
 
 
-@pytest.mark.parametrize("router", ["APIRouter(", "APIRouter(route_class=Nowhere)"])
+@pytest.mark.parametrize(
+    "router",
+    [
+        "APIRouter(",
+        "APIRouter(route_class=Nowhere)",
+        "APIRouter(dependencies=[_shared_helper])",  # moved, so defined below it
+    ],
+)
 def test_a_router_expression_that_cannot_work_is_refused(toy, router):
     root, pkg = toy
     before = _snapshot(root)

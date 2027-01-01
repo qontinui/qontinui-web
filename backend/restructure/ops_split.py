@@ -901,6 +901,12 @@ def plan_split(
         router_names = free_names(ast.parse(spec.router, mode="exec").body)
     except SyntaxError as exc:
         raise SplitRefused(f"router {spec.router!r} does not parse") from exc
+    if router_names & local_names:
+        # ``router`` is written above the statements that would define them.
+        raise SplitRefused(
+            f"router {spec.router!r} names moved or copied statements: "
+            f"{sorted(router_names & local_names)}"
+        )
 
     # --- resolve free names ------------------------------------------------
     init_imports: dict[str, list[_Imp]] = {}
