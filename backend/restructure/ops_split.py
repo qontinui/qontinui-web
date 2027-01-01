@@ -113,11 +113,17 @@ class DomainSpec:
     ``copy`` names statements duplicated into the new module rather than moved,
     because ``__init__`` still needs them; only ``<name> = <factory>(...)`` with
     a factory in :data:`COPY_FACTORIES` (the module ``logger``) may be copied.
+    ``router`` is the expression the new module's ``router`` is built with; its
+    names are imported as the package ``__init__`` imports them. ``docstring``
+    is the text of the new module's docstring; empty means the one this script
+    writes for an ``operations`` domain.
     """
 
     names: tuple[str, ...]
     order: int
     copy: tuple[str, ...] = ()
+    router: str = "APIRouter()"
+    docstring: str = ""
 
 
 #: The domain table. Empty on purpose in Phase 1: every domain phase is gated on
@@ -753,6 +759,11 @@ def _module_docstring(domain: str) -> str:
     )
 
 
+def _docstring(text: str) -> str:
+    body = text.rstrip("\n")
+    return f'"""{body}\n"""\n' if "\n" in body else f'"""{body}"""\n'
+
+
 def _join_blocks(chunks: list[str]) -> str:
     return "\n\n\n".join(c.rstrip("\n") for c in chunks) + "\n"
 
@@ -886,6 +897,10 @@ def plan_split(
         _check_copyable(stmt, init)
     moved_names = set(spec.names)
     local_names = moved_names | set(spec.copy) | {"router"}
+    try:
+        router_names = free_names(ast.parse(spec.router, mode="exec").body)
+    except SyntaxError as exc:
+        raise SplitRefused(f"router {spec.router!r} does not parse") from exc
 
     # --- resolve free names ------------------------------------------------
     init_imports: dict[str, list[_Imp]] = {}
@@ -915,7 +930,7 @@ def plan_split(
     nowhere: list[str] = []
     cycle: list[str] = []
     imported: set[str] = set()  # resolved to a binding another module owns
-    for name in sorted(free_names(moved + copied)):
+    for name in sorted(free_names(moved + copied) | (router_names - {"APIRouter"})):
         if name in local_names:
             continue
         if name in init_imports or name in siblings or name in proxy_defs:
@@ -970,10 +985,10 @@ def plan_split(
 
     # isort wants exactly one blank line between the imports and an assignment.
     header = (
-        _module_docstring(domain)
+        (_docstring(spec.docstring) if spec.docstring else _module_docstring(domain))
         + "\n"
         + render_imports(needed, first_party)
-        + "\n\nrouter = APIRouter()"
+        + f"\n\nrouter = {spec.router}"
     )
     new_module = _join_blocks([header, *text_of(copied), *text_of(moved)])
 

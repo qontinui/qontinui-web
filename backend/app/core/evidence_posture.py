@@ -1446,7 +1446,7 @@ def device_jwt_admitting_dependencies() -> frozenset[Callable[..., Any]]:
     finds every function under ``app/`` that verifies a coord device JWT.
     """
     from app.api import deps
-    from app.api.v1.endpoints.design_refs import get_source_reader
+    from app.api.v1.endpoints.design_refs._deps import get_source_reader
     from app.api.v1.endpoints.memory import get_memory_tenant
     from app.overview.permissions import get_overview_principal
 

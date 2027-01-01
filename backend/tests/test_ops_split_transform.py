@@ -11,6 +11,7 @@ and the moved module never imports from the package ``__init__`` (D4).
 from __future__ import annotations
 
 import ast
+import dataclasses
 import importlib
 import os
 import subprocess
@@ -828,3 +829,38 @@ def test_form_feed_and_line_separator_do_not_shift_the_rewritten_imports(toy):
         "from .alpha import"
     )
     assert sorted(_route_table(_import_fresh(root, pkg))) == sorted(before)
+
+
+def test_the_router_expression_and_docstring_are_written_with_their_imports(toy):
+    root, pkg = toy
+    init = root / pkg / "__init__.py"
+    init.write_text(
+        init.read_text(encoding="utf-8")
+        .replace(
+            "from fastapi import APIRouter, Depends, HTTPException\n",
+            "from fastapi import APIRouter, Depends, HTTPException\n"
+            "from fastapi.routing import APIRoute\n",
+        )
+        .replace("router = APIRouter()", "router = APIRouter(route_class=APIRoute)"),
+        encoding="utf-8",
+    )
+    before = _route_table(_import_fresh(root, pkg))
+    spec = dataclasses.replace(
+        ALPHA, router="APIRouter(route_class=APIRoute)", docstring="Alpha.\n\nMore."
+    )
+    _split(root, pkg, spec)
+    text = (root / pkg / "alpha.py").read_text(encoding="utf-8")
+    assert text.startswith('"""Alpha.\n\nMore.\n"""\n')
+    assert "from fastapi.routing import APIRoute\n" in text
+    assert "\nrouter = APIRouter(route_class=APIRoute)\n" in text
+    after = _route_table(_import_fresh(root, pkg))
+    assert _by_domain(after) == _by_domain(before)
+
+
+@pytest.mark.parametrize("router", ["APIRouter(", "APIRouter(route_class=Nowhere)"])
+def test_a_router_expression_that_cannot_work_is_refused(toy, router):
+    root, pkg = toy
+    before = _snapshot(root)
+    with pytest.raises(SplitRefused):
+        _split(root, pkg, dataclasses.replace(ALPHA, router=router))
+    assert _snapshot(root) == before

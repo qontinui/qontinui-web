@@ -57,6 +57,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api import deps as api_deps
 from app.api.deps import get_async_db
 from app.api.v1.endpoints import design_refs as endpoints
+from app.api.v1.endpoints.design_refs._deps import (
+    PrincipleApprover,
+    get_design_refs_storage,
+    get_principle_approver,
+)
 from app.api.v1.endpoints.memory import get_memory_tenant
 from app.middleware.error_handler import (
     http_exception_handler,
@@ -236,11 +241,9 @@ class Harness:
 
         self.app.dependency_overrides[get_async_db] = _db
         self.app.dependency_overrides[get_memory_tenant] = _principal
-        self.app.dependency_overrides[endpoints.get_design_refs_storage] = lambda: (
-            storage
-        )
-        self.app.dependency_overrides[endpoints.get_principle_approver] = lambda: (
-            endpoints.PrincipleApprover(tenant_id=tenant, user=self.user)
+        self.app.dependency_overrides[get_design_refs_storage] = lambda: (storage)
+        self.app.dependency_overrides[get_principle_approver] = lambda: (
+            PrincipleApprover(tenant_id=tenant, user=self.user)
         )
         self.app.include_router(endpoints.router, prefix=API)
         self.http = _WorkerClient(
