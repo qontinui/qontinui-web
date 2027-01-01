@@ -23,6 +23,8 @@ interface BuilderDialogsProps {
   shareDialogOpen: boolean;
   onShareDialogChange: (open: boolean) => void;
   collaborators: Collaborator[];
+  /** Undefined when the collaborators could not be read */
+  collaboratorCount: number | undefined;
   organizations: Organization[];
   onAddUser: (
     email: string,
@@ -64,6 +66,7 @@ export function BuilderDialogs({
   shareDialogOpen,
   onShareDialogChange,
   collaborators,
+  collaboratorCount,
   organizations,
   onAddUser,
   onAddOrganization,
@@ -94,6 +97,7 @@ export function BuilderDialogs({
           projectId={selectedItem.id}
           projectName={selectedItem.name}
           collaborators={collaborators}
+          collaboratorCount={collaboratorCount}
           organizations={organizations}
           onAddUser={onAddUser}
           onAddOrganization={onAddOrganization}

@@ -18,7 +18,12 @@ from app.crud.project import (
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.models.organization import PermissionLevel
 from app.models.user import User
-from app.schemas.project import Project, ProjectCreate, ProjectUpdate
+from app.schemas.project import (
+    Project,
+    ProjectCreate,
+    ProjectPermissionResponse,
+    ProjectUpdate,
+)
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.storage_service import StorageService
@@ -302,6 +307,40 @@ async def read_project(
         raise not_found_error("Project", "project")
 
     return project
+
+
+@router.get(
+    "/{project_id}/permissions",
+    response_model=ProjectPermissionResponse,
+    responses={
+        404: {"description": "No such project, or no access to it"},
+    },
+)
+async def read_project_permission(
+    *,
+    db: AsyncSession = Depends(get_async_db),
+    project_id: UUID,
+    current_user: User = Depends(get_current_active_user_async),
+) -> ProjectPermissionResponse:
+    """
+    Get the caller's own access level on a project.
+
+    No access and an unknown project give the same answer.
+    """
+    project = await get_project(db, project_id=project_id)
+    if not project:
+        raise not_found_error("Project", "project")
+    if project.owner_id == current_user.id:
+        return ProjectPermissionResponse(permission="owner")
+    # A superuser passes every access check (`can_user_access_project`)
+    if current_user.is_superuser:
+        return ProjectPermissionResponse(permission="admin")
+    level = await permission_service.get_user_permission_level(
+        db, current_user.id, project_id
+    )
+    if level is None:
+        raise not_found_error("Project", "project")
+    return ProjectPermissionResponse(permission=level.value)
 
 
 async def _refuse_if_locked_by_another_user(

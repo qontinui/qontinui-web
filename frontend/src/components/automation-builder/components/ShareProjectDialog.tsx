@@ -26,6 +26,7 @@ export function ShareProjectDialog({
   onOpenChange,
   projectName,
   collaborators,
+  collaboratorCount,
   organizations,
   shareLink,
   onAddUser,
@@ -102,6 +103,7 @@ export function ShareProjectDialog({
 
           <CollaboratorList
             collaborators={collaborators}
+            collaboratorCount={collaboratorCount}
             actionLoading={collabActions.actionLoading}
             onChangePermission={collabActions.handleChangePermission}
             onRevoke={collabActions.handleRevoke}

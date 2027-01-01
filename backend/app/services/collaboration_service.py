@@ -59,12 +59,6 @@ class CollaborationService:
             db, user_id, project_id, required_permission
         )
 
-    async def get_user_project_permission(
-        self, db: AsyncSession, user_id: UUID, project_id: UUID
-    ) -> str | None:
-        """Get user's permission level for a project."""
-        return await self._sharing.get_user_project_permission(db, user_id, project_id)
-
     # ========================================================================
     # Lock Management (delegates to LockingService)
     # ========================================================================

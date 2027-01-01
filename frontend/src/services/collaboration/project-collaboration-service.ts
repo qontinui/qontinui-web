@@ -40,6 +40,8 @@ const ACTION_PERMISSIONS: Record<ProjectAction, PermissionLevel> = {
 };
 
 type CollaboratorResponse = components["schemas"]["CollaboratorResponse"];
+type ProjectPermissionResponse =
+  components["schemas"]["ProjectPermissionResponse"];
 
 /** An organization has a name but no email or user behind it. */
 function toCollaborator(row: CollaboratorResponse): Collaborator {
@@ -215,27 +217,29 @@ export class ProjectCollaborationService {
   // ============================================================================
 
   /**
-   * Get the current user's access level for a project
+   * Get the current user's access level for a project. Throws when the level
+   * could not be read, so that a failure is never taken for "no access".
    */
   async getProjectAccessLevel(projectId: string): Promise<PermissionLevel> {
-    // Check cache first
-    const cached = this.projectPermissions.get(projectId);
-    if (cached) {
-      return cached;
-    }
-
-    // Fetch from API
+    // Always asked: the owner may have changed it since
     const response = await this.httpClient.fetch(
       `${this.apiUrl}/api/v1/projects/${projectId}/permissions`
     );
 
-    if (!response.ok) {
-      // If we can't fetch permissions, assume no access
+    // The server answers 404 both for no access and for an unknown project
+    if (response.status === 404) {
+      this.projectPermissions.delete(projectId);
       return "none";
     }
+    if (!response.ok) {
+      throw new Error(`Could not read project access: HTTP ${response.status}`);
+    }
 
-    const data = await response.json();
-    const permission = data.permission as PermissionLevel;
+    const data: ProjectPermissionResponse = await response.json();
+    const permission = data.permission;
+    if (!(permission in PERMISSION_HIERARCHY)) {
+      throw new Error(`Unknown project access level: ${permission}`);
+    }
 
     // Cache the permission
     this.projectPermissions.set(projectId, permission);
@@ -313,7 +317,9 @@ export class ProjectCollaborationService {
       return;
     }
 
-    // Fetch permissions in parallel
-    await Promise.all(uncachedIds.map((id) => this.getProjectAccessLevel(id)));
+    // Fetch permissions in parallel; one that fails stays uncached
+    await Promise.allSettled(
+      uncachedIds.map((id) => this.getProjectAccessLevel(id))
+    );
   }
 }

@@ -545,7 +545,6 @@ class WebSocketConnection:
 **Access Control:**
 ```python
 - check_user_has_access(user_id, project_id, permission)
-- get_user_project_permission(user_id, project_id)
 - Permission hierarchy: view < comment < edit < admin
 ```
 

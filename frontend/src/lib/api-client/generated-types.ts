@@ -23517,6 +23517,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Project Permission
+         * @description Get the caller's own access level on a project.
+         *
+         *     No access and an unknown project give the same answer.
+         */
+        get: operations["api_v1_projects_project_id_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/rag/dashboard": {
         parameters: {
             query?: never;
@@ -49353,6 +49375,17 @@ export interface components {
             packages: components["schemas"]["InstalledPackageRead"][];
             /** Total */
             total: number;
+        };
+        /**
+         * ProjectPermissionResponse
+         * @description The caller's own access level. No access is a 404, never a level.
+         */
+        ProjectPermissionResponse: {
+            /**
+             * Permission
+             * @enum {string}
+             */
+            permission: "view" | "comment" | "edit" | "admin" | "owner";
         };
         /**
          * ProjectProposalCreate
@@ -97286,6 +97319,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LockResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_projects_project_id_permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPermissionResponse"];
+                };
+            };
+            /** @description No such project, or no access to it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

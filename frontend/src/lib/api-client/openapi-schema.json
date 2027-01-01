@@ -46495,6 +46495,27 @@
         "title": "ProjectPackagesResponse",
         "type": "object"
       },
+      "ProjectPermissionResponse": {
+        "description": "The caller's own access level. No access is a 404, never a level.",
+        "properties": {
+          "permission": {
+            "enum": [
+              "view",
+              "comment",
+              "edit",
+              "admin",
+              "owner"
+            ],
+            "title": "Permission",
+            "type": "string"
+          }
+        },
+        "required": [
+          "permission"
+        ],
+        "title": "ProjectPermissionResponse",
+        "type": "object"
+      },
       "ProjectProposalCreate": {
         "additionalProperties": false,
         "description": "What the sign-up page sends. A key it does not name is refused.",
@@ -141661,6 +141682,58 @@
         "summary": "Extend Lock",
         "tags": [
           "collaboration"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/permissions": {
+      "get": {
+        "description": "Get the caller's own access level on a project.\n\nNo access and an unknown project give the same answer.",
+        "operationId": "api_v1_projects_project_id_permissions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPermissionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No such project, or no access to it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Read Project Permission",
+        "tags": [
+          "projects"
         ]
       }
     },
