@@ -1,0 +1,456 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "0643acf5d19d503d6b153235fefea60d760b0910",
+ "head": "dd6d2327bbbe23fdc0ecdcc1233c0c66961a40f7",
+ "released_head": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
+ "commits": [
+  {
+   "released": "4042bd74f5e6d3872cfeee337f647a22cb083f83",
+   "stem": "2026-12-30-followup-qontinui-web-2857",
+   "resolved": "c2fbd7a47bbb1dd675717494aba62e23c03f49e1"
+  },
+  {
+   "released": "8b2a733c3dabda1f48fdf982eae4f81c11f7691b",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "530ad49a519ede5773e73263257325631dc5f2ad"
+  },
+  {
+   "released": "251994e884d81331c9c94443a48cd77b5be0cf89",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "6c49ac0396172aa7c93b3ff05cfbb87f1aa81b92"
+  },
+  {
+   "released": "10328039d9fcbf2433ce0a66431c88d4db35d464",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "b2666a85abc59ccb1060b35f2fa51ff5e7222317"
+  },
+  {
+   "released": "85e265240ab73c129c95678d8b56afec66f5a218",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "cf1937e647dbc514955162fe5d51912d4e35019d"
+  },
+  {
+   "released": "041eb9966f2c1c52b40516a8cac95d5944e8193c",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "740061de27a0333c9af9a6b90c348e0c39cbd254"
+  },
+  {
+   "released": "b9ccf684d7cddb4d910dcb76d445a4b6cc4e661f",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "d16852d131b6b43228fb21812cecd56d84e24a37"
+  },
+  {
+   "released": "f523c066ba02d775b352226a51f4ce872aa8728d",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "ad0a0d01b48435b5c4488a347c0d8bb6bbf6dfa5"
+  },
+  {
+   "released": "c1eb542f369a5296000542d8c02505f66925083e",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "5628344fd5c1b2a9037448fd4123844298e6e791"
+  },
+  {
+   "released": "b586e3f321b44ddf2c5629345d766d8ed2425e7d",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "adb3df06548b6eca1f5c582a757b337b757d20b0"
+  },
+  {
+   "released": "bbc483c79dbd9465aae72648461e588bf845f58b",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "0820995fa896aa31a374131132e307f6f3159496"
+  },
+  {
+   "released": "ba402251eea85ee601ad5273739bae91a3d9b31d",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "8c8ef8d29316da1aaeaa1d23b9fdd1601a970be9"
+  },
+  {
+   "released": "6414c0c4955ab40b80ff4d9393aa40d24ec8c3ef",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "bc5d176a70848ccd2f46c4b8b5308445af448ad2"
+  },
+  {
+   "released": "1f181c15852f70e3b8729dd4bd0d969143083b10",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "75adeffd6b580a49ec970c39260b6ca040e68655"
+  },
+  {
+   "released": "89235111e3fe50274d6327868ae6d8e3cc2df592",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "931f835f8d017f8fe13d0f7889fb58f9a0a7a702"
+  },
+  {
+   "released": "9a60755292e8e99780b193c372578d42b75813ac",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "f88606a437a8cb89ee3c9a5e9fb382d938676cd8"
+  },
+  {
+   "released": "3dab4ba2dfd1e8a2aa05beb457036f9e292985e0",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "1e7ab3099d65a75c8bb4a6f610cb4e8f5b3b6d08"
+  },
+  {
+   "released": "82211c6a0a649c8e375e44c428152efd0df45afc",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "abf42d221a26c50206c21ea8120d95fd1f306f76"
+  },
+  {
+   "released": "2b7bf3531e19f3baac8e1dfd4c297807aed954d8",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "1b0f99b8a3d8718f41eb32fc3203f7b6001850c0"
+  },
+  {
+   "released": "e1cc011329ca5a53f2604416822ae8d6e80e1ef8",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "322a458c543e5bb6f5681f80c9f3f18b99092b16"
+  },
+  {
+   "released": "2d123109682e69d0ee24e9a00187fb1222d549ab",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "35ffcc7a866a1f00c3d7ce2c034bc7c969e50a16"
+  },
+  {
+   "released": "72f10274e1c8456a47b14534fd53dddb2e160992",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "57befc7edfef0ee6f6b9c015cdc5db0544230f0a"
+  },
+  {
+   "released": "885c5131cab59a4b1a7b649e08d294a1676aebd3",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "c70f1fa1a4ca2874fa4eae98f449c817fda1290d"
+  },
+  {
+   "released": "8fd787f7f8e8142f8202e851a3154f63af204aeb",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "3124f51601aa579e2bc2c8c24fcb5985bd75ff54"
+  },
+  {
+   "released": "19204f5388a24ad2ab47f5796ae84ab36d7f3af2",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "88181040ff5cf20deb922183a6f85aac6bc61662"
+  },
+  {
+   "released": "4896e3d76c41484688fd90a918f0534dab879675",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "af3d6d2f8166dddb1b851f86a93fe7ef9a91f295"
+  },
+  {
+   "released": "3ea0739f58caeef8bf2106b3e0fabf5b86d7d31e",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "869e381d0a472795a07e0b5f82586a8adec3b885"
+  },
+  {
+   "released": "9f871203338c84f8bafd6d329a70d3c4f38019d1",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "e8ddbb7b1714af9bd7da23a7b8ebd56775288d84"
+  },
+  {
+   "released": "fc4cd5d64c1546f84fe801a151daa0435bfadd2b",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "aac0d18eb91c57770a937f907cbe9c1244a00bc5"
+  },
+  {
+   "released": "dbe0a608b0b18bfe9e197fa45943fab92988aa92",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "01cb29d8de30bb35b9898d56f0422f277ce3a0b1"
+  },
+  {
+   "released": "b51860c4590211e5988a55ed041b1c4ed6149320",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "84490ea1c1eb1658c3c7e7ae6ab725b24cd772f0"
+  },
+  {
+   "released": "7bc8763bc18327b5d7ea15605f07c60feb9f6f03",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "42bab4933121e7cb6e12a309608f804562ca0d3b"
+  },
+  {
+   "released": "df6930ba903c664d6bcbf63722120ff33188ef57",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "ed0a9779c3dc8193e6d58da978070f28b5158143"
+  },
+  {
+   "released": "f1aaa0daf46a821d1682574d86c6adbc18233fc4",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "bb0313ab1a72e56a734db6b9058ed2781977cb3c"
+  },
+  {
+   "released": "3df6386e612b51f3869f5f317c56f2080b979382",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "resolved": "1612ec0156811c937da1440c7f9b2838bf0ca7e7"
+  },
+  {
+   "released": "b73dc76ef473e414b041ba51624adb97c74eec06",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "e6523b740e3b14fa795f45f0c5bb0e833979110e"
+  },
+  {
+   "released": "c6c84c98eb0bc27f4258e0ba34e7b7b11b73f9f2",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "ae320ab43122915607407013db863ac70b781c58"
+  },
+  {
+   "released": "da5d3d11b2715fdba9e947541d6c333f584a7dbe",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "9c265c3a4d1dfbe286b42c440091ed7986a358d4"
+  },
+  {
+   "released": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
+   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
+   "resolved": "dd6d2327bbbe23fdc0ecdcc1233c0c66961a40f7"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "f660300cc0cbaaa1a0ee3d1dda631b3a587da921",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "b73f0efff2e68888",
+   "kind": "conflict",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "path": "backend/app/api/v1/endpoints/runner_command_ws.py",
+   "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
+   "resolved_commit": "0820995fa896aa31a374131132e307f6f3159496",
+   "line": 0,
+   "above": "",
+   "below": "",
+   "before": "\"\"\"\nWebSocket endpoint for frontend-to-runner command communication.\n\nAllows frontend clients to send commands to a connected desktop runner\nidentified by ``runner.id`` (UUID) and receive real-time responses and\nevents. Replaces the legacy ``connection_id``-keyed path.\n\"\"\"\n\nimport asyncio\nfrom datetime import UTC, datetime\nfrom uuid import UUID\n\nimport structlog\nfrom fastapi import APIRouter, WebSocket\nfrom pydantic import BaseModel, ValidationError\nfrom sqlalchemy import select\n\nfrom app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer\nfrom app.config.redis_config import get_redis\nfrom app.db.session import AsyncSessionLocal\nfrom app.models.device import Device\nfrom app.models.user import User\nfrom app.services.runner_websocket_manager import get_runner_websocket_manager\nfrom app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject\n\nrouter = APIRouter()\nlogger = structlog.get_logger(__name__)\n\n\nclass CommandMessage(BaseModel):\n    \"\"\"Message format for frontend-to-runner commands.\"\"\"\n\n    type: str\n    command: str | None = None\n    params: dict = {}\n\n\n@router.websocket(\"/{runner_id}/command\")\nasync def websocket_runner_command_endpoint(\n    websocket: WebSocket,\n    runner_id: UUID,\n) -> None:\n    \"\"\"WebSocket endpoint for frontend \u2192 runner command relay.\n\n    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/command``\n    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``\n    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).\n    \"\"\"\n    auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)\n    await accept_ws(websocket)\n\n    user: User | None = None\n    manager = None\n\n    try:\n        if not auth_token:\n            await reject(\n                websocket,\n                \"Authentication required. Provide token query param or \"\n                \"access_token cookie.\",\n            )\n            return\n\n        try:\n            user = await get_current_user_from_ws(auth_token)\n        except Exception as e:\n            logger.error(\"runner_command_ws_auth_failed\", error=str(e))\n            await reject(websocket, \"Authentication failed\")\n            return\n\n        # Verify the runner row exists and is owned by this user.\n        async with AsyncSessionLocal() as db:\n            query = select(Device).where(\n                Device.device_id == runner_id, Device.user_id == user.id\n            )\n            result = await db.execute(query)\n            runner = result.scalar_one_or_none()\n\n        if not runner:\n            await reject(websocket, \"Runner not found or not owned by you\")\n            return\n\n        redis = await get_redis()\n        manager = await get_runner_websocket_manager(redis)\n        runner_connected = manager.is_connected(runner_id)\n        await manager.connect_frontend(runner_id, websocket, user.id)\n\n        await websocket.send_json(\n            {\n                \"type\": \"connected\",\n                \"runner_id\": str(runner_id),\n                \"runner_connected\": runner_connected,\n                \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n            }\n        )\n\n        if not runner_connected:\n            await websocket.send_json(\n                {\n                    \"type\": \"warning\",\n                    \"message\": (\n                        \"Runner is not currently connected. Commands will be queued\"\n                        \" until the runner reconnects.\"\n                    ),\n                }\n            )\n\n        while True:\n            try:\n                data = await asyncio.wait_for(websocket.receive_json(), timeout=120.0)\n                try:\n                    message = CommandMessage(**data)\n                except ValidationError as e:\n                    await websocket.send_json(\n                        {\"type\": \"error\", \"message\": f\"Invalid message format: {e}\"}\n                    )\n                    continue\n\n                if message.type == \"ping\":\n                    await websocket.send_json(\n                        {\n                            \"type\": \"pong\",\n                            \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                        }\n                    )\n                elif message.type == \"command\":\n                    command_msg = {\n                        \"type\": \"command\",\n                        \"command\": message.command,\n                        \"params\": message.params,\n                        \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                    }\n                    sent = await manager.send_command(runner_id, command_msg)\n                    if sent:\n                        await websocket.send_json(\n                            {\n                                \"type\": \"command_sent\",\n                                \"command\": message.command,\n                                \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                            }\n                        )\n                    else:\n                        await websocket.send_json(\n                            {\n                                \"type\": \"error\",\n                                \"message\": \"Runner is not connected. Cannot send command.\",\n                            }\n                        )\n                else:\n                    await websocket.send_json(\n                        {\n                            \"type\": \"error\",\n                            \"message\": f\"Unknown message type: {message.type}\",\n                        }\n                    )\n            except TimeoutError:\n                try:\n                    await websocket.send_json(\n                        {\n                            \"type\": \"ping\",\n                            \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                        }\n                    )\n                except Exception:\n                    break\n            except BENIGN_SEND_EXCEPTIONS:\n                break\n            except Exception as e:\n                logger.error(\n                    \"runner_command_ws_error\",\n                    runner_id=str(runner_id),\n                    error=str(e),\n                    error_type=type(e).__name__,\n                )\n                try:\n                    await websocket.send_json(\n                        {\"type\": \"error\", \"message\": f\"Error: {e}\"}\n                    )\n                except Exception:\n                    break\n    except Exception as e:\n        logger.error(\n            \"runner_command_ws_fatal\",\n            runner_id=str(runner_id),\n            error=str(e),\n            error_type=type(e).__name__,\n        )\n    finally:\n        if manager:\n            await manager.disconnect_frontend(runner_id, websocket)\n        try:\n            await websocket.close()\n        except Exception:\n            pass\n",
+   "landed": "\"\"\"\nWebSocket endpoint for frontend-to-runner command communication.\n\nAllows frontend clients to send commands to a connected desktop runner\nidentified by ``runner.id`` (UUID) and receive real-time responses and\nevents. Replaces the legacy ``connection_id``-keyed path.\n\"\"\"\n\nimport asyncio\nfrom datetime import UTC, datetime\nfrom uuid import UUID\n\nimport structlog\nfrom fastapi import APIRouter, WebSocket\nfrom pydantic import BaseModel, ValidationError\nfrom sqlalchemy import select\n\nfrom app.api.deps import accept_ws, get_current_user_from_ws, resolve_ws_bearer\nfrom app.config.redis_config import get_redis\nfrom app.db.session import AsyncSessionLocal\nfrom app.models.device import Device\nfrom app.models.user import User\nfrom app.services.runner_websocket_manager import get_runner_websocket_manager\nfrom app.websockets.auth_failure import classify_ws_auth_failure\nfrom app.websockets.safe_send import BENIGN_SEND_EXCEPTIONS, reject\n\nrouter = APIRouter()\nlogger = structlog.get_logger(__name__)\n\n\nclass CommandMessage(BaseModel):\n    \"\"\"Message format for frontend-to-runner commands.\"\"\"\n\n    type: str\n    command: str | None = None\n    params: dict = {}\n\n\n@router.websocket(\"/{runner_id}/command\")\nasync def websocket_runner_command_endpoint(\n    websocket: WebSocket,\n    runner_id: UUID,\n) -> None:\n    \"\"\"WebSocket endpoint for frontend \u2192 runner command relay.\n\n    URL: ``ws://localhost:8000/api/v1/runners/{runner_id}/command``\n    Auth: :func:`app.api.deps.resolve_ws_bearer` (header, ``qontinui.bearer``\n    subprotocol, the legacy ``?token=``, then the ``access_token`` cookie).\n    \"\"\"\n    auth_token, _carrier = resolve_ws_bearer(websocket, allow_cookie=True)\n    await accept_ws(websocket)\n\n    user: User | None = None\n    manager = None\n\n    try:\n        if not auth_token:\n            await reject(\n                websocket,\n                \"Authentication required. Provide token query param or \"\n                \"access_token cookie.\",\n            )\n            return\n\n        try:\n            user = await get_current_user_from_ws(auth_token)\n        except Exception as e:\n            if failure := classify_ws_auth_failure(e):\n                logger.error(\"runner_command_ws_auth_failed\", **failure.log_fields)\n                await reject(\n                    websocket,\n                    failure.message,\n                    failure.code,\n                    reason=failure.reason,\n                )\n                return\n            logger.error(\"runner_command_ws_auth_failed\", error=str(e))\n            await reject(websocket, \"Authentication failed\")\n            return\n\n        # Verify the runner row exists and is owned by this user.\n        async with AsyncSessionLocal() as db:\n            query = select(Device).where(\n                Device.device_id == runner_id, Device.user_id == user.id\n            )\n            result = await db.execute(query)\n            runner = result.scalar_one_or_none()\n\n        if not runner:\n            await reject(websocket, \"Runner not found or not owned by you\")\n            return\n\n        redis = await get_redis()\n        manager = await get_runner_websocket_manager(redis)\n        runner_connected = manager.is_connected(runner_id)\n        await manager.connect_frontend(runner_id, websocket, user.id)\n\n        await websocket.send_json(\n            {\n                \"type\": \"connected\",\n                \"runner_id\": str(runner_id),\n                \"runner_connected\": runner_connected,\n                \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n            }\n        )\n\n        if not runner_connected:\n            await websocket.send_json(\n                {\n                    \"type\": \"warning\",\n                    \"message\": (\n                        \"Runner is not currently connected. Commands will be queued\"\n                        \" until the runner reconnects.\"\n                    ),\n                }\n            )\n\n        while True:\n            try:\n                data = await asyncio.wait_for(websocket.receive_json(), timeout=120.0)\n                try:\n                    message = CommandMessage(**data)\n                except ValidationError as e:\n                    await websocket.send_json(\n                        {\"type\": \"error\", \"message\": f\"Invalid message format: {e}\"}\n                    )\n                    continue\n\n                if message.type == \"ping\":\n                    await websocket.send_json(\n                        {\n                            \"type\": \"pong\",\n                            \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                        }\n                    )\n                elif message.type == \"command\":\n                    command_msg = {\n                        \"type\": \"command\",\n                        \"command\": message.command,\n                        \"params\": message.params,\n                        \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                    }\n                    sent = await manager.send_command(runner_id, command_msg)\n                    if sent:\n                        await websocket.send_json(\n                            {\n                                \"type\": \"command_sent\",\n                                \"command\": message.command,\n                                \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                            }\n                        )\n                    else:\n                        await websocket.send_json(\n                            {\n                                \"type\": \"error\",\n                                \"message\": \"Runner is not connected. Cannot send command.\",\n                            }\n                        )\n                else:\n                    await websocket.send_json(\n                        {\n                            \"type\": \"error\",\n                            \"message\": f\"Unknown message type: {message.type}\",\n                        }\n                    )\n            except TimeoutError:\n                try:\n                    await websocket.send_json(\n                        {\n                            \"type\": \"ping\",\n                            \"timestamp\": datetime.now(UTC).isoformat() + \"Z\",\n                        }\n                    )\n                except Exception:\n                    break\n            except BENIGN_SEND_EXCEPTIONS:\n                break\n            except Exception as e:\n                logger.error(\n                    \"runner_command_ws_error\",\n                    runner_id=str(runner_id),\n                    error=str(e),\n                    error_type=type(e).__name__,\n                )\n                try:\n                    await websocket.send_json(\n                        {\"type\": \"error\", \"message\": f\"Error: {e}\"}\n                    )\n                except Exception:\n                    break\n    except Exception as e:\n        logger.error(\n            \"runner_command_ws_fatal\",\n            runner_id=str(runner_id),\n            error=str(e),\n            error_type=type(e).__name__,\n        )\n    finally:\n        if manager:\n            await manager.disconnect_frontend(runner_id, websocket)\n        try:\n            await websocket.close()\n        except Exception:\n            pass\n",
+   "lane": "(no such file)\n",
+   "resolved": "(no such file)\n",
+   "other_side": [
+    {
+     "commit": "9c19f2ac646721593a26aa7bfaf8e62fba478066",
+     "subject": "fix: close a socket as a temporary failure when login cannot be checked",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "bdb0ceeaf2f9218d",
+   "kind": "outside",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
+   "resolved_commit": "0820995fa896aa31a374131132e307f6f3159496",
+   "line": 33,
+   "above": "    operations,\n    project_sync,\n    runner_chat_ws,\n",
+   "below": "    runner_status_ws,\n    runner_terminal_ws,\n)\n",
+   "before": "",
+   "landed": "",
+   "lane": "    runner_command_ws,\n",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
+     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "9c19f2ac646721593a26aa7bfaf8e62fba478066",
+     "subject": "fix: close a socket as a temporary failure when login cannot be checked",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "77473f0708e5c2e0",
+   "kind": "outside",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "path": "backend/tests/test_ws_auth_failure.py",
+   "released_commit": "bbc483c79dbd9465aae72648461e588bf845f58b",
+   "resolved_commit": "0820995fa896aa31a374131132e307f6f3159496",
+   "line": 220,
+   "above": "    \"bridge-tunnel\": _message(\n        device_bridge_ws, \"/ws/device-bridge/tunnel/d-1\", \"Authentication failed.\"\n    ),\n",
+   "below": "    \"runner-chat\": _message(runner_chat_ws, f\"/{_ID}/chat\", \"Authentication failed\"),\n    \"runner-terminal\": Route(\n        runner_terminal_ws,\n",
+   "before": "",
+   "landed": "",
+   "lane": "    \"runner-command\": _message(\n        runner_command_ws, f\"/{_ID}/command\", \"Authentication failed\"\n    ),\n",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
+     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "9c19f2ac646721593a26aa7bfaf8e62fba478066",
+     "subject": "fix: close a socket as a temporary failure when login cannot be checked",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-websocket-auth-temporary-failure-close-code-and-hermetic-test-env"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "1e22ea6b08951ac4",
+   "kind": "conflict",
+   "stem": "2026-12-30-web-redis-subscribers-ignore-a-reconnect",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "3df6386e612b51f3869f5f317c56f2080b979382",
+   "resolved_commit": "1612ec0156811c937da1440c7f9b2838bf0ca7e7",
+   "line": 107,
+   "above": "#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n",
+   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
+   "before": "BASELINE = 725\n",
+   "landed": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count did not read them; they were later moved to\n#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\nBASELINE = 723\n",
+   "lane": "#: Lowered for the REST chat routes: the \"Runner is not connected\" refusals of\n#: ``endpoints/runner_chat.py`` now read ``NOT_SENT_MESSAGES[sent]``, a lookup\n#: this syntactic detector does not count. That is NOT a conversion: those\n#: refusals are still free text, and moving them to ``refusal_error`` belongs in\n#: its own change.\nBASELINE = 722\n",
+   "resolved": "#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count did not read them; they were later moved to\n#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n#: Lowered for the REST chat routes: the \"Runner is not connected\" refusals of\n#: ``endpoints/runner_chat.py`` now read ``NOT_SENT_MESSAGES[sent]``, a lookup\n#: this syntactic detector does not count. That is NOT a conversion: those\n#: refusals are still free text, and moving them to ``refusal_error`` belongs in\n#: its own change.\nBASELINE = 720\n",
+   "other_side": [
+    {
+     "commit": "6d47db76fb7f323a2766f45ee5a9b26124a8126c",
+     "subject": "chore: lane regen refusal ratchet",
+     "pull_request": null,
+     "plans": [
+      "2026-12-28-web-key-cache-survives-coord-outage"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "327e1f750390bbc3beec7c97658c3438cc061be2",
+     "subject": "fix: marketplace package refusals say what to do next",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-marketplace-package-refusals-carry-a-typed-next-action"
+     ],
+     "side": "landed"
+    },
+    {
+     "commit": "fc6fe0a1d309da9ddf2709dfa3dc18c7cabad35a",
+     "subject": "fix: answer an unreadable Cognito key set with a retryable 503",
+     "pull_request": null,
+     "plans": [
+      "2026-12-29-cognito-signing-keys-have-a-maximum-age"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                    failure.code,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                    failure.message,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                    reason=failure.reason,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                    websocket,",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                await reject(",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                logger.error(\"runner_command_ws_auth_failed\", **failure.log_fields)",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                return",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "            if failure := classify_ws_auth_failure(e):",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "from app.websockets.auth_failure import classify_ws_auth_failure",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "original",
+    "line": "BASELINE = 722",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "BASELINE = 723",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
+    "side": "main",
+    "line": "                )",
+    "need": 1,
+    "have": 0,
+    "why": "the original side deleted this exact line"
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "successor",
+    "line": "BASELINE = 720",
+    "why": "glue: a line neither side wrote"
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
