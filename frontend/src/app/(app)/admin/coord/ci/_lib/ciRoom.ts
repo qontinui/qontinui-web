@@ -279,10 +279,16 @@ function plansText(n: number): string {
   return `${n} plan${n === 1 ? "" : "s"}`;
 }
 
-/** `about 3 h`, `about 20 min`, `about 3 days`. */
+/**
+ * `under 30 min`, `under 1 h`, `about 3 h`, `about 3 days`.
+ *
+ * Coarse on purpose: the health line is a live region, so a text that changed
+ * every minute would be read out every minute.
+ */
 function aboutText(ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return `about ${minutes} min`;
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 30) return "under 30 min";
+  if (minutes < 60) return "under 1 h";
   const hours = Math.round(minutes / 60);
   return hours < 48
     ? `about ${hours} h`
@@ -305,7 +311,9 @@ function nextText(next: NextReading, now: number): string {
     case "after_landing":
       return "after the next landing";
     case "now":
-      return "can open now";
+      return next.couldOpenSinceMs === null
+        ? `can open now, since ${ROOM_DASH}`
+        : "can open now";
     case "at": {
       const left = (next.atMs ?? now) - now;
       return left > 0 ? `in ${aboutText(left)}` : "due now";
@@ -313,8 +321,10 @@ function nextText(next: NextReading, now: number): string {
   }
 }
 
-/** What it waits for, or `null` when it waits for nothing. */
-function waitsForText(waitsFor: string): string | null {
+/** What the next pull request does, or `null` when it waits for nothing. */
+function waitsForText({ state, waitsFor }: NextReading): string | null {
+  // The landing is already in the text.
+  if (state === "after_landing") return null;
   switch (waitsFor) {
     case "nothing":
     case "":
@@ -326,7 +336,10 @@ function waitsForText(waitsFor: string): string | null {
     case "landing":
       return "waits for a pull request to land";
     case "older_batch":
-      return "waits for an older group of plans to open first";
+      // "now" means that the older group itself may open.
+      return state === "now"
+        ? "is for an older group of plans"
+        : "waits for an older group of plans to open first";
     default:
       return `waits for something this page does not know (${waitsFor})`;
   }
@@ -348,7 +361,7 @@ export interface RoomCells {
   readAt: string | null;
   /** `16 since 12-26`. */
   waiting: CellReading;
-  /** When the next pull request opens; `null` when known that no plan waits. */
+  /** When the next pull request opens; `null` when known that nothing waits. */
   next: CellReading | null;
   /** The same with what it waits for, for the opened row. */
   nextDetail: CellReading;
@@ -407,7 +420,7 @@ function unknownBadge(reason: string): HealthBadge {
 const NOT_CURRENT = "From the last good read, which is not current.";
 
 interface RepoView {
-  /** Since when its oldest plan waits; `null` sorts behind every dated one. */
+  /** Since when something waits; `null` sorts behind every dated one. */
   sinceMs: number | null;
   badges: HealthBadge[];
   alarms: RoomAlarm[];
@@ -440,15 +453,18 @@ function deriveRepo(
   }
   const alarms = parseKnown(raw.alarms, "its alarms", readAlarms);
   const overdue = next.known && !stale && isOverdue(next.value, now);
+  const opensNow = next.known && next.value.state === "now" ? next.value : null;
+  // A group that is made and not opened: its plans no longer count as waiting.
+  const groupWaits =
+    waiting.known && waiting.value.plans === 0 && opensNow !== null;
+  const plansUndated =
+    waiting.known && plansWait && waiting.value.oldestMs === null;
+  const openUndated = opensNow !== null && opensNow.couldOpenSinceMs === null;
 
-  const waitsFor =
-    next.known && next.value.state !== "after_landing"
-      ? waitsForText(next.value.waitsFor)
-      : null;
-  const openSince =
-    next.known && next.value.state === "now"
-      ? `A pull request could have opened since ${momentText(next.value.couldOpenSinceMs)}`
-      : null;
+  const waitsFor = next.known && !groupWaits ? waitsForText(next.value) : null;
+  const openSince = opensNow
+    ? `A pull request could have opened since ${momentText(opensNow.couldOpenSinceMs)}`
+    : null;
   const notes = [
     openSince &&
       `${openSince}${overdue ? ", and no session has taken the place" : ""}.`,
@@ -462,16 +478,26 @@ function deriveRepo(
   const unknowns = [waiting, next]
     .flatMap((r) => (r.known ? [] : [r.reason]))
     .map((r) => `Unknown: ${r}.`);
+  if (plansUndated) {
+    unknowns.push("Unknown: coord did not say since when the oldest waits.");
+  }
+  if (openUndated) {
+    unknowns.push(
+      "Unknown: coord did not say since when a pull request could have opened."
+    );
+  }
   const opens = !next.known
     ? `next pull request ${ROOM_DASH}`
     : `next pull request ${nextText(next.value, now)}${overdue ? ", nobody opens it" : ""}`;
-  if (!waiting.known || plansWait) {
+  if (!waiting.known || plansWait || groupWaits) {
     let label: string;
-    if (waiting.known) {
+    if (groupWaits) {
+      label = `${name}: a finished group waits, ${opens}`;
+    } else if (waiting.known) {
       label = `${name}: ${plansText(waiting.value.plans)} since ${dayText(waiting.value.oldestMs)}, ${opens}`;
     } else {
-      // A place nobody takes is worth saying even when the plans are unread.
-      label = `${name}: plans waiting ${ROOM_DASH}${overdue ? `, ${opens}` : ""}`;
+      // A free place is worth saying even when the plans are unread.
+      label = `${name}: plans waiting ${ROOM_DASH}${opensNow ? `, ${opens}` : ""}`;
     }
     badges.push({
       key: `room-${repo}`,
@@ -482,9 +508,11 @@ function deriveRepo(
           ? "waiting"
           : "default",
       title: [
-        waiting.known
-          ? `${repo}: the oldest finished plan waits since ${momentText(waiting.value.oldestMs)}.`
-          : `${repo}:`,
+        groupWaits
+          ? `${repo}: a finished group of plans has no pull request yet.`
+          : waiting.known
+            ? `${repo}: the oldest finished plan waits since ${momentText(waiting.value.oldestMs)}.`
+            : `${repo}:`,
         ...unknowns,
         ...notes,
       ]
@@ -509,6 +537,7 @@ function deriveRepo(
     toCell(next, (n) => {
       const text = [
         nextText(n, now),
+        groupWaits ? "a finished group waits" : null,
         overdue ? "nobody opens it" : null,
         withWaitsFor ? waitsFor : null,
       ];
@@ -517,7 +546,11 @@ function deriveRepo(
           text.filter(Boolean).join(", "),
           notes.filter(Boolean).join(" ")
         ),
-        ...(overdue ? { tone: "attention" as const } : {}),
+        ...(overdue
+          ? { tone: "attention" as const }
+          : openUndated
+            ? { tone: "infra" as const }
+            : {}),
       };
     });
   const days = parseKnown(
@@ -531,7 +564,10 @@ function deriveRepo(
     readFit
   );
   return {
-    sinceMs: waiting.known ? waiting.value.oldestMs : null,
+    sinceMs:
+      (waiting.known ? waiting.value.oldestMs : null) ??
+      opensNow?.couldOpenSinceMs ??
+      null,
     badges,
     alarms: alarms.known
       ? alarms.value.map((a) => ({
@@ -544,13 +580,14 @@ function deriveRepo(
     cells: {
       repo,
       readAt: words(raw.read_at),
-      waiting: toCell(waiting, (w) =>
-        known(
+      waiting: toCell(waiting, (w) => ({
+        ...known(
           w.plans === 0 ? "0" : `${w.plans} since ${dayText(w.oldestMs)}`,
           staleNote
-        )
-      ),
-      next: waiting.known && !plansWait ? null : nextCell(false),
+        ),
+        ...(plansUndated ? { tone: "infra" as const } : {}),
+      })),
+      next: waiting.known && !plansWait && !groupWaits ? null : nextCell(false),
       nextDetail: nextCell(true),
       finishedPerHour: toCell(
         parseKnown(
@@ -591,7 +628,8 @@ export function unknownRoom(reason: string): CiRoomView {
 /**
  * Everything the page shows of `ci_room`.
  *
- * `raw` is the key as it came; `undefined` is a coord that predates it. `now`
+ * `raw` is the key as it came; `undefined` is a coord that predates it, `null`
+ * one that could not read which repositories are this organisation's. `now`
  * is the page clock, which the page's other readings age by too. `stale` says
  * that the overview it came in is an old one.
  */
@@ -600,8 +638,11 @@ export function deriveCiRoom(
   now: number,
   stale: boolean
 ): CiRoomView {
-  if (raw === undefined || raw === null) {
+  if (raw === undefined) {
     return unknownRoom("this coord does not serve it yet");
+  }
+  if (raw === null) {
+    return unknownRoom("coord could not read which repositories are yours");
   }
   const room = record(raw);
   if (room === null || !Array.isArray(room.repos)) {

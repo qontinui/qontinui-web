@@ -74,7 +74,10 @@ function badge(over: Record<string, unknown>, stale = false) {
 describe("deriveCiRoom — when the next pull request opens", () => {
   it.each([
     [{ state: "at", at: at(3.1) }, "next pull request in about 3 h"],
-    [{ state: "at", at: at(0.4) }, "next pull request in about 24 min"],
+    [{ state: "at", at: at(0.02) }, "next pull request in under 30 min"],
+    [{ state: "at", at: at(0.4) }, "next pull request in under 30 min"],
+    [{ state: "at", at: at(0.6) }, "next pull request in under 1 h"],
+    [{ state: "at", at: at(0.9) }, "next pull request in under 1 h"],
     [{ state: "at", at: at(72) }, "next pull request in about 3 days"],
     [{ state: "at", at: at(-0.1) }, "next pull request due now"],
     [{ state: "after_landing" }, "next pull request after the next landing"],
@@ -110,17 +113,87 @@ describe("deriveCiRoom — when the next pull request opens", () => {
     );
   });
 
-  it("does not call a place unused when coord did not say since when", () => {
-    const b = badge({ next: next({ state: "now", could_open_since: null }) });
-    expect(b.tone).toBe("default");
-    expect(b.title).toContain("a time coord did not send");
+  it("marks a free place without a date as unknown, not as unused", () => {
+    const over = { next: next({ state: "now", could_open_since: null }) };
+    const b = badge(over);
+    expect(b.tone).toBe("waiting");
+    expect(b.label).toBe(
+      "coord: 16 plans since 12-26, next pull request can open now, since –"
+    );
+    expect(b.title).toContain("did not say since when a pull request could");
+    const cell = view([repo(over)]).cells[0]?.next;
+    expect(cell).toMatchObject({
+      text: "can open now, since –",
+      tone: "infra",
+    });
+  });
+
+  it("marks waiting plans without a date as unknown", () => {
+    const over = { waiting: known({ plans: 16, oldest_at: null }) };
+    const b = badge(over);
+    expect(b.tone).toBe("waiting");
+    expect(b.label).toContain("coord: 16 plans since –,");
+    expect(b.title).toContain("did not say since when the oldest waits");
+    expect(view([repo(over)]).cells[0]?.waiting).toMatchObject({
+      text: "16 since –",
+      tone: "infra",
+    });
+  });
+});
+
+describe("deriveCiRoom — a finished group nobody opened, no plan waiting", () => {
+  const lie = (since: string | null) => ({
+    waiting: known({ plans: 0, oldest_at: null }),
+    next: next({
+      state: "now",
+      waits_for: "older_batch",
+      could_open_since: since,
+    }),
+  });
+
+  it("is red on the health line and in the row after three hours", () => {
+    const v = view([repo(lie(at(-14)))]);
+    expect(v.badges).toHaveLength(1);
+    expect(v.badges[0]).toMatchObject({
+      label:
+        "coord: a finished group waits, next pull request can open now, nobody opens it",
+      tone: "attention",
+    });
+    expect(v.badges[0]?.title).toContain("has no pull request yet");
+    expect(v.cells[0]?.waiting.text).toBe("0");
+    expect(v.cells[0]?.next).toMatchObject({
+      text: "can open now, a finished group waits, nobody opens it",
+      tone: "attention",
+    });
+  });
+
+  it("is calm while fresh, and amber when coord did not say since when", () => {
+    expect(badge(lie(at(-1)))).toMatchObject({
+      label: "coord: a finished group waits, next pull request can open now",
+      tone: "default",
+    });
+    expect(badge(lie(null)).tone).toBe("waiting");
+  });
+
+  it("sorts by since when it could have opened", () => {
+    const v = view([
+      repo({
+        repo: "acme/young",
+        waiting: known({ plans: 3, oldest_at: at(-2) }),
+      }),
+      repo({ repo: "acme/group", ...lie(at(-14)) }),
+    ]);
+    expect(v.badges.map((b) => b.key)).toEqual([
+      "room-acme/group",
+      "room-acme/young",
+    ]);
   });
 });
 
 describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
   it.each([
     ["an absent key", undefined, "does not serve it yet"],
-    ["null", null, "does not serve it yet"],
+    ["null", null, "could not read which repositories are yours"],
     ["a string", "soon", "cannot read"],
     ["no repos", { as_of: at(0) }, "cannot read"],
     ["an unknown block", unknown("worker is down"), "worker is down"],
@@ -320,6 +393,24 @@ describe("deriveCiRoom — the opened row", () => {
     const c = cells({ next: next({ state: "at", at: at(3), waits_for }) });
     expect(c.nextDetail.text).toBe(`in about 3 h, ${words}`);
     expect(c.next?.text).toBe("in about 3 h");
+  });
+
+  it("an older group that may open now does not wait for itself", () => {
+    const over = {
+      next: next({
+        state: "now",
+        waits_for: "older_batch",
+        could_open_since: at(-1),
+      }),
+    };
+    expect(cells(over).nextDetail.text).toBe(
+      "can open now, is for an older group of plans"
+    );
+    const title = badge(over).title;
+    expect(title).toContain(
+      "The next pull request is for an older group of plans."
+    );
+    expect(title).not.toContain("waits for an older group");
   });
 });
 

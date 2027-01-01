@@ -96,7 +96,7 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
     LABEL,
     reloadCi
   );
-  const { clearReadbackErrors } = repoWrite;
+  const { clearReadbackErrors, clearWriteErrors } = repoWrite;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -138,8 +138,11 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
   /** Re-read both halves. A confirmed aggregate read retires read-back fails. */
   const refreshAll = useCallback(async () => {
     const [ok] = await Promise.all([reloadCi(), reloadTenant()]);
-    if (ok) clearReadbackErrors();
-  }, [reloadCi, reloadTenant, clearReadbackErrors]);
+    if (!ok) return;
+    clearReadbackErrors();
+    // The rows now show what is in force, so a refused change is settled too.
+    clearWriteErrors();
+  }, [reloadCi, reloadTenant, clearReadbackErrors, clearWriteErrors]);
 
   const tenantLevel = aggregateTenant?.level ?? null;
   const tenantScope = aggregateTenant?.resolved_scope ?? null;

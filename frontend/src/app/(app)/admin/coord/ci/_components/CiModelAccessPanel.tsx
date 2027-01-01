@@ -85,15 +85,18 @@ export function CiModelAccessPanel({ isAdmin }: { isAdmin: boolean }) {
     WRITE_LABEL,
     onRepoConfirmed
   );
-  const { clearReadbackErrors } = repoWrite;
+  const { clearReadbackErrors, clearWriteErrors } = repoWrite;
   const [tenantPending, setTenantPending] = useState<ModelAccessLevel | null>(
     null
   );
 
   const refreshAll = useCallback(async () => {
     const [ok] = await Promise.all([reloadRepos(), reloadTenant()]);
-    if (ok) clearReadbackErrors();
-  }, [reloadRepos, reloadTenant, clearReadbackErrors]);
+    if (!ok) return;
+    clearReadbackErrors();
+    // The rows now show what is in force, so a refused change is settled too.
+    clearWriteErrors();
+  }, [reloadRepos, reloadTenant, clearReadbackErrors, clearWriteErrors]);
 
   const writeTenant = useCallback(
     async (level: ModelAccessLevel) => {

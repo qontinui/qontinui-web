@@ -152,13 +152,18 @@ export function useRepoFleetPolicyWrite<L extends string>(
   );
 
   const clearReadbackErrors = useCallback(() => setReadbackErrors({}), []);
+  const clearWriteErrors = useCallback(() => setWriteErrors({}), []);
 
   return {
     write,
     savingRepo,
     readbackErrors,
     clearReadbackErrors,
-    /** Per repo: the last write's refusal or failure, until the next write. */
+    /**
+     * Per repo: the last write's refusal or failure, until the next write or
+     * until `clearWriteErrors`.
+     */
     writeErrors,
+    clearWriteErrors,
   };
 }

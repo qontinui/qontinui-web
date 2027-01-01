@@ -649,5 +649,13 @@ describe("CiModelAccessPanel — folded", () => {
     expect(
       screen.getByTestId("ci-model-access-summary-unconfirmed")
     ).toHaveTextContent("change not confirmed 1");
+
+    // A good read shows what is in force, so nothing is left to confirm.
+    fireEvent.click(screen.getByTestId("ci-model-access-refresh"));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("ci-model-access-summary-unconfirmed")
+      ).toBeNull()
+    );
   });
 });

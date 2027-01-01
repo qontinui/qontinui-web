@@ -1106,5 +1106,13 @@ describe("GithubHostedCiPanel — folded", () => {
     expect(
       screen.getByTestId("github-hosted-ci-summary-unconfirmed")
     ).toHaveTextContent("change not confirmed 1");
+
+    // A good read shows what is in force, so nothing is left to confirm.
+    fireEvent.click(screen.getByTestId("github-hosted-ci-refresh"));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("github-hosted-ci-summary-unconfirmed")
+      ).toBeNull()
+    );
   });
 });

@@ -2,7 +2,7 @@
   "version": "1.0",
   "id": "coord-ci",
   "name": "Coord CI dashboard (admin)",
-  "description": "The CI dashboard (/admin/coord/ci), plan 2026-10-04-ci-dashboard-in-the-dev-ops-console Phase 4. DERIVED from an authed UI Bridge snapshot (GET /control/snapshot, 239 elements, snapshotTakenAtMs 1798003087905, 1280x800): every `id` and `textContains` criterion was asserted against that snapshot by the deriving script. The snapshot was taken on a local stack (coord 80884ec2, web backend, frontend) over seeded coord rows, and metadata.routeStubs carries the bodies that stack served for the same rows: one unknown and one measured pool, four repos. merge-economics is reduced to its as_of and an empty repo list. The stub timestamps are fixed, so the strip also says the overview read is old; the criteria do not depend on that. Read-only.",
+  "description": "The CI dashboard (/admin/coord/ci). DERIVED from an authed UI Bridge snapshot (GET /control/snapshot, 158 elements, snapshotTakenAtMs 1798821810004, 1280x800): every criterion was asserted against that snapshot by the deriving script, which is not in this repository. The snapshot was taken on a local stack (web backend and frontend of plan 2026-12-29-pull-requests-open-only-as-fast-as-ci-lands-them Phase 6, behind a stub coord) that served the bodies in metadata.routeStubs. Those bodies come from the spec's first derivation on coord 80884ec2 (plan 2026-10-04-ci-dashboard-in-the-dev-ops-console Phase 4): one unknown and one measured pool, four repos, and merge-economics reduced to its as_of and an empty repo list. The ci_room block in the overview body is a fixture written to the wire contract, not taken from a coord. The stub timestamps are fixed, so the strip also says the overview read is old, and the room-in-CI texts carry '(last read)'; the criteria do not depend on the clock. Read-only.",
   "provenance": {
     "source": "ai-generated",
     "appId": "qontinui-web"
@@ -176,7 +176,500 @@
                 "note": "hosted_refused counts hosted jobs GitHub NEVER STARTED (conclusion failure, no runner, no steps) in the window — INFRA, not a code failure, and never part of content_fail. It is a FLOOR: such a job is stored only when coord reads its run to prove a failing check. billing_refusal, when present, is the repo's open ci_billing_refused alert — the proven billing cause; without it the cause is not stored."
               }
             }
-          ]
+          ],
+          "ci_room": {
+            "as_of": "2026-12-23T05:17:49Z",
+            "stale_after_secs": 900,
+            "repos": [
+              {
+                "repo": "qontinui/qontinui-claude-config",
+                "read_at": "2026-12-23T05:16:01Z",
+                "heads_in_ci": {
+                  "state": "known",
+                  "value": 1
+                },
+                "finished_per_hour": {
+                  "state": "known",
+                  "value": 4.2
+                },
+                "wait_hours": {
+                  "state": "known",
+                  "value": 1.5
+                },
+                "places": {
+                  "state": "known",
+                  "value": {
+                    "taken": 1,
+                    "limit": 4,
+                    "prs": [1],
+                    "unopened_groups": []
+                  }
+                },
+                "next": {
+                  "state": "known",
+                  "value": {
+                    "state": "nothing_waits",
+                    "at": null,
+                    "waits_for": "nothing",
+                    "could_open_since": null
+                  }
+                },
+                "waiting": {
+                  "state": "known",
+                  "value": {
+                    "plans": 0,
+                    "oldest_at": null
+                  }
+                },
+                "fit": {
+                  "state": "known",
+                  "value": {
+                    "fits": 0,
+                    "conflicts": 0,
+                    "not_checked": 0,
+                    "main_sha": "abc",
+                    "worked_out_at": "2026-12-23T05:05:49Z"
+                  }
+                },
+                "days": {
+                  "state": "known",
+                  "value": [
+                    {
+                      "day": "2026-12-17",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-18",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-19",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-20",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-21",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-23",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    }
+                  ]
+                },
+                "changes_not_on_main": {
+                  "state": "known",
+                  "value": 12
+                },
+                "alarms": {
+                  "state": "known",
+                  "value": []
+                }
+              },
+              {
+                "repo": "qontinui/qontinui-coord",
+                "read_at": "2026-12-23T05:16:01Z",
+                "heads_in_ci": {
+                  "state": "known",
+                  "value": 4
+                },
+                "finished_per_hour": {
+                  "state": "known",
+                  "value": 4.2
+                },
+                "wait_hours": {
+                  "state": "known",
+                  "value": 1.5
+                },
+                "places": {
+                  "state": "known",
+                  "value": {
+                    "taken": 4,
+                    "limit": 4,
+                    "prs": [1, 2, 3, 4],
+                    "unopened_groups": []
+                  }
+                },
+                "next": {
+                  "state": "known",
+                  "value": {
+                    "state": "after_landing",
+                    "at": null,
+                    "waits_for": "landing",
+                    "could_open_since": null
+                  }
+                },
+                "waiting": {
+                  "state": "known",
+                  "value": {
+                    "plans": 16,
+                    "oldest_at": "2026-12-20T08:00:00Z"
+                  }
+                },
+                "fit": {
+                  "state": "known",
+                  "value": {
+                    "fits": 14,
+                    "conflicts": 2,
+                    "not_checked": 0,
+                    "main_sha": "abc",
+                    "worked_out_at": "2026-12-23T05:05:49Z"
+                  }
+                },
+                "days": {
+                  "state": "known",
+                  "value": [
+                    {
+                      "day": "2026-12-17",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-18",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-19",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-20",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-21",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-23",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    }
+                  ]
+                },
+                "changes_not_on_main": {
+                  "state": "known",
+                  "value": 12
+                },
+                "alarms": {
+                  "state": "known",
+                  "value": []
+                }
+              },
+              {
+                "repo": "qontinui/qontinui-runner",
+                "read_at": "2026-12-23T05:16:01Z",
+                "heads_in_ci": {
+                  "state": "known",
+                  "value": 2
+                },
+                "finished_per_hour": {
+                  "state": "known",
+                  "value": 4.2
+                },
+                "wait_hours": {
+                  "state": "known",
+                  "value": 1.5
+                },
+                "places": {
+                  "state": "known",
+                  "value": {
+                    "taken": 2,
+                    "limit": 4,
+                    "prs": [1, 2],
+                    "unopened_groups": []
+                  }
+                },
+                "next": {
+                  "state": "known",
+                  "value": {
+                    "state": "now",
+                    "at": null,
+                    "waits_for": "older_batch",
+                    "could_open_since": "2026-12-22T15:17:49Z"
+                  }
+                },
+                "waiting": {
+                  "state": "known",
+                  "value": {
+                    "plans": 0,
+                    "oldest_at": null
+                  }
+                },
+                "fit": {
+                  "state": "known",
+                  "value": {
+                    "fits": 0,
+                    "conflicts": 0,
+                    "not_checked": 0,
+                    "main_sha": "abc",
+                    "worked_out_at": "2026-12-23T05:05:49Z"
+                  }
+                },
+                "days": {
+                  "state": "known",
+                  "value": [
+                    {
+                      "day": "2026-12-17",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-18",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-19",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-20",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-21",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-23",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    }
+                  ]
+                },
+                "changes_not_on_main": {
+                  "state": "known",
+                  "value": 12
+                },
+                "alarms": {
+                  "state": "known",
+                  "value": [
+                    {
+                      "kind": "ci_room_place_unused",
+                      "since": "2026-12-22T15:17:49Z",
+                      "text": "a pull request could have opened for 14 hours and nobody took the place"
+                    }
+                  ]
+                }
+              },
+              {
+                "repo": "qontinui/qontinui-web",
+                "read_at": "2026-12-23T05:16:01Z",
+                "heads_in_ci": {
+                  "state": "known",
+                  "value": 4
+                },
+                "finished_per_hour": {
+                  "state": "known",
+                  "value": 4.2
+                },
+                "wait_hours": {
+                  "state": "known",
+                  "value": 1.5
+                },
+                "places": {
+                  "state": "known",
+                  "value": {
+                    "taken": 4,
+                    "limit": 4,
+                    "prs": [1, 2, 3, 4],
+                    "unopened_groups": []
+                  }
+                },
+                "next": {
+                  "state": "known",
+                  "value": {
+                    "state": "after_landing",
+                    "at": null,
+                    "waits_for": "landing",
+                    "could_open_since": null
+                  }
+                },
+                "waiting": {
+                  "state": "unknown",
+                  "reason": "the lanes could not be read"
+                },
+                "fit": {
+                  "state": "known",
+                  "value": {
+                    "fits": 3,
+                    "conflicts": 0,
+                    "not_checked": 0,
+                    "main_sha": "abc",
+                    "worked_out_at": "2026-12-23T05:05:49Z"
+                  }
+                },
+                "days": {
+                  "state": "known",
+                  "value": [
+                    {
+                      "day": "2026-12-17",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-18",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-19",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-20",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-21",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-22",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    },
+                    {
+                      "day": "2026-12-23",
+                      "opened_in_turn": 1,
+                      "opened_without": 2,
+                      "landed_prs": 3,
+                      "changes_arrived": 9,
+                      "changes_landed": 8
+                    }
+                  ]
+                },
+                "changes_not_on_main": {
+                  "state": "known",
+                  "value": 12
+                },
+                "alarms": {
+                  "state": "known",
+                  "value": []
+                }
+              }
+            ],
+            "servers": {
+              "state": "unknown",
+              "reason": "no computer reported its CI cores"
+            }
+          }
         }
       },
       {
@@ -441,7 +934,7 @@
     {
       "id": "coord-ci-strip",
       "name": "CI health strip and read freshness",
-      "description": "One pool is unknown, so the strip reads UNKNOWN; each unmeasured badge dashes; both page-level reads carry a stamp.",
+      "description": "One pool is unknown, so the strip reads UNKNOWN; finished work waiting for room in CI has one badge per repository, and the overview is old, so room in CI also reads as unknown; each unmeasured badge dashes; both page-level reads carry a stamp.",
       "assertions": [
         {
           "id": "coord-ci-strip-elem-0",
@@ -600,6 +1093,96 @@
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-9",
+          "description": "Room-in-CI badge of a repository whose plans wait (data-testid ci-health-badge-room-qontinui/qontinui-coord).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-room-qontinui/qontinui-coord",
+              "textContains": "coord: 16 plans since 12-20, next pull request after the next landing"
+            },
+            "label": "Room-in-CI badge of a repository whose plans wait"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-10",
+          "description": "Room-in-CI badge of a finished group nobody opened (data-testid ci-health-badge-room-qontinui/qontinui-runner).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-room-qontinui/qontinui-runner",
+              "textContains": "runner: a finished group waits, next pull request can open now"
+            },
+            "label": "Room-in-CI badge of a finished group nobody opened"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-11",
+          "description": "Room-in-CI badge of a repository whose plans are unread (data-testid ci-health-badge-room-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-room-qontinui/qontinui-web",
+              "textContains": "web: plans waiting –"
+            },
+            "label": "Room-in-CI badge of a repository whose plans are unread"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-12",
+          "description": "Room-in-CI badge of a read that is not current (data-testid ci-health-badge-room).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-health-badge-room",
+              "textContains": "room in CI –"
+            },
+            "label": "Room-in-CI badge of a read that is not current"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-strip-elem-13",
+          "description": "Standing alarm (data-testid ci-room-alarm-qontinui/qontinui-runner).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-room-alarm-qontinui/qontinui-runner",
+              "textContains": "a pull request could have opened for 14 hours and nobody took the place"
+            },
+            "label": "Standing alarm"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
         }
       ],
       "provenance": {
@@ -724,7 +1307,7 @@
     {
       "id": "coord-ci-repos",
       "name": "Repos panel",
-      "description": "Repo rows whose main verdict, open-PR check and job-outcome figures each carry a freshness stamp on the collapsed row.",
+      "description": "Repo rows whose room in CI, main verdict, open-PR check and job-outcome figures each carry a freshness stamp on the collapsed row.",
       "assertions": [
         {
           "id": "coord-ci-repos-elem-0",
@@ -917,6 +1500,95 @@
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-11",
+          "description": "Waiting plans (data-testid ci-repo-room-waiting-qontinui/qontinui-coord).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-room-waiting-qontinui/qontinui-coord",
+              "textContains": "16 since 12-20"
+            },
+            "label": "Waiting plans"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-12",
+          "description": "Next pull request (data-testid ci-repo-room-next-qontinui/qontinui-coord).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-room-next-qontinui/qontinui-coord",
+              "textContains": "after the next landing"
+            },
+            "label": "Next pull request"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-13",
+          "description": "Unread waiting plans (data-testid ci-repo-room-waiting-qontinui/qontinui-web).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-room-waiting-qontinui/qontinui-web",
+              "textContains": "–"
+            },
+            "label": "Unread waiting plans"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-14",
+          "description": "Next pull request of a finished group (data-testid ci-repo-room-next-qontinui/qontinui-runner).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-repo-room-next-qontinui/qontinui-runner",
+              "textContains": "can open now, a finished group waits"
+            },
+            "label": "Next pull request of a finished group"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-repos-elem-15",
+          "description": "Room-in-CI stamp (data-testid ci-freshness-room-row-qontinui/qontinui-coord).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "ci-freshness-room-row-qontinui/qontinui-coord"
+            },
+            "label": "Room-in-CI stamp"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
         }
       ],
       "provenance": {
@@ -926,7 +1598,7 @@
     {
       "id": "coord-ci-settings",
       "name": "Hosted-CI and model-access panels",
-      "description": "The two CI settings panels, over GET /ci-hosting and GET /fleet-policy.",
+      "description": "The two CI settings panels, folded, over GET /ci-hosting and GET /fleet-policy.",
       "assertions": [
         {
           "id": "coord-ci-settings-elem-0",
@@ -982,7 +1654,7 @@
         },
         {
           "id": "coord-ci-settings-elem-3",
-          "description": "Unknown tenant value on the folded model-access panel's header (data-testid ci-model-access-summary-tenant). Changed by hand when the panel began to start folded; see notes.md.",
+          "description": "Unknown tenant value on the folded model-access panel's header (data-testid ci-model-access-summary-tenant).",
           "category": "element-presence",
           "severity": "warning",
           "assertionType": "exists",
@@ -993,6 +1665,24 @@
               "textContains": "tenant –"
             },
             "label": "Unknown model-access value"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "coord-ci-settings-elem-4",
+          "description": "Tenant value on the folded hosted-CI header (data-testid github-hosted-ci-summary-tenant).",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "github-hosted-ci-summary-tenant",
+              "textContains": "tenant On"
+            },
+            "label": "Tenant value on the folded hosted-CI header"
           },
           "source": "ai-generated",
           "reviewed": false,

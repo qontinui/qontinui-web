@@ -50,6 +50,10 @@ The definitions are assumptions, and `proposed` with the questions:
   one would wait three hours or less for CI.
 - It is red when a pull request could have opened for more than three hours and
   no session has taken the place.
+- A group that was made and never got a pull request no longer counts its plans as
+  waiting, but it still has to be opened. It has a badge, "a finished group
+  waits", and it turns red by the same rule.
+- A time coord did not send is shown as "since –" in amber. It is never red.
 
 No badge means that nothing waits. So whatever could not be read has a badge of
 its own, an amber dash with the reason.
@@ -73,9 +77,12 @@ confirmed.
 
 ## State of the derived spec
 
-The snapshot behind `state-machine.derived.json` is older than `ci_room`, so its
-overview stub carries no such key and the page shows `room in CI –` there. No
-criterion covers the elements above yet; the next derivation from an authed UI
-Bridge snapshot has to add them. One criterion was changed by hand: the
-model-access panel now starts folded, so its unknown tenant value is asserted on
-the header (`ci-model-access-summary-tenant`) instead of in the body.
+Derived again on 2027-01-01 from an authed UI Bridge snapshot at 1280x800, with
+the bodies in `metadata.routeStubs` served by a stub coord. The `ci_room` block in
+them is a fixture written to the wire contract, not an answer of a running coord.
+The stub's times are fixed, so the page calls the overview old: the spec sees the
+amber badges of an old read, and never the red one. `ciRoom.test.ts` covers red.
+
+In the snapshots of that day with two pools, the panel Repos began below the first
+screen at 1280x800 and on it at 2560x1440. The health line was on the first screen
+at both sizes, so `ci.operator.7` and `ci.operator.3` are answered there.
