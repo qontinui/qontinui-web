@@ -110,7 +110,9 @@ from pathlib import Path
 #: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: Lowered with the deletion of two creates that nothing called: the session video
+#: upload held five of these, the error monitor create one.
+BASELINE = 717
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

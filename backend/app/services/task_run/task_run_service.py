@@ -15,10 +15,9 @@ from sqlalchemy import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.crud.project import get_project
-from app.middleware.error_handler import not_found_error
-from app.models.organization import PermissionLevel
+from app.api.execution_access import require_project_link
 from app.models.task_run import TaskRun, TaskRunStatus, TaskType
+from app.models.user import User
 from app.repositories.task_run import (
     DeferredQuestionRepository,
     TaskRunAutomationRepository,
@@ -26,7 +25,6 @@ from app.repositories.task_run import (
     TaskRunRepository,
     TaskRunSessionRepository,
 )
-from app.services.permissions import permission_service
 from app.services.task_run.mappers import (
     _get_enum_value,
     model_to_automation_response,
@@ -99,7 +97,7 @@ class TaskRunService:
         self,
         db: AsyncSession,
         task_data: TaskRunCreate,
-        user_id: UUID,
+        user: User,
     ) -> TaskRunResponse:
         """
         Create a new task run, or return the caller's run that has this id.
@@ -110,29 +108,29 @@ class TaskRunService:
         Args:
             db: Database session
             task_data: Task creation data
-            user_id: ID of the user creating the task
+            user: The user creating the task
 
         Returns:
             Created TaskRunResponse
 
         Raises:
-            HTTPException: 409 if another user has a run with this id, 404 if the
-                user cannot edit the project the run would be stored with
+            HTTPException: 409 if another user has a run with this id; as
+                ``require_project_link`` says if the user may not edit the project
+                the run would be stored with
         """
         if task_data.id:
             existing = await db.get(TaskRun, str(task_data.id))
             if existing is not None:
-                return await self._post_again(db, existing, task_data, user_id)
+                return await self._post_again(db, existing, task_data, user)
 
-        if task_data.project_id:
-            await self._require_project_edit(db, task_data.project_id, user_id)
+        await require_project_link(db, user, task_data.project_id)
 
         task_run = TaskRun(
             id=str(task_data.id)
             if task_data.id
             else None,  # Allow runner to specify ID
             project_id=task_data.project_id,
-            created_by_user_id=user_id,
+            created_by_user_id=user.id,
             runner_id=task_data.runner_id,
             task_name=task_data.task_name,
             prompt=task_data.prompt,
@@ -154,7 +152,7 @@ class TaskRunService:
             stored = await db.get(TaskRun, str(task_data.id)) if task_data.id else None
             if stored is None:
                 raise
-            return await self._post_again(db, stored, task_data, user_id)
+            return await self._post_again(db, stored, task_data, user)
         await db.commit()
 
         logger.info(
@@ -163,7 +161,7 @@ class TaskRunService:
             task_name=task_data.task_name,
             task_type=task_data.task_type,
             project_id=str(task_data.project_id) if task_data.project_id else None,
-            user_id=str(user_id),
+            user_id=str(user.id),
         )
 
         return model_to_task_run_response(created)
@@ -173,7 +171,7 @@ class TaskRunService:
         db: AsyncSession,
         existing: TaskRun,
         task_data: TaskRunCreate,
-        user_id: UUID,
+        user: User,
     ) -> TaskRunResponse:
         """Answer a post of a run that is already stored.
 
@@ -181,13 +179,13 @@ class TaskRunService:
         itself, and nothing in the post shows that the run is this user's. Giving it
         to whoever posts its id would hand them its prompt and output.
         """
-        if existing.created_by_user_id != user_id:
+        if existing.created_by_user_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Task run {task_data.id} already exists",
             )
         if existing.project_id is None and task_data.project_id:
-            await self._require_project_edit(db, task_data.project_id, user_id)
+            await require_project_link(db, user, task_data.project_id)
             # Locked, so that of two posts at once the first one's project is kept.
             await db.refresh(existing, with_for_update=True)
             if existing.project_id is None:
@@ -195,21 +193,6 @@ class TaskRunService:
             await self.task_run_repo.update_task_run(db, existing)
             await db.commit()
         return model_to_task_run_response(existing)
-
-    @staticmethod
-    async def _require_project_edit(
-        db: AsyncSession, project_id: UUID, user_id: UUID
-    ) -> None:
-        """404 unless the project exists and the user may edit it.
-
-        One answer for both, so the route does not tell which project ids exist.
-        """
-        if await get_project(
-            db, project_id
-        ) is None or not await permission_service.can_user_access_project(
-            db, user_id, project_id, PermissionLevel.EDIT
-        ):
-            raise not_found_error("Project", "project")
 
     async def list_task_runs(
         self,

@@ -27,12 +27,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.deps import current_active_user, get_async_db
 from app.api.v1.endpoints import task_runs
 from app.main import app
+from app.models.error_monitor import ErrorMonitorEntry
 from app.models.organization import ProjectAccessControl
 from app.models.project import Project
 from app.models.task_run import TaskRun, TaskRunFinding
 from app.models.user import User
 from app.repositories.task_run import TaskRunFindingRepository, TaskRunRepository
-from app.services.task_run.task_run_service import TaskRunService
+from app.services.task_run import task_run_service
 
 SessionFactory = async_sessionmaker[AsyncSession]
 RUNS = "/api/v1/task-runs"
@@ -306,8 +307,6 @@ async def test_every_route_of_a_run_refuses_a_user_who_does_not_own_it(
         response = await client.request(method, f"{RUNS}{filled}", json={})
         assert response.status_code == 403, (method, path, response.text)
 
-    error = {"error_type": "e", "message": "m", "task_run_id": run_id}
-    await _call(client, "POST", "/api/v1/error-monitor", 404, error)
     await _call(client, "POST", RUNS, 409, {"id": run_id, "task_name": "task"})
 
 
@@ -322,7 +321,7 @@ async def test_records_for_an_unknown_run_are_refused(
 
 @pytest.mark.asyncio
 async def test_deleting_a_run_deletes_its_records_and_keeps_its_errors(
-    client: httpx.AsyncClient, run: str, session_factory: SessionFactory
+    client: httpx.AsyncClient, run: str, user: User, session_factory: SessionFactory
 ) -> None:
     run_id = run.rpartition("/")[2]
     await _call(client, "POST", f"{run}/sessions", 201, {"session_number": 1})
@@ -338,12 +337,16 @@ async def test_deleting_a_run_deletes_its_records_and_keeps_its_errors(
     results = {"results": [{"iteration": 1, "result": result}]}
     for _ in range(2):  # an upsert
         await _call(client, "POST", f"{run}/verification-results", 201, results)
-    error = {"error_type": "e", "message": "m", "task_run_id": run_id}
-    entry = await _call(client, "POST", "/api/v1/error-monitor", 201, error)
+    entry = ErrorMonitorEntry(
+        created_by_user_id=user.id, error_type="e", message="m", task_run_id=run_id
+    )
+    async with session_factory() as db:
+        db.add(entry)
+        await db.commit()
     of_run = await _call(
         client, "GET", f"/api/v1/error-monitor?task_run_id={run_id}", 200
     )
-    assert [e["id"] for e in of_run["items"]] == [entry["id"]]
+    assert [e["id"] for e in of_run["items"]] == [str(entry.id)]
 
     detail = await _call(client, "GET", run, 200)
     assert len(detail["sessions"]) == len(detail["automations"]) == 1
@@ -364,7 +367,7 @@ async def test_deleting_a_run_deletes_its_records_and_keeps_its_errors(
                 {"id": run_id},
             )
             assert left == 0, table
-    kept = await _call(client, "GET", f"/api/v1/error-monitor/{entry['id']}", 200)
+    kept = await _call(client, "GET", f"/api/v1/error-monitor/{entry.id}", 200)
     assert kept["task_run_id"] is None
 
 
@@ -375,14 +378,6 @@ async def test_a_run_with_records_is_deleted_over_http(
     await _call(client, "POST", f"{run}/sessions", 201, {"session_number": 1})
     await _call(client, "DELETE", run, 204)
     await _call(client, "GET", run, 404)
-
-
-@pytest.mark.asyncio
-async def test_an_error_naming_an_unknown_run_is_refused(
-    client: httpx.AsyncClient,
-) -> None:
-    error = {"error_type": "e", "message": "m", "task_run_id": str(uuid.uuid4())}
-    await _call(client, "POST", "/api/v1/error-monitor", 404, error)
 
 
 @pytest.mark.asyncio
@@ -434,9 +429,10 @@ async def test_a_run_is_stored_only_with_a_project_its_user_can_edit(
             )
         await db.commit()
 
-    for project_id in (theirs, viewed, str(uuid.uuid4())):
+    refused = ((theirs, 404), (viewed, 403), (str(uuid.uuid4()), 404))
+    for project_id, status in refused:
         body = {"id": str(uuid.uuid4()), "task_name": "t", "project_id": project_id}
-        await _call(client, "POST", RUNS, 404, body)
+        await _call(client, "POST", RUNS, status, body)
         await _call(client, "GET", f"{RUNS}/{body['id']}", 404)
     for project_id in (mine, edited):
         body = {"task_name": "t", "project_id": project_id}
@@ -503,9 +499,7 @@ async def test_a_superuser_reads_a_run_the_runner_stored_itself(
         )
         await db.commit()
     run = f"{RUNS}/{run_id}"
-    error = {"error_type": "e", "message": "m", "task_run_id": run_id}
     await _call(client, "GET", run, 403)
-    await _call(client, "POST", "/api/v1/error-monitor", 404, error)
 
     user.is_superuser = True
 
@@ -514,8 +508,6 @@ async def test_a_superuser_reads_a_run_the_runner_stored_itself(
     for answer in (read, updated):
         assert (answer["task_type"], answer["status"]) == ("ai", "paused")
         assert answer["created_by_user_id"] is None
-    entry = await _call(client, "POST", "/api/v1/error-monitor", 201, error)
-    assert entry["task_run_id"] == run_id
 
 
 @pytest.mark.asyncio
@@ -560,16 +552,14 @@ async def test_two_posts_at_the_same_time_keep_the_first_project(
 ) -> None:
     projects = [await _new_project(session_factory, user) for _ in range(2)]
     both_checked = asyncio.Barrier(2)
-    check = TaskRunService._require_project_edit
+    check = task_run_service.require_project_link
 
     async def check_with_the_other(*args: Any) -> None:
         await check(*args)
         async with asyncio.timeout(10):
             await both_checked.wait()
 
-    monkeypatch.setattr(
-        TaskRunService, "_require_project_edit", staticmethod(check_with_the_other)
-    )
+    monkeypatch.setattr(task_run_service, "require_project_link", check_with_the_other)
     body = {"id": run.rpartition("/")[2], "task_name": "task"}
 
     answers = await asyncio.gather(

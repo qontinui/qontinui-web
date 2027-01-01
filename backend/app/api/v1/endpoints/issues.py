@@ -13,10 +13,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
+from app.api.execution_access import require_project_link
 from app.crud import detected_issue as issue_crud
 from app.models.user import User
 from app.schemas.detected_issue import (
-    DetectedIssueCreate,
     DetectedIssueResponse,
     DetectedIssueUpdate,
     IssueListResponse,
@@ -47,6 +47,8 @@ async def sync_issues(
         issue_count=len(request.issues),
         project_id=str(request.project_id) if request.project_id else None,
     )
+
+    await require_project_link(db, current_user, request.project_id)
 
     synced, updated, errors = await issue_crud.sync_issues(
         db=db,
@@ -140,35 +142,6 @@ async def get_issue(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Issue not found",
         )
-
-    return DetectedIssueResponse.model_validate(issue)
-
-
-@router.post(
-    "",
-    response_model=DetectedIssueResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Create a detected issue",
-    description="Create a new detected issue.",
-)
-async def create_issue(
-    issue_data: DetectedIssueCreate,
-    db: AsyncSession = Depends(get_async_db),
-    current_user: User = Depends(current_active_user),
-) -> DetectedIssueResponse:
-    """Create a new detected issue."""
-    issue = await issue_crud.create_detected_issue(
-        db=db,
-        user_id=current_user.id,
-        issue_data=issue_data,
-    )
-
-    logger.info(
-        "Created detected issue",
-        issue_id=str(issue.id),
-        user_id=str(current_user.id),
-        title=issue.title,
-    )
 
     return DetectedIssueResponse.model_validate(issue)
 

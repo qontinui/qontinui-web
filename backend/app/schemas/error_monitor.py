@@ -7,22 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.base import IsoDatetime
 
 
-class ErrorMonitorEntryCreate(BaseModel):
-    """Create a new error monitor entry."""
-
-    error_type: str = Field(..., max_length=255)
-    message: str
-    stack_trace: str | None = None
-    severity: str = Field(default="medium", max_length=20)
-    category: str | None = Field(default=None, max_length=100)
-    source: str | None = Field(default=None, max_length=255)
-    file_path: str | None = Field(default=None, max_length=500)
-    line_number: int | None = None
-    task_run_id: UUID | None = None
-    project_id: UUID | None = None
-    extra_metadata: dict | None = None
-
-
 class ErrorMonitorEntryUpdate(BaseModel):
     """Update an error monitor entry."""
 

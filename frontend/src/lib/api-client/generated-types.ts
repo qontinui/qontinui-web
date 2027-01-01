@@ -7390,11 +7390,7 @@ export interface paths {
          */
         get: operations["api_v1_error_monitor_get"];
         put?: never;
-        /**
-         * Create Error
-         * @description Create a new error monitor entry.
-         */
-        post: operations["api_v1_error_monitor_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9135,11 +9131,7 @@ export interface paths {
          */
         get: operations["api_v1_issues_get"];
         put?: never;
-        /**
-         * Create a detected issue
-         * @description Create a new detected issue.
-         */
-        post: operations["api_v1_issues_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -26131,7 +26123,7 @@ export interface paths {
         put?: never;
         /**
          * Create a new task run
-         * @description Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot edit that project.
+         * @description Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot see that project, 403 if you can see but not edit it.
          */
         post: operations["api_v1_task_runs_post"];
         delete?: never;
@@ -27589,63 +27581,6 @@ export interface paths {
         get: operations["api_v1_variables_variable_id_history_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/videos/sessions/{session_id}/upload-video": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Upload Session Video
-         * @description Upload a video recording for an automation session.
-         *
-         *     Steps:
-         *     1. Check if user is in read-only mode
-         *     2. Validate file is a video (MIME type)
-         *     3. Validate file size < 500MB
-         *     4. Check storage quota
-         *     5. Check if video already exists for this session
-         *     6. Upload to S3 with path: videos/{user_id}/sessions/{session_id}.{ext}
-         *     7. Create database record
-         *     8. Track storage usage
-         *     9. Return video details with presigned URL
-         *
-         *     Args:
-         *         db: Database session
-         *         session_id: Unique session identifier
-         *         file: Uploaded video file
-         *         duration_seconds: Video duration in seconds (optional)
-         *         fps: Frames per second (optional)
-         *         quality: Video quality descriptor (optional)
-         *         project_id: Associated project ID (optional)
-         *         current_user: Current authenticated user
-         *
-         *     Returns:
-         *         Dictionary with:
-         *         - video_id: Database record ID
-         *         - session_id: Session identifier
-         *         - s3_key: S3 storage key
-         *         - presigned_url: Temporary URL for accessing the video (1 hour)
-         *         - duration_seconds: Video duration
-         *         - fps: Frames per second
-         *         - quality: Video quality
-         *         - size: File size in bytes
-         *         - content_type: MIME type
-         *         - created_at: Upload timestamp
-         *
-         *     Raises:
-         *         HTTPException: For various validation and permission errors
-         */
-        post: operations["api_v1_videos_sessions_session_id_upload_video_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -30853,19 +30788,6 @@ export interface components {
         Body_upload_screenshot_api_v1_projects__project_id__screenshots_upload_post: {
             /** File */
             file: string;
-        };
-        /** Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post */
-        Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post: {
-            /** Duration Seconds */
-            duration_seconds?: number | null;
-            /** File */
-            file: string;
-            /** Fps */
-            fps?: number | null;
-            /** Project Id */
-            project_id?: string | null;
-            /** Quality */
-            quality?: string | null;
         };
         /** Body_validate_file_path_api_v1_code_execution_files_validate_post */
         Body_validate_file_path_api_v1_code_execution_files_validate_post: {
@@ -36106,40 +36028,6 @@ export interface components {
             tier?: ("private" | "public") | null;
         };
         /**
-         * DetectedIssueCreate
-         * @description Schema for creating a detected issue.
-         */
-        DetectedIssueCreate: {
-            /** Description */
-            description?: string | null;
-            /**
-             * Detected At
-             * Format: date-time
-             */
-            detected_at: string;
-            /** File */
-            file?: string | null;
-            /** Line */
-            line?: number | null;
-            /** Project Id */
-            project_id?: string | null;
-            /** Session Id */
-            session_id: string;
-            /**
-             * Severity
-             * @enum {string}
-             */
-            severity: "critical" | "high" | "medium" | "low";
-            source: components["schemas"]["app__schemas__detected_issue__IssueSource"];
-            /** Title */
-            title: string;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "error" | "warning" | "exception" | "type_error" | "runtime_error";
-        };
-        /**
          * DetectedIssueResponse
          * @description Schema for returning a detected issue.
          */
@@ -38300,39 +38188,6 @@ export interface components {
             detail: string | {
                 [key: string]: string;
             };
-        };
-        /**
-         * ErrorMonitorEntryCreate
-         * @description Create a new error monitor entry.
-         */
-        ErrorMonitorEntryCreate: {
-            /** Category */
-            category?: string | null;
-            /** Error Type */
-            error_type: string;
-            /** Extra Metadata */
-            extra_metadata?: {
-                [key: string]: unknown;
-            } | null;
-            /** File Path */
-            file_path?: string | null;
-            /** Line Number */
-            line_number?: number | null;
-            /** Message */
-            message: string;
-            /** Project Id */
-            project_id?: string | null;
-            /**
-             * Severity
-             * @default medium
-             */
-            severity: string;
-            /** Source */
-            source?: string | null;
-            /** Stack Trace */
-            stack_trace?: string | null;
-            /** Task Run Id */
-            task_run_id?: string | null;
         };
         /**
          * ErrorMonitorEntryResponse
@@ -74932,39 +74787,6 @@ export interface operations {
             };
         };
     };
-    api_v1_error_monitor_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ErrorMonitorEntryCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorMonitorEntryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_error_monitor_summary_get: {
         parameters: {
             query?: never;
@@ -78147,39 +77969,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_issues_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DetectedIssueCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DetectedIssueResponse"];
                 };
             };
             /** @description Validation Error */
@@ -104960,41 +104749,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VariableHistoryListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_videos_sessions_session_id_upload_video_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

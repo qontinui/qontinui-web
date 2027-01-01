@@ -291,7 +291,8 @@ graph TB
 #### AutomationVideo
 **Location:** `/backend/app/models/automation_video.py`
 
-**Purpose:** Video recording metadata
+**Purpose:** Video recording metadata. No route stores a new video;
+`/api/v1/videos/sessions/{session_id}/video` reads and deletes the stored ones.
 
 **Key Fields:**
 - `id` (Integer, PK)

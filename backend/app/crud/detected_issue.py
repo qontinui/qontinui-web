@@ -12,37 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.detected_issue import DetectedIssue
 from app.schemas.detected_issue import (
-    DetectedIssueCreate,
     DetectedIssueUpdate,
     IssueStats,
     IssueSyncItem,
 )
-
-
-async def create_detected_issue(
-    db: AsyncSession,
-    user_id: UUID,
-    issue_data: DetectedIssueCreate,
-) -> DetectedIssue:
-    """Create a new detected issue."""
-    issue = DetectedIssue(
-        session_id=issue_data.session_id,
-        project_id=issue_data.project_id,
-        user_id=user_id,
-        type=issue_data.type,
-        severity=issue_data.severity,
-        title=issue_data.title,
-        description=issue_data.description,
-        file=issue_data.file,
-        line=issue_data.line,
-        source=issue_data.source.model_dump(),
-        status="detected",
-        detected_at=issue_data.detected_at,
-    )
-    db.add(issue)
-    await db.commit()
-    await db.refresh(issue)
-    return issue
 
 
 async def get_detected_issue(

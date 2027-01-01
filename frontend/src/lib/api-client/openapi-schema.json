@@ -5567,65 +5567,6 @@
         "title": "Body_upload_screenshot_api_v1_projects__project_id__screenshots_upload_post",
         "type": "object"
       },
-      "Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post": {
-        "properties": {
-          "duration_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Seconds"
-          },
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          },
-          "fps": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fps"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          },
-          "quality": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quality"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post",
-        "type": "object"
-      },
       "Body_validate_file_path_api_v1_code_execution_files_validate_post": {
         "properties": {
           "file_path": {
@@ -18412,106 +18353,6 @@
         "title": "DesignRefSearchRequest",
         "type": "object"
       },
-      "DetectedIssueCreate": {
-        "description": "Schema for creating a detected issue.",
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "detected_at": {
-            "format": "date-time",
-            "title": "Detected At",
-            "type": "string"
-          },
-          "file": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File"
-          },
-          "line": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Line"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          },
-          "session_id": {
-            "maxLength": 255,
-            "title": "Session Id",
-            "type": "string"
-          },
-          "severity": {
-            "enum": [
-              "critical",
-              "high",
-              "medium",
-              "low"
-            ],
-            "title": "Severity",
-            "type": "string"
-          },
-          "source": {
-            "$ref": "#/components/schemas/app__schemas__detected_issue__IssueSource"
-          },
-          "title": {
-            "maxLength": 500,
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "enum": [
-              "error",
-              "warning",
-              "exception",
-              "type_error",
-              "runtime_error"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "severity",
-          "title",
-          "source",
-          "session_id",
-          "detected_at"
-        ],
-        "title": "DetectedIssueCreate",
-        "type": "object"
-      },
       "DetectedIssueResponse": {
         "description": "Schema for returning a detected issue.",
         "properties": {
@@ -22954,126 +22795,6 @@
           "detail"
         ],
         "title": "ErrorModel",
-        "type": "object"
-      },
-      "ErrorMonitorEntryCreate": {
-        "description": "Create a new error monitor entry.",
-        "properties": {
-          "category": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category"
-          },
-          "error_type": {
-            "maxLength": 255,
-            "title": "Error Type",
-            "type": "string"
-          },
-          "extra_metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Metadata"
-          },
-          "file_path": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Path"
-          },
-          "line_number": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Line Number"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Id"
-          },
-          "severity": {
-            "default": "medium",
-            "maxLength": 20,
-            "title": "Severity",
-            "type": "string"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "stack_trace": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stack Trace"
-          },
-          "task_run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task Run Id"
-          }
-        },
-        "required": [
-          "error_type",
-          "message"
-        ],
-        "title": "ErrorMonitorEntryCreate",
         "type": "object"
       },
       "ErrorMonitorEntryResponse": {
@@ -101723,51 +101444,6 @@
         "tags": [
           "error-monitor"
         ]
-      },
-      "post": {
-        "description": "Create a new error monitor entry.",
-        "operationId": "api_v1_error_monitor_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ErrorMonitorEntryCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorMonitorEntryResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Create Error",
-        "tags": [
-          "error-monitor"
-        ]
       }
     },
     "/api/v1/error-monitor/summary": {
@@ -107515,51 +107191,6 @@
           }
         ],
         "summary": "List detected issues",
-        "tags": [
-          "issues"
-        ]
-      },
-      "post": {
-        "description": "Create a new detected issue.",
-        "operationId": "api_v1_issues_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DetectedIssueCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DetectedIssueResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Create a detected issue",
         "tags": [
           "issues"
         ]
@@ -150417,7 +150048,7 @@
         ]
       },
       "post": {
-        "description": "Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot edit that project.",
+        "description": "Create a new task run. Called by runner when starting a task. Posting a run you already own returns it, and a run stored without a project takes the posted one. 404 if you cannot see that project, 403 if you can see but not edit it.",
         "operationId": "api_v1_task_runs_post",
         "requestBody": {
           "content": {
@@ -155509,64 +155140,6 @@
         "summary": "Get Variable History",
         "tags": [
           "variables"
-        ]
-      }
-    },
-    "/api/v1/videos/sessions/{session_id}/upload-video": {
-      "post": {
-        "description": "Upload a video recording for an automation session.\n\nSteps:\n1. Check if user is in read-only mode\n2. Validate file is a video (MIME type)\n3. Validate file size < 500MB\n4. Check storage quota\n5. Check if video already exists for this session\n6. Upload to S3 with path: videos/{user_id}/sessions/{session_id}.{ext}\n7. Create database record\n8. Track storage usage\n9. Return video details with presigned URL\n\nArgs:\n    db: Database session\n    session_id: Unique session identifier\n    file: Uploaded video file\n    duration_seconds: Video duration in seconds (optional)\n    fps: Frames per second (optional)\n    quality: Video quality descriptor (optional)\n    project_id: Associated project ID (optional)\n    current_user: Current authenticated user\n\nReturns:\n    Dictionary with:\n    - video_id: Database record ID\n    - session_id: Session identifier\n    - s3_key: S3 storage key\n    - presigned_url: Temporary URL for accessing the video (1 hour)\n    - duration_seconds: Video duration\n    - fps: Frames per second\n    - quality: Video quality\n    - size: File size in bytes\n    - content_type: MIME type\n    - created_at: Upload timestamp\n\nRaises:\n    HTTPException: For various validation and permission errors",
-        "operationId": "api_v1_videos_sessions_session_id_upload_video_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "title": "Session Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Upload Session Video Api V1 Videos Sessions  Session Id  Upload Video Post"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Upload Session Video",
-        "tags": [
-          "videos"
         ]
       }
     },
