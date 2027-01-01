@@ -98,17 +98,7 @@ Dialog-based folder picker:
 
 ### Examples & Documentation
 
-#### 7. **FolderTree.example.tsx** (~350 lines)
-
-Three complete integration examples:
-
-- `WorkflowBrowserExample` - Full workflow browser with folders
-- `SimpleFolderTreeExample` - Minimal integration
-- `FolderTreeWithPersistence` - localStorage persistence
-- Export/import functionality
-- Complete workflow filtering
-
-#### 8. **FolderTree.test.tsx** (~250 lines)
+#### 7. **FolderTree.test.tsx** (~250 lines)
 
 Comprehensive test suite:
 
@@ -120,7 +110,7 @@ Comprehensive test suite:
 - Statistics tests
 - Ready for expansion with React Testing Library tests
 
-#### 9. **README.md** (~500 lines)
+#### 8. **README.md** (~500 lines)
 
 Complete API documentation:
 
@@ -134,7 +124,7 @@ Complete API documentation:
 - Integration guide
 - Browser support
 
-#### 10. **QUICKSTART.md** (~300 lines)
+#### 9. **QUICKSTART.md** (~300 lines)
 
 Quick start guide for developers:
 
@@ -147,7 +137,7 @@ Quick start guide for developers:
 - Troubleshooting
 - Tips and tricks
 
-#### 11. **index.ts**
+#### 10. **index.ts**
 
 Clean barrel export file:
 
@@ -159,15 +149,15 @@ Clean barrel export file:
 
 ### Additional Components (Created Separately)
 
-#### 12. **AdvancedSearch.tsx**
+#### 11. **AdvancedSearch.tsx**
 
 Advanced search interface for workflows (created separately)
 
-#### 13. **BulkOperations.tsx**
+#### 12. **BulkOperations.tsx**
 
 Bulk operations on workflows/folders (created separately)
 
-#### 14. **DependencyGraph.tsx**
+#### 13. **DependencyGraph.tsx**
 
 Workflow dependency visualization (created separately)
 
@@ -335,7 +325,6 @@ Complete documentation provided:
 
 - ✅ README.md - Full API reference
 - ✅ QUICKSTART.md - Quick start guide
-- ✅ FolderTree.example.tsx - Working examples
 - ✅ FolderTree.test.tsx - Test examples
 - ✅ Inline code comments
 - ✅ TypeScript type definitions
@@ -376,7 +365,6 @@ workflow-organization/
 ├── useFolderManager.ts         # React hooks
 ├── FolderBreadcrumb.tsx        # Breadcrumb component
 ├── FolderSelector.tsx          # Folder picker dialog
-├── FolderTree.example.tsx      # Usage examples
 ├── FolderTree.test.tsx         # Tests
 ├── index.ts                    # Barrel exports
 ├── README.md                   # API documentation

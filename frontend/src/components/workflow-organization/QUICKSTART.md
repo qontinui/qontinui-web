@@ -316,17 +316,8 @@ See [README.md](./README.md) for complete API documentation.
 
 ## 🔗 Related Components
 
-- `WorkflowBrowser` - Main workflow browsing interface
 - `WorkflowCanvas` - Workflow editor
-
-## 📝 Example Code
-
-See `FolderTree.example.tsx` for complete working examples:
-
-- Basic integration
-- With persistence
-- Full workflow browser
 
 ---
 
-Need help? Check the README or look at the example files!
+Need help? Check the README.
