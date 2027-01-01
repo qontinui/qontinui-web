@@ -78,6 +78,7 @@ import {
 import type { GateOverviewRow } from "@/services/admin-dev-service";
 import { heldBySiblingHolders } from "../continuationStatus";
 import {
+  approvalKindOf,
   approvalQuestion,
   branchCleanupOf,
   followUpOnApproval,
@@ -165,6 +166,9 @@ export function GateActions({
   const canDecide = isOpen && isOperatorApproval(gate);
   const question = shownQuestion(gate);
   const isCleanup = branchCleanupOf(gate) !== null;
+  // Approving a job done by hand reports it done: the same action, named so.
+  const isJob = approvalKindOf(gate) === "by-hand";
+  const approveLabel = isJob ? "Done" : "Approve";
   const audience = gate.clearance_audience ?? "operator";
   // A continuation is cancellable while it is armed (register-time spawn present)
   // or dispatched, and has NOT already been consumed, cancelled or EXPIRED.
@@ -333,10 +337,10 @@ export function GateActions({
             size="sm"
             disabled={busy}
             onClick={() => setDialog("approve")}
-            aria-label={`Approve: ${question}`}
+            aria-label={`${approveLabel}: ${question}`}
             data-testid="gate-approve-button"
           >
-            Approve
+            {approveLabel}
           </Button>
           <Button
             variant="ghost"
@@ -378,7 +382,7 @@ export function GateActions({
                 onClick={() => setDialog("approve")}
                 data-action="approve"
               >
-                Approve…
+                {approveLabel}…
               </DropdownMenuItem>
               <DropdownMenuItem onClick={openReject} data-action="reject">
                 Reject…
@@ -478,8 +482,11 @@ export function GateActions({
       >
         <AlertDialogContent data-testid="gate-approve-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>Approve?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {isJob ? "Is this done?" : "Approve?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
+              {isJob && "This approves the gate, which reports the job done. "}
               {isCleanup
                 ? "This closes the question. It does not delete the branch. You can reopen it afterwards."
                 : APPROVE_EFFECT[followUpOnApproval(gate)]}
@@ -489,7 +496,7 @@ export function GateActions({
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <DestructiveButton onClick={onConfirmApprove} disabled={busy}>
-              Approve
+              {approveLabel}
             </DestructiveButton>
           </AlertDialogFooter>
         </AlertDialogContent>

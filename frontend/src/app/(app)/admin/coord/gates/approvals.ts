@@ -3,11 +3,13 @@
  *
  * Measured 2027-01-01: of 429 approvals waiting for the operator, 363 were
  * coord's own "Reap branch <repo>:<branch>?" question about a finished branch.
- * Mixed in by age they buried the 66 that were decisions, so the page splits
- * the two.
+ * Mixed in by age they buried the other 66, so the page splits them off. More
+ * than half of those are jobs only a person can do (`byHand.ts`), which are
+ * split from the yes/no decisions the same way.
  */
 
 import type { GateOverviewRow } from "@/services/admin-dev-service";
+import { isByHandJob } from "./byHand";
 
 /** The fields that decide what an approval is. */
 type ApprovalRow = Pick<
@@ -18,8 +20,13 @@ type ApprovalRow = Pick<
   | "continuation_action"
 >;
 
-/** The two populations of the operator's approvals. */
-export type ApprovalKind = "decision" | "branch-cleanup";
+/** The populations of the operator's approvals. Each approval is in one. */
+export type ApprovalKind = "decision" | "by-hand" | "branch-cleanup";
+
+/** `?kind=` on the Gates page; anything unrecognised opens the decisions. */
+export function parseApprovalKind(raw: string | null): ApprovalKind {
+  return raw === "by-hand" || raw === "branch-cleanup" ? raw : "decision";
+}
 
 /** A parsed branch clean-up question. */
 export interface BranchCleanup {
@@ -98,7 +105,9 @@ export function branchCleanupOf(gate: ApprovalRow): BranchCleanup | null {
 }
 
 export function approvalKindOf(gate: ApprovalRow): ApprovalKind {
-  return branchCleanupOf(gate) ? "branch-cleanup" : "decision";
+  if (branchCleanupOf(gate)) return "branch-cleanup";
+  const question = approvalQuestion(gate);
+  return question && isByHandJob(question) ? "by-hand" : "decision";
 }
 
 /** The question as the page words it: a clean-up in plain words, every other

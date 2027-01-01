@@ -372,8 +372,6 @@ import {
   DOMAIN_COST_VERDICT_AUTHOR_GLYPH_KINDS,
   DOMAIN_COST_VERDICT_BADGE_CLASS,
 } from "@/components/operations/domainCostStatus";
-// Operator action items — plan
-// `2026-10-12-operator-action-items-pushed-to-the-phone` Phase 3.
 // The PR hold control — plan `2026-10-04-coord-pr-hold-without-github-drafts`
 // Phase 4.
 import {
@@ -381,11 +379,6 @@ import {
   PR_HOLD_AUTHOR_GLYPH_KINDS,
   PR_HOLD_BADGE_CLASS,
 } from "@/components/operations/prHoldStatus";
-import {
-  ACTION_ITEM_ATTENTION_BY_KIND,
-  ACTION_ITEM_AUTHOR_GLYPH_KINDS,
-  ACTION_ITEM_BADGE_CLASS,
-} from "@/components/admin/coord/actionItemStatus";
 // Subprojects — plan
 // `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`
 // Phase 6. One module, three orthogonal tables: a subproject's headline, a
@@ -1083,15 +1076,6 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     palette: {
       badgeClass: CI_VERDICT_BADGE_CLASS,
       authorGlyphKinds: CI_VERDICT_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
-    },
-  },
-  {
-    surface: "action items (/admin/coord/action-items)",
-    module: "components/admin/coord/actionItemStatus.ts",
-    attentionByKind: ACTION_ITEM_ATTENTION_BY_KIND,
-    palette: {
-      badgeClass: ACTION_ITEM_BADGE_CLASS,
-      authorGlyphKinds: ACTION_ITEM_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   // --- subprojects ------------------------------------------------------------

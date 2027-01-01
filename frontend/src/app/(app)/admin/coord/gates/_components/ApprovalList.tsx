@@ -10,6 +10,7 @@
  */
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,12 +18,14 @@ import { githubPrUrl } from "@/components/admin/coord/subprojects/subprojectStat
 import { StatusBadge } from "@/components/console";
 import type { GateOverviewRow } from "@/services/admin-dev-service";
 import {
+  approvalKindOf,
   approvalQuestion,
   branchCleanupOf,
   followUpOnApproval,
   shownQuestion,
   type FollowUp,
 } from "../approvals";
+import { jobLinks, jobReason, SHOWN_CHARS } from "../byHand";
 import { deriveGateStatus, GATE_STATUS_PALETTE } from "../gateStatus";
 import { GateActions } from "./GateActions";
 
@@ -35,6 +38,64 @@ const FOLLOW_UP_NOTE: Readonly<Record<FollowUp, string | null>> = {
   migrate: "Approving can start a database migration",
   unknown: null,
 };
+
+/** The same for a job done by hand, where approving reports it done. */
+const FOLLOW_UP_AFTER_JOB: Readonly<Record<FollowUp, string | null>> = {
+  none: null,
+  agent: "Marking it done lets an agent start the follow-up",
+  merge: "Marking it done can send a pull request to be merged",
+  deploy: "Marking it done can start a deploy",
+  migrate: "Marking it done can start a database migration",
+  unknown: null,
+};
+
+/** The pages a job names and why it matters, when its own text says so. */
+function JobFacts({ text, expanded }: { text: string; expanded: boolean }) {
+  const links = jobLinks(text);
+  // Not when the text above already shows it.
+  const why = expanded ? null : jobReason(text);
+  const wideShowsIt = jobReason(text, SHOWN_CHARS.wide) === null;
+  const linkClass = "break-all text-primary underline-offset-4 hover:underline";
+  return (
+    <>
+      {why && (
+        <p
+          className={`line-clamp-2 break-words text-xs text-muted-foreground ${wideShowsIt ? "sm:hidden" : ""}`}
+          data-testid="gates-job-why"
+        >
+          Why: {why}
+        </p>
+      )}
+      {links.length > 0 && (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="gates-job-links"
+        >
+          {links.length === 1 ? "Page it names: " : "Pages it names: "}
+          {links.map(({ href, internal }, i) => (
+            <span key={href}>
+              {i > 0 && ", "}
+              {internal ? (
+                <Link href={href} className={linkClass}>
+                  {href}
+                </Link>
+              ) : (
+                <a
+                  href={href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={linkClass}
+                >
+                  {href.replace(/^https?:\/\//, "")}
+                </a>
+              )}
+            </span>
+          ))}
+        </p>
+      )}
+    </>
+  );
+}
 
 /** What the approval belongs to: its plan or work unit, else its claim. */
 function belongsTo(g: GateOverviewRow): string {
@@ -89,7 +150,10 @@ export function ApprovalList({
           cleanup?.prNumber != null
             ? githubPrUrl(`${cleanup.repo}#${cleanup.prNumber}`)
             : null;
-        const followUp = FOLLOW_UP_NOTE[followUpOnApproval(g)];
+        const byHand = approvalKindOf(g) === "by-hand";
+        const followUp = (byHand ? FOLLOW_UP_AFTER_JOB : FOLLOW_UP_NOTE)[
+          followUpOnApproval(g)
+        ];
         const withheld = withheldReason(g.gate_id);
         const Chevron = expanded ? ChevronDown : ChevronRight;
         return (
@@ -116,6 +180,9 @@ export function ApprovalList({
                     shownQuestion(g)
                   )}
                 </p>
+                {byHand && question && (
+                  <JobFacts text={question} expanded={expanded} />
+                )}
                 <p className="break-words text-xs text-muted-foreground">
                   <span
                     className="whitespace-nowrap tabular-nums text-foreground"
@@ -142,7 +209,7 @@ export function ApprovalList({
                     </>
                   ) : (
                     <>
-                      {" · "}
+                      {byHand ? " · Waits for it: " : " · "}
                       <span data-testid="gates-cell-blocks">
                         {belongsTo(g)}
                       </span>

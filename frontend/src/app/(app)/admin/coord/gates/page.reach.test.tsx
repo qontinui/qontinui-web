@@ -1244,6 +1244,58 @@ describe("the Needs-operator chip and view", () => {
     await waitFor(() => expect(rowIds()).toHaveLength(1));
   });
 
+  it("23g: a job to do by hand is listed apart, once, and the three counts add up", async () => {
+    // Break: count a job under Decisions too, or drop it from both.
+    const ask = (n: number, prompt: string) =>
+      approval(n, { predicate: { kind: "operator_approval", prompt } });
+    useServer([
+      ask(1, "Decision: keep the nightly run?"),
+      ask(
+        2,
+        "Subscribe the GitHub App to `workflow_job` events at /admin/coord/devops, then approve. Why: see https://github.com/settings/apps."
+      ),
+      ask(3, "Reap branch acme/shop:feat/old? No session coverage"),
+    ]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    const { rerender } = render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(
+      ["decision", "by-hand", "branch-cleanup"].map(
+        (k) => screen.getByTestId(`gates-kind-${k}`).textContent
+      )
+    ).toEqual(["Decisions1", "To do by hand1", "Branch clean-up1"]);
+    fireEvent.click(screen.getByTestId("gates-kind-by-hand"));
+    await waitFor(() => expect(rowIds()[0]).toMatch(/Subscribe the GitHub/));
+    expect(rowIds()).toHaveLength(1);
+    expect(rowIds()[0]).toMatch(/Waits for it: plan-2 · phase 2/);
+    expect(window.location.search).toContain("kind=by-hand");
+    const links = within(screen.getByTestId("gates-job-links"));
+    expect(
+      links.getAllByRole("link").map((a) => a.getAttribute("href"))
+    ).toEqual(["/admin/coord/devops", "https://github.com/settings/apps"]);
+    // A link to the group opens it without a click.
+    fireEvent.click(screen.getByTestId("gates-kind-decision"));
+    expect(window.location.search).not.toContain("kind=");
+    searchParams = new URLSearchParams("kind=by-hand");
+    rerender(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()[0]).toMatch(/Subscribe the GitHub/));
+  });
+
+  it("23h: with no job to do by hand there is no button for it, and its link says so", async () => {
+    useServer([approval(1)]);
+    searchParams = new URLSearchParams("view=needs-operator");
+    const { unmount } = render(<CoordGatesPage />);
+    await waitFor(() => expect(rowIds()).toHaveLength(1));
+    expect(screen.queryByTestId("gates-kind-by-hand")).toBeNull();
+    unmount();
+    searchParams = new URLSearchParams("kind=by-hand");
+    render(<CoordGatesPage />);
+    expect(
+      (await screen.findByText(/No jobs to do by hand wait for you/))
+        .textContent
+    ).toMatch(/Show 1 under Decisions/);
+  });
+
   it("23e: the kind counts are a dash while coord is down, never 0", async () => {
     // Break: call the set whole when no read answered.
     coordOverview.mockImplementation(async () => ({

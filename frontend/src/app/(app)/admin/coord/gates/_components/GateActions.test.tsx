@@ -276,6 +276,30 @@ describe("GateActions", () => {
     expect(text).toContain("Reap branch a/b:feat/x? No session coverage");
   });
 
+  it("inline: a job done by hand says Done, and its dialog says that this approves the gate", async () => {
+    // Break: say "Approve" for a report of work done, or hide that it approves.
+    render(
+      <GateActions
+        gate={gate({
+          predicate: {
+            kind: "operator_approval",
+            prompt: "Rotate the key. Approve once the old one is revoked.",
+          },
+        })}
+        onActed={vi.fn()}
+        inline
+      />
+    );
+    expect(screen.getByTestId("gate-approve-button").textContent).toBe("Done");
+    await user.click(screen.getByTestId("gate-approve-button"));
+    const dialog = await screen.findByTestId("gate-approve-dialog");
+    expect(dialog.textContent).toMatch(/Is this done\?.*approves the gate/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The confirm button ignores a synthetic click, so its call is not driven
+    // here: the label is all that differs from an approval.
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
   it("inline: a gate that is not an approval gets no answer buttons", () => {
     render(
       <GateActions

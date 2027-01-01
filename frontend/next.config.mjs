@@ -282,6 +282,15 @@ const nextConfig = {
         destination: '/admin/coord/devops',
         permanent: true,
       },
+      // Plan 2027-01-01-ux-operator-pages-batch-1 phase 14: the Action items
+      // page never had data (its coord half was not built). The jobs it was
+      // meant for, those only the operator can do, are the "To do by hand"
+      // group on Gates.
+      {
+        source: '/admin/coord/action-items',
+        destination: '/admin/coord/gates?kind=by-hand',
+        permanent: true,
+      },
       // Plan 2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place
       // Phase 7: "Runner Drain" became "Maintenance" — one page that pauses a
       // machine's agent work AND its CI (the old drain never stopped GitHub

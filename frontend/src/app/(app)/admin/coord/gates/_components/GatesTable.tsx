@@ -59,6 +59,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -91,6 +92,7 @@ import { ApprovalList } from "./ApprovalList";
 import {
   approvalKindOf,
   isOperatorApproval,
+  parseApprovalKind,
   type ApprovalKind,
 } from "../approvals";
 import { SEARCH_MAX_LEN } from "../gatesList";
@@ -505,7 +507,33 @@ function ContinuationTimeline({ gate }: { gate: GateOverviewRow }) {
 
 // ---- table ---------------------------------------------------------------
 
-/** An empty kind of approval while the other kind has some: what is known. */
+/** The kinds of approval, in the order of their buttons. */
+const KINDS: readonly ApprovalKind[] = [
+  "decision",
+  "by-hand",
+  "branch-cleanup",
+];
+const KIND_LABEL: Readonly<Record<ApprovalKind, string>> = {
+  decision: "Decisions",
+  "by-hand": "To do by hand",
+  "branch-cleanup": "Branch clean-up",
+};
+const KIND_NOUN: Readonly<Record<ApprovalKind, string>> = {
+  decision: "decisions",
+  "by-hand": "jobs to do by hand",
+  "branch-cleanup": "branch clean-up questions",
+};
+
+/** Keep the chosen kind in the address, so it can be linked and reloaded.
+ *  Next's router syncs `useSearchParams` with `history.replaceState`. */
+function setKindParam(kind: ApprovalKind) {
+  const url = new URL(window.location.href);
+  if (kind === "decision") url.searchParams.delete("kind");
+  else url.searchParams.set("kind", kind);
+  window.history.replaceState(window.history.state, "", url.toString());
+}
+
+/** An empty kind of approval while another kind has some: what is known. */
 function emptyKindText({
   kind,
   muted,
@@ -518,7 +546,7 @@ function emptyKindText({
   /** Every approval of the view is loaded. */
   complete: boolean;
 }): string {
-  const what = `${muted ? "muted " : ""}${kind === "decision" ? "decisions" : "branch clean-up questions"}`;
+  const what = `${muted ? "muted " : ""}${KIND_NOUN[kind]}`;
   const verb = searching ? " match this search" : muted ? "" : " wait for you";
   return complete
     ? `No ${what}${verb}.`
@@ -659,7 +687,8 @@ export function GatesTable({
    */
   oldestFirstComplete?: boolean;
   /** `needs-operator` and `muted-approvals`: the operator's approvals, drawn
-   *  as `<ApprovalList>`, oldest first, decisions apart from branch clean-up. */
+   *  as `<ApprovalList>`, oldest first, decisions apart from jobs to do
+   *  by hand and from branch clean-up. */
   view?: "all" | "needs-operator" | "muted-approvals";
   /** `pinned`: the Linked gate above the page — no filter bar, every row's
    *  detail open. */
@@ -695,7 +724,13 @@ export function GatesTable({
   const asApprovals =
     decisionView ||
     (pinned && gates.length > 0 && gates.every(isOperatorApproval));
-  const [approvalKind, setApprovalKind] = useState<ApprovalKind>("decision");
+  const urlKind = parseApprovalKind(useSearchParams()?.get("kind") ?? null);
+  const [approvalKind, setKindState] = useState<ApprovalKind>(urlKind);
+  useEffect(() => setKindState(urlKind), [urlKind]);
+  const setApprovalKind = (kind: ApprovalKind) => {
+    setKindState(kind);
+    setKindParam(kind);
+  };
   // R5 — one row open at a time, the same model `<RecordList>` holds for a row
   // list, spelled out here because a `<TableBody>` cannot host that primitive.
   // A pinned (Linked) gate opens with its detail showing.
@@ -914,25 +949,23 @@ export function GatesTable({
     clientSearch,
   ]);
 
-  // The two kinds of approval, each counted after the search, so a search
-  // whose matches are all of the other kind shows where they are.
-  const cleanupCount = useMemo(
-    () =>
-      decisionView
-        ? narrowed.filter((g) => approvalKindOf(g) === "branch-cleanup").length
-        : 0,
-    [decisionView, narrowed]
-  );
-  const decisionCount = narrowed.length - cleanupCount;
-  const rows = useMemo(
-    () =>
-      decisionView
-        ? narrowed.filter((g) => approvalKindOf(g) === approvalKind)
-        : narrowed,
-    [decisionView, narrowed, approvalKind]
-  );
+  // The kinds of approval, split after the search, so a search whose matches
+  // are all of another kind shows where they are. Every row is in one kind.
+  const byKind = useMemo(() => {
+    const kinds: Record<ApprovalKind, GateOverviewRow[]> = {
+      decision: [],
+      "by-hand": [],
+      "branch-cleanup": [],
+    };
+    if (decisionView)
+      for (const g of narrowed) kinds[approvalKindOf(g)].push(g);
+    return kinds;
+  }, [decisionView, narrowed]);
+  const rows = decisionView ? byKind[approvalKind] : narrowed;
   const searching = search.trim() !== "";
-  const otherCount = approvalKind === "decision" ? cleanupCount : decisionCount;
+  const otherKinds = KINDS.filter(
+    (kind) => kind !== approvalKind && byKind[kind].length > 0
+  );
 
   const colCount = 10;
   return (
@@ -948,12 +981,15 @@ export function GatesTable({
             aria-label="Kind of approval"
             className="flex flex-wrap gap-1"
           >
-            {(
-              [
-                ["decision", "Decisions", decisionCount],
-                ["branch-cleanup", "Branch clean-up", cleanupCount],
-              ] as const
-            ).map(([kind, label, count]) => (
+            {KINDS.filter(
+              // No job to do by hand: no button for it, once that is known.
+              (kind) =>
+                kind !== "by-hand" ||
+                approvalKind === kind ||
+                byKind[kind].length > 0 ||
+                searching ||
+                !oldestFirstComplete
+            ).map((kind) => (
               <Button
                 key={kind}
                 variant={approvalKind === kind ? "secondary" : "ghost"}
@@ -962,7 +998,7 @@ export function GatesTable({
                 onClick={() => setApprovalKind(kind)}
                 data-testid={`gates-kind-${kind}`}
               >
-                {label}
+                {KIND_LABEL[kind]}
                 <span className="font-mono tabular-nums">
                   {gates.length === 0 && !oldestFirstComplete ? (
                     <>
@@ -970,7 +1006,7 @@ export function GatesTable({
                       <span className="sr-only">, count unknown</span>
                     </>
                   ) : (
-                    count
+                    byKind[kind].length
                   )}
                   {/* Not every approval is loaded: the count is a floor. */}
                   {gates.length > 0 && !oldestFirstComplete && "+"}
@@ -1168,31 +1204,27 @@ export function GatesTable({
               />
             )}
             empty={
-              otherCount > 0 ? (
+              otherKinds.length > 0 ? (
                 <>
                   {emptyKindText({
                     kind: approvalKind,
                     muted: view === "muted-approvals",
                     searching,
                     complete: oldestFirstComplete,
-                  })}{" "}
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0"
-                    onClick={() =>
-                      setApprovalKind(
-                        approvalKind === "decision"
-                          ? "branch-cleanup"
-                          : "decision"
-                      )
-                    }
-                  >
-                    Show {otherCount}{" "}
-                    {approvalKind === "decision"
-                      ? "under Branch clean-up"
-                      : "under Decisions"}
-                  </Button>
+                  })}
+                  {otherKinds.map((kind) => (
+                    <Fragment key={kind}>
+                      {" "}
+                      <Button
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0"
+                        onClick={() => setApprovalKind(kind)}
+                      >
+                        Show {byKind[kind].length} under {KIND_LABEL[kind]}
+                      </Button>
+                    </Fragment>
+                  ))}
                 </>
               ) : (
                 (emptyMessage ?? "No approval matches this search.")

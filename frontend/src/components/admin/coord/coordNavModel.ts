@@ -10,8 +10,7 @@
  * The groups are persona-shaped (developer / merge maintainer / fleet
  * operator), carried over unchanged from the console's own dropdown nav:
  *
- *   Home · Pipeline · Pull Requests · Gates · Notifications · Action items ·
- *   Tour                                                               ← direct
+ *   Home · Pipeline · Pull Requests · Gates · Notifications · Tour      ← direct
  *   Work ▸    Plans / Work Units / Subprojects / Topics / Plan Library /
  *             Plan Candidates /
  *             Plan Forks / Plan Follow-ups / Questions / Findings /
@@ -58,7 +57,6 @@ import {
   AppWindow,
   BadgeCheck,
   Bell,
-  BellRing,
   BookOpen,
   Bot,
   Boxes,
@@ -234,17 +232,6 @@ export const DIRECT_TABS: NavLeaf[] = [
     label: "Notifications",
     icon: Bell,
     testId: "coord-nav-notifications",
-  },
-  {
-    // A direct tab beside Notifications, for the opposite reason:
-    // notifications are what agents DID, action items are what the operator
-    // OWES (plan `2026-10-12-operator-action-items-pushed-to-the-phone`). An
-    // owed to-do buried two clicks deep is the failure the feature exists to
-    // prevent, and the page is the fallback when a push did not land.
-    href: "/admin/coord/action-items",
-    label: "Action items",
-    icon: BellRing,
-    testId: "coord-nav-action-items",
   },
   {
     // A direct tab by argued exception — not a daily destination, but

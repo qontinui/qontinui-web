@@ -1,7 +1,7 @@
 /**
- * Home, Questions and Action items answer "how many questions wait for me?"
- * from the same queue, and the first and the last link to the second. One mixed
- * queue through all three pages must give one number.
+ * Home and Questions answer "how many questions wait for me?" from the same
+ * queue, and the first links to the second. One mixed queue through both pages
+ * must give one number.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,13 +81,6 @@ function answer(url: string): unknown {
       offset: 0,
     };
   }
-  if (url.includes("/action-items")) {
-    return {
-      items: [],
-      next_cursor: null,
-      counts: { open: 0, done: 0, dismissed: 0 },
-    };
-  }
   if (url.includes("/project-state")) {
     return { ...HOME, needs_me: { ...HOME.needs_me, omitted } };
   }
@@ -113,7 +106,6 @@ vi.mock("@/contexts/tenant-context", () => ({
 }));
 vi.mock("@/components/admin/coord/GapRow", () => ({ GapRow: () => null }));
 
-import CoordActionItemsPage from "../action-items/page";
 import CoordQuestionsPage from "../questions/page";
 import CoordHomePage from "./page";
 
@@ -126,7 +118,7 @@ beforeEach(() => {
 });
 
 describe("how many questions wait for the operator", () => {
-  it("is one number on Home, Questions and Action items", async () => {
+  it("is one number on Home and Questions", async () => {
     const questions = render(<CoordQuestionsPage />);
     await waitFor(() =>
       expect(screen.getByTestId("coord-questions-page")).toHaveTextContent(
@@ -135,7 +127,7 @@ describe("how many questions wait for the operator", () => {
     );
     questions.unmount();
 
-    const home = render(<CoordHomePage />);
+    render(<CoordHomePage />);
     await waitFor(() =>
       expect(screen.getByTestId("coord-home.strip.health")).toHaveTextContent(
         "10 waiting on you — 4 agent questions, 1 policy gap, 2 approvals, 3 automatic reports"
@@ -144,18 +136,6 @@ describe("how many questions wait for the operator", () => {
     expect(
       screen.getByTestId("coord-home.needs-you.questions.all")
     ).toHaveTextContent("All 4 questions");
-    home.unmount();
-
-    render(<CoordActionItemsPage />);
-    const tile = await screen.findByTestId("action-items-elsewhere-questions");
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("action-items-elsewhere-questions-count").textContent
-      ).toBe("4")
-    );
-    expect(tile).toHaveTextContent(
-      "Not counted: 1 policy gap and 3 automatic reports."
-    );
   });
 
   it("is the same number on Home when coord lists every decision", async () => {
@@ -177,20 +157,5 @@ describe("how many questions wait for the operator", () => {
     down = true;
     fireEvent.click(screen.getByTestId("coord-home.refresh"));
     await waitFor(() => expect(link.textContent).toBe("All questions"));
-  });
-
-  it("is no all-clear on Action items while a gap put to an agent blocks", async () => {
-    queue = [];
-    gaps = [{ ...GAP, audience: "agent" }];
-    render(<CoordActionItemsPage />);
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("action-items-elsewhere-questions")
-      ).toHaveTextContent("Not counted: 1 policy gap.")
-    );
-    expect(screen.getByTestId("coord-action-items-health")).toHaveAttribute(
-      "data-health-level",
-      "amber"
-    );
   });
 });

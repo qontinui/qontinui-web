@@ -1,8 +1,8 @@
 /**
  * One read of the operator's pending questions, divided the way
- * `/admin/coord/questions` divides it (`splitInbox`), for the pages that only
- * name how many wait: Home and Action items. They link there, so their number
- * has to be the one that page opens with.
+ * `/admin/coord/questions` divides it (`splitInbox`), for Home, which only
+ * names how many wait. It links there, so its number has to be the one that
+ * page opens with.
  */
 
 import {
