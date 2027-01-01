@@ -5,7 +5,6 @@ Comprehensive guide for managing large automation projects with overview, health
 ## Table of Contents
 
 - [Overview](#overview)
-- [Project Dashboard](#project-dashboard)
 - [Resource Management](#resource-management)
 - [Health Monitoring](#health-monitoring)
 - [Optimization Tools](#optimization-tools)
@@ -18,84 +17,11 @@ Project management features help you maintain healthy, optimized automation proj
 
 ### Key Capabilities
 
-- **Project Dashboard**: Overview of all project resources
 - **Health Monitoring**: Track project health scores
 - **Resource Tracking**: Monitor images, states, transitions, workflows
 - **Optimization**: Find and fix issues
 - **Export/Import**: Backup and share projects
 - **Search**: Globally search across all resources
-
-## Project Dashboard
-
-### Dashboard Overview
-
-The project dashboard provides at-a-glance project health:
-
-```typescript
-interface ProjectOverview {
-  name: string;
-  resourceCounts: {
-    images: number;
-    states: number;
-    transitions: number;
-    workflows: number;
-  };
-  healthScore: number;        // 0-100
-  issues: {
-    critical: number;
-    warnings: number;
-    info: number;
-  };
-  lastModified: Date;
-  size: {
-    totalBytes: number;
-    imageBytes: number;
-  };
-}
-```
-
-### Health Score
-
-Project health score (0-100) based on:
-
-- **Resource Usage** (30%): Unused vs. used resources
-- **Validation** (30%): Broken references, circular deps
-- **Organization** (20%): Naming conventions, structure
-- **Performance** (20%): Image sizes, state complexity
-
-```typescript
-// Excellent health
-score: 90-100  // Green
-
-// Good health
-score: 70-89   // Yellow
-
-// Needs attention
-score: 50-69   // Orange
-
-// Critical
-score: 0-49    // Red
-```
-
-### Resource Counts
-
-Track resource counts over time:
-
-```typescript
-{
-  images: 127,
-  states: 45,
-  transitions: 156,
-  workflows: 89,
-  totalResources: 417
-}
-```
-
-**Healthy Ratios:**
-- States: 20-100
-- Transitions: 2-4x state count
-- Images: 1-5x state count
-- Workflows: 1-3x state count
 
 ## Resource Management
 
@@ -376,7 +302,6 @@ console.log(`Imported:
    - Quarterly: Full optimization
 
 3. **Monitor Health**
-   - Check dashboard weekly
    - Address critical issues immediately
    - Track trends over time
 

@@ -10,7 +10,6 @@
 frontend/tests/e2e/annotation-editor.spec.ts 0
 frontend/tests/e2e/auth.setup.ts 0
 frontend/tests/e2e/fixtures.ts 0
-frontend/tests/e2e/helpers/network-retry.ts 1
 frontend/tests/e2e/login.spec.ts 0
 frontend/tests/e2e/navigation-test-generator.spec.ts 0
 frontend/tests/e2e/pages/admin-coord-questions.spec.ts 0
@@ -22,7 +21,6 @@ frontend/tests/e2e/pages/automation-builder-core.spec.ts 0
 frontend/tests/e2e/pages/automation-builder-data.spec.ts 0
 frontend/tests/e2e/pages/captures-recordings.spec.ts 0
 frontend/tests/e2e/pages/configure.spec.ts 0
-frontend/tests/e2e/pages/dashboard.spec.ts 0
 frontend/tests/e2e/pages/demo.spec.ts 0
 frontend/tests/e2e/pages/dev-reset.spec.ts 0
 frontend/tests/e2e/pages/execution.spec.ts 0

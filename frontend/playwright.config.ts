@@ -104,10 +104,9 @@ if (WEB_SERVER_MODE !== "prod" && WEB_SERVER_MODE !== "dev") {
  * its NOMINAL worst case is the navigation bound plus the wait, 15_000 +
  * 30_000 = exactly 45_000 — a tie with zero room, before the test body starts.
  * It clears because a production-build navigation is ~250 ms (652 ms slowest
- * of ~1040 measured), not because the sum fits. `dashboard.spec.ts:41` has the
- * same shape. So the real headroom here is empirical, and if navigation ever
- * gets slow this bound is the second thing to break. If you tighten it
- * further, re-check those waits first.
+ * of ~1040 measured), not because the sum fits. So the real headroom here is
+ * empirical, and if navigation ever gets slow this bound is the second thing to
+ * break. If you tighten it further, re-check those waits first.
  *
  * ALSO RE-SIZED, less obviously: `beforeAll`/`afterAll` and worker-fixture
  * setup each get their own time slot sized from this same project timeout, so
