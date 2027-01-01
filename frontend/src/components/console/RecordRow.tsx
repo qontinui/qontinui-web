@@ -23,9 +23,17 @@
  * give it `w-full` or `flex-1 min-w-0` there — and an unnamed container query
  * in any slot binds to the row.
  *
- * Overflow is truncation with a `title`, never wrapping — a wrapped row is
- * what makes a list unscannable, and it is the single easiest thing to get
- * wrong when a page grows a field.
+ * From a 36rem row up, overflow is truncation with a `title`, never wrapping —
+ * a wrapped row is what makes a list unscannable, and it is the single easiest
+ * thing to get wrong when a page grows a field.
+ *
+ * **Below 36rem (a phone) the row stacks.** Beside a badge, a status and a time
+ * the label has no width left there, so it takes the first line, beside the
+ * chevron, and up to two lines of text; identity, status and time follow on
+ * the line below and wrap instead of being cut. Only the visual order changes:
+ * the DOM keeps the slot order above. A page does not build its own phone
+ * layout for a row, though a label that sets its own line limit keeps it
+ * (notifications three, session names one).
  *
  * `status` and `time` are ReactNode SLOTS rather than typed data, deliberately:
  * each surface renders its own `<StatusBadge status palette={…}>` from
@@ -53,10 +61,41 @@ import { rowAccentClass } from "./statusRow";
  */
 export const RecordRowKeyContext = createContext<string | null>(null);
 
+/**
+ * The stacked layout of a row under 36rem; see the module doc. `max-w-full`
+ * with the wrapping badges is what keeps a slot wider than the row whole: a
+ * `<Badge>` is `nowrap` and clips by default.
+ */
+const NARROW_LINE = [
+  "@max-[36rem]/record-row:flex-wrap",
+  "@max-[36rem]/record-row:gap-y-1",
+  "@max-[36rem]/record-row:[&>*]:max-w-full",
+  "@max-[36rem]/record-row:[&>*]:flex-wrap",
+  "@max-[36rem]/record-row:[&_[data-slot=badge]]:max-w-full",
+  "@max-[36rem]/record-row:[&_[data-slot=badge]]:whitespace-normal",
+  "@max-[36rem]/record-row:[&_[data-slot=badge]]:[overflow-wrap:anywhere]",
+].join(" ");
+
+/**
+ * `2rem` leaves the chevron and its gap their place on the label's line. The
+ * child cap keeps an `inline-flex` label inside it, so its parts can truncate.
+ */
+const NARROW_LABEL = [
+  "@max-[36rem]/record-row:order-first",
+  "@max-[36rem]/record-row:basis-[calc(100%-2rem)]",
+  "@max-[36rem]/record-row:line-clamp-2",
+  "@max-[36rem]/record-row:whitespace-normal",
+  "@max-[36rem]/record-row:[overflow-wrap:anywhere]",
+  "@max-[36rem]/record-row:[&>*]:max-w-full",
+].join(" ");
+
 export interface RecordRowProps {
   /** Mono identity chip: `repo#123`, a worktree name, a drive letter. */
   identity: ReactNode;
-  /** The primary label. Truncates; supply a `title` inside if it can overflow. */
+  /**
+   * The primary label. Truncates (after two lines on a row under 36rem);
+   * supply a `title` inside if it can overflow.
+   */
   label: ReactNode;
   /** The status badge element, e.g. `<StatusBadge status palette />`. */
   status?: ReactNode;
@@ -188,6 +227,7 @@ export function RecordRow({
         data-attention={attention}
         className={[
           "w-full flex items-center gap-3 px-3 py-2 text-sm border border-border rounded-md bg-card/30 hover:bg-accent/60 transition-colors text-left",
+          NARROW_LINE,
           attention ? rowAccentClass({ attention }) : "",
           expanded ? "rounded-b-none bg-accent/60" : "",
         ]
@@ -198,7 +238,11 @@ export function RecordRow({
         <Badge variant="outline" className="font-mono text-xs shrink-0">
           {identity}
         </Badge>
-        <span className="min-w-0 grow basis-48 truncate text-sm">{label}</span>
+        <span
+          className={`min-w-0 grow basis-48 truncate text-sm ${NARROW_LABEL}`}
+        >
+          {label}
+        </span>
         {status}
         {reason && !expanded && (
           // The reason answers to the ROW (`@container/record-row`), not the
@@ -218,7 +262,7 @@ export function RecordRow({
           </span>
         )}
         {time}
-        <Chevron className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+        <Chevron className="h-3.5 w-3.5 text-muted-foreground shrink-0 @max-[36rem]/record-row:-order-1" />
       </button>
       {expanded && children}
     </div>

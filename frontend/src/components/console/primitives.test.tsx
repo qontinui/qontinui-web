@@ -19,6 +19,9 @@
  * See `frontend/docs/console-ui-style-guide.md` §2 and §3.2.
  */
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
@@ -682,6 +685,47 @@ describe("RecordRow (R2, R4)", () => {
     expect(classes(label)).not.toContain("flex-1");
   });
 
+  it("stacks under a 36rem row: the label first on two lines, the rest wrapping below", () => {
+    render(
+      <RecordRow
+        {...base}
+        expanded={false}
+        onToggle={() => {}}
+        data-testid="row"
+      />
+    );
+    const at = (c: string) => `@max-[36rem]/record-row:${c}`;
+    const classes = (el: Element) =>
+      (el.getAttribute("class") ?? "").split(" ");
+    const button = within(screen.getByTestId("row")).getByRole("button");
+    const label = screen.getByText("feat/thing");
+
+    expect(classes(button)).toContain(at("flex-wrap"));
+    expect(classes(label)).toEqual(
+      expect.arrayContaining([
+        at("order-first"),
+        at("basis-[calc(100%-2rem)]"),
+        at("line-clamp-2"),
+        at("[&>*]:max-w-full"),
+        at("whitespace-normal"),
+      ])
+    );
+    // The chevron stays on the label's line.
+    expect(classes(button.querySelector(":scope > svg")!)).toContain(
+      at("-order-1")
+    );
+    // A slot wider than the row wraps inside; a badge clips by default.
+    expect(classes(button)).toEqual(
+      expect.arrayContaining([
+        at("[&>*]:max-w-full"),
+        at("[&_[data-slot=badge]]:max-w-full"),
+        at("[&_[data-slot=badge]]:whitespace-normal"),
+      ])
+    );
+    // Visual order only: the DOM keeps the slot order.
+    expect(button.firstElementChild).not.toBe(label);
+  });
+
   it("composes a consumer's className with the row's container", () => {
     render(
       <RecordRow
@@ -1172,6 +1216,36 @@ describe("HealthStrip (R1)", () => {
     expect(cls).toContain("text-amber-200");
     expect(cls).toContain("border-amber-500/35");
     expect(cls).not.toContain("text-red-");
+  });
+});
+
+describe("HealthStrip badges on a phone", () => {
+  it("wraps the text of a badge wider than the strip instead of clipping it", () => {
+    render(
+      <HealthStrip
+        level="amber"
+        headline="h"
+        badges={[{ key: "a", label: "a long count", "data-testid": "b" }]}
+      />
+    );
+    const classes = screen.getByTestId("b").className.split(" ");
+    expect(classes).toContain("max-w-full");
+    expect(classes).toContain("whitespace-normal");
+    expect(classes).not.toContain("whitespace-nowrap");
+  });
+});
+
+describe("keys beside a spread", () => {
+  // `<X {...props} key={k}>` compiles (SWC, in development) to an element whose
+  // children are a plain array, and React warns that they have no keys. The
+  // test compiler does not do that, so the order is checked in the source.
+  it("no console primitive puts `key` after a spread", () => {
+    const offenders = readdirSync(__dirname)
+      .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"))
+      .filter((f) =>
+        /\{\.\.\.[^\n]*\}\s+key=/.test(readFileSync(join(__dirname, f), "utf8"))
+      );
+    expect(offenders).toEqual([]);
   });
 });
 

@@ -151,9 +151,13 @@ function CellText({
  * On a row narrower than 45rem (a phone) the identity, badge and stamp leave
  * the label slot no width at all, so the row line wraps and the figures take
  * the next line. Same threshold at which `RecordRow` drops its reason.
+ *
+ * Under 36rem `RecordRow` itself stacks, its label first and cut after two
+ * lines. Here the identity is the name and the label is figures, so the slot
+ * order stays and no figure is cut.
  */
 const NARROW_ROW_WRAPS =
-  "@max-[45rem]/record-row:[&>button]:flex-wrap @max-[45rem]/record-row:[&>button>*]:max-w-full";
+  "@max-[45rem]/record-row:[&>button]:flex-wrap @max-[45rem]/record-row:[&>button>*]:max-w-full @max-[36rem]/record-row:[&>button>*]:order-none @max-[36rem]/record-row:[&>button>.grow]:line-clamp-none";
 
 /**
  * A row's figures. `RecordRow`'s label slot is one clipped line (`truncate`),

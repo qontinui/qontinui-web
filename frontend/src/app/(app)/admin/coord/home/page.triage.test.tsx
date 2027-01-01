@@ -136,7 +136,6 @@ describe("/admin/coord/home for the operator, at production size", () => {
   it("shows the question a person can answer, one click from its answer page", async () => {
     await open(4);
     const row = await screen.findByTestId("coord-home.needs-you.question");
-    // The phone layout rests on these two marks of the shared row.
     expect(
       row.querySelector(":scope > [data-console-row] > span.grow")
     ).toHaveTextContent("May the installer replace the old watchdog?");

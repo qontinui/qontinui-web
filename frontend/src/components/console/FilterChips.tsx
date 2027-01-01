@@ -257,8 +257,9 @@ export function FilterChips<V extends string>({
         const active = selected.includes(o.value);
         return (
           <Button
-            {...NAVIGATION_ONLY_PROPS}
+            // Before the spread, as in FilterTabs.
             key={o.value}
+            {...NAVIGATION_ONLY_PROPS}
             type="button"
             size="sm"
             variant={active ? "secondary" : "ghost"}

@@ -110,8 +110,8 @@ export function StatCluster({
         );
         return s.onClick ? (
           <button
-            {...(s.navigationOnly ? NAVIGATION_ONLY_PROPS : {})}
             key={s.key}
+            {...(s.navigationOnly ? NAVIGATION_ONLY_PROPS : {})}
             type="button"
             onClick={s.onClick}
             className="contents"

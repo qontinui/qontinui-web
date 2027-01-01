@@ -134,14 +134,15 @@ export function HealthStrip({
         // `flex-wrap`: the cluster is ONE flex item of the strip above, so
         // without it the badges are a single unbreakable line that runs off a
         // phone-width screen — measured clipped at 390px on
-        // /admin/coord/pipeline. Wrapping changes nothing where they fit.
+        // /admin/coord/pipeline. Wrapping changes nothing where they fit. The
+        // same goes for the text inside one badge wider than the strip.
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {badges.map((b) => {
             const badge = (
               <Badge
                 variant="outline"
                 className={[
-                  "font-mono text-[11px]",
+                  "font-mono text-[11px] max-w-full whitespace-normal [overflow-wrap:anywhere]",
                   BADGE_TONE_CLASS[b.tone ?? "default"],
                   b.onClick ? "cursor-pointer" : "",
                 ]
@@ -155,8 +156,8 @@ export function HealthStrip({
             );
             return b.onClick ? (
               <button
-                {...(b.navigationOnly ? NAVIGATION_ONLY_PROPS : {})}
                 key={b.key}
+                {...(b.navigationOnly ? NAVIGATION_ONLY_PROPS : {})}
                 type="button"
                 onClick={b.onClick}
                 className="contents"

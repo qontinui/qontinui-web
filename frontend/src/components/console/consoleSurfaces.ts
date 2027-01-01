@@ -874,14 +874,11 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
       authorGlyphKinds: SESSION_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
-  // The SECOND axis the same surface paints — `coord.sessions.session_status`,
-  // the work axis, whose terminal word is `finished`. A separate row rather
-  // than extra members of the one above because liveness and work are
-  // orthogonal (a live session can be finished; a closed one can be
-  // unfinished) and one badge cannot answer both. Plan
-  // `2026-09-01-session-finished-marker-and-unfinished-resume` Phase 4. It
-  // names the SAME module as the row above, which is why the uniqueness clause
-  // in `consoleSurfaces.test.ts` is keyed on the table, not the module.
+  // The one-word table behind a saved tab list's `finished` badge. The session
+  // list itself does not paint it: there `finished` is one of the states of the
+  // row above. It names the SAME module as that row, which is why the
+  // uniqueness clause in `consoleSurfaces.test.ts` is keyed on the table, not
+  // the module.
   {
     surface: "sessions — work axis (/sessions)",
     module: "components/sessions/sessionConsoleStatus.ts",
@@ -892,7 +889,7 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
         SESSION_WORK_PALETTE.authorGlyphKinds as ReadonlySet<string>,
     },
   },
-  // A saved tab list's finished badge: the work axis above (its `finished`
+  // A saved tab list's whole finished badge: the table above (its `finished`
   // wears the same class) plus the `unknown` a snapshot can hold — amber BY
   // FLOOR, since coord was read once, at capture, and that read can fail.
   {

@@ -49,6 +49,7 @@ import {
   HealthStrip,
   RecordDetail,
   RecordList,
+  RecordRow,
   RowTime,
   StatCluster,
   StatusBadge,
@@ -103,7 +104,6 @@ import {
   useSubjectText,
 } from "./HomeLens";
 import { FoldButton, useFold } from "./HomeFold";
-import { HomeRow as RecordRow } from "./HomeRow";
 import { WaitingQuestions } from "./WaitingQuestions";
 import {
   HOME_FOLD,

@@ -1039,9 +1039,6 @@ function SessionConsoleRow({
           <MachineValue row={row} machineLabel={machineLabel} />
         </span>
       }
-      // Narrow: the name takes a line of its own above the rest. Beside the
-      // computer, the state and the time a phone leaves it some 30 px.
-      className="@max-[36rem]/record-row:[&>button]:flex-wrap @max-[36rem]/record-row:[&>button]:gap-y-1 @max-[36rem]/record-row:[&>button>.grow]:order-first @max-[36rem]/record-row:[&>button>.grow]:basis-[calc(100%-2rem)] @max-[36rem]/record-row:[&>button>svg]:-order-1"
       rowKey={rowKey}
       attention={status.attention}
       expanded={expanded}

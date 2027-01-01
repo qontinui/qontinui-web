@@ -126,8 +126,10 @@ export function FilterTabs<Id extends string>({
     <div className={className ?? "flex items-center gap-1.5 flex-wrap"}>
       {tabs.map((tab) => (
         <Button
-          {...NAVIGATION_ONLY_PROPS}
+          // Before the spread: a key after one makes the compiler pass the
+          // children as a plain array, and React then warns they have no keys.
           key={tab.id}
+          {...NAVIGATION_ONLY_PROPS}
           size="sm"
           variant={active === tab.id ? "secondary" : "ghost"}
           onClick={() => onChange(tab.id)}

@@ -275,12 +275,23 @@ Overflow is **truncation with a `title`**, never wrapping. Wrapping is what make
 list unscannable: a wrapped row changes height, so the eye cannot use vertical
 rhythm to skim.
 
+**A row under 36rem (a phone) stacks instead.** Beside a badge, a status and a
+time the label had no width at all there: the name vanished and the time was cut.
+`RecordRow` gives the label the first line, beside the chevron, with up to two
+lines of text, and puts identity, status and time on the line below, where they
+wrap rather than being cut. This is the primitive's own layout: a page does not
+write its own for a phone, though a label that sets its own line limit keeps it
+(notifications three, session names one). Only the visual order changes; the DOM, and so a
+screen reader, keeps the slot order.
+
 > **One recorded exception: `/admin/coord/ci`'s pool and repo rows**
 > (`ci/page.tsx` `RowFigures`). A repo row carries up to five separately dated
 > figures. At a 1440px viewport its label slot was 319px for 713px of them, so
 > truncation hid the infra count and the stamp dating it, with nothing on
 > screen to say so. There the figures wrap, each beside its own stamp, and the
-> price is uneven row height. A label that is text still truncates.
+> price is uneven row height. On a phone these rows also keep the slot order,
+> because their identity is the name and their label is figures. A label that is
+> text still truncates.
 
 ✅ `src/components/operations/MergePipeline.tsx:812-878` — `PipelineRowDisplay`. All
 six slots, one line (the label and reason samples below now quote `RecordRow.tsx`,
@@ -299,7 +310,7 @@ where R2's width rule lives):
 ```tsx
 // RecordRow.tsx — the truncating label owns the growth, from a 12rem basis the
 // reason yields to before it does
-<span className="min-w-0 grow basis-48 truncate text-sm">{label}</span>
+<span className={`min-w-0 grow basis-48 truncate text-sm ${NARROW_LABEL}`}>
 ```
 
 ```tsx
