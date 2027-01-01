@@ -146,6 +146,8 @@ function CollaboratorRow({
 
 interface CollaboratorListProps {
   collaborators: Collaborator[];
+  /** Undefined when the collaborators could not be read */
+  collaboratorCount: number | undefined;
   actionLoading: string | null;
   onChangePermission: (
     collaboratorId: string,
@@ -156,6 +158,7 @@ interface CollaboratorListProps {
 
 export function CollaboratorList({
   collaborators,
+  collaboratorCount,
   actionLoading,
   onChangePermission,
   onRevoke,
@@ -164,7 +167,8 @@ export function CollaboratorList({
     <div className="space-y-3">
       <Label className="flex items-center gap-2 text-base">
         <Users className="h-4 w-4" />
-        Current Collaborators ({collaborators.length})
+        Current Collaborators
+        {collaboratorCount !== undefined && ` (${collaboratorCount})`}
       </Label>
       <div className="space-y-2 max-h-80 overflow-y-auto">
         {collaborators.map((collaborator) => (
@@ -176,7 +180,12 @@ export function CollaboratorList({
             onRevoke={onRevoke}
           />
         ))}
-        {collaborators.length === 0 && (
+        {collaboratorCount === undefined && (
+          <p className="text-sm text-text-muted">
+            Who has access could not be read. Reopen this dialog to try again.
+          </p>
+        )}
+        {collaboratorCount === 0 && (
           <div className="text-center py-12 text-text-muted border border-border-subtle rounded-lg bg-surface-canvas/30">
             <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
             <p className="text-sm">No collaborators yet</p>

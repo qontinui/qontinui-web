@@ -1,4 +1,4 @@
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic.functional_serializers import PlainSerializer
@@ -46,3 +46,9 @@ class ProjectInDBBase(ProjectBase, BaseORMSchema):
 
 class Project(ProjectInDBBase):
     pass
+
+
+class ProjectPermissionResponse(BaseSchema):
+    """The caller's own access level. No access is a 404, never a level."""
+
+    permission: Literal["view", "comment", "edit", "admin", "owner"]

@@ -124,7 +124,8 @@ async def get_user_permission_level(
         project_id: Project ID
 
     Returns:
-        PermissionLevel if user has access, None otherwise
+        PermissionLevel if user has access, None otherwise. A check that fails
+        raises: None always means "no access".
 
     Example:
         >>> level = await get_user_permission_level(
@@ -133,97 +134,87 @@ async def get_user_permission_level(
         >>> if level == PermissionLevel.ADMIN:
         ...     print("User has admin access")
     """
-    try:
-        # Check if user is project owner (grants admin access)
-        result = await db.execute(
-            select(Project).where(
-                and_(Project.id == project_id, Project.owner_id == user_id)
-            )
+    # Check if user is project owner (grants admin access)
+    result = await db.execute(
+        select(Project).where(
+            and_(Project.id == project_id, Project.owner_id == user_id)
         )
-        if result.scalar_one_or_none():
-            logger.debug(
-                "permission_from_ownership",
-                user_id=user_id,
-                project_id=project_id,
-                level="admin",
-            )
-            return PermissionLevel.ADMIN
-
-        # Check direct user access and organization access in a single query
-        # This uses a LEFT JOIN to get both direct and org-based access
-        result = await db.execute(
-            select(ProjectAccessControl)
-            .outerjoin(
-                TeamMember,
-                and_(
-                    TeamMember.organization_id == ProjectAccessControl.organization_id,
-                    TeamMember.user_id == user_id,
-                    # HELPER is the portal-only role (ranks below VIEWER) —
-                    # it must NOT satisfy org-shared project grants.
-                    TeamMember.role != TeamRole.HELPER.value,
-                ),
-            )
-            .where(
-                and_(
-                    ProjectAccessControl.project_id == project_id,
-                    or_(
-                        # Direct user access
-                        ProjectAccessControl.user_id == user_id,
-                        # Organization access (user is member)
-                        TeamMember.user_id == user_id,
-                    ),
-                )
-            )
-        )
-        access_controls = result.scalars().all()
-
-        # Find the highest permission level from all valid access controls
-        highest_level = None
-        current_time = datetime.now(UTC)
-
-        for access in access_controls:
-            # Skip expired access
-            if access.expires_at and access.expires_at < current_time:
-                logger.debug(
-                    "skipping_expired_access",
-                    access_id=access.id,
-                    expires_at=access.expires_at,
-                )
-                continue
-
-            # Get permission level
-            try:
-                level = PermissionLevel(access.permission_level)
-            except ValueError:
-                logger.warning(
-                    "invalid_permission_level",
-                    access_id=access.id,
-                    level=access.permission_level,
-                )
-                continue
-
-            # Update highest level if this one is higher
-            if highest_level is None or check_permission_level(level, highest_level):
-                highest_level = level
-
-        if highest_level:
-            logger.debug(
-                "permission_determined",
-                user_id=user_id,
-                project_id=project_id,
-                level=highest_level.value,
-            )
-
-        return highest_level
-
-    except Exception as e:
-        logger.error(
-            "get_permission_level_failed",
-            error=str(e),
+    )
+    if result.scalar_one_or_none():
+        logger.debug(
+            "permission_from_ownership",
             user_id=user_id,
             project_id=project_id,
+            level="admin",
         )
-        return None
+        return PermissionLevel.ADMIN
+
+    # Check direct user access and organization access in a single query
+    # This uses a LEFT JOIN to get both direct and org-based access
+    result = await db.execute(
+        select(ProjectAccessControl)
+        .outerjoin(
+            TeamMember,
+            and_(
+                TeamMember.organization_id == ProjectAccessControl.organization_id,
+                TeamMember.user_id == user_id,
+                # HELPER is the portal-only role (ranks below VIEWER) —
+                # it must NOT satisfy org-shared project grants.
+                TeamMember.role != TeamRole.HELPER.value,
+            ),
+        )
+        .where(
+            and_(
+                ProjectAccessControl.project_id == project_id,
+                or_(
+                    # Direct user access
+                    ProjectAccessControl.user_id == user_id,
+                    # Organization access (user is member)
+                    TeamMember.user_id == user_id,
+                ),
+            )
+        )
+    )
+    access_controls = result.scalars().all()
+
+    # Find the highest permission level from all valid access controls
+    highest_level = None
+    current_time = datetime.now(UTC)
+
+    for access in access_controls:
+        # Skip expired access
+        if access.expires_at and access.expires_at < current_time:
+            logger.debug(
+                "skipping_expired_access",
+                access_id=access.id,
+                expires_at=access.expires_at,
+            )
+            continue
+
+        # Get permission level
+        try:
+            level = PermissionLevel(access.permission_level)
+        except ValueError:
+            logger.warning(
+                "invalid_permission_level",
+                access_id=access.id,
+                level=access.permission_level,
+            )
+            continue
+
+        # Update highest level if this one is higher
+        if highest_level is None or check_permission_level(level, highest_level):
+            highest_level = level
+
+    if highest_level:
+        logger.debug(
+            "permission_determined",
+            user_id=user_id,
+            project_id=project_id,
+            level=highest_level.value,
+        )
+
+    return highest_level
 
 
 async def get_user_accessible_projects(

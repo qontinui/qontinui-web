@@ -10,7 +10,7 @@
  * - Generating share links
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import {
   projectCollaborationService,
   organizationService,
@@ -34,6 +34,9 @@ export function useProjectSharing({
   enabled = true,
 }: UseProjectSharingOptions) {
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
+  // The project `collaborators` was read for: an unread list is not an empty one
+  const [readFor, setReadFor] = useState<string | null>(null);
+  const openProject = useRef(projectId);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -42,16 +45,24 @@ export function useProjectSharing({
    * Load collaborators for the project
    */
   const loadCollaborators = useCallback(async () => {
-    if (!projectId || !enabled) return;
+    if (!projectId) return;
 
     try {
       const data = await collaborationService.getCollaborators(projectId);
+      // A late answer for a project that is no longer open
+      if (openProject.current !== projectId) return;
       setCollaborators(data);
+      setReadFor(projectId);
     } catch (err) {
       console.error("Failed to load collaborators:", err);
       setError(err as Error);
     }
-  }, [projectId, enabled]);
+  }, [projectId]);
+
+  useEffect(() => {
+    openProject.current = projectId;
+    void loadCollaborators();
+  }, [projectId, loadCollaborators]);
 
   /**
    * Load organizations for the current user
@@ -186,23 +197,30 @@ export function useProjectSharing({
   }, [projectId]);
 
   /**
-   * Get the current user's permission level for this project
+   * Get the current user's permission level for this project, or undefined
+   * when it could not be read.
    */
-  const getMyPermission = useCallback(async (): Promise<PermissionLevel> => {
+  const getMyPermission = useCallback(async (): Promise<
+    PermissionLevel | undefined
+  > => {
     if (!projectId) {
-      return "none";
+      return undefined;
     }
 
     try {
       return await collaborationService.getProjectAccessLevel(projectId);
     } catch (err) {
       console.error("Failed to get permission level:", err);
-      return "none";
+      return undefined;
     }
   }, [projectId]);
 
+  const isRead = Boolean(projectId) && readFor === projectId;
+
   return {
-    collaborators,
+    collaborators: isRead ? collaborators : [],
+    /** Undefined when the collaborators could not be read */
+    collaboratorCount: isRead ? collaborators.length : undefined,
     organizations,
     loading,
     error,

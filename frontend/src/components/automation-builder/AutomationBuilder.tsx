@@ -184,6 +184,7 @@ function AutomationBuilderContent() {
         shareDialogOpen={builder.shareDialogOpen}
         onShareDialogChange={builder.setShareDialogOpen}
         collaborators={builder.collaborators}
+        collaboratorCount={builder.collaboratorCount}
         organizations={builder.organizations}
         onAddUser={builder.addUser}
         onAddOrganization={builder.addOrganization}

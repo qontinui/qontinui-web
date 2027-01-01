@@ -10,6 +10,8 @@ export interface ShareProjectDialogProps {
   projectId: string;
   projectName?: string;
   collaborators: Collaborator[];
+  /** Undefined when the collaborators could not be read */
+  collaboratorCount: number | undefined;
   organizations: Organization[];
   shareLink?: string;
   onAddUser: (

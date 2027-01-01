@@ -85,6 +85,7 @@ export function useBuilderState() {
   });
   const {
     collaborators,
+    collaboratorCount,
     organizations,
     addUser,
     addOrganization,
@@ -99,11 +100,16 @@ export function useBuilderState() {
 
   // Load permission when project changes
   useEffect(() => {
+    let current = true;
+    setMyPermission(undefined);
     if (projectId) {
-      getMyPermission().then(setMyPermission);
-    } else {
-      setMyPermission(undefined);
+      getMyPermission().then((level) => {
+        if (current) setMyPermission(level);
+      });
     }
+    return () => {
+      current = false;
+    };
   }, [projectId, getMyPermission]);
 
   // Handle URL parameters for deep linking to workflows
@@ -442,6 +448,7 @@ export function useBuilderState() {
 
     // Sharing data
     collaborators,
+    collaboratorCount,
     organizations,
     addUser,
     addOrganization,

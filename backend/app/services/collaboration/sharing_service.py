@@ -92,39 +92,6 @@ class SharingService:
             )
             return False
 
-    async def get_user_project_permission(
-        self, db: AsyncSession, user_id: UUID, project_id: UUID
-    ) -> str | None:
-        """
-        Get user's permission level for a project.
-
-        Args:
-            db: Database session
-            user_id: User ID
-            project_id: Project ID
-
-        Returns:
-            Permission level string or None if no access
-        """
-        try:
-            level = await self.permission_service.get_user_permission_level(
-                db, user_id, project_id
-            )
-
-            if level is None:
-                return None
-
-            return level.value
-
-        except Exception as e:
-            logger.error(
-                "get_permission_level_failed",
-                error=str(e),
-                user_id=user_id,
-                project_id=project_id,
-            )
-            return None
-
     async def get_project_collaborators(
         self,
         db: AsyncSession,

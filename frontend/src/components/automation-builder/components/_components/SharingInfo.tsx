@@ -23,9 +23,11 @@ export function SharingInfo({
         <div className="flex items-center gap-2 text-sm text-text-muted">
           <Users className="h-4 w-4" />
           <span>
-            {collaboratorCount !== undefined && collaboratorCount > 0
-              ? `${collaboratorCount} collaborator${collaboratorCount !== 1 ? "s" : ""}`
-              : "Not shared"}
+            {collaboratorCount === undefined
+              ? "Sharing"
+              : collaboratorCount > 0
+                ? `${collaboratorCount} collaborator${collaboratorCount !== 1 ? "s" : ""}`
+                : "Not shared"}
           </span>
         </div>
         {onOpenShare && (

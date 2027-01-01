@@ -301,13 +301,6 @@
     "kind": "no-path"
   },
   {
-    "file": "services/collaboration/project-collaboration-service.ts",
-    "method": "GET",
-    "path": "/api/v1/projects/{param}/permissions",
-    "reason": "dead",
-    "kind": "no-path"
-  },
-  {
     "file": "services/comment-service.ts",
     "method": "DELETE",
     "path": "/api/comments/{param}",
