@@ -45,8 +45,13 @@ export function useCandidateActions({
           )
         );
         onCandidateApproved?.(id);
+        return true;
       } catch (err) {
         console.error("[TemplateReviewPanel] Error approving candidate:", err);
+        toast.error("Could not approve the candidate", {
+          description: err instanceof Error ? err.message : undefined,
+        });
+        return false;
       } finally {
         setProcessingIds((prev) => {
           const next = new Set(prev);
@@ -67,8 +72,13 @@ export function useCandidateActions({
           prev.map((c) => (c.id === id ? { ...c, status: "rejected" } : c))
         );
         onCandidateRejected?.(id);
+        return true;
       } catch (err) {
         console.error("[TemplateReviewPanel] Error rejecting candidate:", err);
+        toast.error("Could not reject the candidate", {
+          description: err instanceof Error ? err.message : undefined,
+        });
+        return false;
       } finally {
         setProcessingIds((prev) => {
           const next = new Set(prev);
@@ -80,25 +90,6 @@ export function useCandidateActions({
     [service, setCandidates, onCandidateRejected]
   );
 
-  const handleDelete = useCallback(
-    async (id: string) => {
-      setProcessingIds((prev) => new Set(prev).add(id));
-      try {
-        await service.deleteCandidate(id);
-        setCandidates((prev) => prev.filter((c) => c.id !== id));
-      } catch (err) {
-        console.error("[TemplateReviewPanel] Error deleting candidate:", err);
-      } finally {
-        setProcessingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-      }
-    },
-    [service, setCandidates]
-  );
-
   const handleBulkApprove = useCallback(
     async (selectedIds: Set<string>, clearSelection: () => void) => {
       const ids = Array.from(selectedIds);
@@ -107,12 +98,7 @@ export function useCandidateActions({
       let successCount = 0;
       for (const [i, id] of ids.entries()) {
         setBulkProgress({ current: i + 1, total: ids.length });
-        try {
-          await handleApprove(id);
-          successCount++;
-        } catch (err) {
-          console.error(`Failed to approve ${id}:`, err);
-        }
+        if (await handleApprove(id)) successCount++;
       }
 
       setBulkProgress(null);
@@ -136,12 +122,7 @@ export function useCandidateActions({
       let successCount = 0;
       for (const [i, id] of ids.entries()) {
         setBulkProgress({ current: i + 1, total: ids.length });
-        try {
-          await handleReject(id);
-          successCount++;
-        } catch (err) {
-          console.error(`Failed to reject ${id}:`, err);
-        }
+        if (await handleReject(id)) successCount++;
       }
 
       setBulkProgress(null);
@@ -157,7 +138,6 @@ export function useCandidateActions({
     bulkProgress,
     handleApprove,
     handleReject,
-    handleDelete,
     handleBulkApprove,
     handleBulkReject,
   };

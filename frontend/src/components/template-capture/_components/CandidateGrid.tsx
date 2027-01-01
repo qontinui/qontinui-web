@@ -14,7 +14,6 @@ interface CandidateGridProps {
   onToggleSelect: (id: string) => void;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
-  onDelete: (id: string) => void;
   onEdit: (candidate: TemplateCandidate) => void;
   onImport: (candidate: TemplateCandidate) => void;
 }
@@ -27,7 +26,6 @@ export function CandidateGrid({
   onToggleSelect,
   onApprove,
   onReject,
-  onDelete,
   onEdit,
   onImport,
 }: CandidateGridProps) {
@@ -77,7 +75,6 @@ export function CandidateGrid({
             onApprove={() => onApprove(candidate.id)}
             onReject={() => onReject(candidate.id)}
             onEdit={() => onEdit(candidate)}
-            onDelete={() => onDelete(candidate.id)}
             thumbnailUrl={service.getThumbnailUrl(candidate)}
           />
         </div>

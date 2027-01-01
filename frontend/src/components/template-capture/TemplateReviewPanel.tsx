@@ -57,7 +57,6 @@ export function TemplateReviewPanel({
     bulkProgress,
     handleApprove,
     handleReject,
-    handleDelete,
     handleBulkApprove,
     handleBulkReject,
   } = useCandidateActions({
@@ -155,7 +154,6 @@ export function TemplateReviewPanel({
             onToggleSelect={toggleSelect}
             onApprove={(id) => handleApprove(id)}
             onReject={(id) => handleReject(id)}
-            onDelete={(id) => handleDelete(id)}
             onEdit={setEditingCandidate}
             onImport={setImportingCandidate}
           />

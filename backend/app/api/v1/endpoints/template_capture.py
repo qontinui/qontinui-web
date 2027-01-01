@@ -1,10 +1,10 @@
 """API endpoints for Template Capture (click-to-template system)."""
 
+from typing import Annotated, cast
 from uuid import UUID, uuid4
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
 from qontinui_schemas.commands.click_analysis import (
     TuneProfileRequest,
     TuneProfileResponse,
@@ -19,9 +19,6 @@ from qontinui_schemas.template_capture import (
     CandidateStatus,
     DetectionStrategyType,
     InferenceConfigSchema,
-    TemplateCandidateBatchCreate,
-    TemplateCandidateCreate,
-    TemplateCandidateDetail,
     TemplateCandidateListResponse,
     TemplateCandidateResponse,
     TemplateCandidateSummary,
@@ -35,29 +32,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_active_user, get_async_db
 from app.config.redis_config import get_redis
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.models import ApplicationProfile, TemplateCandidate, User
+from app.models.organization import PermissionLevel
+from app.models.project import Project
+from app.services.permissions.project_access import (
+    can_user_access_project,
+    get_user_accessible_projects,
+)
 from app.services.runner import (
     dispatch_or_http_error,
     resolve_runner_for_request,
 )
 from app.services.runner_websocket_manager import get_runner_websocket_manager
-from app.services.template_candidate_storage_service import (
-    TemplateCandidateStorageService,
-)
 
 router = APIRouter()
 logger = structlog.get_logger(__name__)
 
 
 _TUNE_PROFILE_ENDPOINT = "/api/v1/template-capture/profiles/{name}/tune"
-
-
-class CandidateUrlsResponse(BaseModel):
-    """Response schema for candidate image URLs."""
-
-    pixel_data_url: str | None = None
-    thumbnail_url: str | None = None
-    mask_url: str | None = None
 
 
 def _convert_strategies(strategies: list[str] | None) -> list[DetectionStrategyType]:
@@ -68,132 +61,78 @@ def _convert_strategies(strategies: list[str] | None) -> list[DetectionStrategyT
 
 
 # =============================================================================
-# Template Candidate Endpoints
+# Who may see and change a candidate
 # =============================================================================
 
 
-@router.post(
-    "/candidates",
-    response_model=dict,
-    status_code=status.HTTP_201_CREATED,
-)
-async def receive_candidates(
-    candidates: list[TemplateCandidateCreate],
-    project_id: UUID | None = None,
+async def _editable_candidate_id(
+    candidate_id: UUID,
+    current_user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_db),
-):
-    """Receive template candidates from runner after capture session.
+) -> UUID:
+    """The candidate named in the path, if the caller may edit its project.
 
-    This endpoint is called by the runner to upload detected template
-    candidates. The candidates can optionally be associated with a project.
-
-    If pixel_data_base64 is provided, the images will be stored in object storage
-    and URLs will be set on the candidate record.
+    One 404 answers for a candidate that does not exist, one the caller may not
+    see, and one without a project: that one belongs to nobody, superusers
+    included. A caller who can view the project but not edit it gets a 403.
     """
-    created_count = 0
-    storage_errors = []
-
-    for candidate_data in candidates:
-        candidate_id = candidate_data.id
-        session_id = candidate_data.session_id
-
-        # Initialize URL fields
-        pixel_data_url = None
-        thumbnail_url = None
-        mask_url = None
-        pixel_data_path = None
-        mask_path = None
-
-        # Upload images to storage if pixel data is provided
-        if candidate_data.pixel_data_base64:
-            try:
-                upload_result = await TemplateCandidateStorageService.upload_candidate_images_from_base64(
-                    candidate_id=candidate_id,
-                    session_id=session_id,
-                    pixel_data_base64=candidate_data.pixel_data_base64,
-                    mask_base64=candidate_data.mask_base64,
-                )
-
-                if upload_result["image"]:
-                    pixel_data_path, pixel_data_url = upload_result["image"]
-
-                if upload_result["thumbnail"]:
-                    _, thumbnail_url = upload_result["thumbnail"]
-
-                if upload_result["mask"]:
-                    mask_path, mask_url = upload_result["mask"]
-
-                logger.info(
-                    "candidate_images_stored",
-                    candidate_id=candidate_id,
-                    session_id=session_id,
-                    has_image=pixel_data_url is not None,
-                    has_thumbnail=thumbnail_url is not None,
-                    has_mask=mask_url is not None,
-                )
-
-            except Exception as e:
-                logger.error(
-                    "candidate_image_storage_failed",
-                    candidate_id=candidate_id,
-                    session_id=session_id,
-                    error=str(e),
-                )
-                storage_errors.append({"candidate_id": candidate_id, "error": str(e)})
-                # Continue processing - don't fail the entire batch
-
-        candidate = TemplateCandidate(
-            id=UUID(candidate_id),
-            session_id=session_id,
-            project_id=project_id,
-            click_x=candidate_data.click_x,
-            click_y=candidate_data.click_y,
-            click_button=candidate_data.click_button,
-            timestamp=candidate_data.timestamp,
-            frame_number=candidate_data.frame_number,
-            primary_boundary=candidate_data.primary_boundary.model_dump(by_alias=True),
-            alternative_boundaries=[
-                b.model_dump(by_alias=True)
-                for b in candidate_data.alternative_boundaries
-            ],
-            detection_strategies=[
-                s.value for s in candidate_data.detection_strategies_used
-            ],
-            confidence_score=candidate_data.confidence_score,
-            element_type=candidate_data.element_type,
-            application_name=candidate_data.application_hint,
-            status="pending",
-            # Storage fields
-            pixel_data_path=pixel_data_path,
-            pixel_data_url=pixel_data_url,
-            thumbnail_url=thumbnail_url,
-            mask_path=mask_path,
-            mask_url=mask_url,
+    project_id = await db.scalar(
+        select(TemplateCandidate.project_id).where(TemplateCandidate.id == candidate_id)
+    )
+    if project_id is None or not await can_user_access_project(
+        db, current_user.id, project_id, PermissionLevel.VIEW
+    ):
+        raise refusal_error(
+            status.HTTP_404_NOT_FOUND,
+            RefusalCode.not_found,
+            NextActionKind.request_access,
+            f"Template candidate {candidate_id} not found, or you do not have "
+            "access to its project",
+            discriminator="template_candidate_not_accessible",
+            target="a project admin",
         )
-        db.add(candidate)
-        created_count += 1
+    if not await can_user_access_project(
+        db, current_user.id, project_id, PermissionLevel.EDIT
+    ):
+        raise refusal_error(
+            status.HTTP_403_FORBIDDEN,
+            RefusalCode.permission_denied,
+            NextActionKind.request_access,
+            "You can view this project's template candidates but not change them",
+            discriminator="project_level_too_low",
+            target="a project admin",
+        )
+    return candidate_id
 
-    await db.commit()
 
-    response: dict = {"success": True, "created_count": created_count}
-    if storage_errors:
-        response["storage_errors"] = storage_errors
-
-    return response
+EditableCandidateId = Annotated[UUID, Depends(_editable_candidate_id)]
 
 
-@router.post(
-    "/candidates/batch",
-    response_model=dict,
-    status_code=status.HTTP_201_CREATED,
-)
-async def receive_candidates_batch(
-    batch: TemplateCandidateBatchCreate,
-    project_id: UUID | None = None,
-    db: AsyncSession = Depends(get_async_db),
-):
-    """Receive a batch of template candidates."""
-    return await receive_candidates(batch.candidates, project_id, db)
+async def _viewable_project_ids(
+    db: AsyncSession, user: User, project_id: UUID | None
+) -> list[UUID]:
+    """The projects a list may show: the one named, or all of the caller's."""
+    if project_id is None:
+        projects = await get_user_accessible_projects(db, user.id)
+        return [cast(UUID, project.id) for project in projects]
+    # Looked up first: the access check says yes to a superuser for any id.
+    if await db.get(Project, project_id) is None or not await can_user_access_project(
+        db, user.id, project_id, PermissionLevel.VIEW
+    ):
+        raise refusal_error(
+            status.HTTP_404_NOT_FOUND,
+            RefusalCode.not_found,
+            NextActionKind.request_access,
+            f"Project {project_id} not found, or you do not have access to it",
+            discriminator="project_not_accessible",
+            target="a project admin",
+        )
+    return [project_id]
+
+
+# =============================================================================
+# Template Candidate Endpoints
+# =============================================================================
 
 
 @router.get(
@@ -209,8 +148,9 @@ async def list_candidates(
     current_user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_db),
 ):
-    """List template candidates, optionally filtered."""
-    query = select(TemplateCandidate)
+    """List the candidates of the caller's projects, optionally of one project."""
+    projects = await _viewable_project_ids(db, current_user, project_id)
+    query = select(TemplateCandidate).where(TemplateCandidate.project_id.in_(projects))
 
     if session_id:
         query = query.where(TemplateCandidate.session_id == session_id)
@@ -218,19 +158,7 @@ async def list_candidates(
     if status_filter:
         query = query.where(TemplateCandidate.status == status_filter.value)
 
-    if project_id:
-        query = query.where(TemplateCandidate.project_id == project_id)
-
-    # Get total count
-    count_query = select(TemplateCandidate)
-    if session_id:
-        count_query = count_query.where(TemplateCandidate.session_id == session_id)
-    if status_filter:
-        count_query = count_query.where(TemplateCandidate.status == status_filter.value)
-    if project_id:
-        count_query = count_query.where(TemplateCandidate.project_id == project_id)
-
-    total_result = await db.execute(count_query)
+    total_result = await db.execute(query)
     total = len(total_result.scalars().all())
 
     # Get paginated results
@@ -258,126 +186,12 @@ async def list_candidates(
     return TemplateCandidateListResponse(items=items, total=total)
 
 
-@router.get(
-    "/candidates/{candidate_id}",
-    response_model=TemplateCandidateDetail,
-)
-async def get_candidate(
-    candidate_id: UUID,
-    current_user: User = Depends(current_active_user),
-    db: AsyncSession = Depends(get_async_db),
-):
-    """Get a specific template candidate by ID."""
-    result = await db.execute(
-        select(TemplateCandidate).where(TemplateCandidate.id == candidate_id)
-    )
-    candidate = result.scalar_one_or_none()
-
-    if not candidate:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Template candidate not found",
-        )
-
-    return TemplateCandidateDetail(
-        id=str(candidate.id),
-        sessionId=candidate.session_id,
-        projectId=str(candidate.project_id) if candidate.project_id else None,
-        clickX=candidate.click_x,
-        clickY=candidate.click_y,
-        clickButton=candidate.click_button,
-        timestamp=candidate.timestamp,
-        frameNumber=candidate.frame_number,
-        primaryBoundary=CandidateBoundingBox(**candidate.primary_boundary),
-        alternativeBoundaries=[
-            CandidateBoundingBox(**b) for b in (candidate.alternative_boundaries or [])
-        ],
-        detectionStrategiesUsed=[
-            DetectionStrategyType(s) for s in (candidate.detection_strategies or [])
-        ],
-        status=CandidateStatus(candidate.status),
-        adjustedBoundary=(
-            CandidateBoundingBox(**candidate.adjusted_boundary)
-            if candidate.adjusted_boundary
-            else None
-        ),
-        confidenceScore=candidate.confidence_score,
-        elementType=candidate.element_type,
-        applicationHint=candidate.application_name,
-        pixelDataUrl=candidate.pixel_data_url,
-        thumbnailUrl=candidate.thumbnail_url,
-        maskUrl=candidate.mask_url,
-        reviewedBy=str(candidate.reviewed_by_id) if candidate.reviewed_by_id else None,
-        reviewedAt=(
-            candidate.reviewed_at.isoformat() if candidate.reviewed_at else None
-        ),
-        createdAt=candidate.created_at.isoformat(),
-    )
-
-
-@router.get(
-    "/candidates/{candidate_id}/image",
-    response_model=CandidateUrlsResponse,
-)
-async def get_candidate_image_urls(
-    candidate_id: UUID,
-    expiration: int = 3600,
-    current_user: User = Depends(current_active_user),
-    db: AsyncSession = Depends(get_async_db),
-):
-    """Get fresh presigned URLs for a candidate's images.
-
-    Use this endpoint when image URLs have expired and need to be refreshed.
-    Presigned URLs typically expire after 1 hour.
-
-    Args:
-        candidate_id: The candidate UUID
-        expiration: URL expiration time in seconds (default: 3600 = 1 hour)
-
-    Returns:
-        CandidateUrlsResponse with pixel_data_url, thumbnail_url, and mask_url
-    """
-    result = await db.execute(
-        select(TemplateCandidate).where(TemplateCandidate.id == candidate_id)
-    )
-    candidate = result.scalar_one_or_none()
-
-    if not candidate:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Template candidate not found",
-        )
-
-    # Get fresh URLs from storage
-    urls = TemplateCandidateStorageService.get_candidate_urls(
-        candidate_id=str(candidate_id),
-        session_id=candidate.session_id,
-        expiration=expiration,
-    )
-
-    # Update the stored URLs in the database for caching
-    if urls["pixel_data_url"]:
-        candidate.pixel_data_url = urls["pixel_data_url"]
-    if urls["thumbnail_url"]:
-        candidate.thumbnail_url = urls["thumbnail_url"]
-    if urls["mask_url"]:
-        candidate.mask_url = urls["mask_url"]
-
-    await db.commit()
-
-    return CandidateUrlsResponse(
-        pixel_data_url=urls["pixel_data_url"],
-        thumbnail_url=urls["thumbnail_url"],
-        mask_url=urls["mask_url"],
-    )
-
-
 @router.patch(
     "/candidates/{candidate_id}/approve",
     response_model=TemplateCandidateResponse,
 )
 async def approve_candidate(
-    candidate_id: UUID,
+    candidate_id: EditableCandidateId,
     body: TemplateCandidateUpdate | None = None,
     current_user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_db),
@@ -385,16 +199,7 @@ async def approve_candidate(
     """Approve a template candidate with optional boundary adjustment."""
     from datetime import UTC, datetime
 
-    result = await db.execute(
-        select(TemplateCandidate).where(TemplateCandidate.id == candidate_id)
-    )
-    candidate = result.scalar_one_or_none()
-
-    if not candidate:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Template candidate not found",
-        )
+    candidate = await db.get_one(TemplateCandidate, candidate_id)
 
     candidate.status = "approved"
     candidate.reviewed_by_id = current_user.id
@@ -432,23 +237,14 @@ async def approve_candidate(
     response_model=TemplateCandidateResponse,
 )
 async def reject_candidate(
-    candidate_id: UUID,
+    candidate_id: EditableCandidateId,
     current_user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_db),
 ):
     """Reject a template candidate as false positive."""
     from datetime import UTC, datetime
 
-    result = await db.execute(
-        select(TemplateCandidate).where(TemplateCandidate.id == candidate_id)
-    )
-    candidate = result.scalar_one_or_none()
-
-    if not candidate:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Template candidate not found",
-        )
+    candidate = await db.get_one(TemplateCandidate, candidate_id)
 
     candidate.status = "rejected"
     candidate.reviewed_by_id = current_user.id
@@ -803,20 +599,19 @@ async def export_approved_candidates(
 
     Args:
         session_id: Filter by capture session
-        project_id: Filter by project
+        project_id: Filter by project; without it, all of the caller's projects
 
     Returns:
         List of ApprovedTemplateData ready for state machine generation
     """
+    projects = await _viewable_project_ids(db, current_user, project_id)
     query = select(TemplateCandidate).where(
-        TemplateCandidate.status.in_(["approved", "modified"])
+        TemplateCandidate.project_id.in_(projects),
+        TemplateCandidate.status.in_(["approved", "modified"]),
     )
 
     if session_id:
         query = query.where(TemplateCandidate.session_id == session_id)
-
-    if project_id:
-        query = query.where(TemplateCandidate.project_id == project_id)
 
     query = query.order_by(TemplateCandidate.timestamp)
 
@@ -867,7 +662,7 @@ async def export_approved_candidates(
     response_model=TemplateCandidateResponse,
 )
 async def set_candidate_state_hint(
-    candidate_id: UUID,
+    candidate_id: EditableCandidateId,
     state_hint: str,
     current_user: User = Depends(current_active_user),
     db: AsyncSession = Depends(get_async_db),
@@ -877,74 +672,12 @@ async def set_candidate_state_hint(
     The state hint is used during state machine generation to group
     templates that belong to the same state.
     """
-    result = await db.execute(
-        select(TemplateCandidate).where(TemplateCandidate.id == candidate_id)
-    )
-    candidate = result.scalar_one_or_none()
-
-    if not candidate:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Template candidate not found",
-        )
+    candidate = await db.get_one(TemplateCandidate, candidate_id)
 
     # Update metadata with state hint
     if candidate.user_metadata is None:
         candidate.user_metadata = {}
     candidate.user_metadata["state_hint"] = state_hint
-
-    await db.commit()
-    await db.refresh(candidate)
-
-    return TemplateCandidateResponse(
-        id=str(candidate.id),
-        sessionId=candidate.session_id,
-        projectId=str(candidate.project_id) if candidate.project_id else None,
-        clickX=candidate.click_x,
-        clickY=candidate.click_y,
-        clickButton=candidate.click_button,
-        timestamp=candidate.timestamp,
-        frameNumber=candidate.frame_number,
-        primaryBoundary=CandidateBoundingBox(**candidate.primary_boundary),
-        status=CandidateStatus(candidate.status),
-        confidenceScore=candidate.confidence_score,
-        elementType=candidate.element_type,
-        applicationHint=candidate.application_name,
-        pixelDataUrl=candidate.pixel_data_url,
-        thumbnailUrl=candidate.thumbnail_url,
-        createdAt=candidate.created_at.isoformat(),
-    )
-
-
-@router.patch(
-    "/candidates/{candidate_id}/name",
-    response_model=TemplateCandidateResponse,
-)
-async def set_candidate_name(
-    candidate_id: UUID,
-    name: str,
-    current_user: User = Depends(current_active_user),
-    db: AsyncSession = Depends(get_async_db),
-):
-    """Set the name for a candidate.
-
-    The name is used during state machine generation for the StateImage.
-    """
-    result = await db.execute(
-        select(TemplateCandidate).where(TemplateCandidate.id == candidate_id)
-    )
-    candidate = result.scalar_one_or_none()
-
-    if not candidate:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Template candidate not found",
-        )
-
-    # Update metadata with name
-    if candidate.user_metadata is None:
-        candidate.user_metadata = {}
-    candidate.user_metadata["name"] = name
 
     await db.commit()
     await db.refresh(candidate)

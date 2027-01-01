@@ -63,24 +63,6 @@ export interface TemplateCandidate {
   };
 }
 
-export interface TemplateCandidateCreate {
-  session_id: string;
-  project_id?: string;
-  click_x: number;
-  click_y: number;
-  click_button?: string;
-  timestamp: number;
-  frame_number: number;
-  primary_boundary: CandidateBoundingBox;
-  alternative_boundaries?: CandidateBoundingBox[];
-  detection_strategies?: DetectionStrategyType[];
-  pixel_data_base64?: string;
-  mask_base64?: string;
-  confidence_score?: number;
-  element_type?: ElementType;
-  application_name?: string;
-}
-
 export interface TuningMetrics {
   samples_analyzed: number;
   avg_boundary_accuracy: number;
@@ -242,28 +224,6 @@ export class TemplateCaptureService {
   // ============ Candidate Endpoints ============
 
   /**
-   * Submit candidates from runner after capture session
-   */
-  async submitCandidates(
-    candidates: TemplateCandidateCreate[]
-  ): Promise<{ created_count: number }> {
-    const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/template-capture/candidates`,
-      {
-        method: "POST",
-        body: JSON.stringify(candidates),
-      }
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to submit candidates");
-    }
-
-    return response.json();
-  }
-
-  /**
    * List candidates with optional filtering
    */
   async listCandidates(params?: {
@@ -296,22 +256,6 @@ export class TemplateCaptureService {
   }
 
   /**
-   * Get a single candidate by ID
-   */
-  async getCandidate(id: string): Promise<TemplateCandidate> {
-    const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/template-capture/candidates/${id}`
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to get candidate");
-    }
-
-    return response.json();
-  }
-
-  /**
    * Approve a candidate with optional boundary adjustment
    */
   async approveCandidate(
@@ -328,7 +272,9 @@ export class TemplateCaptureService {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to approve candidate");
+      throw new Error(
+        error.message || error.detail || "Failed to approve candidate"
+      );
     }
 
     return response.json();
@@ -347,27 +293,12 @@ export class TemplateCaptureService {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to reject candidate");
+      throw new Error(
+        error.message || error.detail || "Failed to reject candidate"
+      );
     }
 
     return response.json();
-  }
-
-  /**
-   * Delete a candidate
-   */
-  async deleteCandidate(id: string): Promise<void> {
-    const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/template-capture/candidates/${id}`,
-      {
-        method: "DELETE",
-      }
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to delete candidate");
-    }
   }
 
   /**
@@ -413,28 +344,6 @@ export class TemplateCaptureService {
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       throw new Error(error.detail || "Failed to set state hint");
-    }
-
-    return response.json();
-  }
-
-  /**
-   * Set user-friendly name for a candidate
-   */
-  async setName(id: string, name: string): Promise<TemplateCandidate> {
-    const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/template-capture/candidates/${id}/name`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-        // Safe to re-issue: `set_candidate_name` assigns `name`, no delta.
-        idempotent: true,
-      }
-    );
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to set name");
     }
 
     return response.json();
@@ -590,58 +499,17 @@ export class TemplateCaptureService {
   // ============ Image URL Methods ============
 
   /**
-   * Refresh image URLs for a candidate.
-   * Use this when URLs have expired (presigned URLs typically expire after 1 hour).
+   * Get thumbnail URL for a candidate, if it has one
    */
-  async refreshImageUrls(
-    id: string,
-    expiration?: number
-  ): Promise<{
-    pixel_data_url: string | null;
-    thumbnail_url: string | null;
-    mask_url: string | null;
-  }> {
-    const params = new URLSearchParams();
-    if (expiration) {
-      params.append("expiration", expiration.toString());
-    }
-
-    const queryString = params.toString();
-    const url = `${this.apiUrl}/api/v1/template-capture/candidates/${id}/image${queryString ? `?${queryString}` : ""}`;
-
-    const response = await this.httpClient.fetch(url);
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || "Failed to refresh image URLs");
-    }
-
-    return response.json();
+  getThumbnailUrl(candidate: TemplateCandidate): string | null {
+    return candidate.thumbnail_url || candidate.pixel_data_url || null;
   }
 
   /**
-   * Get thumbnail URL for a candidate, refreshing if needed
+   * Get full-size image URL for a candidate, if it has one
    */
-  getThumbnailUrl(candidate: TemplateCandidate): string {
-    if (candidate.thumbnail_url) {
-      return candidate.thumbnail_url;
-    }
-    if (candidate.pixel_data_url) {
-      return candidate.pixel_data_url;
-    }
-    // Fallback to API endpoint that will return fresh URLs
-    return `${this.apiUrl}/api/v1/template-capture/candidates/${candidate.id}/image`;
-  }
-
-  /**
-   * Get full-size image URL for a candidate
-   */
-  getImageUrl(candidate: TemplateCandidate): string {
-    if (candidate.pixel_data_url) {
-      return candidate.pixel_data_url;
-    }
-    // Fallback to API endpoint that will return fresh URLs
-    return `${this.apiUrl}/api/v1/template-capture/candidates/${candidate.id}/image`;
+  getImageUrl(candidate: TemplateCandidate): string | null {
+    return candidate.pixel_data_url || null;
   }
 
   /**
@@ -649,98 +517,6 @@ export class TemplateCaptureService {
    */
   getMaskUrl(candidate: TemplateCandidate): string | null {
     return candidate.mask_url || null;
-  }
-
-  /**
-   * Check if a URL appears to be expired based on URL parameters.
-   * Presigned URLs contain expiration timestamps.
-   */
-  isUrlExpired(url: string | null | undefined): boolean {
-    if (!url) return true;
-
-    try {
-      const urlObj = new URL(url);
-      // Check for AWS S3 presigned URL expiration
-      const expires = urlObj.searchParams.get("X-Amz-Expires");
-      const date = urlObj.searchParams.get("X-Amz-Date");
-
-      if (expires && date) {
-        // Parse X-Amz-Date format: YYYYMMDDTHHMMSSZ
-        const dateStr = date;
-        const year = parseInt(dateStr.slice(0, 4));
-        const month = parseInt(dateStr.slice(4, 6)) - 1;
-        const day = parseInt(dateStr.slice(6, 8));
-        const hour = parseInt(dateStr.slice(9, 11));
-        const minute = parseInt(dateStr.slice(11, 13));
-        const second = parseInt(dateStr.slice(13, 15));
-
-        const signedAt = new Date(
-          Date.UTC(year, month, day, hour, minute, second)
-        );
-        const expiresInSeconds = parseInt(expires);
-        const expiresAt = new Date(
-          signedAt.getTime() + expiresInSeconds * 1000
-        );
-
-        return new Date() > expiresAt;
-      }
-
-      // If we can't determine expiration, assume it's still valid
-      return false;
-    } catch {
-      // If URL parsing fails, assume it might be expired
-      return true;
-    }
-  }
-
-  /**
-   * Get image URL, refreshing if the current URL is expired
-   */
-  async getImageUrlWithRefresh(candidate: TemplateCandidate): Promise<string> {
-    if (
-      candidate.pixel_data_url &&
-      !this.isUrlExpired(candidate.pixel_data_url)
-    ) {
-      return candidate.pixel_data_url;
-    }
-
-    // Refresh the URLs
-    const urls = await this.refreshImageUrls(candidate.id);
-    if (urls.pixel_data_url) {
-      // Update the candidate object for future use
-      candidate.pixel_data_url = urls.pixel_data_url;
-      candidate.thumbnail_url = urls.thumbnail_url ?? undefined;
-      candidate.mask_url = urls.mask_url ?? undefined;
-      return urls.pixel_data_url;
-    }
-
-    // No URL available
-    throw new Error("No image URL available for this candidate");
-  }
-
-  /**
-   * Get thumbnail URL, refreshing if the current URL is expired
-   */
-  async getThumbnailUrlWithRefresh(
-    candidate: TemplateCandidate
-  ): Promise<string> {
-    const thumbnailUrl = candidate.thumbnail_url || candidate.pixel_data_url;
-    if (thumbnailUrl && !this.isUrlExpired(thumbnailUrl)) {
-      return thumbnailUrl;
-    }
-
-    // Refresh the URLs
-    const urls = await this.refreshImageUrls(candidate.id);
-    if (urls.thumbnail_url) {
-      candidate.thumbnail_url = urls.thumbnail_url;
-      return urls.thumbnail_url;
-    }
-    if (urls.pixel_data_url) {
-      candidate.pixel_data_url = urls.pixel_data_url;
-      return urls.pixel_data_url;
-    }
-
-    throw new Error("No thumbnail URL available for this candidate");
   }
 
   /**

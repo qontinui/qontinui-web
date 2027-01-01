@@ -5,7 +5,7 @@
  * Shows thumbnail with detected boundary overlay, confidence score, and actions.
  */
 
-import { Check, X, Edit2, Trash2 } from "lucide-react";
+import { Check, X, Edit2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,9 +21,8 @@ export interface TemplateCandidateCardProps {
   onApprove?: () => void;
   onReject?: () => void;
   onEdit?: () => void;
-  onDelete?: () => void;
   showActions?: boolean;
-  thumbnailUrl?: string;
+  thumbnailUrl?: string | null;
 }
 
 function getStatusColor(status: CandidateStatus): string {
@@ -52,7 +51,6 @@ export function TemplateCandidateCard({
   onApprove,
   onReject,
   onEdit,
-  onDelete,
   showActions = true,
   thumbnailUrl,
 }: TemplateCandidateCardProps) {
@@ -222,25 +220,6 @@ export function TemplateCandidateCard({
             <Edit2 className="h-4 w-4" />
           </Button>
         </div>
-      )}
-
-      {/* Delete Button (always visible on hover for non-pending) */}
-      {showActions && candidate.status !== "pending" && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn(
-            "absolute bottom-2 right-2 h-8 w-8 p-0",
-            "opacity-0 group-hover:opacity-100 transition-opacity",
-            "text-muted-foreground hover:text-red-600"
-          )}
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete?.();
-          }}
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
       )}
     </div>
   );

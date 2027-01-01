@@ -499,13 +499,6 @@
   {
     "file": "services/template-capture-service.ts",
     "method": "DELETE",
-    "path": "/api/v1/template-capture/candidates/{param}",
-    "reason": "dead",
-    "kind": "verb"
-  },
-  {
-    "file": "services/template-capture-service.ts",
-    "method": "DELETE",
     "path": "/api/v1/template-capture/profiles/{param}",
     "reason": "dead",
     "kind": "verb"

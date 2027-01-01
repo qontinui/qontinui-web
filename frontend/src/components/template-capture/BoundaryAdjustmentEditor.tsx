@@ -30,7 +30,7 @@ import type {
 
 export interface BoundaryAdjustmentEditorProps {
   candidate: TemplateCandidate;
-  imageUrl: string;
+  imageUrl: string | null;
   onSave: (adjustedBoundary: CandidateBoundingBox) => void;
   onCancel: () => void;
 }
@@ -259,14 +259,20 @@ export function BoundaryAdjustmentEditor({
             }}
           >
             {/* Image */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={imageUrl}
-              alt="Template source"
-              className="max-w-none"
-              onLoad={handleImageLoad}
-              draggable={false}
-            />
+            {imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={imageUrl}
+                alt="Template source"
+                className="max-w-none"
+                onLoad={handleImageLoad}
+                draggable={false}
+              />
+            ) : (
+              <p className="p-4 text-sm text-muted-foreground">
+                No image is available for this candidate.
+              </p>
+            )}
 
             {imageLoaded && (
               <svg

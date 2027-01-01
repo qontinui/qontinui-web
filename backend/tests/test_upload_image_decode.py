@@ -662,41 +662,6 @@ def test_over_limit_execution_screenshot_is_stored_without_a_thumbnail(
     assert decoded == []
 
 
-def test_over_limit_template_candidate_is_stored_without_a_thumbnail(
-    client: TestClient,
-    db: AsyncMock,
-    stored: dict[str, bytes],
-    decoded: list[tuple[int, int]],
-) -> None:
-    candidate = str(uuid4())
-    box = {"x": 0, "y": 0, "width": 5, "height": 5}
-    response = client.post(
-        "/template-capture/candidates",
-        json=[
-            {
-                "id": candidate,
-                "session_id": "s",
-                "click_x": 1,
-                "click_y": 1,
-                "click_button": "left",
-                "timestamp": 1.0,
-                "frame_number": 1,
-                "primary_boundary": box
-                | {"confidence": 0.9, "strategy_used": "contour_based"},
-                "confidence_score": 0.9,
-                "pixel_data_base64": base64.b64encode(OVER).decode(),
-            }
-        ],
-    )
-    assert response.status_code == 201, response.text
-    assert response.json() == {"success": True, "created_count": 1}
-    key = f"template-capture/sessions/s/candidates/{candidate}/image.png"
-    assert stored == {key: OVER}
-    [row] = db.add.call_args.args
-    assert (row.pixel_data_path, row.thumbnail_url) == (key, None)
-    assert decoded == []
-
-
 @pytest.fixture
 def served(
     stored: dict[str, bytes], monkeypatch: pytest.MonkeyPatch

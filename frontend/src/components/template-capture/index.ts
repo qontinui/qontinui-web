@@ -36,7 +36,6 @@ export type { CaptureSessionPanelProps } from "./CaptureSessionPanel";
 // Re-export types from service for convenience
 export type {
   TemplateCandidate,
-  TemplateCandidateCreate,
   CandidateBoundingBox,
   ApplicationProfile,
   ApplicationProfileCreate,

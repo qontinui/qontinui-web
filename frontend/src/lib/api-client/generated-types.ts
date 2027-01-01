@@ -26531,21 +26531,11 @@ export interface paths {
         };
         /**
          * List Candidates
-         * @description List template candidates, optionally filtered.
+         * @description List the candidates of the caller's projects, optionally of one project.
          */
         get: operations["api_v1_template_capture_candidates_get"];
         put?: never;
-        /**
-         * Receive Candidates
-         * @description Receive template candidates from runner after capture session.
-         *
-         *     This endpoint is called by the runner to upload detected template
-         *     candidates. The candidates can optionally be associated with a project.
-         *
-         *     If pixel_data_base64 is provided, the images will be stored in object storage
-         *     and URLs will be set on the candidate record.
-         */
-        post: operations["api_v1_template_capture_candidates_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -26568,52 +26558,12 @@ export interface paths {
          *
          *     Args:
          *         session_id: Filter by capture session
-         *         project_id: Filter by project
+         *         project_id: Filter by project; without it, all of the caller's projects
          *
          *     Returns:
          *         List of ApprovedTemplateData ready for state machine generation
          */
         get: operations["api_v1_template_capture_candidates_approved_export_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/template-capture/candidates/batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Receive Candidates Batch
-         * @description Receive a batch of template candidates.
-         */
-        post: operations["api_v1_template_capture_candidates_batch_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/template-capture/candidates/{candidate_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Candidate
-         * @description Get a specific template candidate by ID.
-         */
-        get: operations["api_v1_template_capture_candidates_candidate_id_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -26640,58 +26590,6 @@ export interface paths {
          * @description Approve a template candidate with optional boundary adjustment.
          */
         patch: operations["api_v1_template_capture_candidates_candidate_id_approve_patch"];
-        trace?: never;
-    };
-    "/api/v1/template-capture/candidates/{candidate_id}/image": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Candidate Image Urls
-         * @description Get fresh presigned URLs for a candidate's images.
-         *
-         *     Use this endpoint when image URLs have expired and need to be refreshed.
-         *     Presigned URLs typically expire after 1 hour.
-         *
-         *     Args:
-         *         candidate_id: The candidate UUID
-         *         expiration: URL expiration time in seconds (default: 3600 = 1 hour)
-         *
-         *     Returns:
-         *         CandidateUrlsResponse with pixel_data_url, thumbnail_url, and mask_url
-         */
-        get: operations["api_v1_template_capture_candidates_candidate_id_image_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/template-capture/candidates/{candidate_id}/name": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Set Candidate Name
-         * @description Set the name for a candidate.
-         *
-         *     The name is used during state machine generation for the StateImage.
-         */
-        patch: operations["api_v1_template_capture_candidates_candidate_id_name_patch"];
         trace?: never;
     };
     "/api/v1/template-capture/candidates/{candidate_id}/reject": {
@@ -31279,18 +31177,6 @@ export interface components {
          * @enum {string}
          */
         CandidateStatus: "pending" | "approved" | "rejected" | "modified";
-        /**
-         * CandidateUrlsResponse
-         * @description Response schema for candidate image URLs.
-         */
-        CandidateUrlsResponse: {
-            /** Mask Url */
-            mask_url?: string | null;
-            /** Pixel Data Url */
-            pixel_data_url?: string | null;
-            /** Thumbnail Url */
-            thumbnail_url?: string | null;
-        };
         /**
          * CanonicalChangeResponse
          * @description One audited canonical-designation change (newest-first in a list).
@@ -58142,218 +58028,6 @@ export interface components {
             name: string;
             /** Rating */
             rating: string;
-        };
-        /**
-         * TemplateCandidateBatchCreate
-         * @description Request to create multiple template candidates.
-         */
-        TemplateCandidateBatchCreate: {
-            /**
-             * Candidates
-             * @description List of candidates to create
-             */
-            candidates: components["schemas"]["TemplateCandidateCreate"][];
-        };
-        /**
-         * TemplateCandidateCreate
-         * @description Request to create a template candidate (from runner).
-         */
-        TemplateCandidateCreate: {
-            /**
-             * Alternativeboundaries
-             * @description Alternative bounding boxes
-             */
-            alternativeBoundaries?: components["schemas"]["CandidateBoundingBox"][];
-            /**
-             * Applicationhint
-             * @description Application name for profile lookup
-             */
-            applicationHint?: string | null;
-            /**
-             * Clickbutton
-             * @description Mouse button used
-             * @default left
-             */
-            clickButton: string;
-            /**
-             * Clickx
-             * @description X coordinate of the original click
-             */
-            clickX: number;
-            /**
-             * Clicky
-             * @description Y coordinate of the original click
-             */
-            clickY: number;
-            /**
-             * Confidencescore
-             * @description Overall detection confidence
-             * @default 0
-             */
-            confidenceScore: number;
-            /**
-             * Detectionstrategiesused
-             * @description Strategies attempted
-             */
-            detectionStrategiesUsed?: components["schemas"]["DetectionStrategyType"][];
-            /**
-             * Elementtype
-             * @description Detected element type
-             * @default unknown
-             */
-            elementType: string;
-            /**
-             * Framenumber
-             * @description Video frame number
-             */
-            frameNumber: number;
-            /**
-             * Id
-             * @description Unique identifier for the candidate
-             */
-            id: string;
-            /**
-             * Maskbase64
-             * @description Base64-encoded mask data
-             */
-            maskBase64?: string | null;
-            /**
-             * Maskshape
-             * @description Shape of mask array
-             */
-            maskShape?: number[] | null;
-            /**
-             * Pixeldatabase64
-             * @description Base64-encoded pixel data
-             */
-            pixelDataBase64?: string | null;
-            /**
-             * Pixelshape
-             * @description Shape of pixel data array
-             */
-            pixelShape?: number[] | null;
-            /** @description Best detected bounding box */
-            primaryBoundary: components["schemas"]["CandidateBoundingBox"];
-            /**
-             * Sessionid
-             * @description ID of the capture session
-             */
-            sessionId: string;
-            /**
-             * Timestamp
-             * @description Time of click in seconds from session start
-             */
-            timestamp: number;
-        };
-        /**
-         * TemplateCandidateDetail
-         * @description Full detail view of a template candidate.
-         */
-        TemplateCandidateDetail: {
-            /** @description User-adjusted boundary */
-            adjustedBoundary?: components["schemas"]["CandidateBoundingBox"] | null;
-            /**
-             * Alternativeboundaries
-             * @description Alternative boundaries
-             */
-            alternativeBoundaries?: components["schemas"]["CandidateBoundingBox"][];
-            /**
-             * Applicationhint
-             * @description Application name
-             */
-            applicationHint?: string | null;
-            /**
-             * Clickbutton
-             * @description Mouse button
-             */
-            clickButton: string;
-            /**
-             * Clickx
-             * @description Click X coordinate
-             */
-            clickX: number;
-            /**
-             * Clicky
-             * @description Click Y coordinate
-             */
-            clickY: number;
-            /**
-             * Confidencescore
-             * @description Detection confidence
-             */
-            confidenceScore: number;
-            /**
-             * Createdat
-             * @description ISO timestamp of creation
-             */
-            createdAt: string;
-            /**
-             * Detectionstrategiesused
-             * @description Strategies used
-             */
-            detectionStrategiesUsed?: components["schemas"]["DetectionStrategyType"][];
-            /**
-             * Elementtype
-             * @description Element type
-             */
-            elementType: string;
-            /**
-             * Framenumber
-             * @description Frame number
-             */
-            frameNumber: number;
-            /**
-             * Id
-             * @description Unique identifier
-             */
-            id: string;
-            /**
-             * Maskurl
-             * @description URL to mask image
-             */
-            maskUrl?: string | null;
-            /**
-             * Pixeldataurl
-             * @description URL to pixel data image
-             */
-            pixelDataUrl?: string | null;
-            /** @description Primary bounding box */
-            primaryBoundary: components["schemas"]["CandidateBoundingBox"];
-            /**
-             * Projectid
-             * @description Project ID
-             */
-            projectId?: string | null;
-            /**
-             * Reviewedat
-             * @description Review timestamp
-             */
-            reviewedAt?: string | null;
-            /**
-             * Reviewedby
-             * @description User ID who reviewed
-             */
-            reviewedBy?: string | null;
-            /**
-             * Sessionid
-             * @description Capture session ID
-             */
-            sessionId: string;
-            /**
-             * @description Review status
-             * @default pending
-             */
-            status: components["schemas"]["CandidateStatus"];
-            /**
-             * Thumbnailurl
-             * @description URL to thumbnail
-             */
-            thumbnailUrl?: string | null;
-            /**
-             * Timestamp
-             * @description Click timestamp
-             */
-            timestamp: number;
         };
         /**
          * TemplateCandidateListResponse
@@ -102947,43 +102621,6 @@ export interface operations {
             };
         };
     };
-    api_v1_template_capture_candidates_post: {
-        parameters: {
-            query?: {
-                project_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TemplateCandidateCreate"][];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_template_capture_candidates_approved_export_get: {
         parameters: {
             query?: {
@@ -103016,74 +102653,6 @@ export interface operations {
             };
         };
     };
-    api_v1_template_capture_candidates_batch_post: {
-        parameters: {
-            query?: {
-                project_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TemplateCandidateBatchCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_template_capture_candidates_candidate_id_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                candidate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TemplateCandidateDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_template_capture_candidates_candidate_id_approve_patch: {
         parameters: {
             query?: never;
@@ -103098,72 +102667,6 @@ export interface operations {
                 "application/json": components["schemas"]["TemplateCandidateUpdate"] | null;
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TemplateCandidateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_template_capture_candidates_candidate_id_image_get: {
-        parameters: {
-            query?: {
-                expiration?: number;
-            };
-            header?: never;
-            path: {
-                candidate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CandidateUrlsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_template_capture_candidates_candidate_id_name_patch: {
-        parameters: {
-            query: {
-                name: string;
-            };
-            header?: never;
-            path: {
-                candidate_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
