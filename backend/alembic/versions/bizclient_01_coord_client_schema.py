@@ -76,7 +76,7 @@ needs ACCESS EXCLUSIVE on ``coord.notifications``, ``coord.tenants`` and
 and a timeout rolls everything back. That is the cost of staying atomic.
 
 Revision ID: bizclient_01
-Revises: mdroles_02
+Revises: project_embed_01
 Create Date: 2026-12-28
 
 """
@@ -89,7 +89,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "bizclient_01"
-down_revision: str | Sequence[str] | None = "mdroles_02"
+down_revision: str | Sequence[str] | None = "project_embed_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
