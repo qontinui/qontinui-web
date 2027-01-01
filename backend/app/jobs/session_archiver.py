@@ -811,7 +811,6 @@ class Candidate:
     agent_row: dict[str, Any]
     coord_row: dict[str, Any] | None
     coord_session_id: UUID | None
-    coord_holds_transcript: bool
 
 
 def build_promotion(
@@ -911,9 +910,11 @@ def build_promotion(
     # The last-chance body fallback: a session inside the GC danger window
     # that has NO body at all. `has_body` is the never-overwrite rule — the
     # runner is the sole writer of a verbatim body and this job must not land
-    # a redacted one on top of it.
+    # a redacted one on top of it. Whether coord holds a transcript is not asked
+    # here: coord deletes a closed session's warm rows a day after the close, so
+    # by now an empty warm tier says nothing about the archive.
     wants_fallback = (
-        candidate.coord_holds_transcript
+        candidate.coord_session_id is not None
         and (existing is None or not existing.has_body)
         and at_gc_risk(closed_at, now=now, days=days)
     )
@@ -1412,7 +1413,6 @@ async def archive_tenant_once(
                 if coord_session_id
                 else None,
                 coord_session_id=coord_session_id,
-                coord_holds_transcript=bool((envelope or {}).get("count")),
             )
         )
     stats["candidates"] = len(candidates)
@@ -1433,11 +1433,13 @@ async def archive_tenant_once(
     promoted_ids: set[str] = set()
     for promotion in promotions:
         if promotion.wants_body_fallback and fallbacks_used < fallback_budget:
-            fallbacks_used += 1
             promotion = await _attach_fallback_body(
                 promotion, reader=reader, storage=storage
             )
+            # Only a stored body uses up the budget: a session with no
+            # transcript stays eligible every cycle and would starve the rest.
             if promotion.body is not None:
+                fallbacks_used += 1
                 stats["bodies_written"] += 1
         outcome = await store.apply(promotion)
         stats[outcome] = int(stats[outcome]) + 1
@@ -1480,18 +1482,20 @@ async def _attach_fallback_body(
 ) -> Promotion:
     """Fetch, upload and stamp the last-chance body for one promotion.
 
-    Warm tier first, cold as the second try: warm is the live FIFO and is what
-    a session inside the danger window still has, while cold is the durable
-    copy flushed on close. Either way the bytes came through coord's stream and
-    are therefore REDACTED, which is why :func:`materialize_body` can only ever
-    stamp :data:`BODY_SOURCE_COORD`.
+    Both tiers are read and the LONGER body is kept. Coord archives a closed
+    session's output to cold and then deletes the warm rows, so warm can hold
+    only a remnant that arrived after that; cold can be missing when the flush
+    at close failed. The body is stored once and never replaced, so stopping at
+    the first tier that answers would make such a remnant permanent. Either way
+    the bytes came through coord's stream and are therefore REDACTED, which is
+    why :func:`materialize_body` can only ever stamp :data:`BODY_SOURCE_COORD`.
 
     On the same last-chance pass the restore record is folded in — the only
     place this job reads it, because it is the only place the runner will never
     write it.
     """
     data = b""
-    for tier in ("warm", "cold"):
+    for tier in ("cold", "warm"):
         try:
             envelope = await reader.resolve_output(
                 promotion.claude_session_id, tier=tier, limit=65536
@@ -1504,9 +1508,9 @@ async def _attach_fallback_body(
                 error=str(exc),
             )
             continue
-        data = transcript_bytes(envelope)
-        if data:
-            break
+        candidate = transcript_bytes(envelope)
+        if len(candidate) > len(data):
+            data = candidate
     if not data:
         return promotion
 
