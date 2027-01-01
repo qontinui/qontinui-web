@@ -63,38 +63,45 @@ function RecordingListPageContent() {
   );
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const pageSize = 20;
 
-  // Load recordings
-  const loadRecordings = async () => {
-    try {
-      setLoading(true);
-      const response = await recordingService.listRecordings(
-        projectId || undefined,
-        statusFilter !== "all" ? statusFilter : undefined,
-        (page - 1) * pageSize,
-        pageSize
-      );
-      // A new filter or a delete can leave the page past the last one.
-      const lastPage = Math.max(1, Math.ceil(response.total / pageSize));
-      if (page > lastPage) {
-        setPage(lastPage);
-        return;
-      }
-      setRecordings(response.recordings);
-      setTotal(response.total);
-    } catch (error: unknown) {
-      console.error("Failed to load recordings:", error);
-      toast.error("Failed to load recordings");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const reload = () => setReloadNonce((nonce) => nonce + 1);
 
   useEffect(() => {
+    // An answer that arrives late belongs to an earlier page, filter or project.
+    let cancelled = false;
+    const loadRecordings = async () => {
+      try {
+        setLoading(true);
+        const response = await recordingService.listRecordings(
+          projectId || undefined,
+          statusFilter !== "all" ? statusFilter : undefined,
+          (page - 1) * pageSize,
+          pageSize
+        );
+        if (cancelled) return;
+        // A new filter or a delete can leave the page past the last one.
+        const lastPage = Math.max(1, Math.ceil(response.total / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setRecordings(response.recordings);
+        setTotal(response.total);
+      } catch (error: unknown) {
+        if (cancelled) return;
+        console.error("Failed to load recordings:", error);
+        toast.error("Failed to load recordings");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
     loadRecordings();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, statusFilter, projectId]);
+    return () => {
+      cancelled = true;
+    };
+  }, [page, statusFilter, projectId, reloadNonce]);
 
   // Filter recordings by search query
   const filteredRecordings = recordings.filter(
@@ -116,7 +123,7 @@ function RecordingListPageContent() {
     try {
       await recordingService.deleteRecording(id);
       toast.success("Recording deleted");
-      loadRecordings();
+      reload();
     } catch (error: unknown) {
       console.error("Failed to delete recording:", error);
       toast.error("Failed to delete recording");
@@ -127,7 +134,7 @@ function RecordingListPageContent() {
     try {
       await recordingService.startProcessing(id);
       toast.success("Processing started");
-      loadRecordings();
+      reload();
     } catch (error: unknown) {
       console.error("Failed to start processing:", error);
       toast.error("Failed to start processing");
