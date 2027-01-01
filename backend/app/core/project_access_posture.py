@@ -8,7 +8,8 @@ reach. ``tests/test_project_access_contract.py`` compares that with the two
 tables below and fails on a route that touches project data with neither a
 check nor a row.
 
-A new route needs no row when it takes its check as a dependency. Otherwise:
+A new route needs no row when it takes its check as a dependency, such as the
+``project_id`` types of ``app/api/project_deps.py``. Otherwise:
 
 ``UserScoped(column, reason)``
     Rows are limited to the caller by a user column. The test proves that the
@@ -817,20 +818,6 @@ PROJECT_ACCESS: Final[tuple[Row, ...]] = (
     Row("GET", "/api/v1/projects/{project_id}/extractions", Unproven()),
 
     Row("POST", "/api/v1/projects/{project_id}/extractions", Unproven()),
-
-    Row("GET", "/api/v1/projects/{project_id}/files", ReachOnly(BASELINE)),
-
-    Row("POST", "/api/v1/projects/{project_id}/files", ReachOnly(BASELINE)),
-
-    Row("POST", "/api/v1/projects/{project_id}/files/folder", ReachOnly(BASELINE)),
-
-    Row("GET", "/api/v1/projects/{project_id}/files/limits", ReachOnly(BASELINE)),
-
-    Row("DELETE", "/api/v1/projects/{project_id}/files/{file_path:path}", ReachOnly(BASELINE)),
-
-    Row("GET", "/api/v1/projects/{project_id}/files/{file_path:path}", ReachOnly(BASELINE)),
-
-    Row("PUT", "/api/v1/projects/{project_id}/files/{file_path:path}", ReachOnly(BASELINE)),
 
     Row("GET", "/api/v1/projects/{project_id}/files/{file_path:path}/custom-functions", ReachOnly(BASELINE)),
 

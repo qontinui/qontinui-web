@@ -10,18 +10,12 @@ Provides endpoints for managing project files and directories:
 - Create folders
 """
 
-from uuid import UUID
-
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import deps
-from app.core.error_codes import ErrorCode
-from app.crud.project import get_project
-from app.middleware.error_handler import forbidden_error, not_found_error
-from app.models import User
-from app.models.organization import PermissionLevel
+from app.api.project_deps import ReadableProjectId, WritableProjectId
 from app.schemas.project_file import (
     FileContentResponse,
     FileDeleteResponse,
@@ -33,7 +27,6 @@ from app.schemas.project_file import (
     FolderCreateResponse,
     ProjectLimitsResponse,
 )
-from app.services.permission_service import permission_service
 from app.services.project_file_service import project_file_service
 
 logger = structlog.get_logger(__name__)
@@ -44,22 +37,10 @@ router = APIRouter()
 @router.get("/{project_id}/files", response_model=FileListResponse)
 async def list_project_files(
     *,
-    db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: ReadableProjectId,
     directory: str = ".",
 ) -> FileListResponse:
     """List all files in project directory."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.VIEW
-    )
-    if not has_access:
-        raise not_found_error("Project", "project")
-
     project_root = project_file_service.get_project_root(str(project_id))
 
     try:
@@ -99,24 +80,10 @@ async def list_project_files(
 async def upload_project_file(
     *,
     db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: WritableProjectId,
     request: FileUploadRequest,
 ) -> FileUploadResponse:
     """Upload a file to project directory."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.EDIT
-    )
-    if not has_access:
-        raise forbidden_error(
-            "You do not have permission to upload files to this project",
-            ErrorCode.INSUFFICIENT_PERMISSIONS,
-        )
-
     project_root = project_file_service.get_project_root(str(project_id))
 
     try:
@@ -159,22 +126,10 @@ async def upload_project_file(
 @router.get("/{project_id}/files/{file_path:path}", response_model=FileContentResponse)
 async def get_project_file(
     *,
-    db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: ReadableProjectId,
     file_path: str,
 ) -> FileContentResponse:
     """Get file content."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.VIEW
-    )
-    if not has_access:
-        raise not_found_error("Project", "project")
-
     project_root = project_file_service.get_project_root(str(project_id))
     if not project_root.exists():
         raise HTTPException(
@@ -227,25 +182,11 @@ async def get_project_file(
 async def update_project_file(
     *,
     db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: WritableProjectId,
     file_path: str,
     request: FileUpdateRequest,
 ) -> FileUploadResponse:
     """Update file content."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.EDIT
-    )
-    if not has_access:
-        raise forbidden_error(
-            "You do not have permission to update files in this project",
-            ErrorCode.INSUFFICIENT_PERMISSIONS,
-        )
-
     project_root = project_file_service.get_project_root(str(project_id))
     if not project_root.exists():
         raise HTTPException(
@@ -294,24 +235,10 @@ async def update_project_file(
 async def delete_project_file(
     *,
     db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: WritableProjectId,
     file_path: str,
 ) -> FileDeleteResponse:
     """Delete a file."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.EDIT
-    )
-    if not has_access:
-        raise forbidden_error(
-            "You do not have permission to delete files in this project",
-            ErrorCode.INSUFFICIENT_PERMISSIONS,
-        )
-
     project_root = project_file_service.get_project_root(str(project_id))
     if not project_root.exists():
         raise HTTPException(
@@ -358,25 +285,10 @@ async def delete_project_file(
 @router.post("/{project_id}/files/folder", response_model=FolderCreateResponse)
 async def create_project_folder(
     *,
-    db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: WritableProjectId,
     request: FolderCreateRequest,
 ) -> FolderCreateResponse:
     """Create a folder."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.EDIT
-    )
-    if not has_access:
-        raise forbidden_error(
-            "You do not have permission to create folders in this project",
-            ErrorCode.INSUFFICIENT_PERMISSIONS,
-        )
-
     project_root = project_file_service.get_project_root(str(project_id))
 
     try:
@@ -407,21 +319,9 @@ async def create_project_folder(
 @router.get("/{project_id}/files/limits", response_model=ProjectLimitsResponse)
 async def get_project_limits(
     *,
-    db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
+    project_id: ReadableProjectId,
 ) -> ProjectLimitsResponse:
     """Get project size and file count limits."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.VIEW
-    )
-    if not has_access:
-        raise not_found_error("Project", "project")
-
     try:
         limits = project_file_service.directory_manager.check_project_limits(
             str(project_id)

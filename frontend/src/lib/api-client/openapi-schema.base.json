@@ -138504,20 +138504,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "project_id",
+            "name": "file_path",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Project Id",
+              "title": "File Path",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "file_path",
+            "name": "project_id",
             "required": true,
             "schema": {
-              "title": "File Path",
+              "format": "uuid",
+              "title": "Project Id",
               "type": "string"
             }
           }
@@ -138560,20 +138560,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "project_id",
+            "name": "file_path",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Project Id",
+              "title": "File Path",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "file_path",
+            "name": "project_id",
             "required": true,
             "schema": {
-              "title": "File Path",
+              "format": "uuid",
+              "title": "Project Id",
               "type": "string"
             }
           }
@@ -138616,20 +138616,20 @@
         "parameters": [
           {
             "in": "path",
-            "name": "project_id",
+            "name": "file_path",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Project Id",
+              "title": "File Path",
               "type": "string"
             }
           },
           {
             "in": "path",
-            "name": "file_path",
+            "name": "project_id",
             "required": true,
             "schema": {
-              "title": "File Path",
+              "format": "uuid",
+              "title": "Project Id",
               "type": "string"
             }
           }

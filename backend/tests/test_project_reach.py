@@ -854,6 +854,10 @@ async def _found(fn: Any, db: AsyncSession, project: Project, user: User) -> boo
     return await fn(db, project.id, user.id) is not None
 
 
+async def _path_type(fn: Any, db: AsyncSession, project: Project, user: User) -> bool:
+    return await fn(project.id, db, user) == project.id
+
+
 def _raises(last: Callable[[Project, User], tuple[Any, ...]]) -> Check:
     async def call(fn: Any, db: AsyncSession, project: Project, user: User) -> bool:
         await fn(db, *last(project, user))
@@ -866,8 +870,8 @@ _by_user = _raises(lambda p, u: (p.id, u))
 _by_user_and_level = _raises(lambda p, u: (p.id, u, PermissionLevel.VIEW))
 _by_user_and_word = _raises(lambda p, u: (p.id, u, "view"))
 
-#: How to ask each check, and whether it admits a user the project is shared with
-#: (else only the owner).
+#: How to ask each check, and whether it admits a user who may view the project
+#: (else only the owner, or a user who may edit it).
 ASK: dict[str, tuple[Check, bool]] = {
     "app.services.permissions.project_access.can_user_access_project": (
         _bool_with_level,
@@ -915,6 +919,8 @@ ASK: dict[str, tuple[Check, bool]] = {
         _by_user_and_level,
         True,
     ),
+    "app.api.project_deps.readable_project_id": (_path_type, True),
+    "app.api.project_deps.writable_project_id": (_path_type, False),
 }
 
 

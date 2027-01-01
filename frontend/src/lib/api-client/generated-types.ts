@@ -96694,8 +96694,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                project_id: string;
                 file_path: string;
+                project_id: string;
             };
             cookie?: never;
         };
@@ -96726,8 +96726,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                project_id: string;
                 file_path: string;
+                project_id: string;
             };
             cookie?: never;
         };
@@ -96762,8 +96762,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                project_id: string;
                 file_path: string;
+                project_id: string;
             };
             cookie?: never;
         };

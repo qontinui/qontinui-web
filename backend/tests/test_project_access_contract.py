@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 
+from app.api import project_deps
 from app.core import project_access_posture as posture
 from app.core.project_access_posture import (
     AdminOnly,
@@ -51,9 +52,11 @@ _ROUTE_RULES = ("R1", "R3", "R4", "R5")
 _WALK_TIMEOUT = 900
 
 WAYS_OUT = (
-    "Ways out: add the project access check as a dependency of the route; or read "
-    "the handler and add a row to app/core/project_access_posture.py; or teach "
-    "tests/_project_reach.py to follow the code."
+    "Ways out: give a path project_id the type ReadableProjectId or "
+    "WritableProjectId from app.api.project_deps, or take another dependency of "
+    "STRUCTURAL_CHECKS in tests/_project_reach.py; or read the handler and add a row "
+    "to app/core/project_access_posture.py; or teach tests/_project_reach.py to "
+    "follow the code."
 )
 
 #: Just below what was measured when the table landed. A lower count means that the
@@ -63,6 +66,7 @@ FLOORS: dict[str, dict[str, int]] = {
         "http_operations": 1250,
         "http_touching": 375,
         "http_checked": 165,
+        "http_structural": 6,
         "socket_operations": 12,
         "socket_touching": 4,
         "owned_tables": 80,
@@ -72,6 +76,7 @@ FLOORS: dict[str, dict[str, int]] = {
         "http_operations": 1290,
         "http_touching": 385,
         "http_checked": 165,
+        "http_structural": 6,
         "socket_operations": 14,
         "socket_touching": 4,
         "owned_tables": 80,
@@ -109,7 +114,8 @@ IGNORED_NAMES: dict[str, dict[str, list[str]]] = {
 
 #: Routes whose answer is known, so that a walk that finds nothing, or a check
 #: everywhere, cannot pass.
-CONTROLS: dict[str, tuple[str, str]] = {
+CONTROLS: dict[str, tuple[str, str | None]] = {
+    "GET /api/v1/projects/{project_id}/files": ("structural", None),
     "GET /api/v1/projects/{project_id}": ("reach-only", "ReachOnly"),
     "GET /api/v1/capture/capture-sessions": ("none", "UserScoped"),
     "WEBSOCKET /api/v1/ws/projects/{project_id}/sync": ("reach-only", "ReachOnly"),
@@ -630,6 +636,13 @@ def test_a_missing_row_names_the_route_the_tables_and_the_ways_out() -> None:
     assert "GET /a (app.small:handler, app/small.py:1)" in message
     assert "project.execution_issues" in message
     assert WAYS_OUT in message
+
+
+def test_the_ways_out_name_types_that_exist() -> None:
+    assert project_deps.__name__ in WAYS_OUT
+    for name in ("ReadableProjectId", "WritableProjectId"):
+        assert name in WAYS_OUT
+        assert hasattr(project_deps, name)
 
 
 def test_a_composed_only_row_is_marked_and_checked() -> None:

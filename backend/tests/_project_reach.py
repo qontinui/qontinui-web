@@ -69,7 +69,10 @@ PROJECT_CHECKS: tuple[str, ...] = (
 
 #: Dependency callables that perform the check themselves. Only these make a route
 #: ``structural``. Every entry needs a behaviour test, like the list above.
-STRUCTURAL_CHECKS: tuple[str, ...] = ()
+STRUCTURAL_CHECKS: tuple[str, ...] = (
+    "app.api.project_deps.readable_project_id",
+    "app.api.project_deps.writable_project_id",
+)
 
 #: Tables with a ``project_id`` but no foreign-key path to ``project.projects``.
 #: True: its rows are project data. A table missing here is an error.
