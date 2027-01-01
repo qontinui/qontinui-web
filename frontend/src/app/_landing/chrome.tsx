@@ -11,7 +11,7 @@ import "@/config/tokens.css";
 import "./landing.css";
 
 /**
- * What the public pages in the landing look share (`/`, `/work`, `/signup`, `/impressum`): the header, the footer
+ * What the public pages in the landing look share (`/`, `/work`, `/play`, `/signup`, `/impressum`): the header, the footer
  * and a few small pieces. Server components; the look itself is `landing.css`.
  */
 
@@ -78,17 +78,17 @@ export function SignupLink({
   );
 }
 
+type Page = "home" | "work" | "play" | "signup" | "impressum";
+/** The film and the game end on the call to action, and the sign-up page is where it leads. */
+const HAS_ITS_OWN: readonly Page[] = ["home", "play", "signup"];
+
 /**
- * On the landing page the call to action is left out: its visitor watches the film first, and the film
- * ends on that button.
+ * On a page that ends on the call to action its visitor first watches the film or plays, so the header
+ * leaves it out.
  * Per width: every item above 700 px; Work, Sign in and the call to action below. The footer carries
  * the rest.
  */
-export function LandingHeader({
-  current,
-}: {
-  current: "home" | "work" | "signup" | "impressum";
-}) {
+export function LandingHeader({ current }: { current: Page }) {
   return (
     <header className="ql-top">
       <div className="ql-wrap">
@@ -107,7 +107,7 @@ export function LandingHeader({
             How it works
           </Link>
           <SignInButton />
-          {current === "signup" || current === "home" ? null : (
+          {HAS_ITS_OWN.includes(current) ? null : (
             <SignupLink
               className="ql-btn ql-btn-primary"
               id="landing-header-start-project"

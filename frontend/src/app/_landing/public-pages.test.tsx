@@ -240,6 +240,7 @@ function sources(dir = __dirname): string[] {
 const ROUTE_FILES = [
   "page.tsx",
   "work/page.tsx",
+  "play/page.tsx",
   "signup/page.tsx",
   "impressum/page.tsx",
 ].map((file) => path.join(SRC, "app", file));

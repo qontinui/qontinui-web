@@ -1,0 +1,1253 @@
+/*
+ * The game at `/play`: the same office floor twice (plan 2026-12-28-two-companies-side-by-side-game).
+ *
+ * Every rule stands under `.qn-landing` and every class carries the `qp-` prefix; colours and type are
+ * the landing page's own variables. Halvorn is cyan and the player violet, always with their names;
+ * amber marks the desk where work piles up. Phone first; from 900 px on both companies stand side by
+ * side, and below 360 px the smallest phones get less air.
+ */
+
+/* Room below the last element for the box "New version available". */
+html:has(.qp-page) {
+  scroll-padding-bottom: 96px;
+}
+.qn-landing.qp-page .ql-footer {
+  padding-bottom: 96px;
+}
+.qn-landing .qp-main {
+  font-size: 1rem;
+  line-height: 1.35;
+  padding-top: 2px;
+  padding-bottom: 48px;
+}
+/* The heading gets the focus with every new screen, so that a screen reader begins there. */
+.qn-landing .qp-main h1:focus,
+.qn-landing .qp-main h2:focus {
+  outline: none;
+}
+.qn-landing .qp-main b,
+.qn-landing .qp-main strong {
+  font-weight: 600;
+  color: var(--ql-ink);
+}
+.qn-landing .qp-wide,
+.qn-landing .qp-tiny {
+  display: none;
+}
+.qn-landing .qp-h {
+  --co: var(--ql-cyan-ink);
+}
+.qn-landing .qp-y,
+.qn-landing .qp-ans {
+  --co: var(--ql-violet-ink);
+}
+.qn-landing .qp-strong,
+.qn-landing .qp-bold {
+  font-weight: 600;
+  color: var(--ql-ink);
+}
+.qn-landing .qp-glyph {
+  display: inline-block;
+  height: 1em;
+  vertical-align: -0.14em;
+}
+.qn-landing .qp-body {
+  fill: var(--co);
+}
+.qn-landing .qp-core {
+  fill: var(--ql-paper);
+}
+.qn-landing .qp-link {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 1rem / 1.3 var(--ql-font-sans);
+  color: var(--ql-blue-ink);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* Over the page's lower edge, so that nothing moves when the script is there. */
+.qn-landing .qp-loading {
+  position: fixed;
+  z-index: 10;
+  bottom: 16px;
+  left: 50%;
+  translate: -50%;
+  padding: 8px 16px;
+  border-radius: 10px;
+  background: var(--ql-tip);
+  color: var(--ql-tip-fg);
+  font-weight: 500;
+  white-space: nowrap;
+}
+@media (scripting: none) {
+  .qn-landing .qp-with-script {
+    display: none;
+  }
+}
+
+/* ---------- day and track ---------- */
+.qn-landing .qp-clock {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 31px;
+}
+.qn-landing .qp-day {
+  position: relative;
+  flex: none;
+  min-width: 66px;
+}
+.qn-landing .qp-day h1 {
+  font-size: 1.0625rem;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+/* Below the day, so that the track keeps its place and its length. */
+.qn-landing .qp-day span {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 13px;
+  color: var(--ql-ink);
+  white-space: nowrap;
+}
+.qn-landing .qp-day:has(> span) {
+  translate: 0 -5px;
+}
+.qn-landing .qp-track {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ql-rule);
+}
+.qn-landing .qp-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--ql-ink-2);
+}
+.qn-landing .qp-track em {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 4px;
+  background: var(--ql-ink-3);
+}
+.qn-landing .qp-track em[data-past] {
+  background: var(--ql-paper);
+}
+/* A flag on its pole: the pole stands on the finishing day. */
+.qn-landing .qp-finish {
+  position: absolute;
+  left: 0;
+  padding-right: 5px;
+  border-right: 2px solid var(--co);
+  color: var(--co);
+  font-size: 0.78125rem;
+  font-weight: 600;
+  line-height: 12px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.qn-landing .qp-finish.qp-h {
+  bottom: 0;
+  padding-bottom: 5px;
+}
+.qn-landing .qp-finish.qp-y {
+  top: 0;
+  padding-top: 5px;
+}
+.qn-landing .qp-skip {
+  text-align: right;
+}
+.qn-landing .qp-told,
+.qn-landing .qp-led {
+  font-weight: 500;
+  color: var(--ql-ink);
+  text-wrap: pretty;
+}
+.qn-landing .qp-told {
+  margin-bottom: 5px;
+  font-size: 0.8125rem;
+  line-height: 17px;
+}
+.qn-landing .qp-led {
+  margin-top: 6px;
+  line-height: 21px;
+}
+
+/* ---------- both companies ---------- */
+.qn-landing .qp-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 14px;
+  margin-top: 1px;
+}
+.qn-landing .qp-co {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  column-gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.qn-landing .qp-co h2 {
+  font-size: 1rem;
+  line-height: 17px;
+  color: var(--co);
+}
+.qn-landing .qp-done {
+  text-align: right;
+  font-size: 0.875rem;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.qn-landing .qp-bar {
+  grid-column: 1 / 3;
+  gap: 2px;
+  height: 6px;
+  margin: 2px 0 1px;
+}
+.qn-landing .qp-bar.qp-narrow {
+  display: flex;
+}
+.qn-landing .qp-bar i {
+  display: block;
+  flex: 1 1 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ql-rule);
+}
+.qn-landing .qp-main .qp-bar b {
+  display: block;
+  height: 100%;
+  background: var(--co);
+}
+.qn-landing .qp-num {
+  grid-column: 1 / 3;
+  font-size: 0.78125rem;
+  letter-spacing: -0.012em;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.qn-landing .qp-num b {
+  font-size: 1rem;
+  letter-spacing: -0.015em;
+}
+.qn-landing .qp-all {
+  grid-column: 1 / 3;
+  font-size: 0.78125rem;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/* ---------- the floors ---------- */
+.qn-landing .qp-floors {
+  --wall: color-mix(in srgb, var(--ql-ink) 62%, var(--ql-paper));
+  margin-top: 2px;
+}
+.qn-landing .qp-cap {
+  font-size: 0.78125rem;
+  line-height: 14px;
+}
+.qn-landing .qp-main .qp-cap b,
+.qn-landing .qp-main .qp-event b,
+.qn-landing .qp-main .qp-intro b,
+.qn-landing .qp-main .qp-under b {
+  color: var(--co);
+}
+.qn-landing .qp-h .qp-label,
+.qn-landing .qp-others,
+.qn-landing .qp-does {
+  display: none;
+}
+.qn-landing .qp-others b {
+  white-space: nowrap;
+}
+/* An empty chair at another project for everybody who left it. */
+.qn-landing .qp-empty i {
+  display: inline-block;
+  width: 8px;
+  height: 7px;
+  margin-left: 3px;
+  border: 1.5px dashed var(--co);
+  border-radius: 3px;
+}
+/* Name, room, who sits there, badge: the same rows for all four desks. */
+.qn-landing .qp-room {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+}
+.qn-landing .qp-desk {
+  position: relative;
+  display: grid;
+  grid-row: 1 / span 3;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+.qn-landing .qp-desk[data-mark] {
+  grid-row: 1 / span 4;
+}
+.qn-landing button.qp-desk {
+  cursor: pointer;
+}
+.qn-landing .qp-label {
+  grid-row: 1;
+  font-size: 0.875rem;
+  line-height: 16px;
+}
+.qn-landing button.qp-desk .qp-label strong::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0 3px 5px;
+  border: solid var(--ql-ink-3);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+.qn-landing button.qp-desk[aria-expanded="true"] .qp-label strong::after {
+  rotate: 225deg;
+  margin-bottom: 0;
+}
+/* One room: a floor with a grid, outer walls, and a wall to the next room with a door at the table. */
+.qn-landing .qp-bay {
+  grid-row: 2;
+  position: relative;
+  display: block;
+  padding: 1px 3px 0;
+  border-block: 2px solid var(--wall);
+  background-color: var(--ql-paper-2);
+  background-image:
+    linear-gradient(var(--ql-grid-2) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ql-grid-2) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+.qn-landing .qp-desk:first-child .qp-bay {
+  box-shadow: inset 2px 0 var(--wall);
+}
+.qn-landing .qp-bay::before,
+.qn-landing .qp-bay::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  z-index: 1;
+  width: 2px;
+  background: var(--wall);
+}
+.qn-landing .qp-bay::before {
+  top: 0;
+  height: 9%;
+}
+.qn-landing .qp-bay::after {
+  bottom: 0;
+  height: 46%;
+}
+.qn-landing .qp-desk:nth-child(4) .qp-bay::before,
+.qn-landing .qp-desk:nth-child(4) .qp-bay::after {
+  right: 0;
+}
+.qn-landing .qp-table {
+  display: block;
+  width: 100%;
+  max-width: 170px;
+  margin-inline: auto;
+  overflow: visible;
+}
+/* No table is drawn on Halvorn's floor, and a phone has no room for the gap. */
+.qn-landing .qp-floors:not([data-run]) .qp-h .qp-table {
+  margin-top: -19%;
+}
+.qn-landing .qp-chair {
+  fill: var(--ql-paper);
+  stroke: var(--ql-rule-2);
+}
+.qn-landing .qp-top {
+  fill: var(--ql-paper);
+  stroke: color-mix(in srgb, var(--ql-ink-3) 60%, var(--ql-paper));
+}
+.qn-landing .qp-task {
+  fill: var(--ql-ink-2);
+}
+.qn-landing .qp-plus {
+  fill: none;
+  stroke: var(--ql-ink);
+  stroke-width: 1.3;
+}
+/* Somebody who is not here now, and an agent that is still being set up. */
+.qn-landing .qp-fig[data-away] > * {
+  fill: var(--ql-paper);
+  stroke: var(--co);
+  stroke-width: 0.9;
+  stroke-dasharray: 1.8 1.3;
+}
+.qn-landing .qp-fig[data-away] .qp-core {
+  stroke: none;
+}
+.qn-landing .qp-floor .qp-fig {
+  transition: opacity 0.2s;
+}
+.qn-landing .qp-floor[data-off] .qp-room .qp-fig {
+  opacity: 0.22;
+}
+.qn-landing .qp-who {
+  grid-row: 3;
+  min-height: 15px;
+  font-size: 0.78125rem;
+  letter-spacing: -0.01em;
+  line-height: 15px;
+  color: var(--ql-ink);
+  text-wrap: balance;
+}
+/* Where work waits: room, name and badge are one amber column. The more waits, the fuller the room. */
+.qn-landing .qp-desk[data-mark] .qp-who {
+  background: color-mix(in srgb, var(--ql-amber) 30%, var(--ql-paper));
+}
+.qn-landing .qp-desk[data-mark] .qp-bay {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--ql-amber) 82%, var(--ql-paper)) var(--level),
+    color-mix(in srgb, var(--ql-amber) 24%, var(--ql-paper)) var(--level)
+  );
+}
+.qn-landing .qp-desk[data-mark] .qp-top {
+  stroke: color-mix(in srgb, var(--ql-amber) 50%, var(--ql-ink));
+  stroke-width: 1.4;
+}
+.qn-landing .qp-flag {
+  grid-row: 4;
+  display: grid;
+  place-content: center;
+  min-height: 30px;
+  padding: 0 1px 1px;
+  border-radius: 0 0 6px 6px;
+  background: var(--ql-amber);
+  color: var(--ql-ink);
+  font-size: 0.71875rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 13px;
+  text-wrap: balance;
+}
+/* Beside the badge, in the room that is left: never under it. */
+.qn-landing .qp-under {
+  grid-row: 4;
+  align-self: center;
+  padding: 1px 4px;
+  font-size: 0.78125rem;
+  letter-spacing: -0.01em;
+  line-height: 14px;
+  text-wrap: pretty;
+}
+.qn-landing button.qp-desk[aria-expanded="true"] .qp-bay {
+  box-shadow: inset 0 0 0 2px var(--ql-indigo);
+}
+.qn-landing button.qp-desk:focus-visible {
+  outline: none;
+}
+.qn-landing button.qp-desk:focus-visible .qp-bay {
+  outline: 3px solid var(--ql-blue);
+  outline-offset: 1px;
+  z-index: 2;
+}
+@media (hover: hover) {
+  .qn-landing button.qp-desk:hover .qp-bay {
+    outline: 2px solid var(--ql-blue);
+    z-index: 2;
+  }
+  .qn-landing button.qp-desk:hover .qp-label strong {
+    color: var(--ql-blue-ink);
+  }
+  .qn-landing .qp-link:hover,
+  .qn-landing .qp-main summary:hover {
+    color: var(--ql-blue-deep);
+    text-decoration-thickness: 2px;
+  }
+  .qn-landing .qp-more input:hover {
+    border-color: var(--ql-blue);
+  }
+  .qn-landing .qp-ans:not(:disabled):hover {
+    border-color: var(--ql-blue);
+    background: var(--ql-paper-2);
+  }
+}
+
+/* ---------- work on its way ---------- */
+.qn-landing .qp-moves {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 3;
+  width: 400%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.qn-landing .qp-moves i {
+  position: absolute;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: var(--co);
+  animation: qp-move 0.8s calc(var(--lane) * 0.1s) cubic-bezier(0.45, 0, 0.3, 1)
+    both;
+}
+@keyframes qp-move {
+  0% {
+    left: calc((var(--from) + 0.5) * 25%);
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    left: calc((var(--from) + 1.5) * 25%);
+    opacity: 0;
+  }
+}
+
+/* ---------- sentence, reason, answers ---------- */
+.qn-landing .qp-decide .qp-strong {
+  margin-top: 4px;
+}
+.qn-landing .qp-news {
+  margin-top: 3px;
+  font-size: 0.875rem;
+  letter-spacing: -0.008em;
+  line-height: 17px;
+}
+.qn-landing .qp-q {
+  margin-top: 2px;
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+  line-height: 20px;
+}
+.qn-landing .qp-why {
+  margin-top: 1px;
+  font-size: 0.875rem;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+/* At the end of the explanation's lines, which flow around it. */
+.qn-landing .qp-back {
+  float: right;
+  width: min-content;
+  min-width: 5.5rem;
+  margin-left: 12px;
+  font-size: 0.875rem;
+  text-align: right;
+}
+.qn-landing .qp-answers {
+  clear: both;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding-top: 3px;
+}
+.qn-landing .qp-ans {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  gap: 0 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 2px 10px 3px;
+  border: 1px solid var(--ql-edge);
+  border-radius: 10px;
+  background: var(--ql-paper);
+  color: var(--ql-ink-2);
+  font: 400 0.8125rem / 16.5px var(--ql-font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.qn-landing .qp-ans:active {
+  translate: 0 1px;
+}
+.qn-landing .qp-ans:disabled {
+  cursor: progress;
+}
+.qn-landing .qp-a {
+  grid-column: 1 / 3;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ql-blue-ink);
+}
+.qn-landing .qp-b {
+  grid-column: 1 / 3;
+  text-wrap: pretty;
+}
+.qn-landing .qp-leave {
+  border-color: var(--ql-rule-2);
+  background: var(--ql-paper-2);
+}
+.qn-landing .qp-leave .qp-a {
+  color: var(--ql-ink);
+}
+.qn-landing .qp-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+.qn-landing .qp-more label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  cursor: pointer;
+}
+.qn-landing .qp-more input {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  border: 1.5px solid var(--ql-edge);
+  border-radius: 6px;
+  background: var(--ql-paper);
+  cursor: pointer;
+}
+.qn-landing .qp-more input:checked {
+  border-color: var(--ql-blue);
+  background: var(--ql-blue);
+}
+.qn-landing .qp-more input:checked::before {
+  content: "";
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid var(--ql-on-color);
+  border-width: 0 2.5px 2.5px 0;
+  rotate: 45deg;
+}
+
+/* ---------- below the answers: what is needed sometimes ---------- */
+.qn-landing .qp-after {
+  display: grid;
+  gap: 14px 48px;
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ql-rule);
+  line-height: 1.5;
+}
+.qn-landing .qp-after p + p {
+  margin-top: 10px;
+}
+.qn-landing .qp-after summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--ql-blue-ink);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+.qn-landing .qp-after summary::-webkit-details-marker {
+  display: none;
+}
+.qn-landing .qp-after summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: -45deg;
+}
+.qn-landing .qp-after details[open] > summary::before {
+  rotate: 45deg;
+}
+.qn-landing .qp-logs {
+  display: grid;
+  gap: 12px 24px;
+}
+.qn-landing .qp-logs h3 {
+  font-size: 1rem;
+}
+.qn-landing .qp-logs ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.qn-landing .qp-logs li + li {
+  margin-top: 4px;
+}
+
+/* ---------- while the clock runs ---------- */
+.qn-landing .qp-floors[data-run] .qp-bay {
+  padding-block: 15px 3px;
+}
+/* The door to the next room is where the work passes. */
+.qn-landing .qp-floors[data-run] .qp-bay::before {
+  height: 2px;
+}
+.qn-landing .qp-floors[data-run] .qp-bay::after {
+  height: 68%;
+}
+.qn-landing .qp-floors[data-run] .qp-who {
+  min-height: 30px;
+}
+.qn-landing .qp-floors[data-run] .qp-others {
+  display: block;
+  font-size: 0.8125rem;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.qn-landing .qp-floors[data-run] .qp-floor {
+  display: grid;
+}
+/* As high as its longest text, so that nothing below it moves from day to day. */
+.qn-landing .qp-event {
+  min-height: 57px;
+  font-size: 0.875rem;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.qn-landing .qp-event.qp-h {
+  min-height: 38px;
+}
+.qn-landing .qp-event .qp-glyph {
+  margin-right: 5px;
+}
+
+/* ---------- the first screen ---------- */
+.qn-landing .qp-first {
+  line-height: 1.28;
+}
+.qn-landing .qp-ad {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--ql-ink-3);
+}
+.qn-landing .qp-first h1 {
+  margin: 2px 0 3px;
+  font-size: clamp(1.5rem, 7.9vw, 3.25rem);
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+}
+.qn-landing .qp-intro p {
+  margin-top: 3px;
+  text-wrap: pretty;
+}
+.qn-landing .qp-intro .qp-glyph {
+  margin-right: 5px;
+}
+.qn-landing .qp-goal {
+  margin-top: 4px;
+  font-weight: 500;
+  color: var(--ql-ink);
+  text-wrap: pretty;
+}
+.qn-landing .qp-ask {
+  display: flex;
+  flex-direction: column;
+  padding-top: 4px;
+}
+.qn-landing .qp-length {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 17px;
+  color: var(--ql-ink);
+}
+.qn-landing .qp-first .qp-why {
+  font-size: 0.875rem;
+  line-height: 1.26;
+}
+.qn-landing .qp-team {
+  column-gap: 4px;
+  padding-block: 4px 5px;
+  font-size: 0.875rem;
+  line-height: 18px;
+}
+.qn-landing .qp-team .qp-a {
+  grid-column: 1;
+  white-space: nowrap;
+}
+.qn-landing .qp-team .qp-glyph {
+  margin-left: 2px;
+  font-size: 0.75em;
+  vertical-align: 0;
+}
+.qn-landing .qp-month {
+  align-self: center;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ql-ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.qn-landing .qp-favours {
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.qn-landing .qp-fine {
+  display: grid;
+  gap: 8px 48px;
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.qn-landing .qp-note {
+  margin-top: 8px;
+  font-size: 0.875rem;
+  color: var(--ql-ink-3);
+}
+
+/* ---------- the last screen ---------- */
+.qn-landing .qp-end {
+  display: grid;
+  gap: 16px;
+  max-width: 48rem;
+  padding-top: 12px;
+  line-height: 1.5;
+}
+.qn-landing .qp-end h1 {
+  font-size: clamp(1.5rem, 3.4vw, 2.25rem);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.qn-landing .qp-end h1 span {
+  display: block;
+}
+.qn-landing .qp-order {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+/* ---------- between phone and desk ---------- */
+@media (min-width: 560px) and (max-width: 899px) {
+  .qn-landing .qp-main {
+    max-width: 680px;
+  }
+}
+
+/* Ten people can be missing: their chairs move closer together rather than off the screen. */
+@media (max-width: 899px) {
+  .qn-landing .qp-floors[data-run] .qp-others {
+    display: flex;
+    column-gap: 4px;
+  }
+  .qn-landing .qp-floors[data-run] .qp-empty {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .qn-landing .qp-empty i {
+    flex: 0 1 9px;
+    margin-left: 0;
+  }
+}
+
+/* ---------- the smallest phones ---------- */
+@media (max-width: 359px) {
+  .qn-landing .qp-floors[data-run] .qp-empty,
+  .qn-landing .qp-not-tiny,
+  .qn-landing .qp-team .qp-glyph {
+    display: none;
+  }
+  .qn-landing .qp-tiny {
+    display: block;
+  }
+  .qn-landing .qp-first {
+    line-height: 1.24;
+  }
+  .qn-landing .qp-length {
+    font-size: 0.75rem;
+  }
+  .qn-landing .qp-first .qp-why {
+    order: 1;
+    margin-top: 10px;
+    line-height: 1.5;
+  }
+  .qn-landing .qp-month {
+    font-size: 0.78125rem;
+    letter-spacing: -0.02em;
+  }
+  .qn-landing .qp-cap {
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .qn-landing .qp-led {
+    font-size: 0.9375rem;
+    line-height: 19px;
+  }
+  .qn-landing .qp-event {
+    min-height: 54px;
+    line-height: 18px;
+  }
+  .qn-landing .qp-event.qp-h {
+    min-height: 36px;
+  }
+  /* Only who sits there, what waits, and where it waits most. */
+  .qn-landing .qp-chair,
+  .qn-landing .qp-desk:not([data-mark]) .qp-top {
+    display: none;
+  }
+  .qn-landing .qp-who,
+  .qn-landing .qp-under,
+  .qn-landing .qp-finish {
+    font-size: 0.75rem;
+  }
+  .qn-landing .qp-under {
+    letter-spacing: -0.035em;
+    line-height: 13px;
+  }
+  .qn-landing .qp-flag {
+    padding-inline: 0;
+    font-size: 0.6875rem;
+    letter-spacing: -0.045em;
+    line-height: 12.5px;
+  }
+  /* Room for "118 days of your people" in one line. */
+  .qn-landing .qp-totals {
+    grid-template-columns: 132px 1fr;
+    column-gap: 13px;
+  }
+  .qn-landing .qp-num,
+  .qn-landing .qp-all {
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
+  }
+  .qn-landing .qp-num b {
+    font-size: 0.875rem;
+  }
+  .qn-landing .qp-done {
+    font-size: 0.8125rem;
+    letter-spacing: -0.03em;
+  }
+  .qn-landing .qp-stop .qp-ans {
+    padding: 1px 9px 2px;
+  }
+  .qn-landing .qp-stop .qp-q {
+    font-size: 1rem;
+    line-height: 18px;
+  }
+  .qn-landing .qp-stop .qp-why {
+    font-size: 0.8125rem;
+    line-height: 16px;
+  }
+  .qn-landing .qp-stop .qp-a {
+    line-height: 18px;
+  }
+  .qn-landing .qp-stop .qp-b {
+    line-height: 15.5px;
+  }
+}
+
+/* ---------- side by side ---------- */
+@media (min-width: 900px) {
+  /* The page must not jump sideways when the scroll bar comes and goes with the clock. */
+  html:has(.qp-page) {
+    scrollbar-gutter: stable;
+  }
+  .qn-landing .qp-wide {
+    display: inline;
+  }
+  .qn-landing div.qp-wide,
+  .qn-landing p.qp-wide,
+  .qn-landing .qp-who.qp-wide {
+    display: block;
+  }
+  .qn-landing .qp-bar.qp-wide {
+    display: flex;
+  }
+  .qn-landing .qp-narrow,
+  .qn-landing .qp-bar.qp-narrow,
+  .qn-landing .qp-under {
+    display: none;
+  }
+  .qn-landing .qp-main {
+    padding-top: 6px;
+  }
+  .qn-landing .qp-clock {
+    gap: 20px;
+    height: 42px;
+  }
+  .qn-landing .qp-day {
+    min-width: 84px;
+  }
+  .qn-landing .qp-day h1 {
+    font-size: 1.375rem;
+    line-height: 26px;
+  }
+  .qn-landing .qp-day span {
+    top: 24px;
+    font-size: 0.875rem;
+    line-height: 15px;
+  }
+  .qn-landing .qp-finish {
+    font-size: 0.875rem;
+    line-height: 15px;
+  }
+  .qn-landing .qp-totals,
+  .qn-landing .qp-events,
+  .qn-landing .qp-floors,
+  .qn-landing .qp-logs,
+  .qn-landing .qp-fine,
+  .qn-landing .qp-after,
+  .qn-landing .qp-intro.qp-wide {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 48px;
+  }
+  .qn-landing .qp-told {
+    margin-bottom: 8px;
+    font-size: 1rem;
+    line-height: 22px;
+  }
+  .qn-landing .qp-totals {
+    margin-top: 4px;
+  }
+  .qn-landing .qp-co h2 {
+    font-size: 1.25rem;
+    line-height: 24px;
+  }
+  .qn-landing .qp-done {
+    font-size: 1rem;
+    line-height: 24px;
+  }
+  .qn-landing .qp-bar {
+    height: 8px;
+  }
+  .qn-landing .qp-num {
+    font-size: 1rem;
+    letter-spacing: 0;
+    line-height: 25px;
+  }
+  .qn-landing .qp-num b {
+    font-size: 1.25rem;
+  }
+  .qn-landing .qp-since {
+    margin-left: 12px;
+    color: var(--ql-ink-3);
+  }
+  .qn-landing .qp-all {
+    font-size: 1rem;
+    line-height: 20px;
+  }
+  .qn-landing .qp-event,
+  .qn-landing .qp-event.qp-h {
+    min-height: 66px;
+    margin-top: 8px;
+    font-size: 1rem;
+    line-height: 22px;
+  }
+  /* Caption, other projects, floor: each row has its twin. */
+  .qn-landing .qp-floors {
+    grid-template-rows: repeat(3, auto);
+    margin-top: 8px;
+  }
+  .qn-landing .qp-floor,
+  .qn-landing .qp-floors[data-run] .qp-floor {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+  .qn-landing .qp-room {
+    align-self: start;
+  }
+  .qn-landing .qp-floors:not([data-run]) .qp-h .qp-table {
+    margin-top: 0;
+  }
+  .qn-landing .qp-cap {
+    font-size: 0.875rem;
+    line-height: 18px;
+  }
+  .qn-landing .qp-others,
+  .qn-landing .qp-floors[data-run] .qp-others {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.875rem;
+    line-height: 20px;
+  }
+  .qn-landing .qp-label,
+  .qn-landing .qp-h .qp-label {
+    display: block;
+    padding-bottom: 3px;
+    line-height: 19px;
+  }
+  .qn-landing .qp-label strong {
+    font-size: 1rem;
+  }
+  .qn-landing .qp-does {
+    display: block;
+    font-size: 0.875rem;
+    line-height: 16px;
+    color: var(--ql-ink-2);
+  }
+  .qn-landing .qp-bay {
+    padding: 6px 6px 4px;
+  }
+  .qn-landing .qp-floors[data-run] .qp-bay {
+    padding: 18px 6px 4px;
+  }
+  .qn-landing .qp-who,
+  .qn-landing .qp-floors[data-run] .qp-who {
+    min-height: 21px;
+    padding: 3px 4px 2px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 16px;
+  }
+  .qn-landing .qp-floors[data-run] .qp-who {
+    min-height: 69px;
+  }
+  .qn-landing .qp-away {
+    display: block;
+    font-weight: 400;
+    color: var(--ql-ink-2);
+  }
+  .qn-landing .qp-flag {
+    align-self: start;
+    min-height: 34px;
+    font-size: 0.875rem;
+    letter-spacing: 0;
+    line-height: 16px;
+  }
+  .qn-landing .qp-moves i {
+    top: 9px;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px 0 0 -4.5px;
+  }
+  /* What it means for the player, across both floors. */
+  .qn-landing .qp-decide {
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--ql-rule);
+  }
+  .qn-landing .qp-news {
+    margin: 0 0 4px;
+    font-size: 1rem;
+    letter-spacing: 0;
+    line-height: 22px;
+  }
+  .qn-landing .qp-stop .qp-q {
+    margin-top: 0;
+    font-size: 1.5rem;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .qn-landing .qp-stop .qp-why {
+    margin-top: 2px;
+    font-size: 1rem;
+    line-height: 22px;
+  }
+  .qn-landing .qp-back {
+    width: auto;
+    font-size: 1rem;
+  }
+  .qn-landing .qp-answers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 16px;
+    padding-top: 8px;
+  }
+  .qn-landing .qp-ans {
+    align-content: start;
+    padding: 7px 14px 8px;
+    font-size: 0.875rem;
+    line-height: 18px;
+  }
+  .qn-landing .qp-leave {
+    grid-column: 1;
+    align-self: start;
+    align-content: center;
+  }
+  .qn-landing .qp-answers .qp-more {
+    grid-column: 2 / -1;
+  }
+  .qn-landing .qp-answers .qp-more label {
+    width: auto;
+  }
+  .qn-landing .qp-ad {
+    font-size: 0.875rem;
+  }
+  .qn-landing .qp-first h1 {
+    font-size: 2.5rem;
+  }
+  .qn-landing .qp-first .qp-cap,
+  .qn-landing .qp-first .qp-others {
+    margin: 4px 0 0;
+  }
+  .qn-landing .qp-first .qp-room {
+    grid-row: 1;
+  }
+  .qn-landing .qp-first .qp-y .qp-cap,
+  .qn-landing .qp-first .qp-others {
+    display: none;
+  }
+  .qn-landing .qp-first .qp-who {
+    min-height: 37px;
+  }
+  .qn-landing .qp-goal {
+    margin-top: 8px;
+  }
+  .qn-landing .qp-first .qp-q {
+    font-size: 1.25rem;
+    line-height: 1.25;
+  }
+  .qn-landing .qp-length {
+    font-size: 1rem;
+    line-height: 22px;
+  }
+  .qn-landing .qp-first .qp-why {
+    max-width: 62rem;
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+  .qn-landing .qp-team {
+    padding-block: 8px 9px;
+  }
+  .qn-landing .qp-team .qp-glyph {
+    margin-left: 6px;
+    font-size: 1em;
+    vertical-align: -0.12em;
+  }
+}
+@media (min-width: 1200px) {
+  .qn-landing .qp-event,
+  .qn-landing .qp-event.qp-h {
+    min-height: 44px;
+  }
+}
+@media (min-width: 1600px) {
+  .qn-landing .qp-table {
+    max-width: 200px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .qn-landing .qp-main *,
+  .qn-landing .qp-main *::before,
+  .qn-landing .qp-main *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
