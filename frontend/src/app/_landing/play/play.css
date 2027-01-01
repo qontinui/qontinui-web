@@ -870,6 +870,14 @@ html:has(.qp-page) {
   }
 }
 
+/* Room for "444 days of your people" in one line, with both bars still of one length. */
+@media (max-width: 374px) {
+  .qn-landing .qp-num {
+    font-size: 0.75rem;
+    letter-spacing: -0.02em;
+  }
+}
+
 /* ---------- the smallest phones ---------- */
 @media (max-width: 359px) {
   .qn-landing .qp-floors[data-run] .qp-empty,
@@ -931,12 +939,11 @@ html:has(.qp-page) {
     letter-spacing: -0.045em;
     line-height: 12.5px;
   }
-  /* Room for "118 days of your people" in one line. */
+  /* And here, where half of the width is not enough for it. */
   .qn-landing .qp-totals {
     grid-template-columns: 132px 1fr;
-    column-gap: 13px;
+    column-gap: 11px;
   }
-  .qn-landing .qp-num,
   .qn-landing .qp-all {
     font-size: 0.75rem;
     letter-spacing: -0.02em;
