@@ -45,7 +45,7 @@ export function DayBar({
         <h1 tabIndex={-1}>Day {day}</h1>
         {note ? <span>{note}</span> : null}
       </div>
-      <div className="qp-track">
+      <div className="qp-track" data-ui-bridge-id="play-track">
         <i style={{ width: at(day) }} />
         {STOPS.slice(1)
           .filter((stop) => stop < end)
@@ -100,7 +100,10 @@ export function Company({
   since?: { paid: string; days: string } | undefined;
 }) {
   return (
-    <section className={`qp-co ${who === "you" ? "qp-y" : "qp-h"}`}>
+    <section
+      className={`qp-co ${who === "you" ? "qp-y" : "qp-h"}`}
+      data-ui-bridge-id={`play-${who}`}
+    >
       <h2>{head.name}</h2>
       <span className="qp-done">
         <span className="qp-narrow">{head.doneShort}</span>
