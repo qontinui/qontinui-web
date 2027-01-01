@@ -381,7 +381,6 @@ async def ingest(
     vendor = await vendor_for_reference(
         db, tenant_id=principal.tenant_id, vendor_id=body.vendor_id
     )
-    await _stamp_token_use(db, principal)
     if vendor is None:
         raise refusal_error(
             404,
@@ -398,6 +397,7 @@ async def ingest(
                 "message": f"That vendor's connector is {vendor.connector!r}.",
             },
         )
+    await _stamp_token_use(db, principal)
 
     result = await ingest_payload(
         db,

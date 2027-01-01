@@ -2368,12 +2368,13 @@ class TestResources:
 
 
 class TestConcurrentWrites:
-    """Two writes naming ONE version, each request on its own connection and
-    committing for real, which the shared-session fixtures cannot show.
+    """Two writes to one record, or a write and the deletion of the vendor it
+    names, each request on its own connection and committing for real, which
+    the shared-session fixtures cannot show.
 
     A third connection holds the row until both requests are waiting for it,
-    so they always overlap: without the lock on load both have read the same
-    version by then, and both succeed.
+    so they always overlap. Of two updates naming ONE version, without the lock
+    on load both have read the same version by then, and both succeed.
     """
 
     #: Its own project, so the committed rows touch no other test's.
@@ -2664,6 +2665,8 @@ class TestConcurrentWrites:
     async def test_a_delete_behind_an_ingest_finds_the_vendor_in_use(
         self, separate_connections
     ) -> None:
+        """A regression guard: the run's own foreign key also holds the vendor,
+        so this passes without the ingest's explicit lock."""
         from app.models.overview import CostImportRun, SpendLineItem
 
         client, sessions = separate_connections
@@ -2711,7 +2714,30 @@ class TestVendorAndTokenWrites:
         assert resp.status_code == 422, resp.text
         assert resp.json()["fields"] == ["currency"]
 
+    async def test_only_a_unique_violation_is_reported_as_a_duplicate(
+        self, async_db_session
+    ) -> None:
+        """At the store, since the API refuses every such value before it."""
+        from types import SimpleNamespace
+
+        from sqlalchemy.exc import IntegrityError
+
+        from app.models.overview import SpendRule
+        from app.spend.resources import spend_rule_store
+
+        row = SpendRule(
+            tenant_id=TENANT_A, currency="USD", spike_multiplier=Decimal("0.5")
+        )
+        ctx: Any = SimpleNamespace(db=async_db_session)
+        with pytest.raises(IntegrityError):
+            await spend_rule_store()._flush(ctx, add=row)
+        # The savepoint took the failure: the session still works.
+        assert row not in async_db_session
+        assert await async_db_session.scalar(select(1)) == 1
+
     async def test_a_multiplier_that_rounds_to_one_is_refused(self, admin) -> None:
+        """A guard on ``overview.precision``: 1.001 is stored as 1.00, which the
+        column's CHECK refuses."""
         resp = await admin.post(f"{SPEND}/rules", json={"spike_multiplier": "1.001"})
         assert resp.status_code == 422, resp.text
 
