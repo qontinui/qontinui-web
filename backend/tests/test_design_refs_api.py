@@ -3193,6 +3193,60 @@ class TestJobsAndCuration:
         assert approve.status_code == 409
         assert approve.json()["error"] == "do_not_capture"
 
+    async def test_which_cancels_write_a_correction(self, a: Harness) -> None:
+        """An operator's PATCH and a takedown record the cancel; a claim that
+        cancels a job the list covers does not (nobody corrected anything)."""
+        by_claim, by_patch, by_takedown = [
+            await a.ok(
+                "POST",
+                "/capture-jobs",
+                json={"url": f"https://{host}", "source": "cli"},
+            )
+            for host in ("claim.example", "patch.example", "takedown.example")
+        ]
+        a.as_("operator")
+        await a.ok(
+            "PATCH", f"/capture-jobs/{by_patch['id']}", json={"state": "cancelled"}
+        )
+        await a.ok(
+            "POST",
+            "/takedown",
+            json={"domain": "takedown.example", "reason": "request"},
+        )
+        # An entry made without a takedown: only the claim meets the job.
+        a.db.add(
+            DoNotCapture(
+                tenant_id=a.tenant,
+                domain="claim.example",
+                path_prefix="",
+                reason="request",
+                created_by="test",
+            )
+        )
+        await a.db.commit()
+        a.as_("device")
+        assert await a.ok("POST", "/capture-jobs/claim", json={"worker": "w1"}) is None
+
+        a.as_("operator")
+        logged = {}
+        for job in (by_claim, by_patch, by_takedown):
+            stopped = await a.ok("GET", f"/capture-jobs/{job['id']}")
+            assert stopped["state"] == "cancelled", stopped
+            log = await a.ok(
+                "GET",
+                "/corrections",
+                params={"target_kind": "capture_job", "target_id": job["id"]},
+            )
+            logged[stopped["domain"]] = [
+                (c["field"], c["from_value"], c["to_value"]) for c in log
+            ]
+        cancel = [("state", "queued", "cancelled")]
+        assert logged == {
+            "claim.example": [],
+            "patch.example": cancel,
+            "takedown.example": cancel,
+        }
+
     async def test_a_url_that_cannot_be_captured_is_refused(self, a: Harness) -> None:
         bad = ["see", "example.com/x", "file:///etc/passwd", "https://", "http://a b"]
         for url in bad:
