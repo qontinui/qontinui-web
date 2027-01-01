@@ -37,7 +37,6 @@
  * converted cannot show its controls to an audience.
  */
 
-import { Activity } from "lucide-react";
 import CoordNav from "@/components/admin/coord/CoordNav";
 import RedMainBanner from "@/components/admin/coord/RedMainBanner";
 import {
@@ -62,21 +61,23 @@ export default function CoordLayout({
         data-testid="coord-layout"
         className="h-full flex flex-col bg-background overflow-hidden"
       >
-        {/* One chrome row: title + the status row (crumb and live badges). The
-            console's page links live in the app sidebar, and the project
-            (tenant) selector moved there too. The h1 keeps its exact text:
-            e2e + page specs assert it by role/name. The presentation toggle
-            sits at the row's far end; while presenting it is the
-            "Presentation mode" chip. */}
-        <header className="flex items-center gap-2 flex-wrap px-3 sm:px-6 py-2 border-b border-border bg-card shrink-0">
-          <Activity className="h-4 w-4 text-muted-foreground shrink-0" />
-          <h1 className="text-sm font-semibold whitespace-nowrap">
+        {/* One chrome row at every width: the page's name, the live badges,
+            the presentation toggle. It stands over every page, so what does not
+            fit gets shorter instead of wrapping to a second line. The row is a
+            named query container: the sidebar takes 64 or 256px beside it, so
+            only the row's own width says what fits.
+
+            The title is the same on every visit and the sidebar's section says
+            it too, so it is painted only on a very wide row and is always there
+            for screen readers. Its exact text is asserted by role/name in e2e
+            and page specs.
+
+            While presenting, the toggle can carry a notice beside its words, so
+            then the row may wrap: the way out of the mode is never cut off. */}
+        <header className="@container/console-bar flex items-center gap-2 has-[[data-presentation-mode=on]]:flex-wrap has-[[data-presentation-mode=on]]:[&>nav]:basis-auto px-3 sm:px-6 py-1 border-b border-border bg-card shrink-0">
+          <h1 className="text-sm font-semibold whitespace-nowrap @max-7xl/console-bar:sr-only">
             Coord operator console
           </h1>
-          <div
-            className="mx-1 sm:mx-2 h-5 w-px bg-border hidden sm:block"
-            aria-hidden
-          />
           <CoordNav />
           <PresentationModeToggle className="ml-auto" />
         </header>

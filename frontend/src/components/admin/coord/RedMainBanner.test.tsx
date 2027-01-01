@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 
 const getMock = vi.fn();
 const fetchMock = vi.fn();
@@ -35,7 +35,6 @@ import {
   blockingReasonText,
   compareRedMainRows,
   type RedMainBeside,
-  deployRedHeadline,
   presentationDeployHeadline,
   plainDuration,
   presentationHeadline,
@@ -49,15 +48,40 @@ import {
   parseBaselineFreshness,
   parseFixSession,
   parseRedMainAlerts,
-  redMainHeadline,
   redMainIsThisDeploy,
+  failedRunsUrl,
+  operatorDetails,
+  operatorRowFacts,
+  ownerPhrase,
   sinceLabel,
   truncateAgentId,
   type AlertClaimState,
   type FixSessionState,
   type RedMainAlert,
   type RedMainLens,
+  type RedMainRowView,
 } from "./RedMainBanner";
+
+/** One line of an operator's details as the words on screen. */
+function detail(
+  a: RedMainAlert,
+  key: string,
+  nowMs: number,
+  ...beside: [RedMainBeside?, boolean?]
+): string | undefined {
+  const line = operatorDetails(a, nowMs, ...beside).find((l) => l.key === key);
+  return line && plain(line.text);
+}
+
+/** The merge train's vocabulary and glyphs, which no operator row may speak. */
+const AGENT_WORDS =
+  /main-red|candidate|rebased|push baseline|proposal|push-only|re-prove|🔴|⚠️/;
+
+/** Opens the (only, or n-th) row's details and returns the panel. */
+function openDetails(n = 0): HTMLElement {
+  fireEvent.click(screen.getAllByTestId("red-main-details-toggle")[n]!);
+  return screen.getByTestId("red-main-details");
+}
 
 /** Caption copy as the words on screen, glossary terms included. */
 function plain(text: CaptionText): string {
@@ -340,86 +364,178 @@ describe("sinceLabel", () => {
   });
 });
 
-describe("redMainHeadline", () => {
+/** A red main with nothing unusual about it. */
+function redMain(extra: Partial<RedMainAlert> = {}): RedMainAlert {
+  return {
+    alertKey: "red_main:jspinak/qontinui-runner",
+    kind: "red_main",
+    repo: "jspinak/qontinui-runner",
+    workflows: ["CI"],
+    blockedPrCount: 8,
+    queuedProposalCount: 3,
+    since: "2026-07-06T09:00:00Z",
+    fixSession: { kind: "none" },
+    claim: { kind: "unknown", cause: "not-reported" },
+    baselineFreshness: "unread",
+    staleWorkflows: [],
+    blocksMerging: null,
+    blockingWorkflows: [],
+    ...extra,
+  };
+}
+
+describe("operatorRowFacts", () => {
   const now = Date.parse("2026-07-06T12:00:00Z");
 
-  it("carries repo, since, main-red count and queue depth — never a no-merges claim", () => {
-    const headline = redMainHeadline(
-      {
-        alertKey: "red_main:jspinak/qontinui-runner",
-        kind: "red_main",
-        repo: "jspinak/qontinui-runner",
-        workflows: ["CI"],
-        blockedPrCount: 8,
-        queuedProposalCount: 3,
-        since: "2026-07-06T09:00:00Z",
-        fixSession: { kind: "none" },
-        claim: { kind: "unknown", cause: "not-reported" },
-        baselineFreshness: "unread",
-        staleWorkflows: [],
-        blocksMerging: null,
-        blockingWorkflows: [],
-      },
-      now
-    );
-    expect(headline).toBe(
-      "🔴 jspinak/qontinui-runner main is RED since 3h 0m ago — " +
-        "8 PRs read main-red, 3 proposals queued; " +
-        "a candidate lands only if its own rebased CI is green"
-    );
+  it("says which repository, for how long, who has it, what it holds up and what fails", () => {
+    const row = operatorRowFacts(redMain(), now);
+    expect(row).toEqual({
+      headline: "jspinak/qontinui-runner main is RED for 3h 0m",
+      owner: "not known if an agent has it",
+      impact: "8 PRs affected",
+      workflows: "failing: CI",
+    });
+    const words = Object.values(row).join(" ");
+    expect(words).not.toMatch(AGENT_WORDS);
     // The falsified claim (coord FALSIFIED_RED_MAIN_PHRASES) must never return.
-    expect(headline.toLowerCase()).not.toContain("no merges will land");
+    expect(words.toLowerCase()).not.toContain("no merges will land");
   });
 
-  it("uses singular PR for a blast radius of one", () => {
-    const headline = redMainHeadline(
-      {
-        alertKey: "red_main:a/b",
-        kind: "red_main",
-        repo: "a/b",
-        workflows: [],
-        blockedPrCount: 1,
-        queuedProposalCount: 1,
-        since: undefined,
-        fixSession: { kind: "none" },
-        claim: { kind: "unknown", cause: "not-reported" },
-        baselineFreshness: "unread",
-        staleWorkflows: [],
-        blocksMerging: null,
-        blockingWorkflows: [],
-      },
-      now
+  it("counts one PR in the singular, and says nothing of none", () => {
+    expect(operatorRowFacts(redMain({ blockedPrCount: 1 }), now).impact).toBe(
+      "1 PR affected"
     );
-    expect(headline).toContain("1 PR read main-red");
-    expect(headline).toContain("1 proposal queued");
-    // No first_seen_at → no dangling "since … ago" clause.
-    expect(headline).not.toContain("since");
-    expect(headline).toContain("a/b main is RED — ");
+    expect(
+      operatorRowFacts(redMain({ blockedPrCount: 0 }), now).impact
+    ).toBeNull();
+    // ...while the details state the count either way.
+    expect(detail(redMain({ blockedPrCount: 0 }), "merges", now)).toContain(
+      "0 open pull requests are affected"
+    );
+  });
+
+  it("leaves out an age it cannot compute", () => {
+    for (const since of [undefined, "not-a-time"]) {
+      expect(operatorRowFacts(redMain({ since }), now).headline).toBe(
+        "jspinak/qontinui-runner main is RED"
+      );
+    }
+  });
+
+  it("names two failing workflows and counts the rest, which the details name", () => {
+    const many = redMain({ workflows: ["CI", "lint", "e2e", "release"] });
+    expect(operatorRowFacts(many, now).workflows).toBe(
+      "failing: CI, lint and 2 more"
+    );
+    expect(detail(many, "workflows", now)).toBe(
+      "failing: CI, lint, e2e, release"
+    );
+    expect(detail(redMain(), "workflows", now)).toBeUndefined();
   });
 });
 
-describe("redMainHeadline — unread queue depth", () => {
-  it("says the depth is unknown instead of rendering 0", () => {
-    const headline = redMainHeadline(
-      {
-        alertKey: "red_main:a/b",
-        kind: "red_main",
-        repo: "a/b",
-        workflows: [],
-        blockedPrCount: 2,
-        queuedProposalCount: null,
-        since: undefined,
-        fixSession: { kind: "none" },
-        claim: { kind: "unknown", cause: "not-reported" },
-        baselineFreshness: "unread",
-        staleWorkflows: [],
-        blocksMerging: null,
-        blockingWorkflows: [],
+describe("ownerPhrase", () => {
+  const claimed = (claimedBy?: string): AlertClaimState => ({
+    kind: "claimed",
+    claimedBy,
+  });
+
+  it.each<[AlertClaimState, FixSessionState["kind"], string]>([
+    [claimed("device:d:session:s"), "none", "an agent has it"],
+    [claimed("agent:a"), "none", "an agent has it"],
+    [claimed("device:d"), "none", "a machine has it"],
+    [claimed("operator:o"), "none", "the operator has it"],
+    [claimed("robot:r"), "none", "someone has it"],
+    [claimed(), "none", "someone has it"],
+    [{ kind: "unclaimed" }, "none", "no agent has it"],
+    [
+      { kind: "unknown", cause: "unreadable" },
+      "none",
+      "not known if an agent has it",
+    ],
+    [
+      claimed("device:d:session:s"),
+      "stalled",
+      "an agent has it, the last fix attempt stalled",
+    ],
+    [
+      { kind: "unclaimed" },
+      "failed",
+      "no agent has it, the last fix attempt failed",
+    ],
+    [{ kind: "unclaimed" }, "running", "an agent is fixing it"],
+    [{ kind: "unclaimed" }, "self_heal", "its failed checks are re-running"],
+  ])("%j with fix %s → %s", (claim, kind, phrase) => {
+    expect(ownerPhrase(claim, { kind })).toBe(phrase);
+  });
+});
+
+describe("operatorDetails — merge queue", () => {
+  const now = Date.parse("2026-07-06T12:00:00Z");
+
+  it("says an unread depth is not known instead of rendering 0", () => {
+    const line = detail(redMain({ queuedProposalCount: null }), "queue", now);
+    expect(line).toBe("How many merges are queued is not known.");
+    expect(line).not.toMatch(/\b(0|no) merge/i);
+  });
+
+  it("counts a read depth", () => {
+    const queue = (queuedProposalCount: number) =>
+      detail(redMain({ queuedProposalCount }), "queue", now);
+    expect(queue(0)).toBe("No merge is queued.");
+    expect(queue(1)).toBe("1 merge queued.");
+    expect(queue(3)).toBe("3 merges queued.");
+  });
+});
+
+describe("operatorDetails — claim and fix attempt", () => {
+  const now = Date.parse("2026-07-06T12:00:00Z");
+
+  it("names the claimant in full, with ages instead of raw timestamps", () => {
+    const a = redMain({
+      claim: {
+        kind: "claimed",
+        claimedBy: "device:d-1:session:s-1",
+        claimedAt: "2026-07-06T10:30:00.123456Z",
+        expiresAt: "2026-07-06T15:15:00Z",
       },
-      Date.parse("2026-07-06T12:00:00Z")
+      fixSession: {
+        kind: "stalled",
+        agentId: "abc",
+        spawnedAt: "2026-07-06T09:00:00Z",
+      },
+    });
+    expect(detail(a, "claim", now)).toBe(
+      "Claimed by device:d-1:session:s-1, 1h 29m ago. The claim ends in 3h 15m unless it is renewed."
     );
-    expect(headline).toContain("merge-queue depth unknown");
-    expect(headline).not.toMatch(/\b0 proposals?\b/);
+    // A claim read before an outage can be past its end by now.
+    expect(detail(a, "claim", Date.parse("2026-07-06T16:00:00Z"))).toContain(
+      "By its last known time the claim has ended."
+    );
+    expect(detail(a, "fix", now)).toBe(
+      "The last fix attempt by agent abc stalled, started 3h 0m ago."
+    );
+  });
+
+  it("says when nobody is named, when nobody has it, and when it is not known", () => {
+    expect(detail(redMain({ claim: { kind: "claimed" } }), "claim", now)).toBe(
+      "Claimed, but coord did not say by whom."
+    );
+    expect(
+      detail(redMain({ claim: { kind: "unclaimed" } }), "claim", now)
+    ).toBe("No agent holds a claim on this red main yet.");
+    expect(detail(redMain(), "claim", now)).toContain("is unknown");
+  });
+});
+
+describe("failedRunsUrl", () => {
+  it("builds a link only from an owner/name", () => {
+    expect(failedRunsUrl("a/b.c-d")).toBe(
+      "https://github.com/a/b.c-d/actions?query=branch%3Amain+is%3Afailure"
+    );
+    for (const bad of ["b", "a/b/c", "a/b?x", "//evil.example", ""]) {
+      expect(failedRunsUrl(bad), bad).toBeNull();
+    }
   });
 });
 
@@ -560,62 +676,48 @@ describe("parseBaselineFreshness", () => {
   });
 });
 
-describe("redMainHeadline — baseline freshness", () => {
+describe("bannerHeadline — baseline freshness", () => {
   const now = Date.parse("2026-07-06T12:00:00Z");
-  const base: RedMainAlert = {
+  const base = redMain({
     alertKey: "red_main:a/b",
-    kind: "red_main",
     repo: "a/b",
     workflows: ["CI", "release"],
-    blockedPrCount: 4,
-    queuedProposalCount: 2,
-    since: "2026-07-06T09:00:00Z",
-    fixSession: { kind: "none" },
-    claim: { kind: "unknown", cause: "not-reported" },
-    baselineFreshness: "unread",
-    staleWorkflows: [],
-    blocksMerging: null,
-    blockingWorkflows: [],
-  };
-  const unread = redMainHeadline(base, now);
+  });
+  const unread = bannerHeadline(base, now);
 
   it("renders UNKNOWN, never RED or green, when every red is contradicted", () => {
-    const headline = redMainHeadline(
-      {
-        ...base,
-        baselineFreshness: "all_contradicted",
-        staleWorkflows: ["CI", "release"],
-      },
-      now
-    );
+    const a = redMain({
+      ...base,
+      baselineFreshness: "all_contradicted",
+      staleWorkflows: ["CI", "release"],
+    });
+    const headline = bannerHeadline(a, now);
     expect(headline).toBe(
-      "⚠️ a/b main status UNKNOWN — red push baseline contradicted by newer " +
-        "passing runs, awaiting a push run — 4 PRs read main-red, 2 proposals " +
-        "queued; a candidate lands only if its own rebased CI is green " +
-        "(alert open since 3h 0m ago)"
+      "a/b main status UNKNOWN: its failed checks passed on a newer run"
     );
-    expect(headline).not.toMatch(/main is red/i);
-    expect(headline).not.toMatch(/main is green/i);
+    for (const words of [headline, detail(a, "merges", now)!]) {
+      expect(words).toContain("UNKNOWN");
+      expect(words).not.toMatch(/main is red/i);
+      expect(words).not.toMatch(/main is green/i);
+    }
   });
 
-  it("keeps RED on partial evidence and names the stale workflows", () => {
-    const headline = redMainHeadline(
-      { ...base, baselineFreshness: "partial", staleWorkflows: ["CI"] },
-      now
+  it("keeps RED on partial evidence and names the recovered workflows in the details", () => {
+    const a = redMain({
+      ...base,
+      baselineFreshness: "partial",
+      staleWorkflows: ["CI"],
+    });
+    expect(bannerHeadline(a, now)).toBe(unread);
+    expect(detail(a, "merges", now)).toContain(
+      "1 failing check has since passed on a newer run (CI)."
     );
-    expect(headline).toBe(
-      `${unread} (stale push baseline, contradicted by newer passing runs: CI)`
-    );
-    expect(headline).toContain("a/b main is RED since 3h 0m ago — ");
   });
 
-  it("renders unread and not-contradicted evidence as today's text exactly", () => {
-    expect(unread).toBe(
-      "🔴 a/b main is RED since 3h 0m ago — 4 PRs read main-red, 2 proposals " +
-        "queued; a candidate lands only if its own rebased CI is green"
-    );
+  it("renders unread and not-contradicted evidence alike", () => {
+    expect(unread).toBe("a/b main is RED for 3h 0m");
     expect(
-      redMainHeadline({ ...base, baselineFreshness: "not_contradicted" }, now)
+      bannerHeadline({ ...base, baselineFreshness: "not_contradicted" }, now)
     ).toBe(unread);
   });
 
@@ -638,7 +740,7 @@ describe("redMainHeadline — baseline freshness", () => {
       },
     ]);
     expect(parsed.baselineFreshness).toBe("unread");
-    expect(redMainHeadline(parsed, now)).toBe(unread);
+    expect(bannerHeadline(parsed, now)).toBe(unread);
   });
 });
 
@@ -673,13 +775,21 @@ describe("<RedMainBanner> claim and remediation", () => {
     fetchMock.mockReset();
   });
 
-  it("renders no spawn control and never POSTs", async () => {
+  it("offers nothing but its details: no spawn, no dismiss, never a POST", async () => {
     getMock.mockResolvedValue([alertRow()]);
     render(<RedMainBanner />);
 
     await screen.findByTestId("red-main-banner");
     expect(screen.queryByTestId("red-main-spawn-fix")).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    // The one button opens the story in place; the row stays either way.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName(`Details: ${REPO}, main`);
+    fireEvent.click(buttons[0]!);
+    expect(screen.getByTestId("red-main-details")).toBeInTheDocument();
+    fireEvent.click(buttons[0]!);
+    expect(screen.queryByTestId("red-main-details")).toBeNull();
+    expect(screen.getByTestId("red-main-banner-row")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -699,9 +809,14 @@ describe("<RedMainBanner> claim and remediation", () => {
 
     const chip = await screen.findByTestId("red-main-claim");
     expect(chip).toHaveAttribute("data-claim-state", "claimed");
-    expect(chip.textContent).toBe("claimed by agent:11111111…");
-    expect(chip.getAttribute("title")).toContain(
-      "agent:11111111-2222-3333-4444-555555555555"
+    // The row says what kind of owner; the id is a detail.
+    expect(chip.textContent).toBe("an agent has it");
+    expect(screen.getByTestId("red-main-banner-row")).not.toHaveTextContent(
+      "11111111"
+    );
+    openDetails();
+    expect(screen.getByTestId("red-main-detail-claim")).toHaveTextContent(
+      "Claimed by agent:11111111-2222-3333-4444-555555555555"
     );
   });
 
@@ -711,7 +826,7 @@ describe("<RedMainBanner> claim and remediation", () => {
 
     const chip = await screen.findByTestId("red-main-claim");
     expect(chip).toHaveAttribute("data-claim-state", "unclaimed");
-    expect(chip.textContent).toBe("no agent has claimed it");
+    expect(chip.textContent).toBe("no agent has it");
   });
 
   it("renders coord's unreadable claim (claimed: null) as unknown, and says why", async () => {
@@ -724,7 +839,7 @@ describe("<RedMainBanner> claim and remediation", () => {
     const chip = await screen.findByTestId("red-main-claim");
     expect(chip).toHaveAttribute("data-claim-state", "unknown");
     expect(chip).toHaveAttribute("data-claim-unknown-cause", "unreadable");
-    expect(chip.textContent).toBe("claim unknown");
+    expect(chip.textContent).toBe("not known if an agent has it");
     expect(chip.getAttribute("title")).toContain("could not read");
   });
 
@@ -737,7 +852,7 @@ describe("<RedMainBanner> claim and remediation", () => {
 
     const chip = await screen.findByTestId("red-main-claim");
     expect(chip).toHaveAttribute("data-claim-state", "unknown");
-    expect(chip.textContent).not.toContain("no agent");
+    expect(chip.textContent).not.toMatch(/^no agent/);
   });
 
   it("renders an older coord's missing claim fields as unknown, not unclaimed", async () => {
@@ -747,8 +862,8 @@ describe("<RedMainBanner> claim and remediation", () => {
     const chip = await screen.findByTestId("red-main-claim");
     expect(chip).toHaveAttribute("data-claim-state", "unknown");
     expect(chip).toHaveAttribute("data-claim-unknown-cause", "not-reported");
-    expect(chip.textContent).toBe("claim unknown");
-    expect(chip.textContent).not.toContain("no agent");
+    expect(chip.textContent).toBe("not known if an agent has it");
+    expect(chip.textContent).not.toMatch(/^no agent/);
     expect(chip.getAttribute("title")).toContain(
       "does not report alert claims"
     );
@@ -786,11 +901,11 @@ describe("<RedMainBanner> claim and remediation", () => {
       banner.querySelector('[data-baseline-freshness="all_contradicted"]')
     ).not.toBeNull();
     const workflows = screen.getByTestId("red-main-workflows");
-    expect(workflows.textContent).toBe("red push baseline: CI");
+    expect(workflows.textContent).toBe("failed before: CI");
     expect(banner.textContent).not.toContain("failing:");
   });
 
-  it("keeps RED and the failing label on partial evidence in the mounted banner", async () => {
+  it("keeps RED on partial evidence and names only what still fails in the mounted banner", async () => {
     getMock.mockResolvedValue([
       alertRow(
         {},
@@ -827,7 +942,10 @@ describe("<RedMainBanner> claim and remediation", () => {
     expect(banner.textContent).toMatch(/main is RED/);
     expect(banner.textContent).not.toContain("main status UNKNOWN");
     expect(screen.getByTestId("red-main-workflows").textContent).toBe(
-      "failing: CI, release"
+      "failing: release"
+    );
+    expect(openDetails()).toHaveTextContent(
+      "1 failing check has since passed on a newer run (CI)."
     );
     expect(
       banner.querySelector('[data-baseline-freshness="partial"]')
@@ -840,9 +958,13 @@ describe("<RedMainBanner> claim and remediation", () => {
     ]);
     render(<RedMainBanner />);
 
-    const note = await screen.findByTestId("red-main-remediation");
-    expect(note.textContent).toContain("fix session running");
-    expect(note.textContent).toContain("abc");
+    expect(await screen.findByTestId("red-main-claim")).toHaveTextContent(
+      "an agent is fixing it"
+    );
+    openDetails();
+    expect(screen.getByTestId("red-main-detail-fix")).toHaveTextContent(
+      "A fix by agent abc is running."
+    );
   });
 
   it("shows no remediation note when none is active", async () => {
@@ -850,7 +972,47 @@ describe("<RedMainBanner> claim and remediation", () => {
     render(<RedMainBanner />);
 
     await screen.findByTestId("red-main-banner");
-    expect(screen.queryByTestId("red-main-remediation")).toBeNull();
+    openDetails();
+    expect(screen.queryByTestId("red-main-detail-fix")).toBeNull();
+  });
+
+  it("links the details to the failing runs and the CI page", async () => {
+    getMock.mockResolvedValue([alertRow()]);
+    render(<RedMainBanner />);
+
+    await screen.findByTestId("red-main-banner");
+    openDetails();
+    expect(screen.getByTestId("red-main-runs-link")).toHaveAttribute(
+      "href",
+      failedRunsUrl(REPO)
+    );
+    expect(screen.getByTestId("red-main-ci-link")).toHaveAttribute(
+      "href",
+      "/admin/coord/ci"
+    );
+  });
+
+  it("keeps the two most pressing rows open and names the others in one line", async () => {
+    // Only the last one holds up pull requests, so it must not be folded.
+    const repos = ["a/one", "a/two", "b/three", "c/four"];
+    getMock.mockResolvedValue(
+      repos.map((repo) => ({
+        ...alertRow({}, { repo, blocked_pr_count: repo === "c/four" ? 5 : 0 }),
+        alert_key: `red_main:${repo}`,
+      }))
+    );
+    render(<RedMainBanner />);
+
+    const more = await screen.findByTestId("red-main-more");
+    expect(screen.getAllByTestId("red-main-banner-row")).toHaveLength(2);
+    expect(more).toHaveTextContent("2 more alerts: a/two, b/three");
+    expect(screen.getAllByTestId("red-main-banner-row")[1]).toHaveTextContent(
+      "c/four main is RED"
+    );
+    fireEvent.click(more);
+    expect(screen.getAllByTestId("red-main-banner-row")).toHaveLength(4);
+    fireEvent.click(more);
+    expect(screen.getAllByTestId("red-main-banner-row")).toHaveLength(2);
   });
 });
 
@@ -951,6 +1113,33 @@ describe("<RedMainBanner> reachability", () => {
     }
     // An outage in the READ path is not evidence that main went green.
     expect(screen.queryByTestId("red-main-banner")).toBeInTheDocument();
+    // ...and the row says its state is no longer confirmed.
+    expect(screen.getByTestId("red-main-stale")).toHaveTextContent(
+      /^not confirmed for \d+m$/
+    );
+  });
+
+  it("says it does not know once coord keeps not answering, and takes it back on an answer", async () => {
+    vi.useFakeTimers();
+    getMock.mockRejectedValue(new Error("boom"));
+    render(<RedMainBanner />);
+    const tick = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    await tick(0);
+    await tick(10_000);
+    // Two failures are jitter.
+    expect(screen.queryByTestId("red-main-unknown")).toBeNull();
+    await tick(10_000);
+    expect(screen.getByTestId("red-main-unknown")).toHaveTextContent(
+      "Not known if a main branch is red"
+    );
+
+    getMock.mockResolvedValue([]);
+    await tick(10_000);
+    expect(screen.queryByTestId("red-main-unknown")).toBeNull();
   });
 });
 
@@ -1330,16 +1519,12 @@ describe("<RedMainBanner> in presentation mode — nothing leaks past the allowl
 
     const banner = await screen.findByTestId("red-main-banner-row");
     expect(banner).toHaveTextContent("client-org/portal main is RED");
-    expect(banner).toHaveTextContent(
-      "contradicted by newer passing runs: deploy-portal-prod"
+    const details = openDetails();
+    expect(details).toHaveTextContent(
+      "has since passed on a newer run (deploy-portal-prod)"
     );
-    expect(
-      screen.getByTestId("red-main-claim").getAttribute("title")
-    ).toContain(`device:${DEVICE}`);
-    expect(screen.getByTestId("red-main-remediation")).toHaveAttribute(
-      "title",
-      `auto-rerun-failed-jobs:${RUN}`
-    );
+    expect(details).toHaveTextContent(`device:${DEVICE}`);
+    expect(details).toHaveTextContent(`auto-rerun-failed-jobs:${RUN}`);
   });
 });
 
@@ -1422,7 +1607,9 @@ describe("remediationText", () => {
     [
       { kind: "self_heal", raw: "auto-rerun-failed-jobs:42" },
       false,
-      { text: "auto-rerun in flight", title: "auto-rerun-failed-jobs:42" },
+      {
+        text: "Coord is re-running the failed checks (auto-rerun-failed-jobs:42).",
+      },
     ],
     [
       { kind: "self_heal", raw: "auto-rerun-failed-jobs:42" },
@@ -1432,7 +1619,7 @@ describe("remediationText", () => {
     [
       { kind: "running", agentId: "abcdefgh-1234-5678" },
       false,
-      { text: "fix session running · abcdefgh…" },
+      { text: "A fix by agent abcdefgh-1234-5678 is running." },
     ],
     [
       { kind: "running", agentId: "abcdefgh-1234-5678" },
@@ -1442,7 +1629,7 @@ describe("remediationText", () => {
     [
       { kind: "failed", agentId: "abc" },
       false,
-      { text: "fix session failed · abc" },
+      { text: "The last fix attempt by agent abc failed." },
     ],
     [
       { kind: "stalled", agentId: "abc" },
@@ -1455,7 +1642,7 @@ describe("remediationText", () => {
       { text: "an agent's fix failed" },
     ],
   ])("%j (presenting: %s)", (fixSession, presenting, expected) => {
-    expect(remediationText(fixSession, presenting)).toEqual(expected);
+    expect(remediationText(fixSession, presenting, 0)).toEqual(expected);
   });
 });
 
@@ -1479,11 +1666,16 @@ describe("redMainRowView", () => {
   const lens = (scope: PresentationScopeState) =>
     ({ presenting: true, scope, aliasDevice: () => "Machine A" }) as const;
 
-  it("is the parsed row verbatim for the operator", () => {
+  it("names everything for the operator, and builds no operator half for an evaluator", () => {
     const view = redMainRowView(partial, now, { presenting: false });
     expect(view.withheld).toBeNull();
-    expect(view.headline).toBe(redMainHeadline(partial, now));
-    expect(view.workflows).toBe("failing: deploy, lint");
+    expect(view.headline).toBe("client-org/portal main is RED for 1h 0m");
+    expect(view.operator?.repo).toBe("client-org/portal");
+    // `deploy` has since passed on a newer run.
+    expect(view.workflows).toBe("failing: lint");
+    expect(
+      redMainRowView(partial, now, lens({ status: "unknown" })).operator
+    ).toBeNull();
   });
 
   it("counts two stale baselines in the plural on a withheld row, in plain words", () => {
@@ -1671,7 +1863,7 @@ describe("deploy_red alerts", () => {
 
   it("words coord's blocking reason, and shows a reason it cannot word raw", () => {
     expect(blockingReasonText("push_only_proof_pending")).toBe(
-      "coord has not yet re-proved the workflow push-only"
+      "it is not yet confirmed that no pull request can run this workflow"
     );
     expect(blockingReasonText("some_future_reason")).toBe(
       "reason: some_future_reason"
@@ -1692,31 +1884,23 @@ describe("deploy_red alerts", () => {
 
   it("says the deploy is red AND that this failure does not block merges", () => {
     const [a] = parseRedMainAlerts([deployRow()]);
-    const headline = deployRedHeadline(a, NOW);
-    expect(headline).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — this deploy failure does not ` +
-        "block merges; the fix may be outside this repo"
+    const row = operatorRowFacts(a, NOW);
+    expect(row.headline).toBe(`Deploy is red on ${REPO} for 7h 29m`);
+    expect(row.impact).toBe("does not block merges");
+    const words = [row.headline, row.impact, detail(a, "merges", NOW)].join(
+      " "
     );
-    // One em dash at most.
-    expect(headline.split("—")).toHaveLength(2);
+    expect(words).toContain(
+      "This failure does not hold up the merge train; the fix may lie outside the repository."
+    );
     // Scoped to the alert: never a blanket claim that merges are open.
-    expect(headline).not.toMatch(/merges are NOT blocked/i);
-    expect(headline).not.toContain("coord_diagnose");
+    expect(words).not.toMatch(/merges are NOT blocked/i);
+    expect(words).not.toContain("coord_diagnose");
     // It must not borrow the red-main wording, which describes a hold.
-    expect(headline).not.toMatch(/main is RED/);
-    expect(headline).not.toMatch(/main-red/);
-    expect(bannerHeadline(a, NOW)).toBe(headline);
-  });
-
-  it("leaves the red-main headline unchanged", () => {
-    const [a] = parseRedMainAlerts([
-      {
-        alert_key: `red_main:${REPO}`,
-        detail: { repo: REPO, blocked_pr_count: 1, queued_proposal_count: 0 },
-      },
-    ]);
-    expect(bannerHeadline(a, NOW)).toBe(redMainHeadline(a, NOW));
-    expect(bannerHeadline(a, NOW)).toContain(`${REPO} main is RED`);
+    expect(words).not.toMatch(/main is RED/);
+    expect(words).not.toMatch(AGENT_WORDS);
+    // The queue belongs to a red main's story.
+    expect(detail(a, "queue", NOW)).toBeUndefined();
   });
 
   it("asks coord for BOTH kinds in one poll", async () => {
@@ -1742,9 +1926,7 @@ describe("deploy_red alerts", () => {
     expect(row.className).not.toContain("border-dashed");
     expect(row.className).toContain("bg-red-900");
     expect(row.textContent).toContain(`Deploy is red on ${REPO}`);
-    expect(row.textContent).toContain(
-      "this deploy failure does not block merges;"
-    );
+    expect(row.textContent).toContain("does not block merges");
     expect(row.textContent).toContain("failing: Deploy backend");
     expect(row.textContent).not.toContain("main is RED");
   });
@@ -1804,15 +1986,16 @@ describe("deploy_red beside a red_main for the same repo", () => {
   it("points at the red main above without restating what it does", () => {
     const [, deploy] = parseRedMainAlerts(both);
     expect(deploy.kind).toBe("deploy_red");
-    const headline = bannerHeadline(deploy, NOW, "red");
-    expect(headline).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — this deploy failure does not block merges; the red main above is why PRs read main-red, and the deploy fix ` +
-        "may be outside this repo"
+    const words = detail(deploy, "merges", NOW, "red")!;
+    expect(words).toBe(
+      `${REPO}'s deploy workflow is failing for 7 hours. This failure does not ` +
+        "hold up the merge train; the failing main branch above is a separate " +
+        "problem, and the deploy fix may lie outside the repository."
     );
-    expect(headline).not.toMatch(/merges are NOT blocked/i);
-    // The red main row says a candidate can still land; this row must not
+    expect(words).not.toMatch(/merges are NOT blocked/i);
+    // The red main row says a pull request can still land; this row must not
     // say the red main blocks merges.
-    expect(headline).not.toMatch(/red main above (does|blocks)/);
+    expect(words).not.toMatch(/above (does|blocks)/);
   });
 
   it("renders both rows without contradicting each other", async () => {
@@ -1826,11 +2009,15 @@ describe("deploy_red beside a red_main for the same repo", () => {
       "deploy_red",
     ]);
     expect(rows[0].textContent).toContain(`${REPO} main is RED`);
-    expect(rows[1].textContent).toContain(
-      "the red main above is why PRs read main-red"
-    );
+    expect(rows[0].textContent).toContain("2 PRs affected");
+    expect(rows[1].textContent).toContain("does not block merges");
+    fireEvent.click(screen.getAllByTestId("red-main-details-toggle")[0]!);
+    fireEvent.click(screen.getAllByTestId("red-main-details-toggle")[1]!);
     expect(rows[0].textContent).toContain(
-      "a candidate lands only if its own rebased CI is green"
+      "can still land a pull request whose own checks pass"
+    );
+    expect(rows[1].textContent).toContain(
+      "the failing main branch above is a separate problem"
     );
   });
 
@@ -1884,8 +2071,11 @@ describe("deploy_red blocks_merging states", () => {
     // diagnosis", so a headline must not send the operator to it.
     for (const blocks_merging of [true, false, undefined]) {
       const [a] = parseRedMainAlerts([row({ blocks_merging })]);
-      expect(deployRedHeadline(a, NOW)).not.toMatch(/diagnos/i);
-      expect(deployRedHeadline(a, NOW, "red")).not.toMatch(/diagnos/i);
+      for (const beside of [false, "red"] as const) {
+        for (const line of operatorDetails(a, NOW, beside)) {
+          expect(plain(line.text)).not.toMatch(/diagnos/i);
+        }
+      }
     }
     const [red] = parseRedMainAlerts([
       {
@@ -1895,10 +2085,12 @@ describe("deploy_red blocks_merging states", () => {
         detail: { repo: REPO, workflows: ["CI"], blocked_pr_count: 2 },
       },
     ]);
-    expect(bannerHeadline(red, NOW)).not.toMatch(/diagnos/i);
+    for (const line of operatorDetails(red, NOW)) {
+      expect(plain(line.text)).not.toMatch(/diagnos/i);
+    }
   });
 
-  it("true: says it still counts toward main-red, styled as a red main", async () => {
+  it("true: says it still counts against main, styled as a red main", async () => {
     const blocking = row({
       blocks_merging: true,
       blocking_reason: "push_only_proof_pending",
@@ -1906,32 +2098,30 @@ describe("deploy_red blocks_merging states", () => {
     });
     const [a] = parseRedMainAlerts([blocking]);
     expect(a.blocksMerging).toBe(true);
-    const headline = deployRedHeadline(a, NOW);
-    expect(headline).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
-        "main-red until coord re-proves it push-only (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    expect(operatorRowFacts(a, NOW).impact).toBe("still counted against main");
+    const alone = detail(a, "merges", NOW)!;
+    expect(alone).toBe(
+      `${REPO}'s deploy workflow is failing for 7 hours. The failing workflow ` +
+        "counts against the main branch until it is confirmed that no pull " +
+        "request can run it; the merge train can still land a pull request " +
+        "whose own checks pass."
     );
-    expect(headline).not.toMatch(/does not block/);
-    // A main-red state, so not a land freeze either.
-    expect(headline).not.toMatch(LAND_FREEZE);
-    // Beside a red main it points at it, without restating what main-red
-    // means, and still never says "does not block".
-    const beside = deployRedHeadline(a, NOW, "red");
-    expect(beside).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
-        "main-red until coord re-proves it push-only, as does the red main " +
-        "above"
-    );
-    expect(beside).not.toMatch(/does not block/);
-    expect(beside).not.toContain("a candidate lands only if");
+    expect(alone).not.toMatch(/does not (block|hold)/);
+    // A red main's state, so not a land freeze either.
+    expect(alone).not.toMatch(LAND_FREEZE);
+    // Beside a red main it points at it, without restating what that means.
+    const beside = detail(a, "merges", NOW, "red")!;
+    expect(beside).toContain(", as do the failing checks above.");
+    expect(beside).not.toMatch(/does not (block|hold)/);
+    expect(beside).not.toContain("can still land");
     expect(beside).not.toMatch(LAND_FREEZE);
     // Another reason: no "until", still pointing at the red main.
     const [other] = parseRedMainAlerts([
       row({ blocks_merging: true, blocking_reason: "some_future_reason" }),
     ]);
-    expect(deployRedHeadline(other, NOW, "red")).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
-        "main-red, as does the red main above"
+    expect(detail(other, "merges", NOW, "red")).toBe(
+      `${REPO}'s deploy workflow is failing for 7 hours. The failing workflow ` +
+        "counts against the main branch, as do the failing checks above."
     );
 
     getMock.mockResolvedValue([blocking]);
@@ -1942,14 +2132,13 @@ describe("deploy_red blocks_merging states", () => {
     // The red main's severity treatment, not the dashed not-blocking look.
     expect(el.className).toContain("bg-red-900");
     expect(el.className).not.toContain("border-dashed");
-    // Coord's reason rides the tooltip, in words, never the raw token (R8).
+    // Coord's reason is a detail, in words, never the raw token (R8).
+    openDetails();
     expect(el.textContent).not.toContain("push_only_proof_pending");
     expect(el.innerHTML).not.toContain("push_only_proof_pending");
-    expect(
-      el.querySelector(
-        "[title*='coord has not yet re-proved the workflow push-only']"
-      )
-    ).not.toBeNull();
+    expect(screen.getByTestId("red-main-detail-counted")).toHaveTextContent(
+      "it is not yet confirmed that no pull request can run this workflow"
+    );
     expect(el.textContent).not.toMatch(LAND_FREEZE);
   });
 
@@ -1957,9 +2146,7 @@ describe("deploy_red blocks_merging states", () => {
     const open = row({ blocks_merging: false });
     const [a] = parseRedMainAlerts([open]);
     expect(a.blocksMerging).toBe(false);
-    expect(deployRedHeadline(a, NOW)).toContain(
-      "this deploy failure does not block merges;"
-    );
+    expect(operatorRowFacts(a, NOW).impact).toBe("does not block merges");
 
     getMock.mockResolvedValue([open]);
     render(<RedMainBanner />);
@@ -1970,18 +2157,18 @@ describe("deploy_red blocks_merging states", () => {
   });
 
   it("absent or non-boolean: makes NO merge claim either way", async () => {
-    for (const detail of [
+    for (const fields of [
       {},
       { blocks_merging: "false" },
       { blocks_merging: null },
     ]) {
-      const [a] = parseRedMainAlerts([row(detail)]);
+      const [a] = parseRedMainAlerts([row(fields)]);
       expect(a.blocksMerging).toBeNull();
-      const headline = deployRedHeadline(a, NOW);
-      expect(headline).toBe(`Deploy is red on ${REPO} for 7h 29m`);
-      expect(headline).not.toMatch(/block/i);
+      expect(operatorRowFacts(a, NOW).impact).toBeNull();
+      const words = detail(a, "merges", NOW);
+      expect(words).toBe(`${REPO}'s deploy workflow is failing for 7 hours.`);
       // The red-main-beside variant makes no claim either.
-      expect(deployRedHeadline(a, NOW, "red")).toBe(headline);
+      expect(detail(a, "merges", NOW, "red")).toBe(words);
     }
 
     getMock.mockResolvedValue([row({})]);
@@ -2027,16 +2214,16 @@ describe("deploy_red blocking workflows and blocking_since", () => {
     const [a] = parseRedMainAlerts([mixed]);
     // Non-strings are dropped.
     expect(a.blockingWorkflows).toEqual(["Deploy web"]);
-    const headline = deployRedHeadline(a, NOW);
-    expect(headline).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — Deploy web still counts toward ` +
-        "main-red until coord re-proves it push-only (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    const words = detail(a, "merges", NOW)!;
+    expect(words).toContain(
+      "Deploy web counts against the main branch until it is confirmed that no " +
+        "pull request can run it; the merge train can still land"
     );
-    expect(headline).not.toContain("Deploy backend");
-    expect(headline).not.toMatch(LAND_FREEZE);
+    expect(words).not.toContain("Deploy backend");
+    expect(words).not.toMatch(LAND_FREEZE);
   });
 
-  it("says until coord re-proves only when that IS the reason", () => {
+  it("says until it is confirmed only when that IS the reason", () => {
     const withReason = (
       blocking_reason: unknown,
       blocking_workflows: unknown
@@ -2047,24 +2234,25 @@ describe("deploy_red blocking workflows and blocking_since", () => {
           detail: { ...mixed.detail, blocking_reason, blocking_workflows },
         },
       ])[0]!;
-    // Another reason: no "until"; the tooltip says why.
+    // Another reason: no "until"; its own line says why.
     const other = withReason("some_future_reason", ["Deploy web"]);
-    expect(deployRedHeadline(other, NOW)).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — Deploy web still counts toward ` +
-        "main-red (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    expect(detail(other, "merges", NOW)).toContain(
+      "Deploy web counts against the main branch; the merge train can still"
     );
-    expect(deployRedHeadline(withReason("some_future_reason", []), NOW)).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — it still counts toward ` +
-        "main-red (PRs read main-red; a candidate lands only if its own rebased CI is green)"
-    );
-    expect(deployRedHeadline(other, NOW)).not.toMatch(LAND_FREEZE);
     expect(
-      redMainRowView(other, NOW, { presenting: false }).headlineTitle
-    ).toBe("reason: some_future_reason, counted toward main-red for 2h 0m");
+      detail(withReason("some_future_reason", []), "merges", NOW)
+    ).toContain(
+      "The failing workflow counts against the main branch; the merge train"
+    );
+    expect(detail(other, "merges", NOW)).not.toMatch(LAND_FREEZE);
+    expect(detail(other, "counted", NOW)).toBe(
+      "reason: some_future_reason, counted against main for 2h 0m"
+    );
     // No reason at all (an older coord): the proof is what it waits on.
-    expect(deployRedHeadline(withReason(undefined, ["Deploy web"]), NOW)).toBe(
-      `Deploy is red on ${REPO} for 7h 29m — Deploy web still counts toward ` +
-        "main-red until coord re-proves it push-only (PRs read main-red; a candidate lands only if its own rebased CI is green)"
+    expect(
+      detail(withReason(undefined, ["Deploy web"]), "merges", NOW)
+    ).toContain(
+      "Deploy web counts against the main branch until it is confirmed"
     );
   });
 
@@ -2078,9 +2266,9 @@ describe("deploy_red blocking workflows and blocking_since", () => {
         },
       },
     ]);
-    expect(deployRedHeadline(a, NOW)).toContain(
-      "Deploy web, Deploy api still count toward main-red until coord " +
-        "re-proves them push-only"
+    expect(detail(a, "merges", NOW)).toContain(
+      "Deploy web, Deploy api count against the main branch until it is " +
+        "confirmed that no pull request can run them"
     );
   });
 
@@ -2090,42 +2278,44 @@ describe("deploy_red blocking workflows and blocking_since", () => {
         { ...mixed, detail: { ...mixed.detail, blocking_workflows } },
       ]);
       expect(a.blockingWorkflows).toEqual([]);
-      expect(deployRedHeadline(a, NOW)).toContain(
-        "it still counts toward main-red until coord re-proves it push-only"
+      expect(detail(a, "merges", NOW)).toContain(
+        "The failing workflow counts against the main branch until it is " +
+          "confirmed that no pull request can run it"
       );
     }
   });
 
-  it("names the blocking workflow once, in the headline, apart from the failing chip", async () => {
+  it("names the blocking workflow once, in the details, apart from the failing chip", async () => {
     getMock.mockResolvedValue([mixed]);
     render(<RedMainBanner />);
 
     const row = await screen.findByTestId("red-main-banner-row");
     expect(row.textContent).toContain("failing: Deploy backend");
+    openDetails();
     expect(row.textContent).toContain(
-      "Deploy web still counts toward main-red until"
+      "Deploy web counts against the main branch until"
     );
-    // Exactly once on the row: the headline, never a second chip beside it.
+    // Exactly once: the sentence, never a second chip beside it.
     expect(row.textContent!.split("Deploy web")).toHaveLength(2);
   });
 
   it("ages blocking_since alike in coord's chrono and Postgres spellings", () => {
     // The same instant, give or take a second, in both spellings.
     expect(blockingSinceLabel("2026-09-12T10:00:00Z", NOW)).toBe(
-      "counted toward main-red for 2h 0m"
+      "counted against main for 2h 0m"
     );
     expect(blockingSinceLabel("2026-09-12T09:59:59.123456+00:00", NOW)).toBe(
-      "counted toward main-red for 2h 0m"
+      "counted against main for 2h 0m"
     );
     // `json!(chrono::Utc::now())`, which is how coord stamps a fresh block.
     expect(blockingSinceLabel("2026-09-12T09:59:59.123456789Z", NOW)).toBe(
-      "counted toward main-red for 2h 0m"
+      "counted against main for 2h 0m"
     );
   });
 
   it("shows an unparseable blocking_since verbatim", () => {
     expect(blockingSinceLabel("not-a-time", NOW)).toBe(
-      "counted toward main-red since not-a-time"
+      "counted against main since not-a-time"
     );
   });
 
@@ -2138,18 +2328,16 @@ describe("deploy_red blocking workflows and blocking_since", () => {
     }
   });
 
-  it("puts the aged blocking_since in the headline's tooltip", async () => {
+  it("puts the aged blocking_since in the details", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(NOW);
     try {
       getMock.mockResolvedValue([mixed]);
       render(<RedMainBanner />);
-      const row = await screen.findByTestId("red-main-banner-row");
-      const titled = row.querySelector(
-        "[title*='counted toward main-red for']"
-      );
-      expect(titled?.getAttribute("title")).toBe(
-        "coord has not yet re-proved the workflow push-only, counted toward main-red for 2h 0m"
+      await screen.findByTestId("red-main-banner-row");
+      openDetails();
+      expect(screen.getByTestId("red-main-detail-counted").textContent).toBe(
+        "it is not yet confirmed that no pull request can run this workflow, counted against main for 2h 0m"
       );
     } finally {
       vi.useRealTimers();
@@ -2553,6 +2741,11 @@ describe("<RedMainBanner> deploy rows in presentation mode", () => {
   });
 });
 
+/** The first line of an operator view's details: what the red means. */
+function mergesLine(view: RedMainRowView): string {
+  return plain(view.operator!.details[0]!.text);
+}
+
 describe("redMainRowViews", () => {
   const now = Date.parse("2026-09-12T12:00:00Z");
   const rows = parseRedMainAlerts([
@@ -2611,7 +2804,7 @@ describe("redMainRowViews", () => {
       "red_main:qontinui/qontinui-web",
       "deploy_red:qontinui/qontinui-web",
     ]);
-    expect(views[2]!.headline).toContain("the red main above");
+    expect(mergesLine(views[2]!)).toContain("the failing main branch above");
     expect([...shuffled].sort(compareRedMainRows)).toEqual(rows);
   });
 
@@ -2654,18 +2847,17 @@ describe("redMainRowViews", () => {
 
     const operator = redMainRowViews(contradicted, now, { presenting: false });
     expect(operator[0]!.headline).toContain("main status UNKNOWN");
-    const operatorDeploys = operator.slice(1).map((v) => v.headline as string);
-    expect(operatorDeploys.join(" | ")).not.toMatch(/red main above/);
-    expect(operatorDeploys).toContainEqual(
-      expect.stringContaining(
-        "the main-red alert above is why PRs read main-red"
-      )
+    const operatorDeploys = operator.slice(1).map(mergesLine);
+    expect(operatorDeploys.join(" | ")).not.toMatch(
+      /failing (main branch|checks) above/
     );
     expect(operatorDeploys).toContainEqual(
       expect.stringContaining(
-        "Deploy web still counts toward main-red until coord re-proves it " +
-          "push-only, as does the main-red alert above"
+        "the main branch alert above is a separate problem"
       )
+    );
+    expect(operatorDeploys).toContainEqual(
+      expect.stringContaining(", as does the main branch alert above.")
     );
 
     const evaluator = redMainRowViews(contradicted, now, presenting([]));
@@ -2706,10 +2898,10 @@ describe("redMainRowViews", () => {
 
   it("still tells a deploy row about its repo's red main", () => {
     const views = redMainRowViews(rows, now, { presenting: false });
-    expect(views[2]!.headline).toContain(
-      "the red main above is why PRs read main-red"
+    expect(mergesLine(views[2]!)).toContain(
+      "the failing main branch above is a separate problem"
     );
-    expect(views[0]!.headline).not.toContain("red main above");
+    expect(mergesLine(views[0]!)).not.toContain("above");
     expect(views.every((v) => v.withheld === null)).toBe(true);
   });
 });
@@ -2780,14 +2972,8 @@ describe("a red main that is red for the deploy row's own workflows", () => {
   it("says what the red main above is red for, in both lenses", () => {
     const rows = pair(["Deploy backend"], ["Deploy backend"]);
     const operator = redMainRowViews(rows, now, { presenting: false });
-    expect(operator[1]!.headline).toBe(
-      "Deploy is red on qontinui/qontinui-web — Deploy backend still counts " +
-        "toward main-red until coord re-proves it push-only; it is what the " +
-        "red main above is red for"
-    );
-    expect(operator[1]!.headline).not.toMatch(/as does/);
-
     const words = plain(redMainRowViews(rows, now, evaluator)[1]!.headline);
+    expect(mergesLine(operator[1]!)).toBe(words);
     expect(words).toBe(
       "qontinui/qontinui-web's deploy workflow is failing. Deploy backend " +
         "counts against the main branch until it is confirmed that no pull " +
@@ -2799,12 +2985,11 @@ describe("a red main that is red for the deploy row's own workflows", () => {
   it("agrees in number when it counts several", () => {
     const both = ["Deploy backend", "Deploy web"];
     const rows = pair(both, both);
-    expect(redMainRowViews(rows, now, { presenting: false })[1]!.headline).toBe(
-      "Deploy is red on qontinui/qontinui-web — Deploy backend, Deploy web " +
-        "still count toward main-red until coord re-proves them push-only; " +
-        "they are what the red main above is red for"
-    );
-    expect(plain(redMainRowViews(rows, now, evaluator)[1]!.headline)).toBe(
+    const words = plain(redMainRowViews(rows, now, evaluator)[1]!.headline);
+    expect(
+      mergesLine(redMainRowViews(rows, now, { presenting: false })[1]!)
+    ).toBe(words);
+    expect(words).toBe(
       "qontinui/qontinui-web's deploy workflow is failing. Deploy backend, " +
         "Deploy web count against the main branch until it is confirmed that " +
         "no pull request can run them; they are what the main branch alert " +
@@ -2812,32 +2997,32 @@ describe("a red main that is red for the deploy row's own workflows", () => {
     );
   });
 
-  it("calls a contradicted red main the main-red alert, not a red main", () => {
+  it("calls a contradicted red main an alert, not a red main", () => {
     const rows = pair(["Deploy backend"], ["Deploy backend"], {
       read: "ok",
       all_contradicted: true,
       workflows: [wfRow("Deploy backend", "contradicted")],
     });
     expect(rows[0]!.baselineFreshness).toBe("all_contradicted");
-    const headline = redMainRowViews(rows, now, { presenting: false })[1]!
-      .headline as string;
-    expect(headline).toContain(
-      "; it is what the main-red alert above is about"
+    const words = mergesLine(
+      redMainRowViews(rows, now, { presenting: false })[1]!
     );
-    expect(headline).not.toMatch(/red main above/);
+    expect(words).toContain(
+      "; it is what the main branch alert above is about."
+    );
+    expect(words).not.toMatch(/failing (main branch|checks) above/);
     expect(plain(redMainRowViews(rows, now, evaluator)[1]!.headline)).toContain(
       "; it is what the main branch alert above is about."
     );
   });
 
-  it('keeps "as does" for a red main that is red for something else too', () => {
+  it('keeps "as do" for a red main that is red for something else too', () => {
     const rows = pair(["Deploy backend", "CI"], ["Deploy backend"]);
-    expect(redMainRowViews(rows, now, { presenting: false })[1]!.headline).toBe(
-      "Deploy is red on qontinui/qontinui-web — Deploy backend still counts " +
-        "toward main-red until coord re-proves it push-only, as does the red " +
-        "main above"
-    );
-    expect(plain(redMainRowViews(rows, now, evaluator)[1]!.headline)).toBe(
+    const words = plain(redMainRowViews(rows, now, evaluator)[1]!.headline);
+    expect(
+      mergesLine(redMainRowViews(rows, now, { presenting: false })[1]!)
+    ).toBe(words);
+    expect(words).toBe(
       "qontinui/qontinui-web's deploy workflow is failing. Deploy backend " +
         "counts against the main branch until it is confirmed that no pull " +
         "request can run it, as do the failing checks above."
@@ -2862,15 +3047,17 @@ describe("redMainRowView — deploy rows", () => {
     },
   ]);
 
-  it("gives the operator the blocking workflow in the headline and coord's reason in the tooltip", () => {
+  it("gives the operator the blocking workflow and coord's reason in the details", () => {
     const view = redMainRowView(blocking, now, { presenting: false });
     expect(view.kind).toBe("deploy_red");
     expect(view.blocksMerging).toBe(true);
-    expect(view.headline).toBe(deployRedHeadline(blocking, now));
-    expect(view.headline).toContain("Deploy web still counts toward main-red");
+    expect(view.headline).toBe(
+      "Deploy is red on qontinui/qontinui-web for 7h 29m"
+    );
+    expect(mergesLine(view)).toContain("Deploy web counts against the main");
     expect(view.workflows).toBe("failing: Deploy backend");
-    expect(view.headlineTitle).toBe(
-      "coord has not yet re-proved the workflow push-only, counted toward main-red for 2h 0m"
+    expect(detail(blocking!, "counted", now)).toBe(
+      "it is not yet confirmed that no pull request can run this workflow, counted against main for 2h 0m"
     );
     expect(view.provenanceSource).toBe(DEPLOY_RED_PROVENANCE_SOURCE);
   });
@@ -2883,7 +3070,7 @@ describe("redMainRowView — deploy rows", () => {
     });
     expect(view.withheld).toBe(true);
     expect(view.workflows).toBeNull();
-    expect(view.headlineTitle).toBeUndefined();
+    expect(view.operator).toBeNull();
     expect(plain(view.headline)).not.toContain("Deploy web");
   });
 
@@ -2893,6 +3080,6 @@ describe("redMainRowView — deploy rows", () => {
     ]);
     const view = redMainRowView(red, now, { presenting: false });
     expect(view.provenanceSource).toBe(RED_MAIN_PROVENANCE_SOURCE);
-    expect(view.headlineTitle).toBeUndefined();
+    expect(view.operator?.details.map((l) => l.key)).not.toContain("counted");
   });
 });

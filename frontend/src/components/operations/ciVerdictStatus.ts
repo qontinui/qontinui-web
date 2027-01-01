@@ -85,8 +85,8 @@ export interface MainVerdictWording {
 /**
  * What a red main does NOT do: freeze landing. A candidate whose own rebased
  * CI is green can still land (`stuck_pr_watcher`); passing checks are
- * necessary, not sufficient, so every surface that words a red main says so
- * in these words.
+ * necessary, not sufficient. The CI surfaces say so in these words; the red-main
+ * banner says it in its own plain sentence (`presentationHeadline`).
  */
 export const RED_MAIN_CANDIDATE_LANDS =
   "a candidate lands only if its own rebased CI is green";

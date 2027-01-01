@@ -134,7 +134,15 @@ export function PresentationModeToggle({
           data-presentation-source={source}
         >
           <Presentation className="h-3.5 w-3.5" aria-hidden />
-          {LABEL}
+          {/* In a narrow console bar the switched-off control is its icon; the
+              words stay its accessible name. Switched on it keeps its words:
+              an audience's screen must say so. No other header is a
+              `console-bar` container, so nothing changes there. */}
+          <span
+            className={presenting ? undefined : "@max-2xl/console-bar:sr-only"}
+          >
+            {LABEL}
+          </span>
         </button>
       ) : (
         <span

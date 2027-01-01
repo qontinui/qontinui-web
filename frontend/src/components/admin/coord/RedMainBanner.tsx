@@ -36,7 +36,7 @@
  * banner the moment it stopped being a red main, so the same poll asks for
  * both kinds and this banner renders each with its own wording: a red main
  * says what it holds; a red deploy says what coord's live
- * `detail.blocks_merging` says — still counted toward main-red (coord has
+ * `detail.blocks_merging` says — still counted against main (coord has
  * not yet re-proved the workflow push-only, e.g. right after a land or a
  * restart), which IS the red main's state and so is worded in the red main's
  * terms, never as a land freeze, naming WHICH workflows
@@ -49,18 +49,18 @@
  * whether the two are one cause or two:
  *
  * - **two causes** — main red for `CI` and the deploy red for `Deploy
- *   backend` opens both alerts; a deploy row still counted toward main-red
- *   says the red main above counts too ("as does the red main above");
+ *   backend` opens both alerts; the details of a deploy row still counted
+ *   against main say so of both ("as do the failing checks above");
  * - **one cause** — when coord's push-only proof has been unavailable for a
  *   whole proof lifetime, `red_main` fires naming exactly the unproven deploy
  *   workflows, which are also the deploy row's `blocking_workflows`. When
  *   every workflow the red main names is one the deploy row still counts,
- *   the deploy row says it is what the red main above is red for, and never
- *   "as does", which would count one failure twice.
+ *   the deploy row says it is what the main branch alert above is about, and
+ *   never "as do", which would count one failure twice.
  *
  * Either way a red main whose every red baseline is contradicted reads
- * UNKNOWN, so the deploy row calls it "the main-red alert above", never "the
- * red main".
+ * UNKNOWN, so the deploy row calls it "the main branch alert above", never
+ * "the failing main branch".
  *
  * ## It reports who is fixing it; it does not offer to fix it
  *
@@ -89,6 +89,26 @@
  * only, when one is active — an auto-rerun or a spawned fix session is a fact
  * about the episode an operator should not have to go looking for.
  *
+ * ## The operator's row is one short line, and its story opens in place
+ *
+ * The banner stands over every console page, so each line of it pushes that
+ * page down: until 2027-01 it took 107px of a laptop screen and 167px of a
+ * phone, mostly in the merge train's own vocabulary. The operator's row answers
+ * what he needs on ANY page ({@link operatorRowFacts}) — which repository is
+ * red, for how long, whether an agent has it, what fails — and "Details" opens
+ * the rest in place ({@link operatorDetails}): what the red means for merges, in
+ * the presentation lens's plain sentence with every name shown, the claimant
+ * and the fix attempt with their full ids, and the way to the failing runs.
+ * "Details" folds the story, never the row: nothing here dismisses a red.
+ *
+ * Past two rows, the less pressing ones fold into one line that NAMES their
+ * repositories, so a fault in many repositories at once does not take the whole
+ * screen and is not hidden either.
+ *
+ * With no red known and the alerts unreadable, silence would read as "no main is
+ * red", so after {@link FAILED_POLLS_BEFORE_UNKNOWN} failed reads in a row the
+ * banner says it does not know.
+ *
  * ## In presentation mode the row is rebuilt, field by field
  *
  * The banner is layout chrome, so it renders on every console page — every
@@ -114,10 +134,8 @@
  * - coord's remediation is its state alone, in plain words, without the run
  *   reference or the fix session's agent id.
  *
- * And it is written for an evaluator, not the operator. The operator's
- * headline speaks the merge train's own vocabulary (`main-red`, candidates,
- * rebased CI, push baselines); the presentation headline is its own plain
- * sentence ({@link presentationHeadline}) — the main branch is failing its
+ * And it is written for an evaluator, not the operator: the presentation
+ * headline is a whole plain sentence ({@link presentationHeadline}) — the main branch is failing its
  * checks, how many open pull requests are affected, and that the merge train
  * can still land one whose own checks pass — with each product term rendered
  * through `GlossaryTerm`, and a `Provenance` chip saying where it came from
@@ -135,11 +153,23 @@
  * until someone decides here how it may.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+} from "lucide-react";
 import { fetchOpenAlertsOfKinds } from "@/lib/api/operations/alerts";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
-import { RED_MAIN_CANDIDATE_LANDS } from "@/components/operations/ciVerdictStatus";
 import {
   CaptionCopy,
   Provenance,
@@ -241,8 +271,14 @@ const EMPTY_POLLS_BEFORE_CLEAR = 3;
  */
 const STALE_AFTER_MS = 2 * POLL_INTERVAL_MS;
 
-const RUNNING_LABEL = "fix session running";
-const SELF_HEAL_LABEL = "auto-rerun in flight";
+/** Consecutive failed reads, with no red known, before the banner says so. */
+const FAILED_POLLS_BEFORE_UNKNOWN = 3;
+
+/** The operator's rows that are always open; the rest fold into one line. */
+const ROWS_BEFORE_FOLD = 2;
+
+/** Failing workflows named on the operator's row; Details names them all. */
+const WORKFLOWS_ON_ROW = 2;
 
 /** Coord's remediation, in an evaluator's words (presentation mode). */
 const PRESENTED_REMEDIATION: Readonly<
@@ -349,7 +385,7 @@ export interface RedMainAlert {
   blocksMerging: boolean | null;
   /**
    * `detail.blocking_reason` — a machine token such as
-   * `push_only_proof_pending`; shown only in the operator's tooltip (R8).
+   * `push_only_proof_pending`; shown, in words, only in the operator's details (R8).
    */
   blockingReason?: string;
   /** `detail.blocking_since` — when the current blocking state began. */
@@ -641,63 +677,6 @@ export function parseBaselineFreshness(raw: unknown): {
   return { baselineFreshness: "not_contradicted", staleWorkflows: [] };
 }
 
-/** Everything the operator's headline states. */
-interface HeadlineFacts {
-  readonly repo: string;
-  readonly since?: string;
-  readonly blockedPrCount: number;
-  readonly queuedProposalCount: number | null;
-  readonly baselineFreshness: BaselineFreshness;
-  /** The partial-baseline note, or `""` when there is none. */
-  readonly staleNote: string;
-}
-
-function headlineFrom(f: HeadlineFacts, nowMs: number): string {
-  const prs = f.blockedPrCount === 1 ? "PR" : "PRs";
-  const label = sinceLabel(f.since, nowMs);
-  const since = f.since && label !== f.since ? ` since ${label} ago` : "";
-  const queue =
-    f.queuedProposalCount === null
-      ? "merge-queue depth unknown"
-      : `${f.queuedProposalCount} ${f.queuedProposalCount === 1 ? "proposal" : "proposals"} queued`;
-  const tail = `${f.blockedPrCount} ${prs} read main-red, ${queue}; ${RED_MAIN_CANDIDATE_LANDS}`;
-  if (f.baselineFreshness === "all_contradicted") {
-    // Plan 2026-10-03 D3: never "main is RED", and never "main is green" —
-    // a newer run's job set may differ from the push run's.
-    return (
-      `⚠️ ${f.repo} main status UNKNOWN — red push baseline contradicted by ` +
-      `newer passing runs, awaiting a push run — ${tail}` +
-      (since ? ` (alert open${since})` : "")
-    );
-  }
-  return `🔴 ${f.repo} main is RED${since} — ${tail}${f.staleNote}`;
-}
-
-/** The partial-baseline note, naming the stale workflows. */
-function namedStaleNote(a: RedMainAlert): string {
-  return a.baselineFreshness === "partial"
-    ? ` (stale push baseline, contradicted by newer passing runs: ${a.staleWorkflows.join(", ")})`
-    : "";
-}
-
-/**
- * The banner headline (D2 wording), as the operator reads it. Pure — exported
- * for the vitest suite.
- */
-export function redMainHeadline(a: RedMainAlert, nowMs: number): string {
-  return headlineFrom(
-    {
-      repo: a.repo,
-      since: a.since,
-      blockedPrCount: a.blockedPrCount,
-      queuedProposalCount: a.queuedProposalCount,
-      baselineFreshness: a.baselineFreshness,
-      staleNote: namedStaleNote(a),
-    },
-    nowMs
-  );
-}
-
 /**
  * Whether the same repo also has a live `red_main` row in this answer, and how
  * that row reads, so a deploy row can point at it truthfully: `red` (its red
@@ -717,8 +696,8 @@ function redMainBeside(r: RedMainAlert): RedMainBeside {
  * and nothing else: the deploy row still counts toward main-red, and every
  * workflow the red main names is one it counts (`blockingWorkflows`). Coord
  * raises exactly that pair when its push-only proof has been unavailable for
- * a whole proof lifetime. The deploy row then says it is what the red main is
- * red for, rather than "as does the red main above", which would count one
+ * a whole proof lifetime. The deploy row then says it is what the alert above
+ * is about, rather than "as do the failing checks above", which would count one
  * failure as two. A red main that names no workflow is never this. Pure —
  * exported for the vitest suite.
  */
@@ -734,82 +713,6 @@ export function redMainIsThisDeploy(
 }
 
 /**
- * The operator's headline for a `deploy_red` row. Pure — exported for the
- * vitest suite.
- *
- * What it says about merges follows coord's live `detail.blocks_merging`
- * ({@link RedMainAlert.blocksMerging}) and nothing else:
- *
- *   - `true`  — the workflow still counts toward main-red, which IS the red
- *     main's state, so it is worded in the red main's terms: PRs read
- *     main-red, and a candidate lands only if its own rebased CI is green.
- *     Never "merges are blocked", which would state the land freeze a red
- *     main is not. The counted workflows are named HERE and nowhere else on
- *     the row, since they can differ from the failing ones the row's
- *     `failing:` chip lists. "Until coord re-proves it push-only" is said only
- *     when that IS the reason (`push_only_proof_pending`, or no reason sent);
- *     any other reason is worded in the tooltip. Beside a red main
- *     (`mainAlsoRed`) it leaves what main-red means to that row rather than
- *     restating it: it says the red main above counts too, or, when that red
- *     main is red for these workflows alone ({@link redMainIsThisDeploy}),
- *     that this is what the red main above is red for. Beside one whose
- *     baseline is all contradicted (`"unknown"`) it says "the main-red alert
- *     above", never "the red main", since that row says main is UNKNOWN.
- *   - `false` — scoped to the alert: THIS deploy failure does not block
- *     merges. Never "merges are open", because the same repo can carry a
- *     `red_main` at the same time; `mainAlsoRed` is that case, and the row
- *     then points at the red main above as why PRs read main-red, without
- *     restating what that row says.
- *   - `null`  — an older coord that does not say: NO merge claim either way.
- *
- * It must not claim main is green. Only the `true` arm says THIS deploy
- * counts toward main-red (and, alone, what that means: "a candidate lands
- * only if…"); the `false` arm names main-red only as the red main's doing,
- * and the `null` arm not at all.
- */
-export function deployRedHeadline(
-  a: RedMainAlert,
-  nowMs: number,
-  mainAlsoRed: RedMainBeside = false,
-  /** {@link redMainIsThisDeploy}: the red main above is this row's cause. */
-  sameCause = false
-): string {
-  const label = sinceLabel(a.since, nowMs);
-  // What a deploy row calls the red-main row above it.
-  const above =
-    mainAlsoRed === "unknown"
-      ? "the main-red alert above"
-      : "the red main above";
-  const since = a.since && label !== a.since ? ` for ${label}` : "";
-  const head = `Deploy is red on ${a.repo}${since}`;
-  if (a.blocksMerging === true) {
-    const n = a.blockingWorkflows.length;
-    const counted = n > 0 ? a.blockingWorkflows.join(", ") : "it";
-    // Another reason than the proof: no "until", and the tooltip says why.
-    const until = awaitsPushOnlyProof(a)
-      ? ` until coord re-proves ${n > 1 ? "them" : "it"} push-only`
-      : "";
-    const counts = `${head} — ${counted} still ${n > 1 ? "count" : "counts"} toward main-red${until}`;
-    // Beside a red main, point at it rather than restate what main-red means:
-    // as the same failure, or as a second cause.
-    if (mainAlsoRed && sameCause) {
-      const what = mainAlsoRed === "unknown" ? "about" : "red for";
-      return `${counts}; ${n > 1 ? "they are" : "it is"} what ${above} is ${what}`;
-    }
-    return mainAlsoRed
-      ? `${counts}, as does ${above}`
-      : `${counts} (PRs read main-red; ${RED_MAIN_CANDIDATE_LANDS})`;
-  }
-  if (a.blocksMerging === false) {
-    const scope = mainAlsoRed
-      ? `this deploy failure does not block merges; ${above} is why PRs read main-red, and the deploy fix`
-      : "this deploy failure does not block merges; the fix";
-    return `${head} — ${scope} may be outside this repo`;
-  }
-  return head;
-}
-
-/**
  * `detail.blocking_since`, aged the way {@link sinceLabel} ages an episode.
  * Coord writes it two ways — chrono on the fire path (`…Z`) and Postgres on
  * the mark path (`….123456+00:00`) — and both parse to the same age, so they
@@ -819,8 +722,8 @@ export function deployRedHeadline(
 export function blockingSinceLabel(iso: string, nowMs: number): string {
   const label = sinceLabel(iso, nowMs);
   return label === iso
-    ? `counted toward main-red since ${iso}`
-    : `counted toward main-red for ${label}`;
+    ? `counted against main since ${iso}`
+    : `counted against main for ${label}`;
 }
 
 /** coord's `detail.blocking_reason` while it re-proves a workflow push-only. */
@@ -845,7 +748,7 @@ function awaitsPushOnlyProof(a: RedMainAlert): boolean {
  */
 const BLOCKING_REASON_TEXT: Readonly<Record<string, string>> = {
   [PUSH_ONLY_PROOF_PENDING]:
-    "coord has not yet re-proved the workflow push-only",
+    "it is not yet confirmed that no pull request can run this workflow",
 };
 
 /** `detail.blocking_reason` in words, or the raw token when it has none. */
@@ -857,11 +760,10 @@ export function blockingReasonText(reason: string): string {
 }
 
 /**
- * The operator's tooltip on a BLOCKING deploy row: why coord still counts it
- * toward main-red, and for how long. Kept off the headline, which already
- * says what counts.
+ * Why coord still counts a BLOCKING deploy row against main, and for how long:
+ * a line of the operator's details.
  */
-function blockingTitle(a: RedMainAlert, nowMs: number): string | undefined {
+function blockingNote(a: RedMainAlert, nowMs: number): string | undefined {
   if (a.kind !== DEPLOY_RED_KIND || a.blocksMerging !== true) return undefined;
   const parts = [
     a.blockingReason ? blockingReasonText(a.blockingReason) : null,
@@ -870,22 +772,200 @@ function blockingTitle(a: RedMainAlert, nowMs: number): string | undefined {
   return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
+/** What the operator's row says, in reading order. */
+export interface OperatorRowFacts {
+  /** `"acme/web main is RED for 3h 0m"`. */
+  readonly headline: string;
+  /** Whether someone has it — {@link ownerPhrase}. */
+  readonly owner: string;
+  /** What the red holds up, when that is more than nothing and is known. */
+  readonly impact: string | null;
+  /** `"failing: CI, release"`, shortened; `null` when none is named. */
+  readonly workflows: string | null;
+}
+
 /**
- * The operator's headline for one banner row, by its kind. `mainAlsoRed` says
- * whether the same repo also has a live `red_main` row in this answer, and how
- * it reads ({@link RedMainBeside}); `sameCause`, whether that red main is red
- * for this deploy row alone ({@link redMainIsThisDeploy}). Pure — exported
+ * The operator's headline: which repository, what is red, for how long. Never
+ * that main is green, never a land freeze. Pure — exported for the vitest suite.
+ *
+ * A red main whose every red baseline a newer run contradicts is UNKNOWN (plan
+ * 2026-10-03 D3): not RED, and not green either, since a newer run's job set may
+ * differ from the push run's. A duration it cannot compute is left out.
+ */
+export function bannerHeadline(a: RedMainAlert, nowMs: number): string {
+  const label = sinceLabel(a.since, nowMs);
+  const age = a.since && label !== a.since ? ` for ${label}` : "";
+  if (a.kind === DEPLOY_RED_KIND) return `Deploy is red on ${a.repo}${age}`;
+  return a.baselineFreshness === "all_contradicted"
+    ? `${a.repo} main status UNKNOWN: its failed checks passed on a newer run`
+    : `${a.repo} main is RED${age}`;
+}
+
+/**
+ * Whether someone has it, as ONE phrase. Two coord fields bear on it, the live
+ * claim and coord's own fix attempt, and side by side they contradicted each
+ * other ("fix session stalled" beside "claimed by …"), so they are joined here.
+ * A claim coord could not read stays unknown, never "nobody". Pure — exported
  * for the vitest suite.
  */
-export function bannerHeadline(
+export function ownerPhrase(
+  claim: AlertClaimState,
+  fixSession: FixSessionState
+): string {
+  if (fixSession.kind === "running") return "an agent is fixing it";
+  if (fixSession.kind === "self_heal")
+    return "its failed checks are re-running";
+  const who =
+    claim.kind === "claimed"
+      ? `${claimantKind(claim.claimedBy)} has it`
+      : claim.kind === "unclaimed"
+        ? "no agent has it"
+        : "not known if an agent has it";
+  return fixSession.kind === "none"
+    ? who
+    : `${who}, the last fix attempt ${fixSession.kind}`;
+}
+
+/** A claimant by its kind; an agent's machine is a detail. */
+function claimantKind(label: string | undefined): string {
+  if (!label) return "someone";
+  const phrase = presentableClaimant(label, () => "a machine");
+  return phrase?.replace(/ on a machine$/, "") ?? "someone";
+}
+
+/** What a red holds up, short enough for the row; `null` = nothing to say. */
+function impactPhrase(a: RedMainAlert): string | null {
+  if (a.kind === DEPLOY_RED_KIND) {
+    // `null` from an older coord makes no merge claim either way.
+    if (a.blocksMerging === null) return null;
+    return a.blocksMerging
+      ? "still counted against main"
+      : "does not block merges";
+  }
+  // No "0 PRs": nothing is held up, which is what saying nothing means here.
+  // Details states the count either way.
+  return a.blockedPrCount > 0
+    ? `${plural(a.blockedPrCount, "PR")} affected`
+    : null;
+}
+
+/** The failing workflows, without those a newer run has since passed. */
+function stillFailing(a: RedMainAlert): readonly string[] {
+  if (a.baselineFreshness !== "partial") return a.workflows;
+  const still = a.workflows.filter((w) => !a.staleWorkflows.includes(w));
+  return still.length > 0 ? still : a.workflows;
+}
+
+/** The operator's row. Pure — exported for the vitest suite. */
+export function operatorRowFacts(
+  a: RedMainAlert,
+  nowMs: number
+): OperatorRowFacts {
+  // On partial evidence some of these have since passed on a newer run: the row
+  // names what still fails, and Details says which recovered.
+  const failing = stillFailing(a);
+  const named = failing.slice(0, WORKFLOWS_ON_ROW);
+  const more = failing.length - named.length;
+  const line = workflowsLine(a.baselineFreshness, named, false);
+  return {
+    headline: bannerHeadline(a, nowMs),
+    owner: ownerPhrase(a.claim, a.fixSession),
+    impact: impactPhrase(a),
+    workflows: line && more > 0 ? `${line} and ${more} more` : line,
+  };
+}
+
+/** One line of the operator's details. */
+export interface DetailLine {
+  readonly key: "merges" | "queue" | "workflows" | "counted" | "claim" | "fix";
+  readonly text: CaptionText;
+}
+
+/**
+ * The story behind an operator's row, one plain line each. The merge sentence is
+ * the presentation lens's own, with every name shown, so the two lenses cannot
+ * say different things about what a red means. Pure — exported for the vitest
+ * suite.
+ */
+export function operatorDetails(
   a: RedMainAlert,
   nowMs: number,
   mainAlsoRed: RedMainBeside = false,
   sameCause = false
-): string {
-  return a.kind === DEPLOY_RED_KIND
-    ? deployRedHeadline(a, nowMs, mainAlsoRed, sameCause)
-    : redMainHeadline(a, nowMs);
+): DetailLine[] {
+  const lines: DetailLine[] = [
+    {
+      key: "merges",
+      text: plainHeadline(a, a.repo, true, nowMs, mainAlsoRed, sameCause),
+    },
+  ];
+  if (a.kind === RED_MAIN_KIND) {
+    lines.push({
+      key: "queue",
+      text:
+        a.queuedProposalCount === null
+          ? "How many merges are queued is not known."
+          : a.queuedProposalCount === 0
+            ? "No merge is queued."
+            : `${plural(a.queuedProposalCount, "merge")} queued.`,
+    });
+  }
+  const failing = stillFailing(a);
+  if (failing.length > WORKFLOWS_ON_ROW) {
+    const all = workflowsLine(a.baselineFreshness, failing, false);
+    if (all) lines.push({ key: "workflows", text: all });
+  }
+  const counted = blockingNote(a, nowMs);
+  if (counted) lines.push({ key: "counted", text: counted });
+  lines.push({ key: "claim", text: claimLine(a, nowMs) });
+  const fix = remediationText(a.fixSession, false, nowMs);
+  if (fix) lines.push({ key: "fix", text: fix.text });
+  return lines;
+}
+
+/**
+ * How much a row matters when only some can stay open. A repository's red main
+ * always ranks before its deploy row, which points "above" at it.
+ */
+function rowRank(a: RedMainAlert): number {
+  if (a.kind === DEPLOY_RED_KIND) return a.blocksMerging === false ? 4 : 3;
+  if (a.baselineFreshness === "all_contradicted") return 2;
+  return a.blockedPrCount > 0 ? 0 : 1;
+}
+
+/** Who holds the claim, by full id, since when and until when. */
+function claimLine(a: RedMainAlert, nowMs: number): string {
+  const { claim } = a;
+  if (claim.kind !== "claimed") return claimChip(claim, null, a.kind).title;
+  const ends = claim.expiresAt ? Date.parse(claim.expiresAt) : NaN;
+  return [
+    claim.claimedBy
+      ? `Claimed by ${claim.claimedBy}`
+      : "Claimed, but coord did not say by whom",
+    claim.claimedAt ? `, ${agoLabel(claim.claimedAt, nowMs)}` : "",
+    ".",
+    Number.isNaN(ends)
+      ? ""
+      : ends <= nowMs
+        ? " By its last known time the claim has ended."
+        : ` The claim ends in ${sinceLabel(new Date(nowMs).toISOString(), ends)} unless it is renewed.`,
+  ].join("");
+}
+
+/** `"2h 5m ago"`, or the value itself when it is not a time. */
+function agoLabel(iso: string, nowMs: number): string {
+  const label = sinceLabel(iso, nowMs);
+  return label === iso ? iso : `${label} ago`;
+}
+
+/**
+ * The repository's failed runs on GitHub, or `null` when coord's name for it is
+ * not an `owner/name` a URL can be built from.
+ */
+export function failedRunsUrl(repo: string): string | null {
+  return /^[\w.-]+\/[\w.-]+$/.test(repo)
+    ? `https://github.com/${repo}/actions?query=branch%3Amain+is%3Afailure`
+    : null;
 }
 
 function plural(n: number, one: string): string {
@@ -991,8 +1071,10 @@ export interface DeployPresentationFacts {
 }
 
 /**
- * A deploy row's headline in presentation mode: the same three merge claims
- * as {@link deployRedHeadline} — counted against the main branch (and, like
+ * A deploy row's headline in presentation mode, and the first line of the
+ * operator's details. What it says about merges follows coord's live
+ * `detail.blocks_merging` ({@link RedMainAlert.blocksMerging}) and nothing
+ * else — counted against the main branch (and, like
  * the red main's own sentence, the merge train can still land a pull request
  * whose own checks pass; beside a failing main branch, "as do the failing
  * checks above" instead of restating it, or, when that main branch fails for
@@ -1164,31 +1246,34 @@ export function claimChip(
 /** Coord's own remediation as it renders, or `null` when none is active. */
 export interface RemediationText {
   readonly text: string;
-  readonly title?: string;
 }
 
 /**
- * Coord's own remediation for one row. In presentation mode it is the state
+ * Coord's own remediation for one row, in full for the operator's details. In presentation mode it is the state
  * alone: the self-heal run reference and the fix session's agent id are
  * internal identifiers. Pure — exported for the vitest suite.
  */
 export function remediationText(
   fixSession: FixSessionState,
-  presenting: boolean
+  presenting: boolean,
+  nowMs: number
 ): RemediationText | null {
   if (fixSession.kind === "none") return null;
   if (presenting) return { text: PRESENTED_REMEDIATION[fixSession.kind] };
-  const agent = fixSession.agentId
-    ? ` · ${truncateAgentId(fixSession.agentId)}`
+  const by = fixSession.agentId ? ` by agent ${fixSession.agentId}` : "";
+  const when = fixSession.spawnedAt
+    ? `, started ${agoLabel(fixSession.spawnedAt, nowMs)}`
     : "";
   switch (fixSession.kind) {
     case "self_heal":
-      return { text: SELF_HEAL_LABEL, title: fixSession.raw };
+      return {
+        text: `Coord is re-running the failed checks (${fixSession.raw}).`,
+      };
     case "running":
-      return { text: `${RUNNING_LABEL}${agent}` };
+      return { text: `A fix${by} is running${when}.` };
     case "stalled":
     case "failed":
-      return { text: `fix session ${fixSession.kind}${agent}` };
+      return { text: `The last fix attempt${by} ${fixSession.kind}${when}.` };
   }
 }
 
@@ -1206,11 +1291,19 @@ function workflowsLine(
     freshness === "all_contradicted"
       ? presenting
         ? "checks that failed"
-        : "red push baseline"
+        : "failed before"
       : presenting
         ? "failing checks"
         : "failing";
   return `${label}: ${workflows.join(", ")}`;
+}
+
+/** The operator-only half of a row: names and ids in full. */
+export interface OperatorRowView extends OperatorRowFacts {
+  readonly repo: string;
+  /** Which rows stay open when there are many: lowest first ({@link rowRank}). */
+  readonly rank: number;
+  readonly details: readonly DetailLine[];
 }
 
 /** One banner row as it renders — every field already decided for the mode. */
@@ -1222,10 +1315,10 @@ export interface RedMainRowView {
   /** Whether the presentation lens withheld the row; `null` in operator mode. */
   readonly withheld: boolean | null;
   readonly baselineFreshness: BaselineFreshness;
-  /** The operator's sentence, or the presentation lens's (with glossary terms). */
+  /** The operator's short headline, or the presentation lens's sentence. */
   readonly headline: CaptionText;
-  /** The headline's tooltip — coord's blocking reason and age, operator only. */
-  readonly headlineTitle?: string;
+  /** The operator's short row and its details; `null` in presentation mode. */
+  readonly operator: OperatorRowView | null;
   /** `"failing: CI, release"`, or `null` when there is none to name. */
   readonly workflows: string | null;
   readonly remediation: RemediationText | null;
@@ -1320,8 +1413,47 @@ export function redMainRowViews(
 }
 
 /**
- * One row as the banner renders it (see the module doc). The operator view is
- * the parsed row verbatim; the presentation view is built field by field, so
+ * A row's plain sentence, by its kind: the presentation headline, and the first
+ * line of the operator's details (`named`, with the repository's own name).
+ */
+function plainHeadline(
+  a: RedMainAlert,
+  repo: string,
+  named: boolean,
+  nowMs: number,
+  mainAlsoRed: RedMainBeside,
+  sameCause: boolean
+): CaptionText {
+  return a.kind === DEPLOY_RED_KIND
+    ? presentationDeployHeadline(
+        {
+          repo,
+          since: a.since,
+          blocksMerging: a.blocksMerging,
+          blockingWorkflows: a.blockingWorkflows,
+          awaitingPushOnlyProof: awaitsPushOnlyProof(a),
+          named,
+          mainAlsoRed,
+          sameCause,
+        },
+        nowMs
+      )
+    : presentationHeadline(
+        {
+          repo,
+          since: a.since,
+          blockedPrCount: a.blockedPrCount,
+          baselineFreshness: a.baselineFreshness,
+          staleWorkflows: a.staleWorkflows,
+          named,
+        },
+        nowMs
+      );
+}
+
+/**
+ * One row as the banner renders it (see the module doc). The operator view names
+ * everything; the presentation view is built field by field, so
  * nothing reaches it that was not decided here. Pure — exported for the vitest
  * suite.
  */
@@ -1356,13 +1488,19 @@ export function redMainRowView(
       : RED_MAIN_PROVENANCE_SOURCE,
   };
   if (!lens.presenting) {
+    const facts = operatorRowFacts(a, nowMs);
     return {
       ...common,
       withheld: null,
-      headline: bannerHeadline(a, nowMs, mainAlsoRed, sameCause),
-      headlineTitle: blockingTitle(a, nowMs),
-      workflows: workflowsLine(a.baselineFreshness, a.workflows, false),
-      remediation: remediationText(a.fixSession, false),
+      headline: facts.headline,
+      operator: {
+        ...facts,
+        repo: a.repo,
+        rank: rowRank(a),
+        details: operatorDetails(a, nowMs, mainAlsoRed, sameCause),
+      },
+      workflows: facts.workflows,
+      remediation: remediationText(a.fixSession, false, nowMs),
       claim: claimChip(a.claim, null, a.kind),
     };
   }
@@ -1371,35 +1509,12 @@ export function redMainRowView(
   return {
     ...common,
     withheld: !named,
-    headline: deploy
-      ? presentationDeployHeadline(
-          {
-            repo,
-            since: a.since,
-            blocksMerging: a.blocksMerging,
-            blockingWorkflows: a.blockingWorkflows,
-            awaitingPushOnlyProof: awaitsPushOnlyProof(a),
-            named,
-            mainAlsoRed,
-            sameCause,
-          },
-          nowMs
-        )
-      : presentationHeadline(
-          {
-            repo,
-            since: a.since,
-            blockedPrCount: a.blockedPrCount,
-            baselineFreshness: a.baselineFreshness,
-            staleWorkflows: a.staleWorkflows,
-            named,
-          },
-          nowMs
-        ),
+    headline: plainHeadline(a, repo, named, nowMs, mainAlsoRed, sameCause),
+    operator: null,
     workflows: named
       ? workflowsLine(a.baselineFreshness, a.workflows, true)
       : null,
-    remediation: remediationText(a.fixSession, true),
+    remediation: remediationText(a.fixSession, true, nowMs),
     claim: claimChip(a.claim, { aliasDevice: lens.aliasDevice }, a.kind),
   };
 }
@@ -1429,13 +1544,247 @@ function ClaimBadge({ chip }: { chip: ClaimChip }) {
 function RemediationNote({ note }: { note: RemediationText | null }) {
   if (note === null) return null;
   return (
-    <span
-      className="text-xs text-red-100"
-      data-testid="red-main-remediation"
-      title={note.title}
-    >
+    <span className="text-xs text-red-100" data-testid="red-main-remediation">
       {note.text}
     </span>
+  );
+}
+
+/** The red bar's surface, shared by both lenses (contrast argued below). */
+const RED_BAR = "text-white border-b-2 border-red-500 bg-red-900";
+
+const BAR_BUTTON =
+  "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-red-100 hover:bg-red-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+
+/** The attributes a row carries in both lenses. */
+function rowAttributes(a: RedMainRowView) {
+  return {
+    "data-testid": "red-main-banner-row",
+    "data-alert-kind": a.kind,
+    "data-blocks-merging":
+      a.kind === DEPLOY_RED_KIND
+        ? a.blocksMerging === null
+          ? "unknown"
+          : String(a.blocksMerging)
+        : undefined,
+    "data-baseline-freshness": a.baselineFreshness,
+    "data-redacted": a.withheld === null ? undefined : String(a.withheld),
+  } as const;
+}
+
+/**
+ * The headline with the repository's owner as screen-reader text on a phone,
+ * where the full name alone fills a line. Details shows it in full.
+ */
+function OperatorHeadline({ text, repo }: { text: string; repo: string }) {
+  const owner = repo.slice(0, repo.indexOf("/") + 1);
+  const at = owner ? text.indexOf(repo) : -1;
+  if (at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="max-sm:sr-only">{owner}</span>
+      {text.slice(at + owner.length)}
+    </>
+  );
+}
+
+/** One more fact on the operator's row, set off by a middle dot. */
+function RowFact({
+  testId,
+  title,
+  className,
+  children,
+  ...rest
+}: {
+  testId: string;
+  title?: string;
+  className?: string;
+  children: ReactNode;
+  "data-claim-state"?: string;
+  "data-claim-unknown-cause"?: string;
+}) {
+  return (
+    <>
+      <span className="text-xs text-red-300" aria-hidden>
+        {" · "}
+      </span>
+      <span
+        className={`text-xs ${className ?? "text-red-100"}`}
+        data-testid={testId}
+        title={title}
+        {...rest}
+      >
+        {children}
+      </span>
+    </>
+  );
+}
+
+/** The operator's row: one flowing line, and its details in place. */
+function OperatorRow({
+  row,
+  facts,
+  staleFor,
+}: {
+  row: RedMainRowView;
+  facts: OperatorRowView;
+  /** How long ago coord last confirmed it, when that is too long ago. */
+  staleFor: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  const runs = failedRunsUrl(facts.repo);
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <div {...rowAttributes(row)} className={`px-3 sm:px-6 py-1.5 ${RED_BAR}`}>
+      <div className="flex items-start gap-2">
+        <AlertTriangle
+          className="mt-0.5 h-4 w-4 shrink-0 text-red-300"
+          aria-hidden
+        />
+        {/* Flowing text, not a row of boxes: it takes as few lines as its
+            words need at every width. It alone is the alert: the details
+            open on request and are not an announcement. */}
+        <p
+          role="alert"
+          className="min-w-0 flex-1 break-words text-sm leading-5"
+        >
+          <span className="font-semibold" data-testid="red-main-headline">
+            <OperatorHeadline text={facts.headline} repo={facts.repo} />
+          </span>
+          <RowFact
+            testId="red-main-claim"
+            title={row.claim.title}
+            className="font-medium text-white"
+            data-claim-state={row.claim.state}
+            data-claim-unknown-cause={row.claim.unknownCause}
+          >
+            {facts.owner}
+          </RowFact>
+          {staleFor !== null && (
+            // The banner stays up on a read outage BY DESIGN, but it must not
+            // pass an unconfirmed claim off as a live one.
+            <RowFact
+              testId="red-main-stale"
+              title="Coord has not confirmed this since then: the read is failing, so this is its last known state."
+              className="italic text-red-100"
+            >
+              not confirmed for {staleFor}
+            </RowFact>
+          )}
+          {facts.impact !== null && (
+            <RowFact testId="red-main-impact">{facts.impact}</RowFact>
+          )}
+          {facts.workflows !== null && (
+            <RowFact testId="red-main-workflows">{facts.workflows}</RowFact>
+          )}
+        </p>
+        <button
+          type="button"
+          className={BAR_BUTTON}
+          aria-expanded={open}
+          aria-controls={open ? detailsId : undefined}
+          aria-label={`Details: ${facts.repo}, ${row.kind === DEPLOY_RED_KIND ? "deploy" : "main"}`}
+          onClick={() => setOpen((v) => !v)}
+          data-testid="red-main-details-toggle"
+        >
+          <span className="max-sm:sr-only">Details</span>
+          <Chevron className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      {open && (
+        <div
+          id={detailsId}
+          data-testid="red-main-details"
+          className="mt-1 space-y-1 break-words pl-6 text-xs text-red-100"
+        >
+          {facts.details.map((line) => (
+            <p key={line.key} data-testid={`red-main-detail-${line.key}`}>
+              <CaptionCopy text={line.text} />
+            </p>
+          ))}
+          <p className="flex flex-wrap gap-x-4 gap-y-1">
+            {runs !== null && (
+              <a
+                href={runs}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 py-1 font-medium text-white underline underline-offset-2"
+                data-testid="red-main-runs-link"
+              >
+                Failed runs on GitHub
+                <ExternalLink className="h-3 w-3" aria-hidden />
+              </a>
+            )}
+            <Link
+              href="/admin/coord/ci"
+              className="inline-flex items-center py-1 font-medium text-white underline underline-offset-2"
+              data-testid="red-main-ci-link"
+            >
+              CI of every repository
+            </Link>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The operator's rows; past the second, a line that names the others. */
+function OperatorRows({
+  rows,
+  staleFor,
+}: {
+  rows: readonly RedMainRowView[];
+  staleFor: string | null;
+}) {
+  const [all, setAll] = useState(false);
+  // The ones that matter most stay open, in the rows' own stable order.
+  const open = new Set(
+    [...rows]
+      .sort((x, y) => (x.operator?.rank ?? 0) - (y.operator?.rank ?? 0))
+      .slice(0, ROWS_BEFORE_FOLD)
+  );
+  const shown = all ? rows : rows.filter((r) => open.has(r));
+  const folded = rows.filter((r) => !open.has(r));
+  const names = [
+    ...new Set(folded.flatMap((r) => (r.operator ? [r.operator.repo] : []))),
+  ];
+  return (
+    <>
+      {shown.map(
+        (r) =>
+          r.operator && (
+            <OperatorRow
+              key={r.alertKey}
+              row={r}
+              facts={r.operator}
+              staleFor={staleFor}
+            />
+          )
+      )}
+      {folded.length > 0 && (
+        <div role="status" className={`px-3 sm:px-6 py-1 ${RED_BAR}`}>
+          <button
+            type="button"
+            className={`${BAR_BUTTON} max-w-full shrink text-left`}
+            aria-expanded={all}
+            onClick={() => setAll((v) => !v)}
+            data-testid="red-main-more"
+          >
+            {all
+              ? "Show fewer"
+              : `${plural(folded.length, "more alert")}: ${names.join(", ")}`}
+            {all ? (
+              <ChevronUp className="h-4 w-4 shrink-0" aria-hidden />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden />
+            )}
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1458,6 +1807,8 @@ export function RedMainBanner() {
    * the streak protects would then turn on request latency.
    */
   const inFlight = useRef(false);
+  /** Consecutive failed reads — see {@link FAILED_POLLS_BEFORE_UNKNOWN}. */
+  const [failedPolls, setFailedPolls] = useState(0);
   /**
    * When coord last CONFIRMED the banner's content, and the clock that ages
    * it. A failed poll deliberately does not advance the streak (a read outage
@@ -1503,6 +1854,7 @@ export function RedMainBanner() {
       const at = Date.now();
       const parsed = parseRedMainAlerts(alerts, envelope?.claims_scrape_up);
       setLastSuccessAt(at);
+      setFailedPolls(0);
       setNowMs(at);
       if (parsed.length > 0) {
         emptyPolls.current = 0;
@@ -1516,10 +1868,11 @@ export function RedMainBanner() {
       emptyPolls.current += 1;
       if (emptyPolls.current >= EMPTY_POLLS_BEFORE_CLEAR) setReds([]);
     } catch {
+      setFailedPolls((n) => n + 1);
       // Best-effort: keep the last known state on a transient fetch error
       // — a flaky poll must neither flash the banner away during a real
-      // outage nor surface its own error UI here (the staleness note below
-      // is how a failing read shows). The next poll retries. A failed poll is NOT an empty one, so
+      // outage nor surface its own error UI at once (the staleness note, or
+      // with no red known the "not known" line, is how a failing read shows). The next poll retries. A failed poll is NOT an empty one, so
       // the streak is left untouched — and `lastSuccessAt` is NOT advanced,
       // which is what makes the staleness note appear.
     } finally {
@@ -1558,7 +1911,19 @@ export function RedMainBanner() {
     return () => clearInterval(id);
   }, [banner]);
 
-  if (reds.length === 0) return null;
+  if (reds.length === 0) {
+    if (presenting || failedPolls < FAILED_POLLS_BEFORE_UNKNOWN) return null;
+    return (
+      <div
+        role="status"
+        data-testid="red-main-unknown"
+        className="shrink-0 border-b border-border bg-muted px-3 sm:px-6 py-1 text-xs text-foreground"
+      >
+        Not known if a main branch is red: its alerts could not be read. Trying
+        again.
+      </div>
+    );
+  }
 
   const staleMs =
     lastSuccessAt === null ? 0 : Math.max(0, nowMs - lastSuccessAt);
@@ -1570,24 +1935,29 @@ export function RedMainBanner() {
         aliasDevice: (deviceId) => aliasMachine({ deviceId }),
       }
     : { presenting: false };
+  const views = redMainRowViews(reds, nowMs, lens);
+  if (!presenting) {
+    return (
+      <div data-testid="red-main-banner" className="shrink-0">
+        <OperatorRows
+          rows={views}
+          staleFor={
+            stale && lastSuccessAt !== null
+              ? sinceLabel(new Date(lastSuccessAt).toISOString(), nowMs)
+              : null
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div data-testid="red-main-banner" className="shrink-0">
-      {redMainRowViews(reds, nowMs, lens).map((a) => {
+      {views.map((a) => {
         return (
           <div
             key={a.alertKey}
             role="alert"
-            data-testid="red-main-banner-row"
-            data-alert-kind={a.kind}
-            data-blocks-merging={
-              a.kind === DEPLOY_RED_KIND
-                ? a.blocksMerging === null
-                  ? "unknown"
-                  : String(a.blocksMerging)
-                : undefined
-            }
-            data-baseline-freshness={a.baselineFreshness}
-            data-redacted={a.withheld === null ? undefined : String(a.withheld)}
+            {...rowAttributes(a)}
             // Deep-red bar + white text (~10:1, passes WCAG AAA), NOT
             // `bg-destructive text-destructive-foreground`: this app's theme
             // has no `--destructive-foreground` token (see globals.css — the
@@ -1607,14 +1977,14 @@ export function RedMainBanner() {
             // deploy is neither (style guide §3.18).
             className={[
               "flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-6 py-2",
-              "text-white border-b-2 border-red-500 bg-red-900",
+              RED_BAR,
             ].join(" ")}
           >
             <AlertTriangle
               className="h-4 w-4 shrink-0 text-red-300"
               aria-hidden
             />
-            <span className="text-sm font-semibold" title={a.headlineTitle}>
+            <span className="text-sm font-semibold">
               <CaptionCopy text={a.headline} />
             </span>
             {a.workflows !== null && (
@@ -1627,7 +1997,7 @@ export function RedMainBanner() {
             )}
             {/* Presentation mode: where this came from, and when coord last
                 confirmed it — the age says how old the claim is, so the
-                operator's staleness note below is not needed beside it. */}
+                operator's staleness note is not needed here. */}
             <Provenance
               source={a.provenanceSource}
               asOf={lastSuccessAt}
@@ -1637,18 +2007,6 @@ export function RedMainBanner() {
               className="border-red-300/40 text-red-100"
               data-testid="red-main-provenance"
             />
-            {!presenting && stale && lastSuccessAt !== null && (
-              // The banner stays up on a read outage BY DESIGN, but it must not
-              // pass an unconfirmed claim off as a live one.
-              <span
-                className="text-xs text-red-200 italic"
-                data-testid="red-main-stale"
-                title="coord has not confirmed this alert since then — the read path is failing, so the banner is showing its last known state"
-              >
-                (as of{" "}
-                {sinceLabel(new Date(lastSuccessAt).toISOString(), nowMs)} ago)
-              </span>
-            )}
             <RemediationNote note={a.remediation} />
             <span className="ml-auto">
               <ClaimBadge chip={a.claim} />

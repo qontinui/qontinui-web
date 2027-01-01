@@ -9,7 +9,13 @@
  * operator actually loads.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -80,7 +86,7 @@ afterEach(() => {
 });
 
 describe("CoordLayout — a deploy still counted toward main-red", () => {
-  it("words the deploy row beside the red main, with coord's blocking reason and its age on the tooltip", async () => {
+  it("words the deploy row beside the red main, with coord's blocking reason and its age in its details", async () => {
     window.history.replaceState(null, "", "/admin/coord/spawns");
     const { container } = render(
       <CoordLayout>
@@ -99,17 +105,21 @@ describe("CoordLayout — a deploy still counted toward main-red", () => {
     const deploy = rows[1]!;
     expect(deploy).toHaveAttribute("data-blocks-merging", "true");
 
-    const headline = deploy.querySelector<HTMLElement>("span[title]");
-    expect(headline).not.toBeNull();
-    expect(headline!.textContent).toBe(
-      `Deploy is red on ${wire.REPO} for 2h 30m — Deploy backend still ` +
-        "counts toward main-red until coord re-proves it push-only, as does " +
-        "the red main above"
+    expect(deploy).toHaveTextContent(
+      `Deploy is red on ${wire.REPO} for 2h 30m`
+    );
+    expect(deploy).toHaveTextContent("still counted against main");
+    fireEvent.click(within(deploy).getByTestId("red-main-details-toggle"));
+    expect(deploy).toHaveTextContent(
+      "Deploy backend counts against the main branch until it is confirmed " +
+        "that no pull request can run it, as do the failing checks above."
     );
     // blockingReasonText + blockingSinceLabel, through the layout.
-    expect(headline!.getAttribute("title")).toBe(
-      "coord has not yet re-proved the workflow push-only, counted toward " +
-        "main-red for 2h 0m"
+    expect(
+      within(deploy).getByTestId("red-main-detail-counted").textContent
+    ).toBe(
+      "it is not yet confirmed that no pull request can run this workflow, " +
+        "counted against main for 2h 0m"
     );
     // Machine vocabulary and the raw timestamp stay off the page (R8).
     expect(container.innerHTML).not.toContain("push_only_proof_pending");

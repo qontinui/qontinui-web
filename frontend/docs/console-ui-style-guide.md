@@ -1215,13 +1215,12 @@ layout's `<main>`.
 ```
 
 The shell that already supplies the title is
-`src/app/(app)/admin/coord/layout.tsx:44-57`:
+`src/app/(app)/admin/coord/layout.tsx`:
 
 ```tsx
-// layout.tsx:47-53
-<header className="flex items-center gap-2 flex-wrap px-3 sm:px-6 py-2 border-b border-border bg-card shrink-0">
-  <Activity className="h-4 w-4 text-muted-foreground shrink-0" />
-  <h1 className="text-sm font-semibold whitespace-nowrap">
+// layout.tsx
+<header className="@container/console-bar flex items-center gap-2 has-[[data-presentation-mode=on]]:flex-wrap has-[[data-presentation-mode=on]]:[&>nav]:basis-auto px-3 sm:px-6 py-1 border-b border-border bg-card shrink-0">
+  <h1 className="text-sm font-semibold whitespace-nowrap @max-7xl/console-bar:sr-only">
     Coord operator console
   </h1>
 ```
@@ -1237,6 +1236,13 @@ Also layout-mounted and present on every console page: `RedMainBanner`
 ❌ `src/app/(app)/admin/coord/plans/page.tsx:115-128` — the page body is already
 correct (`p-3 sm:p-6 space-y-4`), and then immediately wraps everything in a
 `<Card>` whose `<CardTitle>` re-states the page name the shell has already
+The shell stands over every page, so it is held to the same rule: the bar is one
+row at every width. What does not fit becomes shorter (words become
+screen-reader text, by the bar's OWN width, `console-bar`), never a second line
+and never clipped. The one exception is presentation mode, whose notice may take a
+second line rather than cut off the way out. The red-main banner under it is one short line per
+repository whose story opens in place.
+
 rendered:
 
 ```tsx
@@ -2011,7 +2017,7 @@ shipped silently:
 | Pattern                                 | Where                                                                                       | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Why it is not an existing rule                                                                                                                                                                                                                                                                                             |
 | --------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **A hollow red status dot**             | `operations/CiRepoStrip.tsx` (`dotClass`), from `console/statusRow.tsx` (`AUTHOR_DOT_RING`) | A repo whose deploy is red gets a red RING where a red main gets the filled `ATTENTION_DOT_CLASS.author` dot. Both are `author`: nothing clears a red deploy but a fix, so it is never amber. The badge beside it reads `✕ deploy: red`, never `✕ main: red`, because the wording table, not the verdict's name, decides a badge's subject. The ring's red comes from `statusRow`, like every dot's red and amber (§4.1).                                                                                                                                                  | R3 gives the hue by whose move it is, and §4.1 the glyph. Neither covers two `author` states that must not be mistaken for each other on a dot too small for words: a red main counts toward merging, and a red deploy does not. The ring is the only difference in shape, and it always sits beside words that say which. |
-| **A deploy row in the red-main banner** | `components/admin/coord/RedMainBanner.tsx`                                                  | One poll reads `red_main` and `deploy_red` alerts. A deploy row takes the red main's row treatment whatever coord's `blocks_merging` says, and only its words differ: still counted toward main-red (worded as a red main, never as a land freeze), "this deploy failure does not block merges", or no merge claim at all. It has no dashed edge: §4.1 gives dashed to the calm `none` family and §3.12 to "provisional", and a red deploy is neither. Beside its repo's red-main row, sorted below it, it points at that row ("the red main above") without restating it. | The banner carried one kind. R3 makes the hue the same for both kinds, since someone must act on either, so the difference is carried by words, which R8 already requires to be plain. Writing it down stops the next author reaching for a second look (a dashed or darker row) to say "does not block merges".           |
+| **A deploy row in the red-main banner** | `components/admin/coord/RedMainBanner.tsx`                                                  | One poll reads `red_main` and `deploy_red` alerts. A deploy row takes the red main's row treatment whatever coord's `blocks_merging` says, and only its words differ: "still counted against main" (never worded as a land freeze), "does not block merges", or no merge claim at all. It has no dashed edge: §4.1 gives dashed to the calm `none` family and §3.12 to "provisional", and a red deploy is neither. Beside its repo's red-main row, sorted below it, it points at that row ("the failing main branch above") in its details without restating it. | The banner carried one kind. R3 makes the hue the same for both kinds, since someone must act on either, so the difference is carried by words, which R8 already requires to be plain. Writing it down stops the next author reaching for a second look (a dashed or darker row) to say "does not block merges".           |
 
 ### 3.19 The index of a list longer than its first screen — recorded under §6.4
 

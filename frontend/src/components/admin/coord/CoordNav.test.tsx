@@ -89,6 +89,25 @@ describe("CoordNav", () => {
     );
   });
 
+  it("names a page one of its links leads to once, on that link", () => {
+    for (const [href, link, name] of [
+      [
+        "/admin/coord/notifications",
+        "coord-nav-notifications",
+        "Notifications",
+      ],
+      ["/admin/coord/devops", "coord-nav-devops-alarm", "Dev Ops· Overview"],
+    ] as const) {
+      pathname = href;
+      const view = render(<CoordNav />);
+      const nav = within(view.container).getByTestId("coord-nav");
+      expect(within(nav).queryByTestId("coord-nav-crumb")).toBeNull();
+      expect(within(nav).getByTestId(link)).toHaveTextContent(name);
+      expect(nav.textContent!.split(name)).toHaveLength(2);
+      view.unmount();
+    }
+  });
+
   it("keeps the crumb on a page's detail routes", () => {
     pathname = "/admin/coord/plans/some-plan-slug";
     render(<CoordNav />);

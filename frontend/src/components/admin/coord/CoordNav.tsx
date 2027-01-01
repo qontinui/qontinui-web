@@ -11,7 +11,15 @@
  *   Work · Lands      ← wayfinding crumb for the current page
  *   Notifications(•N)  Dev Ops(alarms)   ← live badges
  *
- * Wayfinding contract: the crumb carries `<page-testid>-active` (e.g.
+ * It stays ONE row at every width, because it stands over every console page.
+ * What does not fit is shortened, never clipped and never wrapped: the crumb's
+ * group, the links' words and all but the worst alarm become screen-reader text
+ * as the bar narrows. The bar is the layout's `console-bar` query container.
+ *
+ * On a page one of the two links leads to, the link IS the crumb: the same name
+ * twice on one row told the operator nothing.
+ *
+ * Wayfinding contract: the crumb (or that link) carries `<page-testid>-active` (e.g.
  * `coord-nav-lands-active`) so Spec-CI "active section" assertions keep a
  * stable target.
  *
@@ -159,6 +167,12 @@ function useNotificationsBadge(): {
  * all-clear fleet should look like an all-clear, not like a surface reporting
  * "0".
  *
+ * In a narrow bar only the first count, the worst one, is painted, with an
+ * ellipsis when there are more (no "+3": it would not say three of what).
+ * `unknown` is last in that order, so a fleet with
+ * nothing but unknowns still says so; a screen reader gets every count at every
+ * width.
+ *
  * ⚠️ **`unknown` is not optional and is not red.** It is rendered even though
  * nothing is wrong-coloured about it, because a fleet whose telemetry has gone
  * entirely dark publishes no samples: a trigger that showed only breaches
@@ -216,15 +230,9 @@ function FleetAlarmBadges({ alarm }: { alarm: FleetAlarm }) {
     title: string;
     stale: boolean;
   }> = [
-    {
-      key: "unhealthy",
-      testId: "coord-nav-devops-unhealthy-badge",
-      count: counts.unhealthy,
-      label: "unhealthy",
-      tone: "critical",
-      title: "machines coord reports in a state other than healthy",
-      stale: healthStale,
-    },
+    // Worst first: a narrow bar paints only the first one that is not zero, and
+    // work being refused outranks a machine's own state, which also counts
+    // machines nobody uses any more.
     {
       key: "breach",
       testId: "coord-nav-devops-breach-badge",
@@ -233,6 +241,15 @@ function FleetAlarmBadges({ alarm }: { alarm: FleetAlarm }) {
       tone: "critical",
       title: "lanes below the floor coord's admission actually enforces",
       stale: admissionStale,
+    },
+    {
+      key: "unhealthy",
+      testId: "coord-nav-devops-unhealthy-badge",
+      count: counts.unhealthy,
+      label: "unhealthy",
+      tone: "critical",
+      title: "machines coord reports in a state other than healthy",
+      stale: healthStale,
     },
     {
       key: "warn",
@@ -274,7 +291,7 @@ function FleetAlarmBadges({ alarm }: { alarm: FleetAlarm }) {
   const retainedAllClear = shown.length === 0 && hasRead && admissionStale;
   return (
     <>
-      {shown.map((b) => (
+      {shown.map((b, index) => (
         <span
           key={b.key}
           data-testid={b.testId}
@@ -290,7 +307,8 @@ function FleetAlarmBadges({ alarm }: { alarm: FleetAlarm }) {
               ? "bg-red-500/25 text-red-200"
               : b.tone === "attention"
                 ? "bg-amber-500/25 text-amber-200"
-                : "bg-muted text-foreground"
+                : "bg-muted text-foreground",
+            index > 0 && "@max-4xl/console-bar:sr-only"
           )}
         >
           {b.count}
@@ -304,6 +322,15 @@ function FleetAlarmBadges({ alarm }: { alarm: FleetAlarm }) {
           {b.stale && <span className="sr-only"> {STALE_TITLE_SUFFIX}</span>}
         </span>
       ))}
+      {shown.length > 1 && (
+        <span
+          aria-hidden
+          data-testid="coord-nav-devops-more"
+          className="hidden text-[10px] leading-4 @min-xs/console-bar:@max-4xl/console-bar:inline"
+        >
+          …
+        </span>
+      )}
       {retainedAllClear && (
         <span
           data-testid="coord-nav-devops-retained-all-clear-badge"
@@ -359,9 +386,14 @@ const DEVOPS_OVERVIEW: NavLeaf = {
 };
 
 const TAB_BASE =
-  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors whitespace-nowrap";
+  "inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors whitespace-nowrap @max-2xl/console-bar:px-1.5";
 const TAB_IDLE = "text-muted-foreground hover:text-foreground hover:bg-muted";
 const TAB_ACTIVE = "bg-primary text-primary-foreground";
+
+/** In a narrow bar an idle link is its icon and count, and the active one, which
+ *  names the page, is its words and count. Both keep the whole accessible name. */
+const LABEL_IDLE = "@max-2xl/console-bar:sr-only";
+const ICON_ACTIVE = "@max-2xl/console-bar:hidden";
 
 /** A header link: navigation-only, carrying `?present=1` while presenting. */
 function HeaderLink({
@@ -412,8 +444,16 @@ export default function CoordNav() {
         data-testid={leaf.testId}
         className={cn(TAB_BASE, active ? TAB_ACTIVE : TAB_IDLE)}
       >
-        <Icon className="h-3.5 w-3.5" />
-        {leaf.label}
+        <Icon
+          className={cn("h-3.5 w-3.5", active && ICON_ACTIVE)}
+          aria-hidden
+        />
+        <span
+          className={active ? undefined : LABEL_IDLE}
+          data-testid={active ? `${leaf.testId}-active` : undefined}
+        >
+          {leaf.label}
+        </span>
         {/* A count of zero renders nothing — an empty surface should look
             empty. The one exception is a zero we RETAINED: `hasRead && stale`
             means coord's last answer was 0 and we can no longer tell, and
@@ -463,24 +503,30 @@ export default function CoordNav() {
   };
 
   const active = findActiveLeaf(pathname);
+  const onDevops = isLeafActive(pathname, DEVOPS_OVERVIEW);
+  // A page one of the links leads to is named by that link.
+  const namedByLink =
+    onDevops || STATUS_LINKS.some((leaf) => isLeafActive(pathname, leaf));
 
   return (
     <nav
       data-testid="coord-nav"
-      className="flex items-center gap-1 flex-wrap min-w-0"
+      className="flex min-w-0 flex-1 items-center gap-1"
     >
-      {active && (
+      {active && !namedByLink && (
+        // May shrink and break its words over two lines: a long page name is
+        // the one thing here with nothing shorter to fall back to.
         <span
           data-testid="coord-nav-crumb"
-          className="flex items-center gap-1.5 px-1 text-sm font-medium whitespace-nowrap"
+          className="flex min-w-0 items-center gap-1.5 break-words pr-1 text-sm font-semibold leading-tight @max-sm/console-bar:text-xs"
         >
           {active.group && (
-            <>
+            <span className="flex items-center gap-1.5 whitespace-nowrap font-medium @max-6xl/console-bar:sr-only">
               <span className="text-muted-foreground">
                 {active.group.label}
               </span>
               <span className="opacity-60">·</span>
-            </>
+            </span>
           )}
           {/* `-active` suffix: Spec-CI "active section" assertions match it. */}
           <span data-testid={`${active.leaf.testId}-active`}>
@@ -488,18 +534,43 @@ export default function CoordNav() {
           </span>
         </span>
       )}
-      <div className="mx-1 h-5 w-px bg-border" aria-hidden />
+      {active && !namedByLink && (
+        <div
+          className="mx-1 h-5 w-px shrink-0 bg-border @max-2xl/console-bar:hidden"
+          aria-hidden
+        />
+      )}
       {STATUS_LINKS.map(renderDirect)}
       <HeaderLink
         href={DEVOPS_OVERVIEW.href}
         data-testid="coord-nav-devops-alarm"
         className={cn(
+          "group/devops",
           TAB_BASE,
-          isLeafActive(pathname, DEVOPS_OVERVIEW) ? TAB_ACTIVE : TAB_IDLE
+          onDevops ? TAB_ACTIVE : TAB_IDLE
         )}
       >
-        <Server className="h-3.5 w-3.5" />
-        Dev Ops
+        <Server
+          className={cn(
+            "h-3.5 w-3.5",
+            // On the smallest phone an alarm's own words say what the link is,
+            // and the page's name needs the room more. With no alarm painted
+            // (every one carries `data-read-stale`) the icon is all there is.
+            onDevops
+              ? ICON_ACTIVE
+              : "@max-xs/console-bar:group-has-[[data-read-stale]]/devops:hidden"
+          )}
+          aria-hidden
+        />
+        <span className={onDevops ? undefined : LABEL_IDLE}>Dev Ops</span>
+        {onDevops && active && (
+          <span className="@max-2xl/console-bar:sr-only">
+            <span className="opacity-60">· </span>
+            <span data-testid={`${DEVOPS_OVERVIEW.testId}-active`}>
+              {active.leaf.label}
+            </span>
+          </span>
+        )}
         <OperatorOnly>
           <FleetAlarmBadges alarm={fleetAlarm} />
         </OperatorOnly>
