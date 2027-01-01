@@ -26,27 +26,13 @@ npx playwright install chromium
 
 ### Credentials (for the two authenticated probes)
 
-`probe:expired-session` and `probe:ws-spam` log in as the operator. Fetch the
-credentials from SSM into the expected env vars — **never hardcode or echo
-them**:
+`probe:expired-session` and `probe:ws-spam` need a signed-in session. Sign in
+with a test account, never with a person's. Put its email and password into
+`UIB_LOGIN_EMAIL` and `UIB_LOGIN_PASSWORD` from your secret store — **never
+hardcode or echo them**.
 
-```sh
-# Git Bash: MSYS_NO_PATHCONV=1 stops the /qontinui/... path being mangled.
-export UIB_LOGIN_EMAIL="$(MSYS_NO_PATHCONV=1 aws ssm get-parameter \
-  --name /qontinui/operator/email --with-decryption --region eu-central-1 \
-  --query Parameter.Value --output text)"
-export UIB_LOGIN_PASSWORD="$(MSYS_NO_PATHCONV=1 aws ssm get-parameter \
-  --name /qontinui/operator/password --with-decryption --region eu-central-1 \
-  --query Parameter.Value --output text)"
-```
-
-```powershell
-# PowerShell: no path mangling, no MSYS_NO_PATHCONV needed.
-$env:UIB_LOGIN_EMAIL = (aws ssm get-parameter --name /qontinui/operator/email `
-  --with-decryption --region eu-central-1 --query Parameter.Value --output text)
-$env:UIB_LOGIN_PASSWORD = (aws ssm get-parameter --name /qontinui/operator/password `
-  --with-decryption --region eu-central-1 --query Parameter.Value --output text)
-```
+Both probes type into the ordinary login page, so agents do not run them: an
+agent looks at the live site only with the read-only test sign-in.
 
 `login-churn` is anonymous and needs no credentials.
 

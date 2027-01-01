@@ -15,16 +15,17 @@
  * token is minted OUT OF BAND so this script needs no AWS creds and is identity-
  * agnostic — the caller decides who to authenticate as:
  *
- *   - coord-verify operator (read-only, recommended for unattended runs):
- *       aws cognito-idp admin-initiate-auth \
- *         --user-pool-id us-east-1_rgTB9dbZ1 --client-id 6k0mt7h1gk4raam66bpkcnlo9f \
- *         --auth-flow ADMIN_USER_PASSWORD_AUTH \
- *         --auth-parameters USERNAME=<sso-verify email>,PASSWORD=<pw> \
+ *   - the read-only test user (the only sign-in an agent uses to look at the live site):
+ *       aws cognito-idp admin-initiate-auth --region us-east-1 \
+ *         --cli-input-json file://<private file> \
  *         --query AuthenticationResult.IdToken --output text
- *     (creds in SSM /qontinui/sso-verify/{email,password}; the client is in
- *      coord's COORD_OIDC_NONINTERACTIVE_AUDIENCES so coord grants it a
- *      READ-ONLY operator context — every mutation is 403'd, renders are fine.)
- *   - any other operator: mint that user's id token however you like.
+ *     (the file holds UserPoolId us-east-1_rgTB9dbZ1, ClientId 6k0mt7h1gk4raam66bpkcnlo9f,
+ *      AuthFlow ADMIN_USER_PASSWORD_AUTH and the AuthParameters, so the password is on no
+ *      command line; delete the file after the mint. To look at a page, agents use
+ *      qontinui-claude-config scripts/look-signed-in.sh instead. Email and password: SSM /qontinui/sso-verify/{email,password},
+ *      eu-central-1. coord refuses every write of this client. A page renders only once
+ *      the web backend accepts this client too.)
+ *   - any other test account: mint its id token the same way. Never a person's.
  *
  * Seed surface mirrors token-storage.ts EXACTLY (same recipe as the ci-bot
  * smoke): sessionStorage Bearer + localStorage is_authenticated/token_expiry +
