@@ -1,7 +1,7 @@
 """coord.user_outcomes - what a real user said happened with a landed change
 
 Revision ID: user_outcomes_01
-Revises: coord_ci_runs_head_sha_idx_02
+Revises: coord_regflow_01_register_flow_tables
 Create Date: 2026-12-31
 
 Phase 3 (qontinui-web half) of plan
@@ -105,7 +105,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "user_outcomes_01"
-down_revision: str | Sequence[str] | None = "coord_ci_runs_head_sha_idx_02"
+down_revision: str | Sequence[str] | None = "coord_regflow_01_register_flow_tables"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
