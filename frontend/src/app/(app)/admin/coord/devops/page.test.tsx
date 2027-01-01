@@ -506,7 +506,7 @@ describe("/admin/coord/devops", () => {
     render(<CoordDevOpsPage />);
     await waitFor(() =>
       expect(screen.getByTestId("sustained-cpu-machine").textContent).toMatch(
-        /^box-7: CPU at 98 % or more, .* · no agent has taken it$/
+        /^box-7: CPU at 98 % or more at coord's .* check, .* · no agent has taken it$/
       )
     );
     expect(

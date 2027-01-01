@@ -41,17 +41,12 @@ export interface SustainedCpuEntry {
   /** The lowest and the newest reading of coord's window, in permille. */
   minPermille: number | null;
   latestPermille: number | null;
-  /** When coord graded it. */
-  evaluatedAt: string | null;
+  /** When coord last checked the row: its grading pass, else its last write. */
+  checkedAt: string;
   /** When the alert opened; `null` when coord sent no readable time. */
   openedAt: string | null;
-  /** When the machine was last readable; only while `held`. */
-  lastReadAt: string | null;
-  /**
-   * When coord last confirmed the row; only when the answer carried no server
-   * time, so nothing here can say whether that is recent.
-   */
-  confirmedAt: string | null;
+  /** When coord could last confirm it; only while `held`. */
+  lastConfirmedAt: string | null;
   handling: SustainedCpuHandling;
 }
 
@@ -115,7 +110,8 @@ const HANDLING_RANK: Record<SustainedCpuHandling, number> = {
 /**
  * Read a usable alerts answer. `servedAtMs` is the server's time for THIS
  * answer, never the ticking clock: an answer kept through failed polls goes on
- * saying what it said. Rows of other kinds are dropped because an older coord
+ * saying what it said. Without one nothing is judged stale; the check time in
+ * the sentence is then all a reader has. Rows of other kinds are dropped because an older coord
  * ignores the `kind` filter.
  *
  * A device bound to two tenants has one row in each, leased separately. Where
@@ -176,16 +172,15 @@ export function readSustainedCpu(
         thresholdPermille: finite(evidence?.threshold_permille),
         minPermille: finite(evidence?.cpu_busy_permille_min),
         latestPermille: finite(evidence?.cpu_busy_permille_latest),
-        evaluatedAt: instant(row.detail?.evaluated_at),
+        checkedAt: instant(row.detail?.evaluated_at) ?? lastSeen,
         openedAt: instant(b.opened_at),
         // A `held_since` coord sent but nobody can read is not replaced: the
         // row is re-written while another axis fires.
-        lastReadAt: !held
+        lastConfirmedAt: !held
           ? null
           : b.held_since != null
             ? instant(b.held_since)
             : lastSeen,
-        confirmedAt: !held && servedAtMs === null ? lastSeen : null,
         handling,
       });
     }
@@ -271,17 +266,20 @@ function measured(e: SustainedCpuEntry, nowMs: number): string {
       ? "at its limit"
       : `at ${percent(e.thresholdPermille)} or more`;
   if (e.state === "held") {
+    // Why coord cannot confirm is not said: it also holds when the CPU can be
+    // read but too few readings, or no pressure reading, came with it.
     const was =
       e.grade === "warn"
-        ? "CPU was at its limit, last read"
-        : "CPU last measured at its limit";
+        ? "CPU was at its limit, last checked"
+        : "CPU last confirmed at its limit";
     return `${was} ${
-      e.lastReadAt === null
+      e.lastConfirmedAt === null
         ? "at an unknown time"
-        : `at ${clockTime(e.lastReadAt, nowMs)}`
-    }, not readable now`;
+        : `at ${clockTime(e.lastConfirmedAt, nowMs)}`
+    }, coord cannot confirm it now`;
   }
-  if (e.state === "at_limit") return `CPU ${limit}`;
+  const check = `at coord's ${clockTime(e.checkedAt, nowMs)} check`;
+  if (e.state === "at_limit") return `CPU ${limit} ${check}`;
   // Coord also steps down to `warn` when the CPU never left its limit but work
   // stopped queueing for it. "Not steadily" would be false there.
   const neverLeft =
@@ -291,11 +289,9 @@ function measured(e: SustainedCpuEntry, nowMs: number): string {
   const what = neverLeft
     ? `CPU still ${limit}, but work is not steadily waiting for it`
     : "CPU was at its limit, not steadily now";
-  if (e.latestPermille === null) return what;
-  const busy = `${percent(e.latestPermille)} busy`;
-  return e.evaluatedAt === null
-    ? `${what} (latest reading ${busy})`
-    : `${what} (${busy} at coord's ${clockTime(e.evaluatedAt, nowMs)} check)`;
+  return e.latestPermille === null
+    ? `${what} (${check})`
+    : `${what} (${percent(e.latestPermille)} busy ${check})`;
 }
 
 /** What the line says after the machine's name. */
@@ -304,9 +300,5 @@ export function sustainedCpuText(e: SustainedCpuEntry, nowMs: number): string {
     e.openedAt === null
       ? "alert opened at an unknown time"
       : `alert open since ${clockTime(e.openedAt, nowMs)}`;
-  const confirmed =
-    e.confirmedAt === null
-      ? ""
-      : `, last confirmed by coord at ${clockTime(e.confirmedAt, nowMs)}`;
-  return `${measured(e, nowMs)}, ${since}${confirmed} · ${HANDLING_TEXT[e.handling]}`;
+  return `${measured(e, nowMs)}, ${since} · ${HANDLING_TEXT[e.handling]}`;
 }

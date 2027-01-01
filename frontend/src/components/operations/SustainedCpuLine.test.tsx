@@ -69,7 +69,8 @@ const row = (
   device_id: deviceId,
   severity: "warning",
   summary: `device ${deviceId} resource headroom: s13 host cpu_busy breach`,
-  last_seen_at: ago(1),
+  // Written just after the check: the sentence must say the check's own time.
+  last_seen_at: ago(0),
   resolved_at: null,
   claimed: false,
   claim: null,
@@ -106,7 +107,7 @@ describe("SustainedCpuLine", () => {
   it("names the machine, the served threshold, the time and who is on it", async () => {
     await show({ alerts: [row("d-space", [cpu()], AGENT)] });
     expect(lines()).toEqual([
-      "spaceship: CPU at 98 % or more, alert open since 16:53 · an agent is on it",
+      "spaceship: CPU at 98 % or more at coord's 17:19 check, alert open since 16:53 · an agent is on it",
     ]);
     expect(asked[0]).toBe(
       "/api/v1/operations/alerts?include_resolved=false&limit=1000&kind=device_resource_headroom_breach"
@@ -120,8 +121,12 @@ describe("SustainedCpuLine", () => {
         row("d-nawa", [cpu({ evidence: undefined })]),
       ],
     });
-    expect(lines()[0]).toContain("CPU at 95.5 % or more, alert");
-    expect(lines()[1]).toContain("CPU at its limit, alert");
+    expect(lines()[0]).toContain(
+      "CPU at 95.5 % or more at coord's 17:19 check, alert"
+    );
+    expect(lines()[1]).toContain(
+      "CPU at its limit at coord's 17:19 check, alert"
+    );
   });
 
   it.each([
@@ -165,7 +170,7 @@ describe("SustainedCpuLine", () => {
     ]);
   });
 
-  it("prints when a held machine was last readable", async () => {
+  it("says when coord last confirmed a held alert, and no reason it cannot now", async () => {
     const held = { held_since: ago(8), held_reason: "lane_stale" };
     await show({
       alerts: [
@@ -174,8 +179,8 @@ describe("SustainedCpuLine", () => {
       ],
     });
     expect(lines()).toEqual([
-      "spaceship: CPU last measured at its limit at 17:12, not readable now, alert open since 16:53 · no agent has taken it",
-      "nawa: CPU was at its limit, last read at 17:12, not readable now, alert open since 16:53 · no agent has taken it",
+      "spaceship: CPU last confirmed at its limit at 17:12, coord cannot confirm it now, alert open since 16:53 · no agent has taken it",
+      "nawa: CPU was at its limit, last checked at 17:12, coord cannot confirm it now, alert open since 16:53 · no agent has taken it",
     ]);
   });
 
@@ -187,7 +192,9 @@ describe("SustainedCpuLine", () => {
         row("d-nawa", [cpu()], { last_seen_at: ago(14) }),
       ],
     });
-    expect(lines()[0]).toContain("at its limit at 17:04, not readable now");
+    expect(lines()[0]).toContain(
+      "at its limit at 17:04, coord cannot confirm it now"
+    );
     expect(lines()[1]).toContain("CPU at 98 % or more");
   });
 
@@ -195,17 +202,33 @@ describe("SustainedCpuLine", () => {
     vi.setSystemTime(NOW + 3 * 3_600_000);
     const body = { alerts: [row("d-space", [cpu()])] };
     const text =
-      "spaceship: CPU at 98 % or more, alert open since 16:53 · no agent has taken it";
+      "spaceship: CPU at 98 % or more at coord's 17:19 check, alert open since 16:53 · no agent has taken it";
     const first = await show(body, { nowMs: NOW + 3 * 3_600_000 });
     expect(lines()).toEqual([text]);
     first.unmount();
 
-    // No server time at all: the row's own time is said, nothing is judged.
+    // No server time at all: nothing is judged, the check time stands.
     served = null;
     await show(body, { nowMs: NOW + 3 * 3_600_000 });
-    expect(lines()).toEqual([
-      text.replace(" ·", ", last confirmed by coord at 17:19 ·"),
-    ]);
+    expect(lines()).toEqual([text]);
+  });
+
+  it("dates the check by the row's last write when coord sent no check time", async () => {
+    const detail = (breach: unknown) => ({ breaches: [breach] });
+    const noReading = { threshold_permille: 980 };
+    await show({
+      alerts: [
+        row("d-space", [], { detail: detail(cpu()), last_seen_at: ago(3) }),
+        row("d-nawa", [], {
+          detail: detail(cpu({ grade: "warn", evidence: noReading })),
+          last_seen_at: ago(4),
+        }),
+      ],
+    });
+    expect(lines()[0]).toContain("98 % or more at coord's 17:17 check, alert");
+    expect(lines()[1]).toContain(
+      "CPU was at its limit, not steadily now (at coord's 17:16 check), alert"
+    );
   });
 
   it("lists one line per machine, longest open first, dating another day", async () => {

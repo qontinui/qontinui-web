@@ -1612,6 +1612,30 @@ describe("CPU busy — the verdict, the number and the age", () => {
       "stale · 20m ago"
     );
   });
+
+  it("counts the seconds since the fetch into a row that is still fresh", () => {
+    render(
+      <FleetResourceStrip
+        devices={[{ device_id: DEV, hostname: "msi" }]}
+        resources={{
+          data: {
+            latest: [sample({ cpu_busy_permille: 999, age_secs: 28 })],
+            history: [],
+          },
+          loading: false,
+          error: null,
+          fetchedAtMs: Date.now() - 30_000,
+          refresh: vi.fn(),
+        }}
+      />
+    );
+    // The Age cell, whose whole text is the age, then the CPU cell.
+    expect(screen.getByText(/^5[89]s ago$/)).toBeTruthy();
+    expect(screen.getByTestId("fleet-resource-cpu-busy").textContent).toMatch(
+      /^CPU full · 99\.9 % busy · 5[89]s ago$/
+    );
+    expect(screen.queryByTestId("fleet-resource-stale-badge")).toBeNull();
+  });
 });
 
 describe("host commit attribution + time-to-floor — UNKNOWN, never blank", () => {

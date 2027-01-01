@@ -160,7 +160,7 @@ describe("/admin/coord/computers", () => {
     expect(await screen.findAllByTestId("coord-computer-row")).toHaveLength(12);
     const line = await screen.findByTestId("sustained-cpu-machine");
     expect(line.textContent).toMatch(
-      /^box-7: CPU at 98 % or more, .* · handling unknown$/
+      /^box-7: CPU at 98 % or more at coord's .* check, .* · handling unknown$/
     );
     // Directly under the health strip, so above every list.
     expect(

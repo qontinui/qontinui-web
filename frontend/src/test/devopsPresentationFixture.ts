@@ -626,6 +626,7 @@ export function mockDevOpsRoutes(
             claimed: true,
             claim: { claimed_by: `operator:${OPERATOR_ID}` },
             detail: {
+              evaluated_at: NOW_ISO(),
               breaches: [
                 {
                   axis: "s13",

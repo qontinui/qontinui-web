@@ -540,7 +540,9 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
 
     // The full-CPU line: the same alias, and no id or name from the alert row.
     expect(screen.getByTestId("sustained-cpu-machine").textContent).toMatch(
-      new RegExp(`^${aliasA}: CPU at 98 % or more, .* · someone is on it$`)
+      new RegExp(
+        `^${aliasA}: CPU at 98 % or more at coord's .* check, .* · someone is on it$`
+      )
     );
 
     // Machine card: the one carrying the drained state.

@@ -2059,8 +2059,11 @@ machine list on both.
   short, "… for 1 machine" for a row it cannot read. The last good answer stays
   below, dated, and goes on saying what it said.
 - **Ages are judged by the server's time** (the answer's `Date` header), never
-  the viewer's clock. Without that header the line prints when coord last
-  confirmed the alert and judges nothing.
+  the viewer's clock. Without that header nothing is judged old, and the check
+  time each sentence carries is what the reader has.
+- **An alert coord holds open says "coord cannot confirm it now"**, never that
+  the machine cannot be read: coord also holds one when the CPU can be read but
+  too few readings, or no pressure reading, came with it.
 - **Coord's token never shows** (R8), and the percentage is the threshold the
   alert was graded against, never a number the page keeps.
 - **It is not a strip.** Each line is one machine with R4's amber edge: an
