@@ -1,6 +1,6 @@
 """coord: deleting a tenant RESTRICTs on four tables, with an explicit offboarding purge.
 
-Revises: dev_action_02_restart_lkg_kind
+Revises: parity_reports_01
 
 Plan ``2026-12-02-tenant-delete-restricts-on-four-coord-tables-with-an-offboarding-purge``,
 implementing the decision recorded in coord finding
@@ -130,7 +130,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_tenant_fk_02_restrict_and_offboarding_purge"
-down_revision: str | None = "dev_action_02_restart_lkg_kind"
+down_revision: str | None = "parity_reports_01"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
