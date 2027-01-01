@@ -58,7 +58,7 @@ export function CodeBlockActionProperties({
 
   // Fetch Python files for file browser
   const { files, isLoading, error, refresh } = useCodeExecutionFiles({
-    projectId: projectId ? parseInt(projectId, 10) : undefined,
+    projectId: projectId ?? undefined,
     autoLoad: config.codeSource === "file",
   });
 
@@ -197,15 +197,21 @@ export function CodeBlockActionProperties({
           {/* File Browser */}
           {showFileBrowser && (
             <div className="mt-3 p-3 border border-border-default rounded bg-surface-canvas">
-              <PythonFileBrowser
-                selectedPath={config.filePath}
-                onSelectFile={handleFileSelect}
-                files={files}
-                isLoading={isLoading}
-                error={error}
-                onRefresh={refresh}
-                height="300px"
-              />
+              {projectId ? (
+                <PythonFileBrowser
+                  selectedPath={config.filePath}
+                  onSelectFile={handleFileSelect}
+                  files={files}
+                  isLoading={isLoading}
+                  error={error}
+                  onRefresh={refresh}
+                  height="300px"
+                />
+              ) : (
+                <p className="text-xs text-text-muted">
+                  Open a project to choose one of its files
+                </p>
+              )}
             </div>
           )}
 

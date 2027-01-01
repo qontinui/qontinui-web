@@ -198,9 +198,6 @@
 ["app/schemas/plan_library_scan_roots.py".repo_layout]
 "qontinui-dev-notes" = 3
 
-["app/services/action_executor.py".dev_ports]
-"localhost:8001" = 1
-
 ["app/services/agent_text_unit_service.py".repo_layout]
 "qontinui-claude-config" = 1
 
@@ -248,9 +245,6 @@
 
 ["app/services/memory_vectors.py".repo_layout]
 "qontinui-root" = 1
-
-["app/services/pattern_matcher.py".dev_ports]
-"localhost:8001" = 1
 
 ["app/services/plan_difficulty.py".repo_layout]
 "qontinui-claude-config" = 1

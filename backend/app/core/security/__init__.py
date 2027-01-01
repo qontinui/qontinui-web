@@ -1,7 +1,6 @@
 """Security policies and utilities."""
 
 from app.core.security.code_policy import (
-    BLOCKED_BUILTINS,
     BLOCKED_IMPORTS,
     DEFAULT_ALLOWED_IMPORTS,
     CodeSecurityPolicy,
@@ -18,7 +17,6 @@ from app.core.tokens import (
 
 __all__ = [
     # Code policy
-    "BLOCKED_BUILTINS",
     "BLOCKED_IMPORTS",
     "DEFAULT_ALLOWED_IMPORTS",
     "CodeSecurityPolicy",

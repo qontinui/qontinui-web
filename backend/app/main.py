@@ -483,10 +483,8 @@ async def startup_event():
     # Skipped under tests. `init_db` does exactly one thing: if
     # `settings.FIRST_SUPERUSER_EMAIL` is set, SELECT `auth.users` for it and
     # INSERT+commit a shell superuser row when absent (tables themselves come
-    # from alembic, not from here). Nothing in the suite needs that row — the
-    # only file that pulls the app fixture, `tests/test_file_execution_e2e.py`,
-    # overrides `current_active_user` with a MagicMock — and neither
-    # `tests/conftest.py` nor `.github/workflows/backend-ci.yml` sets
+    # from alembic, not from here). Nothing in the suite needs that row, and
+    # neither `tests/conftest.py` nor `.github/workflows/backend-ci.yml` sets
     # FIRST_SUPERUSER_EMAIL, so in CI this block is ALREADY a no-op.
     #
     # It is gated anyway because when the var IS set (a dev box with a local

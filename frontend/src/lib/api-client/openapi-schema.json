@@ -5140,78 +5140,6 @@
         "title": "BlobOut",
         "type": "object"
       },
-      "Body_execute_file_code_api_v1_code_execution_files_execute_post": {
-        "properties": {
-          "context": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Execution context",
-            "title": "Context"
-          },
-          "file_path": {
-            "description": "Relative path to Python file",
-            "title": "File Path",
-            "type": "string"
-          },
-          "function_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Optional function name to call",
-            "title": "Function Name"
-          },
-          "inputs": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Input variables for the function",
-            "title": "Inputs"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Project ID",
-            "title": "Project Id"
-          },
-          "timeout": {
-            "default": 30,
-            "description": "Execution timeout in seconds",
-            "maximum": 60.0,
-            "minimum": 1.0,
-            "title": "Timeout",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "file_path"
-        ],
-        "title": "Body_execute_file_code_api_v1_code_execution_files_execute_post",
-        "type": "object"
-      },
       "Body_import_dataset_api_v1_datasets_import_post": {
         "properties": {
           "description": {
@@ -5240,38 +5168,6 @@
           "name"
         ],
         "title": "Body_import_dataset_api_v1_datasets_import_post",
-        "type": "object"
-      },
-      "Body_load_file_content_api_v1_code_execution_files_load_post": {
-        "properties": {
-          "file_path": {
-            "description": "Relative path to file",
-            "title": "File Path",
-            "type": "string"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Project ID",
-            "title": "Project Id"
-          },
-          "use_cache": {
-            "default": true,
-            "description": "Whether to use cached content",
-            "title": "Use Cache",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "file_path"
-        ],
-        "title": "Body_load_file_content_api_v1_code_execution_files_load_post",
         "type": "object"
       },
       "Body_upload_avatar_api_v1_users_me_avatar_post": {
@@ -5574,32 +5470,6 @@
           "file"
         ],
         "title": "Body_upload_session_video_api_v1_videos_sessions__session_id__upload_video_post",
-        "type": "object"
-      },
-      "Body_validate_file_path_api_v1_code_execution_files_validate_post": {
-        "properties": {
-          "file_path": {
-            "description": "Relative path to validate",
-            "title": "File Path",
-            "type": "string"
-          },
-          "project_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Project ID for scoping",
-            "title": "Project Id"
-          }
-        },
-        "required": [
-          "file_path"
-        ],
-        "title": "Body_validate_file_path_api_v1_code_execution_files_validate_post",
         "type": "object"
       },
       "BoundKind": {
@@ -11184,7 +11054,7 @@
         "type": "object"
       },
       "CodeExecutionRequest": {
-        "description": "Request to execute Python code.",
+        "description": "Python code to validate, and the modules it may import.",
         "properties": {
           "allowed_imports": {
             "description": "Whitelist of allowed imports",
@@ -11195,116 +11065,15 @@
             "type": "array"
           },
           "code": {
-            "description": "Python code to execute",
+            "description": "Python code to validate",
             "title": "Code",
             "type": "string"
-          },
-          "context": {
-            "$ref": "#/components/schemas/ExecutionContext",
-            "description": "Execution context"
-          },
-          "debug": {
-            "default": false,
-            "description": "Enable debug logging",
-            "title": "Debug",
-            "type": "boolean"
-          },
-          "inputs": {
-            "additionalProperties": true,
-            "description": "Additional input variables",
-            "title": "Inputs",
-            "type": "object"
-          },
-          "project_root": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Project root directory for import resolution (file-based execution)",
-            "title": "Project Root"
-          },
-          "timeout": {
-            "default": 30,
-            "description": "Execution timeout in seconds",
-            "maximum": 60.0,
-            "minimum": 1.0,
-            "title": "Timeout",
-            "type": "integer"
           }
         },
         "required": [
           "code"
         ],
         "title": "CodeExecutionRequest",
-        "type": "object"
-      },
-      "CodeExecutionResult": {
-        "description": "Result of code execution.",
-        "properties": {
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "error_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error Type"
-          },
-          "execution_time_ms": {
-            "title": "Execution Time Ms",
-            "type": "number"
-          },
-          "result": {
-            "title": "Result"
-          },
-          "stderr": {
-            "default": "",
-            "title": "Stderr",
-            "type": "string"
-          },
-          "stdout": {
-            "default": "",
-            "title": "Stdout",
-            "type": "string"
-          },
-          "success": {
-            "title": "Success",
-            "type": "boolean"
-          },
-          "traceback": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Traceback"
-          }
-        },
-        "required": [
-          "success",
-          "execution_time_ms"
-        ],
-        "title": "CodeExecutionResult",
         "type": "object"
       },
       "CollaboratorResponse": {
@@ -24455,65 +24224,6 @@
           "personality"
         ],
         "title": "ExampleOut",
-        "type": "object"
-      },
-      "ExecutionContext": {
-        "description": "Context available during code execution.",
-        "properties": {
-          "action_result": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Action Result"
-          },
-          "active_states": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Active States",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "variables": {
-            "additionalProperties": true,
-            "title": "Variables",
-            "type": "object"
-          },
-          "workflow_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workflow Id"
-          },
-          "workflow_state": {
-            "additionalProperties": true,
-            "title": "Workflow State",
-            "type": "object"
-          }
-        },
-        "title": "ExecutionContext",
         "type": "object"
       },
       "ExecutionIssueBatch": {
@@ -89478,268 +89188,9 @@
         ]
       }
     },
-    "/api/v1/code-execution/execute": {
-      "post": {
-        "description": "Execute inline Python code in a sandboxed environment.\n\n**Security:**\n- Code runs with restricted builtins (no eval, exec, open, etc.)\n- Only whitelisted imports allowed\n- Timeout enforced (default 30s, max 60s)\n- Dangerous patterns blocked (dunders, file access, etc.)\n\n**Context:**\nThe code has access to:\n- `action_result`: Previous action result (dict or None)\n- `variables`: Workflow variables (dict)\n- `workflow_state`: Current workflow state (dict)\n- `active_states`: Active state machine states (set)\n- Input variables from `inputs` field\n- Whitelisted modules (re, json, math, datetime, etc.)\n\n**Return Value:**\n- Single value: Stored in output variable\n- Dictionary: Multiple outputs destructured\n- None: No output (side effects only)\n\n**Example:**\n```python\n{\n    \"code\": \"import re\\ntext = action_result['text']\\nmatch = re.search(r'\\$(\\d+)', text)\\nresult = float(match.group(1)) if match else 0.0\",\n    \"context\": {\n        \"action_result\": {\"text\": \"Price: $99.99\"},\n        \"variables\": {},\n        \"workflow_state\": {},\n        \"active_states\": []\n    },\n    \"inputs\": {},\n    \"timeout\": 30,\n    \"debug\": false\n}\n```\n\nReturns:\n```python\n{\n    \"success\": true,\n    \"result\": 99.99,\n    \"error\": null,\n    \"execution_time_ms\": 2.5\n}\n```",
-        "operationId": "api_v1_code_execution_execute_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CodeExecutionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodeExecutionResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Execute Code",
-        "tags": [
-          "code-execution"
-        ]
-      }
-    },
-    "/api/v1/code-execution/files/execute": {
-      "post": {
-        "description": "Execute code from a Python file.\n\nIf function_name is provided, calls that function with inputs as kwargs.\nOtherwise, executes the entire file.\n\nArgs:\n    file_path: Relative path to Python file\n    function_name: Optional function name to call\n    context: Execution context (action_result, variables, etc.)\n    inputs: Input variables for the function\n    timeout: Execution timeout in seconds\n    project_id: Project ID\n\nReturns:\n    CodeExecutionResult with execution status and result",
-        "operationId": "api_v1_code_execution_files_execute_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_execute_file_code_api_v1_code_execution_files_execute_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodeExecutionResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Execute File Code",
-        "tags": [
-          "code-execution"
-        ]
-      }
-    },
-    "/api/v1/code-execution/files/list": {
-      "get": {
-        "description": "List all Python files in project directory.\n\nArgs:\n    directory: Directory to search (relative to project root)\n    project_id: Project ID for scoping file access\n\nReturns:\n    {\n        \"files\": [\"scripts/detector.py\", \"lib/utils.py\", ...],\n        \"count\": 2\n    }",
-        "operationId": "api_v1_code_execution_files_list_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "directory",
-            "required": false,
-            "schema": {
-              "default": ".",
-              "title": "Directory",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "project_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Project Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response List Python Files Api V1 Code Execution Files List Get",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "List Python Files",
-        "tags": [
-          "code-execution"
-        ]
-      }
-    },
-    "/api/v1/code-execution/files/load": {
-      "post": {
-        "description": "Load content of a Python file.\n\nArgs:\n    file_path: Relative path to file\n    project_id: Project ID\n    use_cache: Whether to use cached content\n\nReturns:\n    {\n        \"content\": \"def detect_unit():\\n    ...\",\n        \"path\": \"scripts/detector.py\",\n        \"size_bytes\": 1234,\n        \"cached\": false\n    }",
-        "operationId": "api_v1_code_execution_files_load_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_load_file_content_api_v1_code_execution_files_load_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Load File Content Api V1 Code Execution Files Load Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Load File Content",
-        "tags": [
-          "code-execution"
-        ]
-      }
-    },
-    "/api/v1/code-execution/files/validate": {
-      "post": {
-        "description": "Validate a file path for security and accessibility.\n\nChecks:\n- Path is within project directory\n- No directory traversal (..)\n- File exists and is readable\n- File has .py extension\n\nArgs:\n    file_path: Relative path to validate\n    project_id: Project ID for scoping file access\n\nReturns:\n    {\n        \"valid\": true,\n        \"absolute_path\": \"/path/to/project/scripts/detector.py\",\n        \"exists\": true,\n        \"size_bytes\": 1234\n    }",
-        "operationId": "api_v1_code_execution_files_validate_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_validate_file_path_api_v1_code_execution_files_validate_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Validate File Path Api V1 Code Execution Files Validate Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Validate File Path",
-        "tags": [
-          "code-execution"
-        ]
-      }
-    },
     "/api/v1/code-execution/validate": {
       "post": {
-        "description": "Validate Python code without executing it.\n\nChecks for:\n- Syntax errors\n- Blocked imports\n- Dangerous patterns\n- Whitelist violations\n\nReturns validation result with any errors found.\n\n**Example:**\n```python\n{\n    \"code\": \"import os\\nos.system('rm -rf /')\",\n    \"allowed_imports\": [\"re\", \"json\"]\n}\n```\n\nReturns:\n```python\n{\n    \"valid\": false,\n    \"errors\": [\n        {\n            \"type\": \"blocked_import\",\n            \"message\": \"Import of blocked module 'os' is not allowed\"\n        }\n    ]\n}\n```",
+        "description": "Validate Python code without executing it.\n\nChecks for:\n- Syntax errors\n- Blocked imports\n- Dangerous patterns\n- Whitelist violations\n\nReturns validation result with any errors found.\n\n**Example:**\n```python\n{\n    \"code\": \"import os\\nos.system('rm -rf /')\",\n    \"allowed_imports\": [\"re\", \"json\"]\n}\n```\n\nReturns:\n```python\n{\n    \"valid\": false,\n    \"errors\": [\n        {\n            \"type\": \"import_error\",\n            \"message\": \"Import of blocked module 'os' is not allowed\"\n        }\n    ]\n}\n```",
         "operationId": "api_v1_code_execution_validate_post",
         "requestBody": {
           "content": {

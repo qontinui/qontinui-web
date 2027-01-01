@@ -8,7 +8,6 @@
  * - Tree view of Python files
  * - Search/filter by filename
  * - File metadata (size, last modified)
- * - Path validation
  * - Loading states
  * - Error handling
  * - Accessible keyboard navigation
@@ -41,7 +40,7 @@ export interface PythonFile {
   path: string; // Relative path from project root
   name: string;
   size: number;
-  lastModified: string;
+  lastModified: string | null;
   isValid: boolean;
 }
 
@@ -66,8 +65,6 @@ export interface PythonFileBrowserProps {
   error?: string | null;
   /** Refresh callback */
   onRefresh?: () => void;
-  /** Optional: Validate file on selection (reserved for future use) */
-  _validateOnSelect?: boolean;
   /** Optional: Custom height */
   height?: string;
   /** Optional: Show file metadata */
@@ -298,7 +295,9 @@ function TreeNode({
         {showMetadata && node.file && (
           <div className="flex items-center gap-3 mt-0.5 text-xs text-text-muted">
             <span>{formatFileSize(node.file.size)}</span>
-            <span>{formatDate(node.file.lastModified)}</span>
+            {node.file.lastModified && (
+              <span>{formatDate(node.file.lastModified)}</span>
+            )}
           </div>
         )}
       </div>

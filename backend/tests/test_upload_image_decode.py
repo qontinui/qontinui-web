@@ -46,7 +46,6 @@ from app.services.image_sniff import sniff_image
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
 from app.services.project_image_service import ProjectImageService
-from app.services.screenshot_capture import ScreenshotCapture
 from app.services.screenshot_storage_service import ScreenshotStorageService
 from app.services.session_repository import SessionRepository
 from app.services.storage_service import StorageService
@@ -824,9 +823,3 @@ def test_an_over_limit_data_url_has_no_dimensions(
     url = "data:image/png;base64," + base64.b64encode(data).decode()
     assert extract_dimensions_from_data_url(url) is None
     assert decoded == []
-
-
-def test_an_over_limit_runner_screenshot_is_not_cached() -> None:
-    capture = ScreenshotCapture("run")
-    capture.update_from_runner_data(OVER)
-    assert capture.get_current_screenshot() is None

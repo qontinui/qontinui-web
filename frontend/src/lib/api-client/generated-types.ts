@@ -2932,207 +2932,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/code-execution/execute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Execute Code
-         * @description Execute inline Python code in a sandboxed environment.
-         *
-         *     **Security:**
-         *     - Code runs with restricted builtins (no eval, exec, open, etc.)
-         *     - Only whitelisted imports allowed
-         *     - Timeout enforced (default 30s, max 60s)
-         *     - Dangerous patterns blocked (dunders, file access, etc.)
-         *
-         *     **Context:**
-         *     The code has access to:
-         *     - `action_result`: Previous action result (dict or None)
-         *     - `variables`: Workflow variables (dict)
-         *     - `workflow_state`: Current workflow state (dict)
-         *     - `active_states`: Active state machine states (set)
-         *     - Input variables from `inputs` field
-         *     - Whitelisted modules (re, json, math, datetime, etc.)
-         *
-         *     **Return Value:**
-         *     - Single value: Stored in output variable
-         *     - Dictionary: Multiple outputs destructured
-         *     - None: No output (side effects only)
-         *
-         *     **Example:**
-         *     ```python
-         *     {
-         *         "code": "import re\ntext = action_result['text']\nmatch = re.search(r'\$(\d+)', text)\nresult = float(match.group(1)) if match else 0.0",
-         *         "context": {
-         *             "action_result": {"text": "Price: $99.99"},
-         *             "variables": {},
-         *             "workflow_state": {},
-         *             "active_states": []
-         *         },
-         *         "inputs": {},
-         *         "timeout": 30,
-         *         "debug": false
-         *     }
-         *     ```
-         *
-         *     Returns:
-         *     ```python
-         *     {
-         *         "success": true,
-         *         "result": 99.99,
-         *         "error": null,
-         *         "execution_time_ms": 2.5
-         *     }
-         *     ```
-         */
-        post: operations["api_v1_code_execution_execute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/code-execution/files/execute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Execute File Code
-         * @description Execute code from a Python file.
-         *
-         *     If function_name is provided, calls that function with inputs as kwargs.
-         *     Otherwise, executes the entire file.
-         *
-         *     Args:
-         *         file_path: Relative path to Python file
-         *         function_name: Optional function name to call
-         *         context: Execution context (action_result, variables, etc.)
-         *         inputs: Input variables for the function
-         *         timeout: Execution timeout in seconds
-         *         project_id: Project ID
-         *
-         *     Returns:
-         *         CodeExecutionResult with execution status and result
-         */
-        post: operations["api_v1_code_execution_files_execute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/code-execution/files/list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Python Files
-         * @description List all Python files in project directory.
-         *
-         *     Args:
-         *         directory: Directory to search (relative to project root)
-         *         project_id: Project ID for scoping file access
-         *
-         *     Returns:
-         *         {
-         *             "files": ["scripts/detector.py", "lib/utils.py", ...],
-         *             "count": 2
-         *         }
-         */
-        get: operations["api_v1_code_execution_files_list_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/code-execution/files/load": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Load File Content
-         * @description Load content of a Python file.
-         *
-         *     Args:
-         *         file_path: Relative path to file
-         *         project_id: Project ID
-         *         use_cache: Whether to use cached content
-         *
-         *     Returns:
-         *         {
-         *             "content": "def detect_unit():\n    ...",
-         *             "path": "scripts/detector.py",
-         *             "size_bytes": 1234,
-         *             "cached": false
-         *         }
-         */
-        post: operations["api_v1_code_execution_files_load_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/code-execution/files/validate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Validate File Path
-         * @description Validate a file path for security and accessibility.
-         *
-         *     Checks:
-         *     - Path is within project directory
-         *     - No directory traversal (..)
-         *     - File exists and is readable
-         *     - File has .py extension
-         *
-         *     Args:
-         *         file_path: Relative path to validate
-         *         project_id: Project ID for scoping file access
-         *
-         *     Returns:
-         *         {
-         *             "valid": true,
-         *             "absolute_path": "/path/to/project/scripts/detector.py",
-         *             "exists": true,
-         *             "size_bytes": 1234
-         *         }
-         */
-        post: operations["api_v1_code_execution_files_validate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/code-execution/validate": {
         parameters: {
             query?: never;
@@ -3168,7 +2967,7 @@ export interface paths {
          *         "valid": false,
          *         "errors": [
          *             {
-         *                 "type": "blocked_import",
+         *                 "type": "import_error",
          *                 "message": "Import of blocked module 'os' is not allowed"
          *             }
          *         ]
@@ -30578,44 +30377,6 @@ export interface components {
              */
             verified_at: string;
         };
-        /** Body_execute_file_code_api_v1_code_execution_files_execute_post */
-        Body_execute_file_code_api_v1_code_execution_files_execute_post: {
-            /**
-             * Context
-             * @description Execution context
-             */
-            context?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * File Path
-             * @description Relative path to Python file
-             */
-            file_path: string;
-            /**
-             * Function Name
-             * @description Optional function name to call
-             */
-            function_name?: string | null;
-            /**
-             * Inputs
-             * @description Input variables for the function
-             */
-            inputs?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Project Id
-             * @description Project ID
-             */
-            project_id?: string | null;
-            /**
-             * Timeout
-             * @description Execution timeout in seconds
-             * @default 30
-             */
-            timeout: number;
-        };
         /** Body_import_dataset_api_v1_datasets_import_post */
         Body_import_dataset_api_v1_datasets_import_post: {
             /** Description */
@@ -30624,25 +30385,6 @@ export interface components {
             file: string;
             /** Name */
             name: string;
-        };
-        /** Body_load_file_content_api_v1_code_execution_files_load_post */
-        Body_load_file_content_api_v1_code_execution_files_load_post: {
-            /**
-             * File Path
-             * @description Relative path to file
-             */
-            file_path: string;
-            /**
-             * Project Id
-             * @description Project ID
-             */
-            project_id?: string | null;
-            /**
-             * Use Cache
-             * @description Whether to use cached content
-             * @default true
-             */
-            use_cache: boolean;
         };
         /** Body_upload_avatar_api_v1_users_me_avatar_post */
         Body_upload_avatar_api_v1_users_me_avatar_post: {
@@ -30751,19 +30493,6 @@ export interface components {
             project_id?: string | null;
             /** Quality */
             quality?: string | null;
-        };
-        /** Body_validate_file_path_api_v1_code_execution_files_validate_post */
-        Body_validate_file_path_api_v1_code_execution_files_validate_post: {
-            /**
-             * File Path
-             * @description Relative path to validate
-             */
-            file_path: string;
-            /**
-             * Project Id
-             * @description Project ID for scoping
-             */
-            project_id?: string | null;
         };
         /**
          * BoundKind
@@ -33097,7 +32826,7 @@ export interface components {
         };
         /**
          * CodeExecutionRequest
-         * @description Request to execute Python code.
+         * @description Python code to validate, and the modules it may import.
          */
         CodeExecutionRequest: {
             /**
@@ -33107,63 +32836,9 @@ export interface components {
             allowed_imports?: string[];
             /**
              * Code
-             * @description Python code to execute
+             * @description Python code to validate
              */
             code: string;
-            /** @description Execution context */
-            context?: components["schemas"]["ExecutionContext"];
-            /**
-             * Debug
-             * @description Enable debug logging
-             * @default false
-             */
-            debug: boolean;
-            /**
-             * Inputs
-             * @description Additional input variables
-             */
-            inputs?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Project Root
-             * @description Project root directory for import resolution (file-based execution)
-             */
-            project_root?: string | null;
-            /**
-             * Timeout
-             * @description Execution timeout in seconds
-             * @default 30
-             */
-            timeout: number;
-        };
-        /**
-         * CodeExecutionResult
-         * @description Result of code execution.
-         */
-        CodeExecutionResult: {
-            /** Error */
-            error?: string | null;
-            /** Error Type */
-            error_type?: string | null;
-            /** Execution Time Ms */
-            execution_time_ms: number;
-            /** Result */
-            result?: unknown;
-            /**
-             * Stderr
-             * @default
-             */
-            stderr: string;
-            /**
-             * Stdout
-             * @default
-             */
-            stdout: string;
-            /** Success */
-            success: boolean;
-            /** Traceback */
-            traceback?: string | null;
         };
         /**
          * CollaboratorResponse
@@ -38791,30 +38466,6 @@ export interface components {
                 [key: string]: unknown;
             };
             site: components["schemas"]["SiteOut"];
-        };
-        /**
-         * ExecutionContext
-         * @description Context available during code execution.
-         */
-        ExecutionContext: {
-            /** Action Result */
-            action_result?: {
-                [key: string]: unknown;
-            } | null;
-            /** Active States */
-            active_states?: string[];
-            /** Run Id */
-            run_id?: string | null;
-            /** Variables */
-            variables?: {
-                [key: string]: unknown;
-            };
-            /** Workflow Id */
-            workflow_id?: string | null;
-            /** Workflow State */
-            workflow_state?: {
-                [key: string]: unknown;
-            };
         };
         /**
          * ExecutionIssueBatch
@@ -67725,176 +67376,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
-                };
-            };
-        };
-    };
-    api_v1_code_execution_execute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CodeExecutionRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CodeExecutionResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_code_execution_files_execute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Body_execute_file_code_api_v1_code_execution_files_execute_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CodeExecutionResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_code_execution_files_list_get: {
-        parameters: {
-            query?: {
-                directory?: string;
-                project_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_code_execution_files_load_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Body_load_file_content_api_v1_code_execution_files_load_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_code_execution_files_validate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Body_validate_file_path_api_v1_code_execution_files_validate_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

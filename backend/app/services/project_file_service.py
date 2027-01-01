@@ -176,7 +176,7 @@ class ProjectFileService:
         rel_path = filepath.relative_to(project_root)
 
         return FileInfo(
-            path=str(rel_path),
+            path=rel_path.as_posix(),
             name=filepath.name,
             size_bytes=stat.st_size,
             extension=filepath.suffix,
