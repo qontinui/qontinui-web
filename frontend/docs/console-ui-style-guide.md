@@ -1236,6 +1236,13 @@ The shell that already supplies the title is
   </h1>
 ```
 
+The shell stands over every page, so it is held to the same rule: the bar is one
+row at every width. What does not fit becomes shorter (words become
+screen-reader text, by the bar's OWN width, `console-bar`), never a second line
+and never clipped. The one exception is presentation mode, whose notice may take a
+second line rather than cut off the way out. The red-main banner under it is one short line per
+repository whose story opens in place.
+
 > **Do not touch that `<h1>` or its text.** Thirteen Playwright assertions across
 > `admin.spec.ts`, `admin-coord-questions.spec.ts` and `admin-coord-spawn.spec.ts`
 > match it by role and exact name. Deleting per-page `<CardTitle>`s does not touch
@@ -1247,13 +1254,6 @@ Also layout-mounted and present on every console page: `RedMainBanner`
 ❌ `src/app/(app)/admin/coord/plans/page.tsx:115-128` — the page body is already
 correct (`p-3 sm:p-6 space-y-4`), and then immediately wraps everything in a
 `<Card>` whose `<CardTitle>` re-states the page name the shell has already
-The shell stands over every page, so it is held to the same rule: the bar is one
-row at every width. What does not fit becomes shorter (words become
-screen-reader text, by the bar's OWN width, `console-bar`), never a second line
-and never clipped. The one exception is presentation mode, whose notice may take a
-second line rather than cut off the way out. The red-main banner under it is one short line per
-repository whose story opens in place.
-
 rendered:
 
 ```tsx
