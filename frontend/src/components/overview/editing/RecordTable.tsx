@@ -198,7 +198,9 @@ export function RecordTable<Row extends object>({
           return (
             <td
               key={field.field}
-              className="px-2 py-3 text-muted-foreground"
+              className={`px-2 py-3 text-muted-foreground ${
+                field.kind === "money" ? "text-right tabular-nums" : ""
+              }`}
               data-ui-bridge-id={`${uiBridgeId}.editor.${field.field}`}
             >
               {cellText(field, shown)}

@@ -29,6 +29,13 @@ describe("formatMicros", () => {
     expect(text).toContain("XYZ");
   });
 
+  it("writes cents in full or not at all", () => {
+    const cents = { maximumFractionDigits: 2 };
+    expect(formatMicros(110_400_000, "EUR", cents)).toBe("€110.40");
+    expect(formatMicros(110_000_000, "EUR", cents)).toBe("€110");
+    expect(formatMicros(110_400_000, "EUR")).toBe("€110");
+  });
+
   it("formats with no currency at all", () => {
     expect(formatMicros(1_500_000, null)).toBe("2");
     expect(formatMicros(1_500_000, null, { maximumFractionDigits: 2 })).toBe(

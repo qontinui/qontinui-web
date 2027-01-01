@@ -31,7 +31,8 @@ export function formatMicros(
         style: "currency",
         currency,
         maximumFractionDigits,
-        minimumFractionDigits: 0,
+        // €92 and €110.40, never €110.4.
+        trailingZeroDisplay: "stripIfInteger",
       }).format(amount);
     } catch {
       // An unknown ISO code must not blank the figure — show the number and

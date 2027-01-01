@@ -213,6 +213,7 @@ export function Ledger({
       <Button
         type="button"
         variant="outline"
+        className="text-foreground"
         disabled={download.state === "busy" || page.state !== "ready"}
         onClick={() => void save()}
         data-ui-bridge-id="overview.costs.ledger.download"
