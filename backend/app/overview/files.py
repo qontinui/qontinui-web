@@ -39,7 +39,7 @@ import unicodedata
 import zipfile
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import quote
 from uuid import UUID
 
@@ -611,10 +611,21 @@ async def _replay(
 DOWNLOAD_CSP = "default-src 'none'; img-src 'self'; sandbox"
 
 
-def _disposition(kind: str, filename: str) -> str:
+def disposition(kind: str, filename: str) -> str:
     ascii_name = filename.encode("ascii", "ignore").decode() or "download"
     ascii_name = ascii_name.replace('"', "")
     return f"{kind}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+
+
+async def stored_chunks(stream: BinaryIO) -> AsyncIterator[bytes]:
+    """A stored object's bytes in pieces, never held whole; closes ``stream``."""
+    try:
+        while chunk := await asyncio.to_thread(stream.read, _CHUNK):
+            yield chunk
+    finally:
+        # Not awaited: on a client disconnect this runs in a cancelled scope,
+        # where an await would be cancelled before the close.
+        stream.close()
 
 
 @router.get("/files/{file_id}/content")
@@ -645,18 +656,9 @@ async def download_file(
             502, "storage_unavailable", "The stored file could not be read right now."
         ) from exc
 
-    async def chunks() -> AsyncIterator[bytes]:
-        try:
-            while chunk := await asyncio.to_thread(stream.read, _CHUNK):
-                yield chunk
-        finally:
-            # Not awaited: on a client disconnect this runs in a cancelled
-            # scope, where an await would be cancelled before the close.
-            stream.close()
-
     show_inline = inline and row.content_type in INLINE_TYPES
     return StreamingResponse(
-        chunks(),
+        stored_chunks(stream),
         media_type=row.content_type,
         headers={
             "Content-Length": str(row.size_bytes),
@@ -664,7 +666,7 @@ async def download_file(
             # the allowed types are already compressed or small, and gzipping
             # 25 MB would block the event loop and drop the Content-Length.
             "Content-Encoding": "identity",
-            "Content-Disposition": _disposition(
+            "Content-Disposition": disposition(
                 "inline" if show_inline else "attachment", row.filename
             ),
             "X-Content-Type-Options": "nosniff",

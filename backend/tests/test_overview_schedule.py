@@ -999,7 +999,7 @@ class TestDoors:
             assert "headers" not in kwargs  # the ContextVar bearer is the credential
 
     @pytest.mark.asyncio
-    async def test_the_device_token_reaches_only_the_three_read_doors(self, coord):
+    async def test_the_device_token_reaches_only_the_listed_read_doors(self, coord):
         """The invariant ``OverviewPrincipal.token`` documents, as a test."""
         await build(_device())
         assert coord.calls
@@ -1013,6 +1013,8 @@ class TestDoors:
             "/coord/agent-work-units",
             "/coord/agent-gates",
             "/coord/agent-prompt-documents",
+            # Reached only by the style routes (tests/test_overview_style.py).
+            "/coord/agent-project-style",
         }
 
     @pytest.mark.asyncio
@@ -1025,9 +1027,10 @@ class TestDoors:
 
     def test_the_device_token_is_used_only_where_the_docstring_says(self):
         """``principal.token`` appears in the permissions module (memberships
-        door), the schedule route (the device source) and the build-record
-        writes, and nowhere else in the app, so a new use is a visible change
-        to this test and to the ``OverviewPrincipal.token`` comment."""
+        door), the schedule and style routes (the device sources) and the
+        build-record writes, and nowhere else in the app, so a new use is a
+        visible change to this test and to the ``OverviewPrincipal.token``
+        comment."""
         root = Path(__file__).resolve().parents[1] / "app"
         users = {
             str(p.relative_to(root)).replace("\\", "/")
@@ -1037,6 +1040,7 @@ class TestDoors:
         assert users == {
             "overview/permissions.py",
             "overview/schedule_routes.py",
+            "overview/style_routes.py",
             "api/v1/endpoints/build_records.py",
         }
         perms = (root / "overview" / "permissions.py").read_text(encoding="utf-8")

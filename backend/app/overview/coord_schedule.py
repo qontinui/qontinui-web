@@ -13,11 +13,13 @@ Two halves, kept apart so the rules can be tested without a network:
   gate filter and the D7 tenant check.
 
 The device bearer's reach is a CLOSED list, :data:`DEVICE_READ_DOORS`: the
-three read doors this module sends it to. ``tests/test_overview_schedule.py``
-asserts no other path is ever requested with it. This code issues only GETs; the
-device document door (``/coord/agent-prompt-documents``) may record a policy read in
-coord as a side effect of serving one, so "read-only" here means no write verb is
-sent, not that coord keeps no trace.
+three read doors this module sends it to, and the style door
+:mod:`app.overview.style` sends it to through the same source class.
+``tests/test_overview_schedule.py`` asserts no other path is ever requested with
+it. This code issues only GETs; the device document door
+(``/coord/agent-prompt-documents``) may record a policy read in coord as a side
+effect of serving one, so "read-only" here means no write verb is sent, not that
+coord keeps no trace.
 
 ``parse_milestone_table`` is a port of the Phase 1 probe's parser
 (``backend/scripts/probe_overview_schedule.py``); a parity test runs both over
@@ -99,7 +101,14 @@ DEVICE_READ_DOORS: tuple[str, ...] = (
     "/coord/agent-work-units",
     "/coord/agent-gates",
     "/coord/agent-prompt-documents",
+    # Plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-
+    # the-overview-shows-it, Phase 4: what the tenant's products look like.
+    "/coord/agent-project-style",
 )
+
+#: coord's word for "this replica has not read that repository yet" (503 with
+#: ``retry_after_seconds``; its ``project_style/doors.rs``).
+STILL_READING = "project_style_reading"
 
 
 # ---------------------------------------------------------------------------
@@ -118,7 +127,24 @@ class CoordReadError(Exception):
 
 
 class CoordNotFound(Exception):
-    """coord answered 404: the thing is not there (not the same as a failure)."""
+    """coord answered 404: the thing is not there (not the same as a failure).
+
+    ``answer`` is coord's own body when the read asked for it
+    (``structured_errors``) and coord sent one. A 404 without it may be a coord
+    that does not have the route yet."""
+
+    def __init__(self, what: str, answer: dict[str, Any] | None = None) -> None:
+        super().__init__(what)
+        self.answer = answer
+
+
+class CoordStillReading(Exception):
+    """coord has not read this yet and names a time to come back. Neither a
+    failure nor "nothing there"."""
+
+    def __init__(self, what: str, retry_after_seconds: int) -> None:
+        super().__init__(what)
+        self.retry_after_seconds = retry_after_seconds
 
 
 class TenantMismatch(Exception):
@@ -183,12 +209,22 @@ async def _guarded_get(
 
     A transport error, a 5xx, a non-JSON body or a payload that is not an object
     is ``coord_unreachable``; 401/403 is ``coord_denied``; 404 is
-    :class:`CoordNotFound`. Never an empty result."""
+    :class:`CoordNotFound`. Never an empty result.
+
+    With ``structured_errors=True`` coord's typed "not read yet" is
+    :class:`CoordStillReading` instead of ``coord_unreachable``."""
     try:
         payload = await _proxy_coord_get(path, params=params, **kwargs)
     except HTTPException as exc:
+        raw: Any = exc.detail  # a dict when coord's body was asked for
+        answer = raw if isinstance(raw, dict) else None
         if exc.status_code == 404:
-            raise CoordNotFound(path) from exc
+            raise CoordNotFound(path, answer) from exc
+        if exc.status_code == 503 and answer and answer.get("error") == STILL_READING:
+            wait = answer.get("retry_after_seconds")
+            raise CoordStillReading(
+                path, wait if isinstance(wait, int) and wait > 0 else 60
+            ) from exc
         if exc.status_code in (401, 403):
             raise CoordReadError(
                 "coord_denied", f"{path}: HTTP {exc.status_code}"
@@ -220,11 +256,11 @@ class OperatorSource:
         self._tenant_id = tenant_id
 
     async def _get(
-        self, path: str, params: dict[str, Any] | None = None
+        self, path: str, params: dict[str, Any] | None = None, **read: Any
     ) -> dict[str, Any]:
         _assert_door_path(path, None)
         return await _guarded_get(
-            path, params=params, tenant_id=self._tenant_id, forward_bearer=True
+            path, params=params, tenant_id=self._tenant_id, forward_bearer=True, **read
         )
 
     async def work_unit_page(self, limit: int, offset: int) -> dict[str, Any]:
@@ -258,10 +294,10 @@ class DeviceSource:
         self._headers = {"Authorization": f"Bearer {token}"}
 
     async def _get(
-        self, path: str, params: dict[str, Any] | None = None
+        self, path: str, params: dict[str, Any] | None = None, **read: Any
     ) -> dict[str, Any]:
         _assert_door_path(path, DEVICE_READ_DOORS)
-        return await _guarded_get(path, params=params, headers=self._headers)
+        return await _guarded_get(path, params=params, headers=self._headers, **read)
 
     async def work_unit_page(self, limit: int, offset: int) -> dict[str, Any]:
         return await self._get(

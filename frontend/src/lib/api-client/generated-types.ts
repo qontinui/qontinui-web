@@ -20546,6 +20546,71 @@ export interface paths {
         patch: operations["api_v1_overview_spend_vendors_record_id_patch"];
         trace?: never;
     };
+    "/api/v1/overview/style": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Styles
+         * @description Every product of the project. One with no recorded style and one that
+         *     could not be read are both listed, each with its own state; ``unread`` names
+         *     the repositories that could not say whether they hold a product.
+         */
+        get: operations["api_v1_overview_style_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/style/{app}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Style
+         * @description One product. ``app`` is an ``app_id`` the list returned.
+         */
+        get: operations["api_v1_overview_style_app_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/style/{app}/files/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Style File
+         * @description The bytes of a file the product's style names today, by its SHA-256.
+         *
+         *     Always a download, so an address opened on its own never renders. The page
+         *     shows a file from the bytes it fetched.
+         */
+        get: operations["api_v1_overview_style_app_files_sha256_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/phase-results": {
         parameters: {
             query?: never;
@@ -57039,6 +57104,71 @@ export interface components {
             /** Used Bytes */
             used_bytes: number;
         };
+        /**
+         * StyleApp
+         * @description One product. coord makes ``app_id``; nothing else builds one.
+         */
+        StyleApp: {
+            /** App Id */
+            app_id: string;
+            /** Commit */
+            commit?: string | null;
+            /** Commit Time */
+            commit_time?: string | null;
+            /** Detail */
+            detail?: string | null;
+            logo?: components["schemas"]["StyleLogo"] | null;
+            look?: components["schemas"]["StyleLook"] | null;
+            mirror: components["schemas"]["StyleMirror"];
+            /** Name */
+            name: string;
+            /**
+             * Name Source
+             * @enum {string}
+             */
+            name_source: "declared" | "repository";
+            /** Reason */
+            reason?: string | null;
+            /** Repo */
+            repo: string;
+            /** Root */
+            root?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "recorded" | "not_recorded" | "unreadable" | "no_mirror";
+        };
+        /**
+         * StyleCompiled
+         * @description design-kit's ``CompiledStyle``, without the fields the page never shows.
+         */
+        StyleCompiled: {
+            /** Excluded */
+            excluded: components["schemas"]["StyleExclusion"][];
+            /** Framework */
+            framework?: string | null;
+            /** Leaves */
+            leaves: components["schemas"]["StyleLeaf"][];
+            /** Libraries */
+            libraries: components["schemas"]["StyleLibrary"][];
+            look: components["schemas"]["StyleLook"];
+            /** Media */
+            media: components["schemas"]["StyleMedia"][];
+            /** Media Recorded */
+            media_recorded: boolean;
+            /** Name */
+            name: string;
+            /** Title */
+            title?: string | null;
+        };
+        /** StyleExclusion */
+        StyleExclusion: {
+            /** Files */
+            files: number;
+            /** Reason */
+            reason: string;
+        };
         /** StyleFamilyOut */
         StyleFamilyOut: {
             /** Active */
@@ -57094,6 +57224,256 @@ export interface components {
             target_id: string;
             /** Token Distance */
             token_distance: number;
+        };
+        /** StyleLeaf */
+        StyleLeaf: {
+            /** Css */
+            css?: string | null;
+            /** Group */
+            group: string;
+            /** Path */
+            path: string;
+            /** Reason */
+            reason?: string | null;
+            /** Stands In */
+            stands_in?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "decided" | "in_use" | "undecided" | "none";
+            /** Type */
+            type?: string | null;
+            /** Value */
+            value?: unknown;
+        };
+        /** StyleLibrary */
+        StyleLibrary: {
+            /** Ai Generated */
+            ai_generated?: boolean | null;
+            /** Family */
+            family?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "icons" | "font";
+            /** Licence */
+            licence: string;
+            /** Licence Note */
+            licence_note?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "created" | "generated" | "licensed" | "vendored" | "unknown";
+            /** Used For */
+            used_for?: string | null;
+        };
+        /** StyleList */
+        StyleList: {
+            /** Apps */
+            apps: components["schemas"]["StyleApp"][];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            repos: components["schemas"]["StyleRepoCounts"];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Unread */
+            unread: components["schemas"]["StyleUnreadRepo"][];
+        };
+        /** StyleLogo */
+        StyleLogo: {
+            /** Alt */
+            alt?: string | null;
+            /** Bytes */
+            bytes?: number | null;
+            /** Content Type */
+            content_type?: string | null;
+            /** Path */
+            path: string;
+            /** Placement */
+            placement?: ("media_root" | "sources" | "framework_placed" | "managed_elsewhere") | null;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** StyleLook */
+        StyleLook: {
+            /** Main Colours */
+            main_colours: components["schemas"]["StyleMainColour"][];
+            /** Parts */
+            parts: components["schemas"]["StyleLookPart"][];
+            /** Typefaces */
+            typefaces: components["schemas"]["StyleTypeface"][];
+        };
+        /** StyleLookPart */
+        StyleLookPart: {
+            /** Leaves */
+            leaves: string[];
+            /** Name */
+            name: string;
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "logo" | "main_colours" | "typeface" | "interface_colours" | "code_typeface";
+            /** Reason */
+            reason?: string | null;
+            /** Stands In */
+            stands_in?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "decided" | "in_use" | "undecided" | "none";
+            /** Values */
+            values: string[];
+        };
+        /** StyleMainColour */
+        StyleMainColour: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "decided" | "in_use" | "undecided" | "none";
+            /** Used For */
+            used_for: string;
+            /** Value */
+            value?: string | null;
+        };
+        /** StyleMedia */
+        StyleMedia: {
+            /** Ai Generated */
+            ai_generated?: boolean | null;
+            /** Alt */
+            alt?: string | null;
+            /** Bytes */
+            bytes: number;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "brand" | "icons" | "images" | "video" | "fonts";
+            /** Content Type */
+            content_type: string;
+            /** Decorative */
+            decorative: boolean;
+            /** Family */
+            family?: string | null;
+            /** Licence */
+            licence: string;
+            /** Licence Note */
+            licence_note?: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "created" | "generated" | "licensed" | "vendored" | "unknown";
+            /** Path */
+            path: string;
+            /**
+             * Placement
+             * @enum {string}
+             */
+            placement: "media_root" | "sources" | "framework_placed" | "managed_elsewhere";
+            /** Role */
+            role?: string | null;
+            /** Sha256 */
+            sha256: string;
+            /** Title */
+            title?: string | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "picture" | "icon_container" | "video" | "animation" | "font";
+            /** Used For */
+            used_for?: string | null;
+        };
+        /**
+         * StyleMirror
+         * @description ``state`` is ``current`` when coord knows this is the newest version.
+         */
+        StyleMirror: {
+            /** Fetched Seconds Ago */
+            fetched_seconds_ago?: number | null;
+            /** State */
+            state: string;
+        };
+        /** StyleProduct */
+        StyleProduct: {
+            app: components["schemas"]["StyleApp"];
+            compiled?: components["schemas"]["StyleCompiled"] | null;
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+        };
+        /** StyleRepoCounts */
+        StyleRepoCounts: {
+            /** Owned */
+            owned: number;
+            /** Read */
+            read: number;
+            /** Without App */
+            without_app: number;
+        };
+        /** StyleTypeface */
+        StyleTypeface: {
+            /** Family */
+            family?: string | null;
+            /** Files */
+            files: string[];
+            /** Library */
+            library?: string | null;
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "typeface" | "code_typeface";
+            /** Path */
+            path: string;
+            /** Stands In */
+            stands_in?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "decided" | "in_use" | "undecided" | "none";
+            /** Value */
+            value?: string | null;
+        };
+        /**
+         * StyleUnreadRepo
+         * @description A repository that could not say whether it holds a product.
+         */
+        StyleUnreadRepo: {
+            /** Detail */
+            detail?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Repo */
+            repo: string;
+            /** Retry After Seconds */
+            retry_after_seconds?: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "reading" | "unreadable" | "no_mirror";
         };
         /**
          * SubscriptionResponse
@@ -93011,6 +93391,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VendorsItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_style_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleList"];
+                };
+            };
+        };
+    };
+    api_v1_overview_style_app_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleProduct"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_style_app_files_sha256_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app: string;
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

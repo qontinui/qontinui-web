@@ -210,6 +210,10 @@ class OverviewPrincipal:
     #: * ``/coord/agent-work-units``, ``/coord/agent-gates`` and
     #:   ``/coord/agent-prompt-documents`` (``app.overview.coord_schedule``
     #:   ``DEVICE_READ_DOORS``, reached only by ``GET /overview/schedule``);
+    #: * ``/coord/agent-project-style`` (in the same ``DEVICE_READ_DOORS``,
+    #:   reached only by the ``GET /overview/style`` routes, plan
+    #:   ``2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it``
+    #:   Phase 4);
     #: * ``/coord/build-record-products`` (GET, and PUT of one product) and GET
     #:   ``/coord/build-records/{slug}`` (``app.api.v1.endpoints.build_records``
     #:   ``DEVICE_COORD_DOORS``, reached only by its tenant-admin writes, after

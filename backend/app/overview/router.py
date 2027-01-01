@@ -77,6 +77,7 @@ from app.overview.resource import (
     WithheldSlot,
 )
 from app.overview.schedule_routes import router as schedule_routes
+from app.overview.style_routes import router as style_routes
 from app.spend.router import router as spend_routes
 
 logger = structlog.get_logger(__name__)
@@ -654,6 +655,7 @@ for _spec in REGISTRY.values():
 router.include_router(estimates_routes)
 router.include_router(costs_routes)
 router.include_router(schedule_routes)
+router.include_router(style_routes)
 router.include_router(objectives_routes)
 router.include_router(pages_routes)
 router.include_router(reports_routes)

@@ -65561,6 +65561,225 @@
         "title": "StorageQuotaResponse",
         "type": "object"
       },
+      "StyleApp": {
+        "description": "One product. coord makes ``app_id``; nothing else builds one.",
+        "properties": {
+          "app_id": {
+            "title": "App Id",
+            "type": "string"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "commit_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Time"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleLogo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "look": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleLook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mirror": {
+            "$ref": "#/components/schemas/StyleMirror"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_source": {
+            "enum": [
+              "declared",
+              "repository"
+            ],
+            "title": "Name Source",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "root": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root"
+          },
+          "state": {
+            "enum": [
+              "recorded",
+              "not_recorded",
+              "unreadable",
+              "no_mirror"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "repo",
+          "name",
+          "name_source",
+          "state",
+          "mirror"
+        ],
+        "title": "StyleApp",
+        "type": "object"
+      },
+      "StyleCompiled": {
+        "description": "design-kit's ``CompiledStyle``, without the fields the page never shows.",
+        "properties": {
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/StyleExclusion"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "framework": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Framework"
+          },
+          "leaves": {
+            "items": {
+              "$ref": "#/components/schemas/StyleLeaf"
+            },
+            "title": "Leaves",
+            "type": "array"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/StyleLibrary"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
+          "look": {
+            "$ref": "#/components/schemas/StyleLook"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/StyleMedia"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "media_recorded": {
+            "title": "Media Recorded",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "name",
+          "media_recorded",
+          "look",
+          "leaves",
+          "media",
+          "libraries",
+          "excluded"
+        ],
+        "title": "StyleCompiled",
+        "type": "object"
+      },
+      "StyleExclusion": {
+        "properties": {
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "files"
+        ],
+        "title": "StyleExclusion",
+        "type": "object"
+      },
       "StyleFamilyOut": {
         "properties": {
           "active": {
@@ -65707,6 +65926,804 @@
           "confirmation"
         ],
         "title": "StyleHit",
+        "type": "object"
+      },
+      "StyleLeaf": {
+        "properties": {
+          "css": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Css"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stands_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stands In"
+          },
+          "state": {
+            "enum": [
+              "decided",
+              "in_use",
+              "undecided",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "path",
+          "group",
+          "state"
+        ],
+        "title": "StyleLeaf",
+        "type": "object"
+      },
+      "StyleLibrary": {
+        "properties": {
+          "ai_generated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Generated"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "kind": {
+            "enum": [
+              "icons",
+              "font"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Note"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "created",
+              "generated",
+              "licensed",
+              "vendored",
+              "unknown"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "used_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used For"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "origin",
+          "licence"
+        ],
+        "title": "StyleLibrary",
+        "type": "object"
+      },
+      "StyleList": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/StyleApp"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "repos": {
+            "$ref": "#/components/schemas/StyleRepoCounts"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/StyleUnreadRepo"
+            },
+            "title": "Unread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "as_of",
+          "apps",
+          "repos",
+          "unread"
+        ],
+        "title": "StyleList",
+        "type": "object"
+      },
+      "StyleLogo": {
+        "properties": {
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "content_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Type"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "placement": {
+            "anyOf": [
+              {
+                "enum": [
+                  "media_root",
+                  "sources",
+                  "framework_placed",
+                  "managed_elsewhere"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placement"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "title": "StyleLogo",
+        "type": "object"
+      },
+      "StyleLook": {
+        "properties": {
+          "main_colours": {
+            "items": {
+              "$ref": "#/components/schemas/StyleMainColour"
+            },
+            "title": "Main Colours",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/StyleLookPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "typefaces": {
+            "items": {
+              "$ref": "#/components/schemas/StyleTypeface"
+            },
+            "title": "Typefaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts",
+          "main_colours",
+          "typefaces"
+        ],
+        "title": "StyleLook",
+        "type": "object"
+      },
+      "StyleLookPart": {
+        "properties": {
+          "leaves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leaves",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "part": {
+            "enum": [
+              "logo",
+              "main_colours",
+              "typeface",
+              "interface_colours",
+              "code_typeface"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "stands_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stands In"
+          },
+          "state": {
+            "enum": [
+              "decided",
+              "in_use",
+              "undecided",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "part",
+          "name",
+          "state",
+          "values",
+          "leaves"
+        ],
+        "title": "StyleLookPart",
+        "type": "object"
+      },
+      "StyleMainColour": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "decided",
+              "in_use",
+              "undecided",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "used_for": {
+            "title": "Used For",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "used_for",
+          "state"
+        ],
+        "title": "StyleMainColour",
+        "type": "object"
+      },
+      "StyleMedia": {
+        "properties": {
+          "ai_generated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Generated"
+          },
+          "alt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "category": {
+            "enum": [
+              "brand",
+              "icons",
+              "images",
+              "video",
+              "fonts"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "decorative": {
+            "title": "Decorative",
+            "type": "boolean"
+          },
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Licence Note"
+          },
+          "origin": {
+            "enum": [
+              "created",
+              "generated",
+              "licensed",
+              "vendored",
+              "unknown"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "placement": {
+            "enum": [
+              "media_root",
+              "sources",
+              "framework_placed",
+              "managed_elsewhere"
+            ],
+            "title": "Placement",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "type": {
+            "enum": [
+              "picture",
+              "icon_container",
+              "video",
+              "animation",
+              "font"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "used_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used For"
+          }
+        },
+        "required": [
+          "path",
+          "placement",
+          "category",
+          "type",
+          "content_type",
+          "sha256",
+          "bytes",
+          "decorative",
+          "origin",
+          "licence"
+        ],
+        "title": "StyleMedia",
+        "type": "object"
+      },
+      "StyleMirror": {
+        "description": "``state`` is ``current`` when coord knows this is the newest version.",
+        "properties": {
+          "fetched_seconds_ago": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched Seconds Ago"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StyleMirror",
+        "type": "object"
+      },
+      "StyleProduct": {
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/StyleApp"
+          },
+          "compiled": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StyleCompiled"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "app"
+        ],
+        "title": "StyleProduct",
+        "type": "object"
+      },
+      "StyleRepoCounts": {
+        "properties": {
+          "owned": {
+            "title": "Owned",
+            "type": "integer"
+          },
+          "read": {
+            "title": "Read",
+            "type": "integer"
+          },
+          "without_app": {
+            "title": "Without App",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owned",
+          "read",
+          "without_app"
+        ],
+        "title": "StyleRepoCounts",
+        "type": "object"
+      },
+      "StyleTypeface": {
+        "properties": {
+          "family": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Family"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "library": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library"
+          },
+          "part": {
+            "enum": [
+              "typeface",
+              "code_typeface"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "stands_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stands In"
+          },
+          "state": {
+            "enum": [
+              "decided",
+              "in_use",
+              "undecided",
+              "none"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "path",
+          "part",
+          "state",
+          "files"
+        ],
+        "title": "StyleTypeface",
+        "type": "object"
+      },
+      "StyleUnreadRepo": {
+        "description": "A repository that could not say whether it holds a product.",
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "repo": {
+            "title": "Repo",
+            "type": "string"
+          },
+          "retry_after_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Seconds"
+          },
+          "state": {
+            "enum": [
+              "reading",
+              "unreadable",
+              "no_mirror"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo",
+          "state"
+        ],
+        "title": "StyleUnreadRepo",
         "type": "object"
       },
       "SupersedeRequest": {
@@ -131665,6 +132682,145 @@
         "tags": [
           "overview",
           "overview:spend/vendors"
+        ]
+      }
+    },
+    "/api/v1/overview/style": {
+      "get": {
+        "description": "Every product of the project. One with no recorded style and one that\ncould not be read are both listed, each with its own state; ``unread`` names\nthe repositories that could not say whether they hold a product.",
+        "operationId": "api_v1_overview_style_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Styles",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/api/v1/overview/style/{app}": {
+      "get": {
+        "description": "One product. ``app`` is an ``app_id`` the list returned.",
+        "operationId": "api_v1_overview_style_app_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "title": "App",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleProduct"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Style",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/api/v1/overview/style/{app}/files/{sha256}": {
+      "get": {
+        "description": "The bytes of a file the product's style names today, by its SHA-256.\n\nAlways a download, so an address opened on its own never renders. The page\nshows a file from the bytes it fetched.",
+        "operationId": "api_v1_overview_style_app_files_sha256_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "title": "App",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "title": "Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Style File",
+        "tags": [
+          "overview"
         ]
       }
     },
