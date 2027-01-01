@@ -12,7 +12,8 @@
   entry. A role the baseline does
   not price is ``422 role_not_priced``. Changing the role re-prices the entry;
   one logged before day rates applied is priced on its next edit that leaves
-  it naming a role. Under any other billing an entry carries no price.
+  it naming a role the baseline prices. Under any other billing an entry
+  carries no price.
 * **A person's day holds at most 24 hours** across their entries (``422
   day_over_24h``), checked under a lock per person and day.
 * **Time outlives a re-planned phase.** :func:`detach_from_phases` unties the
@@ -139,11 +140,12 @@ class _Price:
 
 
 async def project_member_by_subject(tenant_id: UUID, subject: str) -> bool | None:
-    """Whether the coord operator with Cognito subject ``subject`` is a member
-    of the ACTIVE project, or ``None`` when coord does not answer.
+    """Whether the coord operator with Cognito subject ``subject`` holds a
+    role in the ACTIVE project, or ``None`` when coord does not answer.
 
-    Matched on the subject, never the e-mail: coord's operators are unique on
-    the subject, while an e-mail is neither unique nor stable. Coord serves
+    Matched on the subject, which the identity provider issues, never the
+    e-mail, which is neither unique nor stable. Coord also lists people homed
+    in the project who hold no role in it; they are not members. Coord serves
     this list to a project ADMIN only, so it is read with the caller's own
     bearer; a refusal or an unreachable coord is ``None`` — unknown, never
     assumed either way."""
@@ -163,7 +165,10 @@ async def project_member_by_subject(tenant_id: UUID, subject: str) -> bool | Non
     if not isinstance(operators, list):
         return None
     return any(
-        isinstance(op, dict) and str(op.get("sso_subject") or "").strip() == subject
+        isinstance(op, dict)
+        and str(op.get("sso_subject") or "").strip() == subject
+        and isinstance(op.get("roles"), list)
+        and bool(op["roles"])
         for op in operators
     )
 
@@ -438,7 +443,9 @@ class EffortEntryStore:
         own = await self._own_name(ctx)
         user_id, person = payload.person_user_id, payload.person
         if access.can_edit_others("member_self"):
-            if user_id is None and person is None:
+            if user_id is None and (person is None or _same_name(person, own)):
+                # Their own name typed out is still them: kept as a name with
+                # no account, their day would be counted twice over.
                 user_id, person = access.user_id, own
             elif user_id is not None and user_id != access.user_id:
                 member = await self._check_member(ctx, user_id)
@@ -448,7 +455,7 @@ class EffortEntryStore:
         else:
             if access.user_id is None or user_id not in (None, access.user_id):
                 raise _not_yours()
-            if person is not None and person.lower() != (own or "").lower():
+            if person is not None and not _same_name(person, own):
                 raise _not_yours()
             user_id, person = access.user_id, own
         if person is None:
@@ -500,6 +507,27 @@ class EffortEntryStore:
         seen = await self._load(ctx, record_id)
         if not editable_by(seen, access):
             raise _not_yours()
+        if (
+            sent.get("person") is not None
+            and sent.get("person_user_id") is None
+            and access.can_edit_others("member_self")
+            and _same_name(sent["person"], await self._own_name(ctx))
+        ):
+            sent["person_user_id"] = access.user_id
+        elif (
+            sent.get("person") is not None
+            and "person_user_id" not in sent
+            and seen.person_user_id is not None
+            and not _same_name(sent["person"], seen.person)
+            and not _same_name(
+                sent["person"],
+                _full_name_of(await ctx.db.get(User, seen.person_user_id)),
+            )
+        ):
+            # Another name hands the entry to somebody else. Left linked, the
+            # time would still count as the first person's. A respelling, or
+            # the account's own name, is a correction and keeps the link.
+            sent["person_user_id"] = None
         new_user = sent.get("person_user_id")
         if new_user is not None and new_user != seen.person_user_id:
             if new_user == access.user_id:
@@ -532,7 +560,7 @@ class EffortEntryStore:
                 raise _not_yours()
             if "person" in changes:
                 own = await self._own_name(ctx)
-                if changes["person"].lower() != (own or "").lower():
+                if not _same_name(changes["person"], own):
                     raise _not_yours()
         after = {
             **{k: getattr(row, k) for k in EffortEntryUpdate.model_fields},
@@ -544,7 +572,14 @@ class EffortEntryStore:
             and row.rate_micros_used is None
             and after["role_code"] is not None
         ):
-            price = vars(await self._price(ctx, after["role_code"], settings))
+            try:
+                price = vars(await self._price(ctx, after["role_code"], settings))
+            except StoreRefused:
+                # An entry that never had a price can still have its hours or
+                # its day put right; it stays unpriced, and is counted so.
+                if "role_code" in changes:
+                    raise
+                price = {}
             changes |= {k: v for k, v in price.items() if getattr(row, k) != v}
         if not changes:
             return before, before
@@ -580,6 +615,14 @@ class EffortEntryStore:
             raise StaleVersion(before)
         await self._write(ctx, row, delete=True)
         return before
+
+
+def _same_name(a: str, b: str | None) -> bool:
+    return " ".join(a.split()).lower() == " ".join((b or "").split()).lower()
+
+
+def _full_name_of(user: User | None) -> str | None:
+    return None if user is None else _full_name(user)
 
 
 def _full_name(user: User) -> str | None:
@@ -628,8 +671,8 @@ async def detach_from_phases(ctx: StoreContext, phase_ids: Collection[UUID]) -> 
             action="update",
             source=change_log.change_source(ctx.request),
             **change_log.attribution(ctx.access, ctx.request),
-            before=before,
-            after=after,
+            before=before.model_dump(mode="json", exclude={"editable"}),
+            after=after.model_dump(mode="json", exclude={"editable"}),
             version_before=before.version,
             version_after=after.version,
         )

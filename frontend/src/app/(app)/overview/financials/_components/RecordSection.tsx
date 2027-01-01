@@ -35,7 +35,8 @@ import type {
 import { bodyOf, planWrites, type Writes } from "../../_lib/costs";
 
 /** What is said under the table. `rule`: an open row that can't be sent as it
- *  stands. `send`: a write that was refused or lost. */
+ *  stands, or that the server refused. `send`: any other write that was
+ *  refused or lost. */
 interface Problems {
   from: "rule" | "send";
   lines: string[];
@@ -140,6 +141,8 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   const [pinned, setPinned] = useState<string[][]>([]);
   // The conflict being combined: its row is open in the table's editor.
   const [combining, setCombining] = useState<Overtaken<Rec, Row> | null>(null);
+  // A row typed here that the server refused, for its editor to open again.
+  const [refused, setRefused] = useState<Row | null>(null);
   const combiningNote = useRef<HTMLDivElement>(null);
   const combiningId = useId();
   const focusAfterRender = useFocusAfterRender();
@@ -198,13 +201,20 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     // not reopen the editor over what has been typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [combining, rows]);
+  const reopened = useMemo(() => {
+    if (!refused) return null;
+    if (refused.id === "") return { at: "new" as const, row: refused };
+    const at = rows.findIndex((r) => r.id === refused.id);
+    return at < 0 ? null : { at, row: refused };
+  }, [refused, rows]);
   // Stable, so the table calls it only when its editor opens or closes —
   // closing it (Done or Cancel) ends the combine, and what was wrong with the
-  // row that was open goes with it. A failed write stays said: Done closes the
-  // editor too, and the failure can arrive with it.
+  // row that was open goes with it. What a write answered comes later, and
+  // stays said.
   const editorChanged = useCallback((open: boolean) => {
     if (open) return;
     setCombining(null);
+    setRefused(null);
     setProblems((was) => (was.from === "rule" ? NO_PROBLEMS : was));
   }, []);
 
@@ -228,21 +238,32 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
    *  (a combined row's too) stays open with what was typed. */
   const apply = (next: Row[], how: "edit" | "import"): boolean => {
     const plan = planWrites(rows, next, how, writable, matchKey);
-    if (rowProblem) {
-      const broken: string[] = [];
-      for (const row of [
-        ...plan.creates,
-        ...plan.updates.map((u) => ({ ...u.row, ...u.patch })),
-      ]) {
-        const problem = rowProblem(row);
-        if (problem) broken.push(`${label(row)}: ${problem}`);
-      }
-      if (broken.length > 0) {
-        setProblems({ from: "rule", lines: broken });
-        return false;
+    const broken: string[] = [];
+    for (const { row, body } of [
+      ...plan.creates.map((row) => ({
+        row,
+        body: () => toBody(bodyOf(row, writable) as Partial<Row>, "create"),
+      })),
+      ...plan.updates.map((u) => ({
+        row: { ...u.row, ...u.patch },
+        body: () => toBody(u.patch, "update"),
+      })),
+    ]) {
+      const problem = rowProblem?.(row) ?? null;
+      if (problem) broken.push(`${label(row)}: ${problem}`);
+      else if (how === "edit") {
+        // A paste sends what it can and names the rest.
+        const unsendable = body();
+        if (typeof unsendable === "string")
+          broken.push(`${label(row)}: ${unsendable}`);
       }
     }
+    if (broken.length > 0) {
+      setProblems({ from: "rule", lines: broken });
+      return false;
+    }
     setCombining(null);
+    setRefused(null);
     void send(plan, how === "import" ? "import" : "ui");
     return true;
   };
@@ -252,6 +273,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     const failures: string[] = [];
     let wrote = false;
     const created: string[] = [];
+    let typed: Row | null = null;
     for (const row of plan.creates) {
       const body = toBody(bodyOf(row, writable) as Partial<Row>, "create");
       if (typeof body === "string") {
@@ -262,8 +284,10 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       if (result.ok) {
         wrote = true;
         created.push(result.item.id);
-      } else if ("error" in result)
+      } else if ("error" in result) {
         failures.push(`${label(row)}: ${result.error}`);
+        typed = row;
+      }
     }
     if (created.length > 0) setPinned((all) => [created, ...all]);
     for (const { row, patch } of plan.updates) {
@@ -283,7 +307,10 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
           mine: { ...row, ...patch },
           theirs: result.conflict,
         });
-      else failures.push(`${label(row)}: ${result.error}`);
+      else {
+        failures.push(`${label(row)}: ${result.error}`);
+        typed = { ...row, ...patch };
+      }
     }
     for (const row of plan.deletes) {
       const record = recordOf(row.id);
@@ -293,7 +320,10 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       else wrote = true;
     }
     setBusy(false);
-    setFailures(failures);
+    // One row was typed and it was refused: give it back to put right.
+    const giveBack = source === "ui" && typed !== null;
+    setProblems({ from: giveBack ? "rule" : "send", lines: failures });
+    if (giveBack) setRefused(typed);
     if (wrote) onWritten();
   };
 
@@ -396,7 +426,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         rowSchema={descriptor?.schemas.create}
         onChange={apply}
         onEditingChange={editorChanged}
-        reopen={combined}
+        reopen={combined ?? reopened}
         uiBridgeId={`${uiBridgeId}.table`}
         newRowFirst={newRowFirst}
       />

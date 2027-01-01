@@ -80,9 +80,10 @@ export function RecordTable<Row extends object>({
   /**
    * Open the editor on row `at`, holding `row` instead of what the table
    * shows — a copy combined from mine and a peer's newer version after a
-   * conflict, for the writer to finish and save. A new object reopens it.
+   * conflict, or one the server refused (`"new"` for a row being added), for
+   * the writer to finish and save. A new object reopens it.
    */
-  reopen?: { at: number; row: Row } | null;
+  reopen?: { at: number | "new"; row: Row } | null;
   uiBridgeId: string;
   /** Open the add row at the top of the body, directly under the add
    *  buttons, instead of at the bottom. */

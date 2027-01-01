@@ -22,7 +22,11 @@ import {
 } from "@/components/overview/view-context";
 import { useLoad } from "../../_hooks/useLoad";
 import type { CategoryNode } from "../../_lib/costs";
-import type { PhaseChoice } from "../../_lib/effort";
+import {
+  OTHER_PHASE,
+  PHASE_NOT_LOADED,
+  type PhaseChoice,
+} from "../../_lib/effort";
 import {
   MAX_CSV_ROWS,
   NO_FILTER,
@@ -79,7 +83,8 @@ export function Ledger({
   /** In tree order, each with its path. */
   categories: CategoryNode[];
   categoryName: (id: string | null) => string | null;
-  phases: PhaseChoice[];
+  /** The baseline's; null until they are known. */
+  phases: PhaseChoice[] | null;
 }) {
   const pin = useOverviewPin();
   const [filter, setFilter] = usePinnedState<LedgerFilter>(pin, NO_FILTER);
@@ -117,10 +122,9 @@ export function Ledger({
 
   const phaseName = (id: string | null) => {
     if (id === null) return null;
+    if (phases === null) return PHASE_NOT_LOADED;
     const phase = phases.find((p) => p.id === id);
-    return phase
-      ? `${phase.code} ${phase.name}`
-      : "A phase of another estimate";
+    return phase ? `${phase.code} ${phase.name}` : OTHER_PHASE;
   };
   const about = (row: LedgerRow) =>
     row.kind === "effort"
@@ -177,7 +181,8 @@ export function Ledger({
           </select>
         </label>
       )}
-      {phases.length > 0 &&
+      {phases !== null &&
+        phases.length > 0 &&
         (filter.kind === "effort" || filter.kind === "") &&
         filter.categoryId === "" && (
           <label className="flex flex-col gap-1">

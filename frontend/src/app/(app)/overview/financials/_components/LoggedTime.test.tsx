@@ -17,11 +17,13 @@ vi.mock("@/components/overview/editing/ChangeLogPanel", () => ({
 }));
 const store = vi.hoisted(() => ({
   items: [] as unknown[],
+  read: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
 }));
 vi.mock("@/components/overview/editing/useResource", () => ({
-  useResourceList: () => ({
+  useResourceList: (_path: string, options: { params: object }) => ({
+    ...store.read(options.params),
     list: { state: "ready", items: store.items, total: 1, canEdit: true },
     create: store.create,
     update: store.update,
@@ -174,6 +176,38 @@ describe("LoggedTime", () => {
         '[data-ui-bridge-id="overview.costs.time.no-roles"]'
       )
     ).toBeNull();
+  });
+
+  it("lists other days, or the viewer's own time, when asked", () => {
+    show();
+    expect(store.read).toHaveBeenLastCalledWith({});
+    fill("From", "2026-01-01");
+    fill("To", "2026-01-31");
+    fireEvent.click(screen.getByLabelText("Only my time"));
+    expect(store.read).toHaveBeenLastCalledWith({
+      from: "2026-01-01",
+      to: "2026-01-31",
+      mine: "true",
+    });
+  });
+
+  it("gives a refused entry back, open, with what was typed", async () => {
+    store.create.mockResolvedValueOnce({ ok: false, error: "Over 24 hours." });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
+    fill("Day", "2026-11-02");
+    fill("Hours", "20");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Over 24 hours."
+    );
+    const hours = (await screen.findByLabelText("Hours")) as HTMLInputElement;
+    expect(hours.value).toBe("20");
+    fill("Hours", "2");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(store.create).toHaveBeenCalledTimes(2));
+    expect(store.create.mock.calls[1]![0]).toMatchObject({ hours: "2" });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("gives a reader the entries and no controls", () => {

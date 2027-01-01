@@ -256,7 +256,11 @@ def _base(
         return {"base": None, "missing_rates": missing}
     spent_base = sum(a for a in spent if a is not None)
     worked_base = sum(a for a in worked if a is not None)
-    billed = settings.labour_billing == "day_rates"
+    # Billed time none of which has a cost in the base currency is not free.
+    priced = any(a is not None for a in worked) or (
+        not worked and labour["unpriced_entries"] == 0
+    )
+    billed = settings.labour_billing == "day_rates" and priced
     return {
         "base": {
             "spent_to_date_micros": spent_base,

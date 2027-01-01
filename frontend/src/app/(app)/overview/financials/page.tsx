@@ -632,6 +632,7 @@ export default function CostsPage() {
             />
           )}
           <LoggedTime
+            key={projectId ?? ""}
             projectId={projectId}
             hold={hold}
             billing={
@@ -663,12 +664,13 @@ export default function CostsPage() {
         lede="Every cost, every recurring charge that fell due and all logged time in one list, newest first. Narrow it, or download it as a spreadsheet."
       >
         <Ledger
+          key={projectId ?? ""}
           projectId={projectId}
           hold={hold}
           refreshToken={token}
           categories={tree}
           categoryName={categoryName}
-          phases={timeChoices?.phases ?? []}
+          phases={timeChoices?.phases ?? null}
         />
       </Section>
 

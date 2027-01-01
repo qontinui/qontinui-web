@@ -52,6 +52,9 @@ export interface PhaseChoice {
 export interface EffortTableOptions {
   roles: RoleChoice[];
   phases: PhaseChoice[];
+  /** The baseline's roles and phases are known. Until they are, a name that
+   *  isn't among them means nothing, and a paste can't be matched to them. */
+  known: boolean;
   /** The viewer may log and change other people's time. */
   forOthers: boolean;
   /** Labour is billed by day rate: a role is needed, and prices the time. */
@@ -90,9 +93,8 @@ export function effortToRow(e: EffortEntry): EffortRow {
 
 /**
  * A create body or a patch as the API takes it. A new entry naming nobody is
- * the writer's own. Giving an entry another name hands it to that person, so
- * the account it was linked to is dropped with the old name: left on, the time
- * would still be counted as the first person's.
+ * the writer's own. Whether another name corrects the old one or hands the
+ * entry to somebody else is the server's to say.
  */
 export function effortBody(
   fields: Partial<EffortRow>,
@@ -103,8 +105,6 @@ export function effortBody(
     if (String(body.person ?? "").trim() === "") {
       if (mode === "update") return "Say whose time this is.";
       delete body.person;
-    } else if (mode === "update") {
-      body.person_user_id = null;
     }
   }
   return body;
@@ -125,8 +125,17 @@ const phaseLabel = (p: PhaseChoice) => `${p.code} ${p.name}`;
 
 export function parseEffortCsv(
   text: string,
-  { roles, phases, forOthers, dayRates }: EffortTableOptions
+  { roles, phases, known, forOthers, dayRates }: EffortTableOptions
 ): CsvResult<EffortRow> {
+  if (!known) {
+    const message =
+      "The roles and phases of the baseline estimate aren't loaded, so these lines can't be matched to them yet.";
+    return {
+      rows: [],
+      issues: [{ line: 0, text: "", message, severity: "error" }],
+      lines: [],
+    };
+  }
   const issues: CsvIssue[] = [];
   const rows: EffortRow[] = [];
   const rowLines: number[] = [];
@@ -205,6 +214,9 @@ export function parseEffortCsv(
   return { rows, issues, lines: rowLines };
 }
 
+export const OTHER_PHASE = "A phase of another estimate";
+export const PHASE_NOT_LOADED = "Phase not loaded";
+
 function blankEffort(): EffortRow {
   return {
     id: "",
@@ -244,7 +256,7 @@ export function effortTable(
   options: EffortTableOptions,
   entries: Pick<EffortEntry, "role_code" | "phase_id">[] = []
 ): TableDeclaration<EffortRow> {
-  const { roles, phases, forOthers, dayRates } = options;
+  const { roles, phases, known, forOthers, dayRates } = options;
   const cost: FieldDeclaration<EffortRow> = {
     field: "cost_micros",
     currencyField: "rate_currency",
@@ -291,7 +303,7 @@ export function effortTable(
         options: withUsed(
           phases.map((p) => ({ value: p.id, label: phaseLabel(p) })),
           entries.map((e) => e.phase_id),
-          () => "A phase of another estimate"
+          () => (known ? OTHER_PHASE : PHASE_NOT_LOADED)
         ),
         emptyLabel: "No phase",
       },

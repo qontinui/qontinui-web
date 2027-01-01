@@ -64,15 +64,32 @@ function plural(n: number, one: string, many: string): string {
 
 const WHOLE_CENTS = { maximumFractionDigits: 2 };
 
+/** Why each currency is left out: none entered, or one that can't be read. */
+function noRate(missing: NonNullable<CostSummary["missing_rates"]>): string {
+  const of = (unreadable: boolean) =>
+    missing
+      .filter((m) => (m.reason === "unreadable_rate") === unreadable)
+      .map((m) => m.currency)
+      .join(", ");
+  const none = of(false);
+  const unreadable = of(true);
+  return [
+    none && `there is no exchange rate for ${none} yet`,
+    unreadable && `the exchange rate for ${unreadable} can’t be read`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+}
+
 /** One total across currencies and logged time. Absent when it would only
  *  repeat the figure above it. */
 function converted(summary: CostSummary): string | null {
   const { base, base_currency: code, missing_rates: missing = [] } = summary;
   if (base === undefined) return null;
-  const without = missing.map((m) => m.currency).join(", ");
+  const why = noRate(missing);
   if (base === null)
-    return without
-      ? `There is no exchange rate for ${without} yet, so there is no total in ${code}.`
+    return why
+      ? `${why[0]!.toUpperCase()}${why.slice(1)}, so there is no total in ${code}.`
       : null;
   if (base.rates.length === 0 && missing.length === 0 && !base.labour_micros)
     return null;
@@ -90,7 +107,7 @@ function converted(summary: CostSummary): string | null {
     `${total} in all${base.labour_micros ? ", with logged time" : ""}${
       rates ? `, at your exchange rates: ${rates}` : ""
     }.`,
-    without && `Leaves out ${without}, which has no exchange rate yet.`,
+    why && `Leaves out ${missing.map((m) => m.currency).join(", ")}: ${why}.`,
   ]
     .filter(Boolean)
     .join(" ");

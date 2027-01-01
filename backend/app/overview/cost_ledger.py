@@ -52,11 +52,10 @@ router = APIRouter()
 
 DEFAULT_PAGE = 200
 MAX_PAGE = 1_000
-#: The most rows one CSV carries; a longer ledger says it was cut in
-#: :data:`TRUNCATED_HEADER`.
+#: The most rows one CSV carries; a longer ledger says it was cut in the
+#: ``X-Ledger-Truncated`` header.
 MAX_EXPORT_ROWS = 50_000
 MAX_OFFSET = 50_000
-TRUNCATED_HEADER = "X-Ledger-Truncated"
 
 ALL_KINDS: tuple[LedgerKind, ...] = ("cost", "recurring", "effort")
 
@@ -450,7 +449,7 @@ async def read_ledger(
         media_type="text/csv; charset=utf-8",
         headers={
             "Content-Disposition": 'attachment; filename="costs-ledger.csv"',
-            TRUNCATED_HEADER: str(page.total_rows > len(page.rows)).lower(),
+            "X-Ledger-Truncated": str(page.total_rows > len(page.rows)).lower(),
         },
     )
 

@@ -138,6 +138,16 @@ def parse_settings_rates(
     return usable, frozenset(unreadable)
 
 
+def unchanged_rates(
+    before: Mapping[str, Any] | None, after: Mapping[str, Any]
+) -> list[str]:
+    """The currencies whose rate is the same NUMBER in both, however each is
+    spelled or dated."""
+    was, _ = parse_settings_rates(before)
+    now, _ = parse_settings_rates(after)
+    return sorted(c for c in now if c in was and was[c].rate == now[c].rate)
+
+
 class FxApplied(BaseModel):
     """One rate a read used, and how much it converted."""
 
@@ -194,7 +204,8 @@ class FxBook:
         return [
             FxApplied(
                 currency=currency,
-                rate=self.rates[currency].rate,
+                # As entered: ``Rate`` carries the column's eight decimals.
+                rate=Decimal(format(self.rates[currency].rate.normalize(), "f")),
                 as_of=self.rates[currency].as_of,
                 original_micros=original,
                 base_micros=base,
@@ -219,5 +230,6 @@ __all__ = [
     "FxMissing",
     "FxRate",
     "parse_settings_rates",
+    "unchanged_rates",
     "validate_settings_rates",
 ]

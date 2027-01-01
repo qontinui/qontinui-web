@@ -466,7 +466,8 @@ class BaseTotals(BaseModel):
 
     spent_to_date_micros: int
     this_month_micros: int
-    #: Logged time at day rates; ``null`` when labour is not billed that way.
+    #: Logged time at day rates; ``null`` when labour is not billed that way,
+    #: or none of the time has a cost in the base currency.
     labour_micros: int | None
     #: ``spent_to_date_micros`` plus ``labour_micros``.
     total_micros: int

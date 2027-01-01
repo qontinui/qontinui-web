@@ -50,6 +50,7 @@ from app.overview.permissions import (
     require_edit,
 )
 from app.schemas.overview import OverviewSettingsRead, OverviewSettingsWrite
+from app.services.overview_fx import unchanged_rates
 
 router = APIRouter()
 
@@ -159,11 +160,7 @@ async def write_settings(
     # A rate is worth so many units of the base currency. Kept across a change
     # of base it would still look like a rate and convert everything wrongly.
     if before is not None and before.base_currency != payload.base_currency:
-        kept = sorted(
-            code
-            for code, rate in payload.fx_rates.items()
-            if before.fx_rates.get(code) == rate
-        )
+        kept = unchanged_rates(before.fx_rates, payload.fx_rates)
         if kept:
             raise HTTPException(
                 status_code=422,

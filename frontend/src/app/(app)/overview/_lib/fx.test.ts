@@ -4,6 +4,7 @@ import {
   rateRows,
   rateText,
   ratesToStore,
+  rebaseRates,
   sameRates,
   type RateRow,
 } from "./fx";
@@ -72,6 +73,40 @@ describe("rateProblem", () => {
     const problem = rateProblem(rows, "EUR");
     if (expected === null) expect(problem).toBeNull();
     else expect(problem).toMatch(expected);
+  });
+});
+
+describe("rebaseRates", () => {
+  const opened = { CHF: { rate: "1.05" }, USD: { rate: "0.92" } };
+  const chf = row({ currency: "CHF", rate: "1.05" });
+
+  it("keeps what somebody else changed where I changed nothing", () => {
+    const now = { CHF: { rate: "1.07" }, GBP: { rate: "1.15" } };
+    // They changed CHF, removed USD and added GBP; I added SEK.
+    const mine = [chf, row({}), row({ currency: "SEK", rate: "0.09" })];
+    expect(rebaseRates(mine, opened, now)).toEqual({
+      rates: { ...now, SEK: { rate: "0.09" } },
+      undone: [],
+    });
+  });
+
+  it("names what of theirs saving mine would undo", () => {
+    const now = { CHF: { rate: "1.07" } };
+    const mine = [row({ rate: "0.95" })]; // USD changed, CHF removed
+    expect(rebaseRates(mine, opened, now)).toEqual({
+      rates: { USD: { rate: "0.95" } },
+      undone: [
+        { currency: "CHF", theirs: row({ currency: "CHF", rate: "1.07" }) },
+        { currency: "USD", theirs: null },
+      ],
+    });
+  });
+
+  it("finds nothing undone where we agree", () => {
+    const now = { ...opened, USD: { rate: "0.950" } };
+    expect(
+      rebaseRates([chf, row({ rate: "0.95" })], opened, now).undone
+    ).toEqual([]);
   });
 });
 

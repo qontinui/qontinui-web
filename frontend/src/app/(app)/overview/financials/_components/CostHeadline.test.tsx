@@ -61,10 +61,24 @@ describe("the total in the base currency", () => {
     expect(
       show({ base: { ...BASE, rates: [USD], partial: true }, missing_rates })
         .converted
-    ).toContain("Leaves out CHF, GBP");
+    ).toContain("Leaves out CHF, GBP: there is no exchange rate for CHF, GBP");
     document.body.innerHTML = "";
     expect(show({ base: null, missing_rates }).converted).toBe(
       "There is no exchange rate for CHF, GBP yet, so there is no total in EUR."
+    );
+  });
+
+  it("says a rate that is there and can't be read, not that there is none", () => {
+    const missing_rates = [
+      { currency: "CHF", reason: "no_rate" as const, original_micros: 1 },
+      {
+        currency: "GBP",
+        reason: "unreadable_rate" as const,
+        original_micros: 1,
+      },
+    ];
+    expect(show({ base: null, missing_rates }).converted).toBe(
+      "There is no exchange rate for CHF yet and the exchange rate for GBP can’t be read, so there is no total in EUR."
     );
   });
 

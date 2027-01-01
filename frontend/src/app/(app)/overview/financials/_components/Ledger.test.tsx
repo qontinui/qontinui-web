@@ -22,7 +22,10 @@ import {
   type LedgerPage,
   type LedgerRow,
 } from "../../_lib/effort-api";
+import type { PhaseChoice } from "../../_lib/effort";
 import { Ledger } from "./Ledger";
+
+const PHASES = [{ id: "p1", code: "A1", name: "Discovery" }];
 
 const row = (over: Partial<LedgerRow>): LedgerRow => ({
   kind: "cost",
@@ -52,7 +55,7 @@ const page = (rows: LedgerRow[], total = rows.length): LedgerPage => ({
   missing_rates: [],
 });
 
-const show = () =>
+const show = (phases: PhaseChoice[] | null = PHASES) =>
   render(
     <Ledger
       projectId="t1"
@@ -65,7 +68,7 @@ const show = () =>
         } as never,
       ]}
       categoryName={(id) => (id === "k1" ? "Hardware" : null)}
-      phases={[{ id: "p1", code: "A1", name: "Discovery" }]}
+      phases={phases}
     />
   );
 const choose = (label: string, value: string) =>
@@ -120,6 +123,15 @@ describe("Ledger", () => {
       ["no day rate", "—"],
     ]);
     expect(cells[3]![2]).toBe("TimeAna · 7.5 h · BE · A1 Discovery");
+  });
+
+  it("says a phase isn't loaded rather than that it is another estimate's", async () => {
+    api.fetchLedger.mockResolvedValue(
+      page([row({ kind: "effort", hours: "1.00", phase_id: "p1" })])
+    );
+    show(null);
+    expect(await screen.findByText(/Phase not loaded/)).toBeTruthy();
+    expect(screen.queryByLabelText("Phase")).toBeNull();
   });
 
   it("drops a filter the chosen kind has no control for", async () => {

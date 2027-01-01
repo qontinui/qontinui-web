@@ -99,6 +99,50 @@ export function sameRates(a: StoredRates, b: StoredRates): boolean {
   return key(a) === key(b);
 }
 
+/** The rates being typed, and the stored ones they were started from. */
+export interface RatesDraft {
+  base: string;
+  opened: StoredRates;
+  rows: RateRow[];
+}
+
+/** Somebody else's change that saving mine would undo; `theirs` is null where
+ *  they removed the rate. */
+export interface Undone {
+  currency: string;
+  theirs: RateRow | null;
+}
+
+/**
+ * My rates on top of what is stored now: a currency I left as it was `opened`
+ * takes the stored rate, and one I changed keeps mine. `undone` names each
+ * that somebody else changed differently meanwhile.
+ */
+export function rebaseRates(
+  rows: RateRow[],
+  opened: StoredRates,
+  now: StoredRates
+): { rates: StoredRates; undone: Undone[] } {
+  const mine = ratesToStore(rows, opened);
+  const one = (from: StoredRates, code: string): StoredRates =>
+    code in from ? { [code]: from[code] } : {};
+  const rates: StoredRates = {};
+  const undone: Undone[] = [];
+  const codes = new Set([opened, mine, now].flatMap(Object.keys));
+  for (const code of [...codes].sort()) {
+    const [was, my, their] = [opened, mine, now].map((r) => one(r, code)) as [
+      StoredRates,
+      StoredRates,
+      StoredRates,
+    ];
+    const changed = !sameRates(was, my);
+    Object.assign(rates, changed ? my : their);
+    if (changed && !sameRates(was, their) && !sameRates(my, their))
+      undone.push({ currency: code, theirs: rateRows(their)[0] ?? null });
+  }
+  return { rates, undone };
+}
+
 /** "1 USD = 0.92 EUR (31 Mar 2026)". */
 export function rateText(
   row: { currency: string; rate: string; asOf?: string | null },

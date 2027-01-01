@@ -22,7 +22,12 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 from uuid import UUID
 
-from app.models.overview import EffortEntry, Estimate, OverviewSettings
+from app.models.overview import (
+    EffortEntry,
+    Estimate,
+    EstimateRole,
+    OverviewSettings,
+)
 from app.services.overview_labour import effort_cost, person_days
 from app.services.overview_rollup import primary_multiplier
 
@@ -87,8 +92,10 @@ class _Logged:
 @dataclass(frozen=True)
 class _Terms:
     billing: str
-    #: The one currency the estimate prices its delivery roles in, if any.
+    #: The one currency the estimate prices its delivery work in, if any.
     currency: str | None
+    #: That work is priced in more than one.
+    several: bool = False
 
     def cost(self, logged: _Logged) -> int | None:
         if (
@@ -108,7 +115,11 @@ class _Terms:
             return "labour_not_billed"
         if self.billing == "fixed_fee":
             return "labour_fixed_fee"
-        if self.fee(planned) is None:
+        if planned.unpriced:
+            return "estimate_not_priced"
+        if self.several:
+            return "mixed_currencies"
+        if self.currency is None:
             return "estimate_not_priced"
         if logged.unpriced:
             return "time_not_priced"
@@ -138,15 +149,12 @@ class _Terms:
         }
 
 
-def _plan(estimate: Estimate) -> tuple[dict[UUID, _Planned], str | None]:
-    """Each phase's delivery work, and the currency it is priced in. Each task
-    effort is rounded once, as the estimate's own rollup rounds it."""
+def _plan(estimate: Estimate) -> tuple[dict[UUID, _Planned], frozenset[str]]:
+    """Each phase's delivery work, and the currencies it is priced in: those
+    of the roles with planned days, or of every priced role when none has any.
+    Each task effort is rounded once, as the estimate's own rollup rounds it."""
     roles = {r.id: r for r in estimate.roles if not r.client_side}
-    currencies = {
-        r.currency
-        for r in roles.values()
-        if r.day_rate_micros is not None and r.currency is not None
-    }
+    working: set[UUID] = set()
     multiplier = primary_multiplier(estimate.price_tiers)
     planned: dict[UUID, _Planned] = {}
     for phase in estimate.phases:
@@ -157,12 +165,23 @@ def _plan(estimate: Estimate) -> tuple[dict[UUID, _Planned], str | None]:
                 continue
             days = Decimal(effort.planned_person_days)
             mine.days += days
+            if days:
+                working.add(role.id)
             if role.day_rate_micros is not None:
                 value = days * Decimal(role.day_rate_micros) * multiplier
                 mine.fee += int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
             elif days:
                 mine.unpriced = True
-    return planned, next(iter(currencies)) if len(currencies) == 1 else None
+
+    def priced_in(among: Iterable[EstimateRole]) -> frozenset[str]:
+        return frozenset(
+            r.currency
+            for r in among
+            if r.day_rate_micros is not None and r.currency is not None
+        )
+
+    used = priced_in(r for r in roles.values() if r.id in working)
+    return planned, used or priced_in(roles.values())
 
 
 def compare(
@@ -174,8 +193,12 @@ def compare(
     like :class:`app.schemas.overview_costs.EstimateComparison`. ``estimate``
     is the baseline with its graph loaded, or ``None``."""
     hours_per_day = Decimal(settings.hours_per_day)
-    planned, currency = _plan(estimate) if estimate is not None else ({}, None)
-    terms = _Terms(settings.labour_billing, currency)
+    planned: dict[UUID, _Planned] = {}
+    currencies: frozenset[str] = frozenset()
+    if estimate is not None:
+        planned, currencies = _plan(estimate)
+    currency = next(iter(currencies)) if len(currencies) == 1 else None
+    terms = _Terms(settings.labour_billing, currency, several=len(currencies) > 1)
     client_side = client_side_codes(estimate)
 
     by_phase = {phase_id: _Logged() for phase_id in planned}

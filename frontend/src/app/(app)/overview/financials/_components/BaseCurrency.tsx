@@ -49,7 +49,16 @@ import {
   saveExchangeRates,
   type OverviewSettings,
 } from "../../_lib/estimate-api";
-import { sameRates } from "../../_lib/fx";
+import {
+  rateRows,
+  rateText,
+  rebaseRates,
+  sameRates,
+  type RateRow,
+  type RatesDraft,
+  type Undone,
+} from "../../_lib/fx";
+import { formatDay } from "../../_lib/timeline";
 import { ExchangeRates } from "./ExchangeRates";
 
 type Loaded =
@@ -117,6 +126,15 @@ function currencyNotice(now: OverviewSettings, was: OverviewSettings): string {
   }`;
 }
 
+/** What somebody else did that saving again would undo; empty for nothing. */
+function undoes(undone: Undone[], base: string): string {
+  if (undone.length === 0) return "";
+  const theirs = undone.map(({ currency, theirs: t }) =>
+    t ? rateText(t, base, formatDay) : `${currency} removed`
+  );
+  return ` Saving again undoes their change: ${theirs.join("; ")}.`;
+}
+
 function failureText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -143,6 +161,9 @@ export function BaseCurrency({
   const [loaded, setLoaded] = useState<Loaded>({ state: "loading" });
   /** The code being typed; `null` when the form is closed. */
   const [draft, setDraft] = useState<string | null>(null);
+  /** The exchange rates being typed. Kept here, so that a settings read which
+   *  fails and is tried again does not lose them. */
+  const [ratesDraft, setRatesDraft] = useState<RatesDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -280,7 +301,8 @@ export function BaseCurrency({
    *  trusted, having said why. */
   const reread = async (
     whenMoved: string,
-    whenUnread: (err: unknown) => void
+    whenUnread: (err: unknown) => void,
+    sayMoved: (why: string) => void = setError
   ): Promise<OverviewSettings | null> => {
     try {
       await confirmProject(projectId, pin);
@@ -293,7 +315,7 @@ export function BaseCurrency({
         onChanged();
       return fresh;
     } catch (err) {
-      if (err instanceof ProjectMoved) setError(whenMoved);
+      if (err instanceof ProjectMoved) sayMoved(whenMoved);
       else whenUnread(err);
       return null;
     }
@@ -306,19 +328,21 @@ export function BaseCurrency({
     setError(said);
     setLoaded({ state: "error", message: failureText(err) });
   };
-  const rereadAfterConflict = () =>
+  const rereadAfterConflict = (sayMoved?: (why: string) => void) =>
     reread(
       PROJECT_MOVED,
       unread(
         "Somebody else changed this project's settings first. Nothing was saved, and the current settings could not be read."
-      )
+      ),
+      sayMoved
     );
-  const rereadAfterLostSave = () =>
+  const rereadAfterLostSave = (sayMoved?: (why: string) => void) =>
     reread(
       LOST_AND_MOVED,
       unread(
         "The save got no clear answer and the current settings could not be read, so whether it was saved is not known."
-      )
+      ),
+      sayMoved
     );
 
   /** Somebody saved first. Build the next attempt on what is stored now. */
@@ -405,11 +429,35 @@ export function BaseCurrency({
     }
   };
 
-  /** Save the exchange rates: null once stored, else why they were not, said
-   *  beside what was typed. */
+  // Rates typed for one base currency mean nothing in another.
+  const typedRates =
+    ratesDraft?.base === settings.base_currency ? ratesDraft : null;
+
+  /** Save the exchange rates and close their editor; or why not, said beside
+   *  what was typed (null where it is said here). */
   const saveRates = async (
-    rates: OverviewSettings["fx_rates"]
+    rows: RateRow[],
+    blank: RateRow[]
   ): Promise<string | null> => {
+    if (!typedRates) return null;
+    const { base, opened } = typedRates;
+    /** What was typed, on top of what is stored now. */
+    const onTopOf = (stored: OverviewSettings["fx_rates"]) => {
+      const { rates, undone } = rebaseRates(rows, opened, stored);
+      setRatesDraft({
+        base,
+        opened: stored,
+        rows: [
+          ...rateRows(rates),
+          ...blank.filter((r) => !(r.currency in rates)),
+        ],
+      });
+      return undoes(undone, base);
+    };
+    const { rates, undone } = rebaseRates(rows, opened, settings.fx_rates);
+    // The stored rates moved since the editor was opened.
+    if (undone.length > 0)
+      return `Somebody else changed the exchange rates meanwhile. Nothing was saved.${onTopOf(settings.fx_rates)}`;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -418,19 +466,25 @@ export function BaseCurrency({
       if (typeof target === "string") return target;
       const saved = await saveExchangeRates(settings, rates, { pin: target });
       setLoaded({ state: "ready", settings: saved });
+      setRatesDraft(null);
       setNotice("Exchange rates saved. Nothing that is recorded has changed.");
       onChanged();
       return null;
     } catch (err) {
       const overtaken = err instanceof ResourceError && err.status === 409;
       if (!overtaken && isRefusal(err)) return describeWriteFailure(err);
+      let moved: string | null = null;
+      const sayMoved = (why: string) => {
+        moved = why;
+      };
       const fresh = overtaken
-        ? await rereadAfterConflict()
-        : await rereadAfterLostSave();
-      // `reread` has said why.
-      if (!fresh) return null;
+        ? await rereadAfterConflict(sayMoved)
+        : await rereadAfterLostSave(sayMoved);
+      // Null: the failed read has said why in place of this editor, which
+      // comes back with what was typed once a read succeeds.
+      if (!fresh) return moved;
       if (fresh.base_currency !== settings.base_currency) {
-        // The editor starts again on the new currency (its `key`).
+        setRatesDraft(null);
         setError(
           `Somebody else has changed the base currency to ${fresh.base_currency}, so the rates you typed no longer apply. Nothing was saved.`
         );
@@ -440,13 +494,14 @@ export function BaseCurrency({
         fresh.version > settings.version &&
         sameRates(fresh.fx_rates, rates)
       ) {
+        setRatesDraft(null);
         setNotice(
           "Exchange rates saved. Nothing that is recorded has changed."
         );
         return null;
       }
       return overtaken
-        ? "Somebody else changed this project's settings first. Nothing was saved. Save again to store the rates shown here."
+        ? `Somebody else changed this project's settings first. Nothing was saved. Save again to store the rates shown here.${onTopOf(fresh.fx_rates)}`
         : describeWriteFailure(err);
     } finally {
       setSaving(false);
@@ -543,13 +598,13 @@ export function BaseCurrency({
         have: changing this converts nothing. Totals list this currency first.
       </p>
       <ExchangeRates
-        // A rate is into one base currency: a new one starts the editor again.
-        key={settings.base_currency}
         base={settings.base_currency}
         stored={settings.fx_rates}
         needed={ratesNeeded}
         canEdit={canEdit}
         busy={saving || draft !== null}
+        draft={typedRates}
+        onDraft={setRatesDraft}
         save={saveRates}
       />
       {error && (

@@ -6,8 +6,8 @@
  * the totals, and convert nothing that is stored.
  *
  * They are a field of the project's settings, which are saved whole, so the
- * read and the write belong to `BaseCurrency`: this holds only what is being
- * typed, and hands the finished rates to `save`.
+ * read and the write belong to `BaseCurrency`. So does what is being typed: it
+ * outlives this control, which goes away while the settings are re-read.
  */
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -17,8 +17,8 @@ import {
   rateProblem,
   rateRows,
   rateText,
-  ratesToStore,
   type RateRow,
+  type RatesDraft,
 } from "../../_lib/fx";
 import { formatDay } from "../../_lib/timeline";
 
@@ -30,6 +30,8 @@ export function ExchangeRates({
   needed,
   canEdit,
   busy,
+  draft,
+  onDraft,
   save,
 }: {
   base: string;
@@ -40,21 +42,23 @@ export function ExchangeRates({
   canEdit: boolean;
   /** Another save of the same settings is under way. */
   busy: boolean;
-  /** Writes the rates; the sentence saying why not, or null once saved. */
-  save: (rates: Record<string, unknown>) => Promise<string | null>;
+  /** What is being typed; null while the editor is closed. */
+  draft: RatesDraft | null;
+  onDraft: (draft: RatesDraft | null) => void;
+  /** Writes the rates and closes the editor; or the sentence saying why not,
+   *  null where that is said elsewhere. `blank`: rows offered for a currency
+   *  that needs a rate and left without one. */
+  save: (rows: RateRow[], blank: RateRow[]) => Promise<string | null>;
 }) {
-  const [draft, setDraft] = useState<RateRow[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
+  const wasOpen = useRef(false);
   const id = useId();
 
   useEffect(() => {
-    if (draft === null && returnFocus.current) {
-      returnFocus.current = false;
-      button.current?.focus();
-    }
+    if (draft === null && wasOpen.current) button.current?.focus();
+    wasOpen.current = draft !== null;
   }, [draft]);
 
   const rows = rateRows(stored);
@@ -67,27 +71,32 @@ export function ExchangeRates({
         .map((currency) => ({ ...BLANK, currency })),
     ];
     setError(null);
-    setDraft(start.length > 0 ? start : [BLANK]);
+    onDraft({
+      base,
+      opened: stored,
+      rows: start.length > 0 ? start : [BLANK],
+    });
   };
   const close = () => {
-    returnFocus.current = true;
-    setDraft(null);
+    onDraft(null);
     setError(null);
   };
-  const change = (at: number, patch: Partial<RateRow>) => {
+  const type = (rows: RateRow[]) => {
     setError(null);
-    setDraft(
-      (was) => was?.map((r, i) => (i === at ? { ...r, ...patch } : r)) ?? null
-    );
+    if (draft) onDraft({ ...draft, rows });
+  };
+  const change = (at: number, patch: Partial<RateRow>) => {
+    if (draft)
+      type(draft.rows.map((r, i) => (i === at ? { ...r, ...patch } : r)));
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (draft === null || saving) return;
     // A currency offered because it has no rate may be left without one.
-    const filled = draft.filter(
-      (r) => r.rate.trim() !== "" || !needed.includes(r.currency)
-    );
+    const left = (r: RateRow) =>
+      r.rate.trim() === "" && needed.includes(r.currency);
+    const filled = draft.rows.filter((r) => !left(r));
     const problem = rateProblem(filled, base);
     if (problem) {
       setError(problem);
@@ -95,10 +104,9 @@ export function ExchangeRates({
     }
     setSaving(true);
     setError(null);
-    const refused = await save(ratesToStore(filled, stored));
+    const refused = await save(filled, draft.rows.filter(left));
     setSaving(false);
-    if (refused) setError(refused);
-    else close();
+    setError(refused);
   };
 
   if (draft === null) {
@@ -151,7 +159,7 @@ export function ExchangeRates({
       <p className="text-muted-foreground">
         What one unit of each currency is worth in {base}.
       </p>
-      {draft.map((row, at) => {
+      {draft.rows.map((row, at) => {
         const name = row.currency.trim().toUpperCase() || "the new currency";
         return (
           // Rows have no identity of their own, and only the last is added.
@@ -159,7 +167,7 @@ export function ExchangeRates({
             <span aria-hidden>1</span>
             <Input
               aria-label="Currency"
-              autoFocus={at === draft.length - 1}
+              autoFocus={at === draft.rows.length - 1}
               value={row.currency}
               placeholder="USD"
               autoComplete="off"
@@ -200,10 +208,7 @@ export function ExchangeRates({
               variant="ghost"
               disabled={saving}
               aria-label={`Remove the rate for ${name}`}
-              onClick={() => {
-                setError(null);
-                setDraft(draft.filter((_r, i) => i !== at));
-              }}
+              onClick={() => type(draft.rows.filter((_r, i) => i !== at))}
               data-ui-bridge-id={`overview.costs.rates.${at}.remove`}
             >
               Remove
@@ -217,7 +222,7 @@ export function ExchangeRates({
           size="sm"
           variant="outline"
           disabled={saving}
-          onClick={() => setDraft([...draft, BLANK])}
+          onClick={() => type([...draft.rows, BLANK])}
           data-ui-bridge-id="overview.costs.rates.add"
         >
           Add a currency

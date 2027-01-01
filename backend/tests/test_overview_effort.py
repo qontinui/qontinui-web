@@ -18,9 +18,11 @@ calling, in which project" stubbed. What it proves:
 
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -30,8 +32,15 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.overview import ChangeLog
-from app.services.overview_fx import FxBook
+from app.models.overview import (
+    ChangeLog,
+    EffortEntry,
+    Estimate,
+    OverviewSettings,
+    Phase,
+)
+from app.overview.effort import project_member_by_subject
+from app.services.overview_fx import FxBook, unchanged_rates
 from tests.test_overview_costs import API, TENANT_A, TENANT_B, _app, _client
 
 pytestmark = pytest.mark.asyncio
@@ -232,6 +241,37 @@ class TestMemberSelf:
         took = await _patch(bob, changed.json()["item"], hours="2")
         assert took.status_code == 200, took.text
 
+    async def test_naming_yourself_is_logging_your_own_time(self, admin, users) -> None:
+        # Kept as a bare name, the same person's day would be counted twice.
+        await _log(admin, hours="20")
+        assert await _refused(admin, 422, person=" amy ", hours="5") == "day_over_24h"
+        typed = await _log(admin, person="AMY", hours="1")
+        assert typed["person_user_id"] == str(users["amy"].id)
+        carol = await _log(admin, person="Carol", hours="1")
+        taken = await _patch(admin, carol, person="Amy", person_user_id=None)
+        assert taken.json()["item"]["person_user_id"] == str(users["amy"].id)
+
+    async def test_a_member_holds_a_role(self, monkeypatch) -> None:
+        answer: dict[str, Any] = {}
+
+        async def coord(path: str, **_: Any) -> dict[str, Any]:
+            assert path == "/admin/coord/operators"
+            return answer
+
+        monkeypatch.setattr("app.api.v1.endpoints.operations._proxy_coord_get", coord)
+
+        async def member() -> bool | None:
+            return await project_member_by_subject(TENANT_A, "sub-1")
+
+        assert await member() is None  # not the documented shape
+        answer["operators"] = [{"sso_subject": "sub-2", "roles": ["admin"]}]
+        assert await member() is False
+        # Coord also lists whoever is homed in the project with no role in it.
+        answer["operators"] = [{"sso_subject": "sub-1", "roles": []}]
+        assert await member() is False
+        answer["operators"] = [{"sso_subject": "sub-1", "roles": ["operator"]}]
+        assert await member() is True
+
     async def test_naming_another_account_needs_proof_of_membership(
         self, admin, users, monkeypatch
     ) -> None:
@@ -253,6 +293,13 @@ class TestMemberSelf:
         assert (logged["person"], logged["person_user_id"]) == ("Bob", bob_id)
         unknown = await _refused(admin, 422, person_user_id=str(uuid4()))
         assert unknown == "unknown_person"
+        # Correcting the name keeps the account; another name lets go of it.
+        nick = await _log(admin, person="Bobby", person_user_id=bob_id)
+        for name in ("bobby", "Bob"):
+            nick = (await _patch(admin, nick, person=name)).json()["item"]
+            assert (nick["person"], nick["person_user_id"]) == (name, bob_id)
+        given = (await _patch(admin, nick, person="Ivo")).json()["item"]
+        assert (given["person"], given["person_user_id"]) == ("Ivo", None)
         # An entry that changes hands takes the new person's name with it.
         handed = await _patch(admin, await _log(admin), person_user_id=bob_id)
         assert handed.json()["item"]["person"] == "Bob"
@@ -384,6 +431,14 @@ class TestPrice:
         await _settings(admin, labour_billing="day_rates")
         priced = (await _patch(ann, item, note="x")).json()["item"]
         assert priced["cost_micros"] == 800 * M
+        # A role with no rate does not stop the hours being put right.
+        await _settings(admin, labour_billing="unbilled")
+        tester = await _log(ann, hours="8", role_code="QA", work_date="2026-09-15")
+        await _settings(admin, labour_billing="day_rates")
+        fixed = await _patch(ann, tester, hours="0.8")
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["item"]["hours"] == "0.80"
+        assert fixed.json()["item"]["cost_micros"] is None
         # A role change under another billing drops a price that described the
         # old role.
         await _settings(admin, labour_billing="fixed_fee")
@@ -431,6 +486,8 @@ class TestPhases:
         assert (row.version_before, row.version_after) == (1, 2)
         assert row.before["phase_id"] == loose["phase_id"]
         assert row.after["phase_id"] is None
+        # The reader's own permission is not part of the record.
+        assert "editable" not in row.before and "editable" not in row.after
         still = (await ann.get(f"{EFFORT}/{kept['id']}")).json()["item"]
         assert (still["phase_id"], still["version"]) == (kept["phase_id"], 1)
 
@@ -487,10 +544,20 @@ class TestRates:
         refused = await admin.put(f"{API}/settings", json=moved)
         assert refused.status_code == 422
         assert refused.json()["detail"]["error"] == "rates_for_old_currency"
+        # The same number with a date, or spelled out, is the same old rate.
+        for same in ({"rate": "1.15", "as_of": "2026-01-01"}, {"rate": "1.150"}):
+            moved["fx_rates"] = {"GBP": same}
+            assert (
+                await admin.put(f"{API}/settings", json=moved)
+            ).status_code == 422, same
         again = {"GBP": {"rate": "1.27"}}
         saved = await _settings(admin, base_currency="USD", fx_rates=again)
         assert saved["fx_rates"] == again
         await _settings(admin, base_currency="EUR", fx_rates={})
+
+    async def test_a_rate_stored_as_a_bare_number_is_still_a_rate(self) -> None:
+        typed = {"GBP": {"rate": "1.15"}, "CHF": {"rate": "2"}}
+        assert unchanged_rates({"GBP": 1.15, "CHF": 1, "USD": "x"}, typed) == ["GBP"]
 
     async def test_an_unreadable_stored_rate_is_reported_not_guessed(self) -> None:
         book = FxBook.for_settings(
@@ -534,6 +601,7 @@ class TestSummary:
         assert whole["base"]["total_micros"] == 14 * M
         assert whole["base"]["partial"] is False and whole["missing_rates"] == []
         assert whole["base"]["rates"][0]["original_micros"] == 10 * M
+        assert whole["base"]["rates"][0]["rate"] == "0.9"  # as it was entered
         # The per-currency totals are still there, unconverted.
         assert {
             c["currency"]: c["spent_to_date_micros"] for c in whole["currencies"]
@@ -558,13 +626,20 @@ class TestSummary:
         # The entry logged before day rates is unpriced; the client's is not.
         assert part["labour"]["unpriced_entries"] == 1
         assert part["base"]["partial"] is True
+        # Billed time with no rate into the base currency is not known, not 0.
+        await _settings(admin, labour_billing="day_rates", base_currency="USD")
+        await _cost(admin)
+        unknown = (await self._summary(admin))["base"]
+        assert (unknown["labour_micros"], unknown["partial"]) == (None, True)
+        await _settings(admin, **rated, fx_rates={"USD": {"rate": "1"}})
         await _patch(ann, early, note="priced")
         full = await self._summary(admin)
         assert full["base"]["labour_micros"] == 1200 * M
-        assert full["base"]["total_micros"] == 1200 * M
+        assert full["base"]["total_micros"] == 1210 * M
         assert full["base"]["partial"] is False
         # Under a fixed fee the instalments are the cost; time is not added.
-        await _settings(admin, **{**rated, "labour_billing": "fixed_fee"})
+        fixed = {**rated, "labour_billing": "fixed_fee"}
+        await _settings(admin, **fixed, fx_rates={"USD": {"rate": "1"}})
         fee = await self._summary(admin)
         assert fee["labour"]["costs"] == [] and fee["base"]["labour_micros"] is None
 
@@ -752,6 +827,37 @@ class TestComparison:
         planned = rollup["phases"][0]["fees_micros"][tier]
         assert out["phases"][0]["planned_fee_micros"] == planned
 
+    async def test_currencies_are_those_of_the_planned_work(self, admin) -> None:
+        content = _content(phases=("A0",))
+        content["roles"][1] |= {"day_rate_micros": 500 * M, "currency": "USD"}
+        made = await admin.post(
+            f"{API}/estimates",
+            json={
+                "name": "Two",
+                "purpose": "budget",
+                "is_baseline": True,
+                "content": content,
+            },
+        )
+        assert made.status_code == 201, made.text
+        await _settings(admin, labour_billing="day_rates")
+        # QA is priced in dollars and plans nothing, so the work is in euros.
+        out = await self._compare(admin)
+        assert out["currency"] == "EUR"
+        assert out["phases"][0]["planned_fee_micros"] == 8000 * M
+        efforts = content["phases"][0]["tasks"][0]["efforts"]
+        efforts.append({"role_code": "QA", "planned_person_days": "1"})
+        saved = await admin.patch(
+            f"{API}/estimates/{made.json()['item']['id']}",
+            json={"content": content},
+            headers={"If-Match": '"1"'},
+        )
+        assert saved.status_code == 200, saved.text
+        # Every role has a rate: the reason is the currencies, not a gap.
+        phase = (await self._compare(admin))["phases"][0]
+        assert phase["planned_fee_micros"] is None
+        assert phase["no_cost_reason"] == "mixed_currencies"
+
     async def test_why_there_is_no_cost(self, admin, ann) -> None:
         estimate = await _baseline(admin, phases=("A0",))
         item = await _log(ann, role_code="BE", phase_id=_phase_id(estimate, "A0"))
@@ -781,3 +887,79 @@ class TestComparison:
         out = await self._compare(admin)
         assert out["other_estimates"]["logged_hours"] == "4.00"
         assert Decimal(out["phases"][0]["logged_hours"]) == 0
+
+
+# ===========================================================================
+# Two writers at once
+# ===========================================================================
+
+
+class TestConcurrency:
+    """Separate connections, which the shared-session fixtures cannot show."""
+
+    #: Its own project, so the committed rows touch no other test's.
+    TENANT = UUID("cccccccc-0000-4000-8000-000000000005")
+
+    @pytest_asyncio.fixture()
+    async def racing(self, test_engine):
+        """A client whose every request gets its own connection."""
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from app.api.deps import get_async_db
+
+        sessions = async_sessionmaker(test_engine, expire_on_commit=False)
+
+        async def clear() -> None:
+            # Before as well as after: a run killed mid-test leaves its rows.
+            async with sessions() as session:
+                for model in (ChangeLog, EffortEntry, Estimate, OverviewSettings):
+                    await session.execute(
+                        model.__table__.delete().where(model.tenant_id == self.TENANT)
+                    )
+                await session.commit()
+
+        async def fresh():
+            async with sessions() as session:
+                yield session
+
+        await clear()
+        user = SimpleNamespace(id=uuid4(), email="racer@example.com")
+        app = _app(None, user, self.TENANT, ("admin",))  # type: ignore[arg-type]
+        app.dependency_overrides[get_async_db] = fresh
+        try:
+            async with _client(app) as client:
+                yield client, sessions
+        finally:
+            await clear()
+
+    async def test_a_day_cannot_be_overfilled_by_writes_that_cross(
+        self, racing
+    ) -> None:
+        client, _ = racing
+        responses = await asyncio.gather(
+            *(
+                client.post(EFFORT, json={"work_date": DAY, "hours": "10"})
+                for _ in range(6)
+            )
+        )
+        codes = sorted(r.status_code for r in responses)
+        assert codes == [201, 201, 422, 422, 422, 422], [r.text for r in responses]
+
+    async def test_time_waits_for_a_phase_that_is_being_removed(self, racing) -> None:
+        client, sessions = racing
+        phase_id = _phase_id(await _baseline(client), "A1")
+        async with sessions() as planner:
+            phase = await planner.get(Phase, UUID(phase_id), with_for_update=True)
+            logging = asyncio.create_task(
+                client.post(
+                    EFFORT,
+                    json={"work_date": DAY, "hours": "1", "phase_id": phase_id},
+                )
+            )
+            done, _ = await asyncio.wait({logging}, timeout=1)
+            assert not done  # it waits for the planner, and so cannot lose
+            await planner.delete(phase)
+            await planner.commit()
+        response = await logging
+        assert response.status_code == 422, response.text
+        assert response.json()["error"] == "unknown_phase"

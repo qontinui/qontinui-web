@@ -269,6 +269,70 @@ describe("BaseCurrency", () => {
       });
     });
 
+    it("keeps the rates somebody else saved meanwhile, and says which of them mine would undo", async () => {
+      api.writeSettings.mockRejectedValueOnce(
+        new ResourceError(409, "version_conflict", "Somebody else saved this")
+      );
+      show();
+      await openRates();
+      type(rate("CHF"), "0.95");
+      read.fetchSettings.mockResolvedValue({
+        ...STORED,
+        fx_rates: { CHF: { rate: "0.97" }, GBP: { rate: "1.30" } },
+        version: 9,
+      });
+      saveRates();
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Saving again undoes their change: 1 CHF = 0.97 USD."
+      );
+      expect((rate("CHF") as HTMLInputElement).value).toBe("0.95");
+      expect((rate("GBP") as HTMLInputElement).value).toBe("1.30");
+      api.writeSettings.mockImplementation(async (body: object) => ({
+        ...STORED,
+        ...body,
+        version: 10,
+      }));
+      saveRates();
+      await waitFor(() => expect(api.writeSettings).toHaveBeenCalledTimes(2));
+      expect(api.writeSettings.mock.calls[1]![0]).toMatchObject({
+        expected_version: 9,
+        fx_rates: { CHF: { rate: "0.95" }, GBP: { rate: "1.30" } },
+      });
+    });
+
+    it("keeps the editor and what was typed when the project moved meanwhile", async () => {
+      api.writeSettings.mockImplementationOnce(async () => {
+        api.fetchCatalog.mockResolvedValue({
+          ...catalog(true),
+          tenant_id: "home",
+        });
+        throw new ResourceError(409, "version_conflict", "Somebody saved");
+      });
+      show();
+      await openRates();
+      type(rate("CHF"), "0.95");
+      saveRates();
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "This page's project is no longer the selected one"
+      );
+      expect((rate("CHF") as HTMLInputElement).value).toBe("0.95");
+    });
+
+    it("brings back what was typed once the settings can be read again", async () => {
+      api.writeSettings.mockRejectedValueOnce(
+        new ResourceError(503, null, "unavailable")
+      );
+      show();
+      await openRates();
+      type(rate("CHF"), "0.95");
+      read.fetchSettings.mockRejectedValueOnce(new Error("offline"));
+      saveRates();
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      await waitFor(() =>
+        expect((rate("CHF") as HTMLInputElement).value).toBe("0.95")
+      );
+    });
+
     it("drops what was typed when the base currency changed under it", async () => {
       api.writeSettings.mockRejectedValueOnce(
         new ResourceError(409, "version_conflict", "Somebody else saved this")

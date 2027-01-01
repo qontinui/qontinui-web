@@ -12,6 +12,7 @@ import { ledgerParams, NO_FILTER, type EffortEntry } from "./effort-api";
 const OPTIONS: EffortTableOptions = {
   roles: [{ code: "BE", name: "Backend" }],
   phases: [{ id: "phase-1", code: "A1", name: "Discovery" }],
+  known: true,
   forOthers: true,
   dayRates: false,
 };
@@ -54,6 +55,19 @@ describe("what a viewer may log", () => {
       { value: "gone", label: "A phase of another estimate" },
     ]);
   });
+
+  it("calls no phase another estimate's, and reads no paste, before the baseline is known", () => {
+    const unread = { ...OPTIONS, known: false, roles: [], phases: [] };
+    const phase = effortTable(unread, [
+      { role_code: null, phase_id: "phase-1" },
+    ]).fields.find((f) => f.field === "phase_id")!;
+    expect("options" in phase && phase.options).toEqual([
+      { value: "phase-1", label: "Phase not loaded" },
+    ]);
+    const { rows, issues } = parseEffortCsv("2026-10-20,2,BE", unread);
+    expect(rows).toEqual([]);
+    expect(issues[0]?.message).toContain("aren't loaded");
+  });
 });
 
 describe("effortBody", () => {
@@ -64,10 +78,7 @@ describe("effortBody", () => {
   });
 
   it("unlinks the old account when an entry is given another name", () => {
-    expect(effortBody({ person: "Ivo" }, "update")).toEqual({
-      person: "Ivo",
-      person_user_id: null,
-    });
+    expect(effortBody({ person: "Ivo" }, "update")).toEqual({ person: "Ivo" });
     expect(effortBody({ person: "Ivo" }, "create")).toEqual({ person: "Ivo" });
   });
 

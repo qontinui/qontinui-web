@@ -356,15 +356,21 @@ describe("RecordSection when somebody else saved first", () => {
     expect(server.sent).toHaveLength(1);
   });
 
-  it("still says a save failed after its row has closed", async () => {
+  it("gives a refused change back, open, with what was typed", async () => {
     const server = start();
     render(<SharedHarness server={server} failing />);
     edit("Server", { Notes: "my note" });
     expect((await screen.findByRole("alert")).textContent).toContain(
       "The server is down"
     );
-    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
-    expect(screen.getByRole("alert")).toBeTruthy();
+    const notes = (await screen.findByLabelText("Notes")) as HTMLInputElement;
+    expect(notes.value).toBe("my note");
+    // Sent again, it carries the same change.
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(server.sent).toHaveLength(2));
+    expect(server.sent[1]!.patch).toEqual(server.sent[0]!.patch);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("moves focus to the note above the reopened row", async () => {
