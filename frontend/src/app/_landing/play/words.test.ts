@@ -779,6 +779,37 @@ describe("a number in a sentence", () => {
     const due = BILL_LINES.filter((line) => s.bill[line] > 1).sort();
     must(shown.join() === due.join(), `the lines ${shown.join()}`);
   }
+  /** How far Halvorn is, by the days of work in its parts. */
+  function halvornSaid(day: number): Said[] {
+    const head = words.halvornHead(day);
+    const { bill, parts } = halvornOn(day);
+    let all = 0;
+    let done = 0;
+    PARTS.forEach(({ name, pieces, days }, i) => {
+      const work = pieces * (days.plan + days.build + days.check + days.test);
+      must(parts[i]?.name === name, `${parts[i]?.name} is not ${name}`);
+      all += work;
+      done += work * (parts[i]?.done ?? NaN);
+    });
+    const isDone = day >= NEW_FINISH_DAY;
+    const price = usd(day < f.askDay ? TOTAL_COST : NEW_TOTAL_COST);
+    return [
+      [head.done, [isDone ? NEW_FINISH_DAY : percent(done / all)]],
+      [head.partsReady, [readyOf(parts.map((part) => part.done)), 7]],
+      [head.paid.amount, [usd(bill)]],
+      [head.ownDays.amount, [0]],
+      [head.inAll, isDone ? [price] : [usd(bill), price]],
+      [head.inAllShort, [price]],
+    ];
+  }
+  /** As `ledNumbers`, without the day and the total. */
+  function ledShortNumbers(was: Outlook, now: Outlook): Shown[] {
+    if (!Number.isFinite(now.day)) return [FAR];
+    if (!Number.isFinite(was.day)) return [now.day];
+    const moved = Math.abs(now.day - was.day);
+    const more = Math.abs(tens(now.cost) - tens(was.cost));
+    return [...(moved ? [moved] : []), ...(more ? [usd(more)] : [])];
+  }
   /** The numbers in the explanation of a line. */
   function lineNumbers(own: Figures, line: BillLine): Shown[] {
     const trips = Math.round(12 * own.tripsPerMonth);
@@ -1253,8 +1284,17 @@ describe("a number in a sentence", () => {
       ];
     });
     const later = taps.flatMap(({ was, now }): Said[] =>
-      was ? [[words.ledTo(was, now), ledNumbers(was, now)]] : []
+      was
+        ? [
+            [words.ledTo(was, now), ledNumbers(was, now)],
+            [words.ledToShort(was, now), ledShortNumbers(was, now)],
+          ]
+        : []
     );
+    // Every stop is one of these days.
+    const halvorn = Array.from({ length: 141 }, (_, day) =>
+      halvornSaid(day)
+    ).flat();
     // So many people that two with the same job, but not all, are on vacation at once.
     const many = decisionsOf(
       "0 six | 14 take:developer | 42 take:developer | 70 take:developer"
@@ -1266,7 +1306,9 @@ describe("a number in a sentence", () => {
       ...newsSaid(game, 0, LAST_DAY, f),
       ...scoreSaid({ decisions: game, end: replay(game) }),
     ]);
-    expect(wrong([...first, ...later, ...way, ...teamSaid(f)])).toEqual([]);
+    expect(
+      wrong([...first, ...later, ...halvorn, ...way, ...teamSaid(f)])
+    ).toEqual([]);
   });
   it.each(
     FIGURES.flatMap(({ id, least, most }) =>
@@ -1561,7 +1603,10 @@ describe("the last screen", () => {
   it("names the other way of a small program as the rules play it", () => {
     const small = SWITCHES.find(({ id }) => id === "small")?.instead;
     const end = replay([], figures(small));
-    expect(words.smallProgramText()).toContain(`by day ${end.finishedOn},`);
+    const cost = usd(Math.round(costOf(end) / 100) * 100);
+    expect(words.smallProgramText()).toContain(
+      `of about 50 days of work by day ${end.finishedOn}, for about ${cost}. `
+    );
   });
 });
 

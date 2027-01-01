@@ -14,6 +14,7 @@ import {
   type ProgramPart,
   type Role,
 } from "./figures";
+import { Kept, freezeDeep } from "./kept";
 
 /**
  * The rules of the game: how a company's own team builds the program, day by day, and what it costs.
@@ -677,11 +678,11 @@ export const FAR = 520;
 /** Where things lead if nothing more is decided. */
 export interface Outlook {
   /** `Infinity` when the program is not done by day `FAR`. */
-  day: number;
-  cost: number;
+  readonly day: number;
+  readonly cost: number;
   /** What others are paid, and the days of the company's own people. */
-  out: number;
-  days: number;
+  readonly out: number;
+  readonly days: number;
 }
 /** A copy to look ahead with. Before the request of day 14 nobody knows of it. */
 export function lookAhead(s: TeamState): TeamState {
@@ -691,31 +692,27 @@ export function lookAhead(s: TeamState): TeamState {
 }
 /**
  * Keeps the answer of a question that plays a game on. A state follows from its figures and the
- * changes made so far, and `keyOf` adds what else the answer depends on. What is kept goes with the
- * figures.
+ * changes made so far, and `keyOf` adds what else the answer depends on. Nobody can change an answer.
  */
 export function keepByState<T>(
+  kept: Kept<T>,
   question: (s: TeamState) => T,
   keyOf: (s: TeamState) => string | number
 ): (s: TeamState) => T {
-  const kept = new WeakMap<Figures, Map<string, T>>();
-  return (s) => {
-    const answers = kept.get(s.f) ?? new Map<string, T>();
-    kept.set(s.f, answers);
-    const key = `${keyOf(s)} ${s.made.join(" ")}`;
-    const known = answers.get(key);
-    if (known !== undefined) return known;
-    const answer = question(s);
-    answers.set(key, answer);
-    return answer;
-  };
+  return (s) =>
+    kept.get(s.f, `${keyOf(s)} ${s.made.join(" ")}`, () =>
+      freezeDeep(question(s))
+    );
 }
+/** Four numbers each, so many: one game and its advice look ahead about 400 times. */
+export const OUTLOOKS = new Kept<Readonly<Outlook>>(2_000);
 /**
  * Without another change the end is the same on whichever day it is looked up, except that before the
  * request nobody knows of it.
  */
 export const outlookOf = keepByState(
-  (s): Readonly<Outlook> => {
+  OUTLOOKS,
+  (s) => {
     const c = runTo(lookAhead(s), FAR);
     return {
       day: c.finishedOn ?? Infinity,
@@ -736,7 +733,7 @@ export const outlookOf = keepByState(
 export function outlookAfter(
   s: TeamState,
   changes: readonly Change[]
-): Outlook {
+): Readonly<Outlook> {
   const c = copyOf(s);
   for (const id of changes) change(c, id);
   return outlookOf(c);

@@ -10,6 +10,7 @@ import {
   TOTAL_COST,
   type DeskName,
 } from "../film/project";
+import { freezeDeep } from "./kept";
 
 /**
  * Every figure the game assumes: the numbers the rules calculate with (`figures()`), and beside them
@@ -98,92 +99,94 @@ const WHOLE_DAYS = Math.round(ALL_DAYS);
 /** How the agent works at Build. */
 export interface AgentLevel {
   /** Dollars a month for each developer. */
-  month: number;
+  readonly month: number;
   /** How many times faster writing gets. */
-  speed: number;
+  readonly speed: number;
   /** How many times longer the result takes to check. */
-  load: number;
+  readonly load: number;
 }
 type ByRole = Readonly<Record<Role, number>>;
 
 export interface Figures {
   /** Pay a year, in dollars. */
-  year: ByRole & Readonly<{ manager: number; scrum: number }>;
+  readonly year: ByRole & Readonly<{ manager: number; scrum: number }>;
   /** Contributions on top of pay. */
-  onTop: number;
+  readonly onTop: number;
   /** One week off in so many. */
-  vacationEvery: number;
-  sick: number;
+  readonly vacationEvery: number;
+  readonly sick: number;
   /** Dollars a month for each person, like the next ones unless they say otherwise. */
-  office: number;
+  readonly office: number;
   /** Dollars for one trip. */
-  trip: number;
-  courses: number;
+  readonly trip: number;
+  readonly courses: number;
   /** Dollars a day for a freelancer. */
-  freelance: ByRole;
+  readonly freelance: ByRole;
   /** How large the program is; 1 as we set it. */
-  size: number;
+  readonly size: number;
   /** The day on which both companies ask for the two languages. */
-  askDay: number;
+  readonly askDay: number;
   /** The developers who are on the project from day 0, whatever the player chooses. */
-  crew: readonly Role[];
+  readonly crew: readonly Role[];
   /** A colleague hands over the work on another project first. */
-  startAfter: number;
+  readonly startAfter: number;
   /** The days at reduced speed after that, and how much gets done on them. */
-  settle: number;
-  settleShare: number;
+  readonly settle: number;
+  readonly settleShare: number;
   /** What finding one person costs: nothing, because everybody comes from the company's other projects. */
-  find: number;
+  readonly find: number;
   /** When the people of day 0 start. */
-  firstTeamAfter: number;
-  freelanceSettle: number;
-  freelanceMin: number;
+  readonly firstTeamAfter: number;
+  readonly freelanceSettle: number;
+  readonly freelanceMin: number;
   /** A colleague goes back to other projects so many days after the decision. */
-  leaveAfter: number;
+  readonly leaveAfter: number;
   /** Of a senior developer's time for every newcomer. */
-  mentor: number;
+  readonly mentor: number;
   /** Of everybody's time for every colleague. */
-  talk: number;
+  readonly talk: number;
   /** The share of a post that a scrum master takes, and what it takes off the time for talk. */
-  scrumPost: number;
-  scrumTakes: number;
+  readonly scrumPost: number;
+  readonly scrumTakes: number;
   /** Of an IT manager's post for every person. */
-  managerShare: number;
-  support: number;
-  applications: number;
-  laptop: number;
-  hr: number;
-  tripsPerMonth: number;
+  readonly managerShare: number;
+  readonly support: number;
+  readonly applications: number;
+  readonly laptop: number;
+  readonly hr: number;
+  readonly tripsPerMonth: number;
   /** Dollars a month for the project. */
-  servers: number;
-  testSystem: number;
+  readonly servers: number;
+  readonly testSystem: number;
   /** The course in the agent, for everybody who writes code. */
-  course: number;
-  courseDays: number;
+  readonly course: number;
+  readonly courseDays: number;
   /** The share of their time in which developers write code: what the agent's monthly price pays for. */
-  writes: number;
+  readonly writes: number;
   /** The agent at Build, from the small budget to the large one. */
-  build: readonly AgentLevel[];
+  readonly build: readonly AgentLevel[];
   /** The agent at the other desks: the share of the work that people still do, without it and with it. */
-  left: Readonly<Record<Exclude<DeskName, "build">, readonly number[]>>;
+  readonly left: Readonly<
+    Record<Exclude<DeskName, "build">, readonly number[]>
+  >;
   /** Working days of a developer to hand one more job to the agent. */
-  setup: number;
+  readonly setup: number;
   /** More agent use for every job outside Build. */
-  extraUse: number;
+  readonly extraUse: number;
   /** Of what is tested goes back to Build. */
-  comesBack: number;
+  readonly comesBack: number;
   /** Pieces planned ahead of Build at most. */
-  ahead: number;
+  readonly ahead: number;
   /** How fast each role works at each desk. */
-  help: Readonly<Record<Role, Readonly<Record<DeskName, number>>>>;
+  readonly help: Readonly<Record<Role, Readonly<Record<DeskName, number>>>>;
   /** People on the project at the same time. */
-  mostPeople: number;
+  readonly mostPeople: number;
   /** Nobody has other projects: only what others are paid counts. */
-  paidAnyway: boolean;
+  readonly paidAnyway: boolean;
   /** The same for the two developers of day 0 only. */
-  twoPaidAnyway: boolean;
+  readonly twoPaidAnyway: boolean;
   /** The day on which a developer gives notice. */
-  resigns: number | null;
+  readonly resigns: number | null;
 }
 
 /** Dollars for one euro: reference rate of the European Central Bank, 24 December 2026. */
@@ -281,10 +284,10 @@ function assume({ place, ...instead }: Assumption): Figures {
     ...instead,
   };
 }
-const OURS = assume({});
+const OURS = freezeDeep(assume({}));
 /**
  * Every number the rules use, with what is assumed instead. Our own are one object, because what was
- * played with it once is kept (`keepByState`).
+ * played with it once is kept (`kept.ts`), and nobody can change it.
  */
 export const figures = (instead?: Assumption): Figures =>
   instead ? assume(instead) : OURS;

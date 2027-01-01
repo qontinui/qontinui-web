@@ -1,5 +1,6 @@
 import { DESK_NAMES, NEW_FINISH_DAY, type DeskName } from "../film/project";
 import { figures, type Figures, type Role } from "./figures";
+import { Kept } from "./kept";
 import {
   HOME,
   canDoMore,
@@ -62,18 +63,16 @@ export function decide(s: TeamState, choices: readonly Choice[]): void {
 
 // ---- playing a list
 
-const playedOn = new WeakMap<Figures, Map<string, TeamState>>();
+/** Whole states, so only a few: one game and its advice need about 80. */
+export const PLAYED = new Kept<TeamState>(120);
 /**
  * `s` on a later day if nothing more is decided before it. Two games with the same decisions so far are
- * the same game, so what is played once is kept, as long as its figures are.
+ * the same game, so what is played once is kept.
  */
 function playOn(s: TeamState, day: number): TeamState {
-  const kept = playedOn.get(s.f) ?? new Map<string, TeamState>();
-  playedOn.set(s.f, kept);
-  const key = `${day} ${s.made.join(" ")}`;
-  const then = kept.get(key) ?? runTo(s, day);
-  kept.set(key, then);
-  return copyOf(then);
+  return copyOf(
+    PLAYED.get(s.f, `${day} ${s.made.join(" ")}`, () => runTo(s, day))
+  );
 }
 /** The state on a day with the decisions up to it; `beforeDeciding` leaves out those of the day itself. */
 export function stateAt(
@@ -167,24 +166,28 @@ function slowestDesk(waiting: Readonly<Record<DeskName, number>>): DeskName {
 
 /** An answer, and where it leads. The page shows where only after the tap. */
 export interface Offer<Id extends Choice = Choice> extends Outlook {
-  id: Id;
+  readonly id: Id;
   /** Somebody without whom the others finish almost as soon. */
-  spare?: true;
+  readonly spare?: true;
 }
 /** What one stop asks. `now` is where things lead if nothing changes. */
-export type Card = { now: Outlook } & (
-  | { kind: "team"; offers: ReadonlyArray<Offer<TeamId>> }
+export type Card = { readonly now: Outlook } & (
+  | { readonly kind: "team"; readonly offers: ReadonlyArray<Offer<TeamId>> }
   /** The player is late; `desk` is the one that holds the team up. */
-  | { kind: "late"; desk: DeskName; offers: ReadonlyArray<Offer<Change>> }
+  | {
+      readonly kind: "late";
+      readonly desk: DeskName;
+      readonly offers: ReadonlyArray<Offer<Change>>;
+    }
   /** The player is on time: what would cost less? */
-  | { kind: "cheaper"; offers: ReadonlyArray<Offer<Change>> }
+  | { readonly kind: "cheaper"; readonly offers: ReadonlyArray<Offer<Change>> }
 );
 /** A desk that the player opened: everything that is possible there. */
 export interface DeskCard {
-  kind: "opened";
-  desk: DeskName;
-  now: Outlook;
-  offers: ReadonlyArray<Offer<Change>>;
+  readonly kind: "opened";
+  readonly desk: DeskName;
+  readonly now: Outlook;
+  readonly offers: ReadonlyArray<Offer<Change>>;
 }
 
 const WORTH_DAYS = 3;
@@ -298,25 +301,34 @@ function spares(s: TeamState, now: Outlook): Array<Offer<Change>> {
 const dayOf = (s: TeamState) => s.day;
 const isFirstStop = (s: TeamState) => s.day === 0 && s.made.length === 0;
 
+/** One game and its advice ask about 45 days, and for about 16 cards. */
+export const WORTH = new Kept<boolean>(100);
 /** Whether the clock stops: the rules of `cardOf`, but one answer worth deciding is enough. */
-export const isWorthAStop = keepByState((s): boolean => {
-  if (isFirstStop(s)) return true;
-  const now = outlookOf(s);
-  const due = dueDay(s.day, s.f);
-  const some = (ids: readonly Change[], isWorth: (to: Outlook) => boolean) =>
-    ids.some((id) => isWorth(outlookAfter(s, [id])));
-  if (now.day <= due) {
-    return some(savers(s), (to) => saves(to, now, due) && savesEnough(to, now));
-  }
-  // Build first: it is the likeliest, and one answer is enough.
-  const desks: readonly DeskName[] = ["build", "plan", "test", "check"];
-  return (
-    some(
-      [...desks.flatMap((desk) => changesAt(s, desk)), ...organiser(s)],
-      (to) => helps(to, now, due)
-    ) || spares(s, now).length > 0
-  );
-}, dayOf);
+export const isWorthAStop = keepByState(
+  WORTH,
+  (s): boolean => {
+    if (isFirstStop(s)) return true;
+    const now = outlookOf(s);
+    const due = dueDay(s.day, s.f);
+    const some = (ids: readonly Change[], isWorth: (to: Outlook) => boolean) =>
+      ids.some((id) => isWorth(outlookAfter(s, [id])));
+    if (now.day <= due) {
+      return some(
+        savers(s),
+        (to) => saves(to, now, due) && savesEnough(to, now)
+      );
+    }
+    // Build first: it is the likeliest, and one answer is enough.
+    const desks: readonly DeskName[] = ["build", "plan", "test", "check"];
+    return (
+      some(
+        [...desks.flatMap((desk) => changesAt(s, desk)), ...organiser(s)],
+        (to) => helps(to, now, due)
+      ) || spares(s, now).length > 0
+    );
+  },
+  dayOf
+);
 
 const KINDS = ["less", "take", "freelance", "agent", "scrum"];
 const kindOf = ({ id }: Offer) => id.split(":")[0] ?? id;
@@ -336,20 +348,25 @@ const offerOf = (s: TeamState, id: Change): Offer<Change> => ({
   ...outlookAfter(s, [id]),
 });
 
+export const CARDS = new Kept<Card>(100);
 /** The question of a stop. */
-export const cardOf = keepByState((s): Card => {
-  const now = outlookOf(s);
-  if (isFirstStop(s)) {
-    const offers = TEAM_IDS.map((id) => ({
-      id,
-      ...outlookAfter(s, TEAMS[id]),
-    }));
-    return { kind: "team", now, offers };
-  }
-  return now.day <= dueDay(s.day, s.f)
-    ? { kind: "cheaper", now, offers: cheaperOffers(s, now) }
-    : { kind: "late", now, ...lateOffers(s, now) };
-}, dayOf);
+export const cardOf = keepByState(
+  CARDS,
+  (s): Card => {
+    const now = outlookOf(s);
+    if (isFirstStop(s)) {
+      const offers = TEAM_IDS.map((id) => ({
+        id,
+        ...outlookAfter(s, TEAMS[id]),
+      }));
+      return { kind: "team", now, offers };
+    }
+    return now.day <= dueDay(s.day, s.f)
+      ? { kind: "cheaper", now, offers: cheaperOffers(s, now) }
+      : { kind: "late", now, ...lateOffers(s, now) };
+  },
+  dayOf
+);
 
 /** What can be changed at a desk that the player opened. */
 export const deskCardOf = (s: TeamState, desk: DeskName): DeskCard => ({
