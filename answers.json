@@ -1,33 +1,49 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer:web-61199dea-rebase-376c4d5f",
+ "arm": "code-reviewer",
  "answers": {
   "b73f0efff2e68888": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "9c19f2ac6467 makes every socket route that signs a Cognito user in close 1013 authentication_unavailable, not 1008, when the token could not be checked; this file was one of those routes.",
+   "lane_needs": "bbc483c79 deletes the /devices/{id}/command socket because no client opens it, together with its router registration and listener.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_ws_auth_failure.py::test_every_socket_auth_handler_applies_the_rule"
   },
   "bdb0ceeaf2f9218d": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "9c19f2ac6467 added this test module, which imports every socket route module it exercises.",
+   "lane_needs": "bbc483c79 deletes runner_command_ws, so importing it would fail the collection of the whole module.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_ws_auth_failure.py::test_an_unchecked_token_closes_as_a_temporary_failure (an import left behind fails collection)"
   },
   "77473f0708e5c2e0": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "9c19f2ac6467 lists every route that signs a Cognito user in, so that its refused and temporary closes are tested over a real socket.",
+   "lane_needs": "bbc483c79 deletes the runner-command route, so its entry has no module or path left to test.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_ws_auth_failure.py::test_an_unchecked_token_closes_as_a_temporary_failure"
   },
   "821db5978392a0f6": {
+   "verdict": "accept",
+   "landed_needs": "9c19f2ac6467 pins today's number of guarded auth lookups as a floor, so that the guard cannot pass without seeing the calls.",
+   "lane_needs": "bbc483c79 removes one of the twelve get_current_user_from_ws calls, which leaves eleven.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_ws_auth_failure.py::test_every_socket_auth_handler_applies_the_rule"
+  },
+  "1e22ea6b08951ac4": {
+   "verdict": "accept",
+   "landed_needs": "6d47db76fb7f and fc6fe0a1d309 lowered the exact baseline from 725 to 723, for code_packages.py and auth/identities.py, and 327e1f750390 corrected the note about the first.",
+   "lane_needs": "3df6386e612b lowers the baseline by the three runner_chat.py refusals that now read NOT_SENT_MESSAGES, and notes that this is not a conversion.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
+  },
+  "e69cc5b0132bc265": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
@@ -35,7 +51,15 @@
    "lane_kept": "",
    "test": ""
   },
-  "1e22ea6b08951ac4": {
+  "a2365666081d125b": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "335d70255ca073f3": {
    "verdict": "",
    "landed_needs": "",
    "lane_needs": "",
