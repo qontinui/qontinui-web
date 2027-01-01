@@ -1493,6 +1493,64 @@ class TestTheTwoWritersConvergeOnOneRow:
         )
         assert stored.scalar_one() == ("runner" if runner_was_first else "coord")
 
+    async def test_a_body_that_failed_to_commit_is_not_committed_with_the_next(
+        self, async_db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from sqlalchemy import text
+
+        from app.jobs.session_archiver import (
+            ArchivedBody,
+            Promotion,
+            SqlArtifactStore,
+        )
+
+        sids = [_sid(), _sid()]
+        # The fixture's transaction spans the test, so its rollback would undo the
+        # committed rows too. Savepoints make each commit and rollback its own.
+        session = AsyncSession(
+            bind=await async_db_session.connection(),
+            join_transaction_mode="create_savepoint",
+            expire_on_commit=False,
+        )
+        archiver_store = SqlArtifactStore(session)
+        for sid in sids:
+            await archiver_store.apply(
+                Promotion(
+                    claude_session_id=sid, tenant_id=uuid4(), fields={"state": "closed"}
+                )
+            )
+        row_ids = await archiver_store.commit()
+        bodies = [
+            Promotion(
+                claude_session_id=sid,
+                tenant_id=uuid4(),
+                target_id=row_ids[sid],
+                body=ArchivedBody(
+                    object_key=sid, content_sha256="b" * 64, byte_count=2
+                ),
+            )
+            for sid in sids
+        ]
+
+        async def refused() -> None:
+            raise RuntimeError("the commit failed")
+
+        with monkeypatch.context() as patched:
+            patched.setattr(session, "commit", refused)
+            with pytest.raises(RuntimeError, match="the commit failed"):
+                await archiver_store.add_body(bodies[0])
+        assert await archiver_store.add_body(bodies[1]) is True
+
+        stored = await session.execute(
+            text(
+                "SELECT claude_session_id FROM agent.session_artifacts "
+                "WHERE claude_session_id IN (:a, :b) AND body_object_key IS NOT NULL"
+            ),
+            {"a": sids[0], "b": sids[1]},
+        )
+        assert stored.scalars().all() == [sids[1]]
+        await session.close()
+
     async def test_the_archivers_next_cycle_finds_one_row_not_an_ambiguity(
         self,
         client_with_org: httpx.AsyncClient,
