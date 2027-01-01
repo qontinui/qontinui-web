@@ -169,19 +169,26 @@
 .qf .qf-caption span {
   display: inline-block;
 }
+/* Stays clear of the clock on its left, and of the plan's tallest branch and the lens below. */
 .qf .qf-example {
   position: absolute;
   z-index: 40;
   right: 62px;
-  top: 58px;
+  top: 42px;
+  max-width: 640px;
   margin: 0;
   color: color-mix(in oklab, var(--ql-paper) var(--lit, 0%), var(--ql-ink-2));
   font-size: 30px;
+  line-height: 1.2;
+  text-align: right;
+  text-wrap: balance;
 }
 .qf-tall .qf-example {
   right: 40px;
-  top: 60px;
+  top: 22px;
+  max-width: 520px;
   font-size: 33px;
+  line-height: 1.12;
 }
 
 /* ---------- 1: the prompt ---------- */

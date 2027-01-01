@@ -15,7 +15,7 @@ import {
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 import { Desk, FINISHED } from "../film/desk";
-import { DAILY, PRODUCT, money } from "../film/project";
+import { DAILY, EXAMPLE_LABEL, PRODUCT, money } from "../film/project";
 import { Timeline } from "../film/timeline";
 import { useReady } from "../use-ready";
 import {
@@ -252,7 +252,7 @@ export function TryIt() {
         <p className="ql-try-name">
           <b>{PRODUCT}</b> Day {TODAY}
         </p>
-        <p className="ql-try-tag">Example project. All figures are invented.</p>
+        <p className="ql-try-tag">{EXAMPLE_LABEL}</p>
         <dl className="ql-try-figures">
           <div>
             <dt>Expected finish</dt>

@@ -51,6 +51,8 @@
   letter-spacing: -0.03em;
 }
 .qn-landing .ql-try-tag {
+  flex: 1 1 0;
+  min-width: min(18em, 100%);
   color: var(--ql-ink-2);
   font-size: var(--ql-t-small);
 }

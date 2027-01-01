@@ -1,7 +1,12 @@
 /**
- * The example project in the film and in the live screen below it. Halvorn is invented, and so is
- * every person, project, day and amount here; wherever these figures show, the page says so.
+ * The example project in the film and in the live screen below it. Halvorn is invented, and so are
+ * its people, its projects and its days. The price is the one Qontinui advertises for a program like
+ * this. Wherever these figures show, the page says both.
  */
+
+/** Stands in the film and on the live screen, so that both say the same about the price. */
+export const EXAMPLE_LABEL =
+  "Example project. The price is ours, plus VAT; company, people and days are invented.";
 
 export const COMPANY = "Halvorn";
 export const PRODUCT = "Halvorn Desk";

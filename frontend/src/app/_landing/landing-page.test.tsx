@@ -96,18 +96,24 @@ describe("the landing page as the server sends it", () => {
     ]);
   });
 
-  it("puts invented money only where the page calls it an example", () => {
+  it("puts money only in the example, and says whose price it is and what is extra", () => {
+    // Its own page, because the example is taken out of it below.
+    const page = serverPage();
     const money = /\$\s?\d|€\s?\d|\d\s?€/;
     const example = page.querySelector(".ql-try-page");
     expect(textOf(example)).toMatch(money);
     expect(textOf(page.querySelector(".ql-film-note"))).toBe(
-      "An example project. The company, the people and all figures are invented, and some of what you see is still being built."
+      "An example project. The company, the people and the days are invented. The price is ours, for businesses only: an estimate, plus VAT, with our own time, the AI models and the computers we use in it; running the program afterwards is extra. We have not finished a project at this price yet. Some of what you see is still being built."
     );
     expect(textOf(page.querySelector("#try"))).toMatch(
-      /This is the project from the film.*invented figures.*The example can carry out only the changes it suggests/
+      /This is the project from the film.*with the same figures\..*The example can carry out only the changes it suggests/
     );
     expect(textOf(page.querySelector(".ql-try-tag"))).toBe(
-      "Example project. All figures are invented."
+      "Example project. The price is ours, plus VAT; company, people and days are invented."
+    );
+    // The price is Qontinui's own, and tax and running the program are extra.
+    expect(textOf(page)).not.toMatch(
+      /invented (figures|price)|figures are invented|everything included|inclusive/i
     );
     example?.remove();
     expect(textOf(page)).not.toMatch(money);

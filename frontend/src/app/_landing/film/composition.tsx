@@ -4,7 +4,7 @@ import { QGradient, Q_RING, Q_RING_PATH, Q_TAIL, Q_VIEWBOX } from "../q-mark";
 import { CHAPTERS, CLOSING_AT, chapterAt, type ChapterId } from "./chapters";
 import { clockAt, dayAt, duskAt } from "./days";
 import { clockPlace, mix, out, ramp, type Stage } from "./kit";
-import { FINISH_DAY } from "./project";
+import { EXAMPLE_LABEL, FINISH_DAY } from "./project";
 import { Build } from "./scenes/build";
 import { Context } from "./scenes/context";
 import { APP_OPENS, Day14 } from "./scenes/day14";
@@ -161,7 +161,7 @@ export function Film() {
         className="qf-example"
         style={{ opacity: 1 - ramp(now, CLOSING_AT, CLOSING_AT + 0.5) }}
       >
-        Example project, all figures invented
+        {EXAMPLE_LABEL}
       </p>
       <Narration stage={stage} />
     </div>

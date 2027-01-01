@@ -74,8 +74,8 @@ export function LandingPage() {
                 </h2>
                 <p>
                   This is the project from the film on day 14, with the same
-                  invented figures. The example can carry out only the changes
-                  it suggests, and nothing you write here is sent to us. On your
+                  figures. The example can carry out only the changes it
+                  suggests, and nothing you write here is sent to us. On your
                   own project Qontinui does the work, and that takes longer.
                 </p>
               </div>

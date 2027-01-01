@@ -427,8 +427,11 @@ export function FilmStage() {
         ) : null}
       </div>
       <p className="ql-film-note">
-        An example project. The company, the people and all figures are
-        invented, and some of what you see is still being built.
+        An example project. The company, the people and the days are invented.
+        The price is ours, for businesses only: an estimate, plus VAT, with our
+        own time, the AI models and the computers we use in it; running the
+        program afterwards is extra. We have not finished a project at this
+        price yet. Some of what you see is still being built.
       </p>
     </section>
   );
