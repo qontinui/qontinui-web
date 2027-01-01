@@ -96,3 +96,65 @@ describe("ConfigExporter: a find's own search options", () => {
     expect(await exportedConfig("SHELL", config)).toEqual(config);
   });
 });
+
+describe("ConfigExporter: how often a called workflow repeats", () => {
+  const repetition = { enabled: true, maxRepeats: 3, delay: 500 };
+  const both = { repetition, workflowRepetition: repetition };
+
+  it("exports the form's fields under the format's name and the old one", async () => {
+    expect(
+      await exportedConfig("RUN_WORKFLOW", {
+        workflowId: "w2",
+        enableRepeat: true,
+        maxRepeats: 3,
+        repeatDelay: 500,
+      })
+    ).toEqual({ workflowId: "w2", ...both });
+  });
+
+  it.each(["repetition", "workflowRepetition"])(
+    "exports a stored %s under both names",
+    async (name) => {
+      expect(
+        await exportedConfig("RUN_WORKFLOW", {
+          workflowId: "w2",
+          [name]: repetition,
+        })
+      ).toEqual({ workflowId: "w2", ...both });
+    }
+  );
+
+  it("completes a stored setting with the library's defaults", async () => {
+    const complete = { enabled: true, maxRepeats: 10 };
+    expect(
+      await exportedConfig("RUN_WORKFLOW", {
+        workflowId: "w2",
+        workflowRepetition: { enabled: true },
+      })
+    ).toEqual({
+      workflowId: "w2",
+      repetition: complete,
+      workflowRepetition: complete,
+    });
+  });
+
+  it("lets the form's fields win over a stored setting", async () => {
+    const exported = await exportedConfig("RUN_WORKFLOW", {
+      workflowId: "w2",
+      enableRepeat: true,
+      maxRepeats: 3,
+      repeatDelay: 500,
+      workflowRepetition: { enabled: true, maxRepeats: 9 },
+    });
+    expect(exported).toEqual({ workflowId: "w2", ...both });
+  });
+
+  it("adds neither name to a call that does not repeat", async () => {
+    expect(
+      await exportedConfig("RUN_WORKFLOW", {
+        workflowId: "w2",
+        enableRepeat: false,
+      })
+    ).toEqual({ workflowId: "w2" });
+  });
+});
