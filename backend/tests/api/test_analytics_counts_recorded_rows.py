@@ -7,6 +7,7 @@ through the served route, because a count of rows only a test inserts proves
 nothing about what the product records.
 """
 
+import io
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,6 +16,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_asyncio
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
@@ -34,8 +36,17 @@ RETIRED_FIELDS = {
     "states_created",
 }
 NOW = datetime.now(UTC)
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 100
 BEFORE_PERIOD = NOW - timedelta(days=45)
+
+
+def _png() -> bytes:
+    """A readable image: the upload route refuses bytes that only start like one."""
+    out = io.BytesIO()
+    Image.new("RGB", (4, 4)).save(out, "PNG")
+    return out.getvalue()
+
+
+PNG = _png()
 
 
 def _project(owner_id: UUID, created_at: datetime = NOW) -> Project:

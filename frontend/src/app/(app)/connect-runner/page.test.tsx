@@ -3,6 +3,10 @@
  * `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups`
  * Phase 4: a pairing link opened while signed out still pairs after sign-in,
  * and every refusal names the next action.
+ *
+ * Plan
+ * `2026-12-29-the-download-pages-carry-a-visitor-to-a-connected-runner`
+ * Phase 1: opened without a pairing link, the page says how to connect.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,7 +115,63 @@ describe("ConnectRunnerPage — after the sign-in redirect", () => {
   });
 });
 
+describe("ConnectRunnerPage — opened without a pairing link", () => {
+  it.each([
+    ["no parameters", ""],
+    ["only an unrelated parameter", "project=p-1"],
+  ])(
+    "opened without parameters says how to connect a runner (%s)",
+    (_label, search) => {
+      query = search;
+      const { container } = render(<ConnectRunnerPage />);
+
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Connect a runner" })
+      ).toBeInTheDocument();
+      expect(container.textContent).not.toMatch(/missing|invalid/i);
+      expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+
+      const routes = screen.getAllByRole("listitem");
+      expect(routes).toHaveLength(2);
+      expect(routes[0]).toHaveTextContent(
+        /New install.*Open Qontinui Runner and choose “Sign in to Qontinui”/
+      );
+      expect(routes[1]).toHaveTextContent(
+        /Already set up.*Settings → Account and click “Sign in with Qontinui”/
+      );
+
+      expect(screen.getByRole("link", { name: "Runners" })).toHaveAttribute(
+        "href",
+        "/runners"
+      );
+      expect(
+        screen.getByRole("link", { name: "Download the runner" })
+      ).toHaveAttribute("href", "/download");
+      expect(
+        screen.getByRole("button", { name: "Back to Runners" })
+      ).toBeInTheDocument();
+    }
+  );
+});
+
 describe("ConnectRunnerPage — refusal states", () => {
+  it.each([
+    ["state", STATE],
+    ["callback", CANONICAL],
+    ["device_id", DEVICE_ID],
+    ["device_name", "probe"],
+    ["runner_name", "probe"],
+  ])("a link carrying only %s is a broken pairing link", (name, value) => {
+    query = new URLSearchParams({ [name]: value }).toString();
+    const { container } = render(<ConnectRunnerPage />);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Connect Device" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Missing .* parameter\.$/)).toBeInTheDocument();
+    expect(container.textContent).toContain("“Sign in with Qontinui”");
+  });
+
   const REFUSALS: Array<[string, Record<string, string | null>]> = [
     ["missing state", { state: null }],
     ["invalid state", { state: "not-hex" }],
@@ -130,9 +190,13 @@ describe("ConnectRunnerPage — refusal states", () => {
       const { container } = renderWith(overrides);
 
       expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Connect Device" })
+      ).toBeInTheDocument();
       expect(container.textContent).not.toMatch(/nothing to do/i);
+      expect(container.textContent).not.toMatch(/connect with web login/i);
       expect(container.textContent).toContain(
-        "To pair a runner, open its Settings and click Connect with web login."
+        "To pair a runner, open its Settings → Account and click “Sign in with Qontinui”."
       );
     }
   );
@@ -146,7 +210,7 @@ describe("ConnectRunnerPage — refusal states", () => {
     // assertion: the refusal names the next action and no allowed host.
     expect(
       screen.getByText(
-        "This link's callback address is not your runner's. Go back to the runner's Settings and click Connect with web login again."
+        "This link's callback address is not your runner's. In the runner, open Settings → Account and click “Sign in with Qontinui”."
       )
     ).toBeInTheDocument();
   });

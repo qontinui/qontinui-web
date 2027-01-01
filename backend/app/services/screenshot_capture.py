@@ -6,11 +6,12 @@ Handles screen capture and display information retrieval from the runner.
 
 import asyncio
 import base64
-import io
 import logging
 from typing import Any
 
 from PIL import Image
+
+from app.services.image_decode_guard import open_upload
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ class ScreenshotCapture:
                     image_bytes = screenshot_data
 
                 # Load as PIL Image
-                self._cached_screenshot = Image.open(io.BytesIO(image_bytes))
+                self._cached_screenshot = open_upload(image_bytes)
                 logger.debug(
                     f"[{self.workflow_run_id}] Screenshot cached: {self._cached_screenshot.size}"
                 )
