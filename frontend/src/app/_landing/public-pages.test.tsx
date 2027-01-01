@@ -20,6 +20,7 @@ import { COMPANY } from "./company";
 import { CONTACT_EMAIL } from "./contact";
 import { ImpressumPage } from "./impressum-page";
 import { LandingPage } from "./landing-page";
+import { PlayPage } from "./play/play-page";
 import { SignupPage } from "./signup/signup-page";
 import { withheldWordsIn } from "./withheld-terms";
 import { WorkPage } from "./work-page";
@@ -36,6 +37,7 @@ const html = (page: ReactElement): HTMLElement => {
 const PAGES: Record<string, HTMLElement> = {
   "/": html(<LandingPage />),
   "/work": html(<WorkPage />),
+  "/play": html(<PlayPage />),
   "/signup": html(<SignupPage />),
 };
 const IMPRESSUM = html(<ImpressumPage />);

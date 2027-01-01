@@ -10,7 +10,12 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
-import { expect, type Locator, type Page } from "@playwright/test";
+import {
+  expect,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 import type { GamesRecord } from "../../../src/app/_landing/play/fixtures/record";
 import type { Choice, Decisions } from "../../../src/app/_landing/play/game";
@@ -72,6 +77,66 @@ export const pass = (page: Page, ms: number) => page.clock.runFor(ms);
 /** Until a press counts again. */
 export const settle = (page: Page) => pass(page, QUIET);
 
+// ---- analytics
+
+/** The scripts of the two analytics services that the page loads. */
+const GOOGLE_SCRIPT = "https://www.googletagmanager.com/gtag/js*";
+const VERCEL_SCRIPT = "**/_vercel/insights/script.js";
+/** Keeps both services out of a test: what is played here is no visit. */
+export async function withoutAnalytics(context: BrowserContext) {
+  for (const script of [GOOGLE_SCRIPT, VERCEL_SCRIPT]) {
+    await context.route(script, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "" })
+    );
+  }
+}
+
+/** One message to an analytics service: to whom, and everything in it. */
+export interface Hit {
+  to: "google" | "vercel";
+  text: string;
+}
+/**
+ * In place of both services' scripts, one that tells everything it can learn: what the page hands over
+ * to them, and, at every step of the browser's history, every change of the title, every press and the
+ * end of the visit, the page's address and title. None of it leaves this computer.
+ */
+export async function recordAnalytics(context: BrowserContext): Promise<Hit[]> {
+  const hits: Hit[] = [];
+  const listen = (to: string, queue: string) => `(() => {
+    const send = (what, more) => fetch("/__hit/${to}", { method: "POST", keepalive: true, body: JSON.stringify(
+      { what, more, address: location.href, title: document.title, from: document.referrer }) });
+    const given = (one) => send("given", "length" in one ? Array.from(one) : [one]);
+    const queue = (window.${queue} = window.${queue} || []);
+    const push = queue.push.bind(queue);
+    queue.push = (...all) => { all.forEach((one) => given(one)); return push(...all); };
+    Array.from(queue).forEach((one) => given(one));
+    for (const step of ["pushState", "replaceState"]) {
+      const go = history[step].bind(history);
+      history[step] = (...all) => { const done = go(...all); send(step); return done; };
+    }
+    new MutationObserver(() => send("title")).observe(document.head, { childList: true, subtree: true, characterData: true });
+    addEventListener("click", (event) => send("click", event.target.closest("a")?.href ?? null), true);
+    addEventListener("pagehide", () => send("pagehide"));
+  })()`;
+  for (const [script, to, queue] of [
+    [GOOGLE_SCRIPT, "google", "dataLayer"],
+    [VERCEL_SCRIPT, "vercel", "vaq"],
+  ] as const) {
+    await context.route(script, (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: listen(to, queue),
+      })
+    );
+    await context.route(`**/__hit/${to}`, (route) => {
+      hits.push({ to, text: route.request().postData() ?? "" });
+      return route.fulfill({ status: 204 });
+    });
+  }
+  return hits;
+}
+
 // ---- opening the page
 
 export interface Opening {
@@ -95,7 +160,7 @@ export async function open(page: Page, { size = PHONE, kept }: Opening = {}) {
       }
     );
   }
-  // From now on, and not much later: the session of `auth.setup.ts` holds for an hour.
+  // From now on, and not much later, so that a session still holds for whoever is signed in.
   const now = new Date();
   await page.clock.install({ time: now });
   await page.goto("/play");

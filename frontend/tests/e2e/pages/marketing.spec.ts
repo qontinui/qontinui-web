@@ -4,6 +4,7 @@
  * Tests the public-facing marketing pages:
  * - Homepage (/) - the opening statement, the film, the live project page, the way to sign up
  * - Work page (/work) - the two products the factory built
+ * - Game (/play) - opens without a sign-in, and the homepage leads to it (the game itself: play.spec.ts)
  * - Sign-up page (/signup) - an account and the first project proposal, asked for together
  * - Runner page (/runner) - hero section, features, download CTAs
  * - Runner download page (/runner/download) - the verified installer and its SHA-256, refused updates, system requirements
@@ -361,6 +362,39 @@ test.describe("Work page (/work)", () => {
     await expect(
       page.getByRole("heading", { name: "B2B trade portal", exact: true })
     ).toBeInViewport({ timeout: 10000 });
+  });
+});
+
+test.describe("Game (/play)", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("is where the landing page's link leads, and can be played", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.waitForLoadState("domcontentloaded");
+
+    await page.getByRole("link", { name: /^Play it/ }).click();
+    await page.waitForURL("**/play");
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Can your team keep up?" })
+    ).toBeInViewport({ timeout: 10000 });
+    await page.getByRole("button", { name: /^Four people/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Skip", exact: true })
+    ).toBeVisible({ timeout: 10000 });
+  });
+
+  test("opens without a sign-in, and no address beside it does", async ({
+    request,
+  }) => {
+    const page = await request.get("/play", { maxRedirects: 0 });
+    expect(page.status()).toBe(200);
+    for (const other of ["/play/x", "/playground"]) {
+      const gated = await request.get(other, { maxRedirects: 0 });
+      expect(gated.status(), other).toBe(307);
+      expect(gated.headers()["location"], other).toContain("/login");
+    }
   });
 });
 

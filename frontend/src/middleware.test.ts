@@ -46,6 +46,20 @@ describe("middleware — anonymous requests", () => {
     expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
   });
 
+  it("opens the game at /play to everybody, and nothing beside or under it", async () => {
+    const res = await anonymous("/play");
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+
+    for (const path of ["/play/x", "/playground"]) {
+      const gated = await anonymous(path);
+      expect({ path, status: gated.status }).toEqual({ path, status: 307 });
+      const to = new URL(gated.headers.get("location") ?? "");
+      expect(to.pathname).toBe("/login");
+      expect(to.searchParams.get("next")).toBe(path);
+    }
+  });
+
   it("keeps a lookalike of a card route gated", async () => {
     // `-xg4ifa` is the suffix an `(app)` group card would be served at;
     // `opengraph-image2` is a numbered card no tree serves.

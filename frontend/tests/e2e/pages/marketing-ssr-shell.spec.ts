@@ -38,6 +38,7 @@ const PUBLIC_ROUTES: Array<{ path: string; marker: string }> = [
       "Qontinui is the first fully automated factory capable of producing extremely complex applications.",
   },
   { path: "/work", marker: "Two products the factory built." },
+  { path: "/play", marker: "Can your team keep up?" },
   { path: "/signup", marker: "What do you want to build?" },
   { path: "/impressum", marker: "Qontinui Technologies GmbH" },
   { path: "/terms", marker: "Terms of Service" },
@@ -62,7 +63,7 @@ const visibleText = (html: string) =>
     .replace(/\s+/g, " ");
 
 /** A page's own `openGraph` replaces the root's, card image included, so each of these has to carry it along. */
-for (const path of ["/", "/work", "/signup"]) {
+for (const path of ["/", "/work", "/play", "/signup"]) {
   test(`${path} brings a picture for link previews`, async ({ request }) => {
     const html = await (await request.get(path)).text();
     for (const name of ['property="og:image"', 'name="twitter:image"']) {

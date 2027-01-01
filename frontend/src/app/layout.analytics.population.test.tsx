@@ -114,7 +114,7 @@ it("renders no analytics tag when a document is entered on a token-bearing or co
 });
 
 it("renders each analytics tag once when a document is entered on a marketing page", () => {
-  for (const path of ["/", "/how-it-works", "/privacy", "/terms"]) {
+  for (const path of ["/", "/play", "/how-it-works", "/privacy", "/terms"]) {
     enterOn(path);
     expect({ path, google: google.mock.calls.length }).toEqual({
       path,

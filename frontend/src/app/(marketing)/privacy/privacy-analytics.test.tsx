@@ -27,6 +27,18 @@ describe("/privacy analytics notice", () => {
     expect(text).not.toContain("Sign In button on the home page");
   });
 
+  it("the privacy page counts the game among the pages with analytics, as it really loads them, and says what becomes of a game", () => {
+    const text = markup.replace(/\s+/g, " ");
+    expect(text).toContain(
+      "the home page, the product pages, the game, and the legal pages — load analytics"
+    );
+    expect(isMarketingAnalyticsPath("/play")).toBe(true);
+    expect(text).toContain(
+      "The game keeps your decisions in this browser tab. They are not sent to us."
+    );
+    expect(text).toContain("Last updated: 2027-01-01");
+  });
+
   it("the privacy page says GPC and Do Not Track do not turn off the analytics", () => {
     expect(markup).toContain(
       "does not use them to turn off either analytics service"

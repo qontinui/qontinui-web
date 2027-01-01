@@ -8,7 +8,12 @@ import {
   cardRoutes,
   type CardRoute,
 } from "@/test/social-card-routes";
-import { isPublic, SOCIAL_CARD_PATHS } from "./public-routes";
+import {
+  isPublic,
+  PUBLIC_PATHS,
+  PUBLIC_PREFIXES,
+  SOCIAL_CARD_PATHS,
+} from "./public-routes";
 
 const APP_DIR = join(__dirname, "..", "app");
 const PAGE_FILE = /^page\.(?:tsx|ts|jsx|js|mdx)$/;
@@ -48,6 +53,20 @@ function describedPages(card: CardRoute): string[] {
   walk(card.dir);
   return pages;
 }
+
+describe("isPublic — the game", () => {
+  it("admits /play itself and nothing beside or under it", () => {
+    expect(isPublic("/play")).toBe(true);
+    for (const path of ["/play/x", "/play/", "/playground", "/play-x", "/pla"])
+      expect({ path, public: isPublic(path) }).toEqual({ path, public: false });
+    expect(PUBLIC_PATHS.filter((path) => path.startsWith("/play"))).toEqual([
+      "/play",
+    ]);
+    expect(PUBLIC_PREFIXES.filter((path) => path.startsWith("/pl"))).toEqual(
+      []
+    );
+  });
+});
 
 describe("isPublic — social-card routes", () => {
   it("finds the four cards this app ships, at the URLs Next serves them", () => {

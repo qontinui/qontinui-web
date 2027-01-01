@@ -9,6 +9,7 @@ describe("isMarketingAnalyticsPath", () => {
   for (const path of [
     "/",
     "/work",
+    "/play",
     "/how-it-works",
     "/impressum",
     "/privacy",
@@ -39,6 +40,7 @@ describe("isMarketingAnalyticsPath", () => {
     "/docs",
     "/runner/other",
     "/privacy/x",
+    "/play/x",
     "",
   ]) {
     it(`loads no tag on ${JSON.stringify(path)}`, () => {

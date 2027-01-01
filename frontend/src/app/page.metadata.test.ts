@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { generateMetadata as impressum } from "./impressum/page";
 import { metadata as home } from "./page";
+import { generateMetadata as play } from "./play/page";
 import { generateMetadata as signup } from "./signup/page";
 import { generateMetadata as work } from "./work/page";
 
@@ -15,6 +16,7 @@ const fromRoot = () => Promise.resolve(CARDS as unknown as ResolvedMetadata);
 const PAGES: Record<string, () => Promise<Metadata>> = {
   "/": async () => home,
   "/work": () => work({}, fromRoot()),
+  "/play": () => play({}, fromRoot()),
   "/signup": () => signup({}, fromRoot()),
   "/impressum": () => impressum({}, fromRoot()),
 };
@@ -44,7 +46,7 @@ describe("the card images of a link preview", () => {
   });
 
   // A page's own `openGraph` replaces the inherited one, image and all.
-  it.each(["/work", "/signup", "/impressum"])(
+  it.each(["/work", "/play", "/signup", "/impressum"])(
     "are taken over from there by %s",
     async (route) => {
       const metadata = await PAGES[route]?.();

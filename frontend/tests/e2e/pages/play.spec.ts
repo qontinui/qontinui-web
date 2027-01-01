@@ -2,8 +2,8 @@
  * The game at `/play`, played in a browser: its figures against the calculation, its layout at the
  * sizes it is made for, its clock, its keyboard, and what leaves the browser while somebody plays.
  *
- * Until the page is public it opens for a signed-in visitor only, so the tests keep the session of
- * `auth.setup.ts`. Nothing here needs an answer of the backend: the game runs in the browser.
+ * The page is public, so every test but one comes without a sign-in, as its visitors do. Nothing here
+ * needs an answer of the backend: the game runs in the browser.
  */
 
 import { expect, test, type Page, type Request } from "@playwright/test";
@@ -62,6 +62,7 @@ import {
   pass,
   playGame,
   ready,
+  recordAnalytics,
   screenOf,
   settle,
   several,
@@ -70,9 +71,13 @@ import {
   standing,
   team,
   undoButton,
+  withoutAnalytics,
   yourTotal,
   type Size,
 } from "../helpers/play-game";
+
+test.use({ storageState: { cookies: [], origins: [] } });
+test.beforeEach(({ context }) => withoutAnalytics(context));
 
 /**
  * Games with something special to show. Between them each of the four desks is marked, and they hold
@@ -869,6 +874,7 @@ test.describe("The clock", () => {
         baseURL,
         viewport: size,
       });
+      await withoutAnalytics(context);
       const page = await context.newPage();
       const edges = () =>
         page.evaluate(() => {
@@ -1217,14 +1223,28 @@ test.describe("Whoever comes back, or comes another way", () => {
   });
 });
 
-test("nothing of the game leaves this browser tab", async ({ context }) => {
+/** What an analytics script learns at one moment. */
+interface LearntFromPage {
+  what: string;
+  more: unknown[];
+  address: string;
+  title: string;
+}
+
+test("nothing of the game leaves this browser tab, analytics included", async ({
+  context,
+  baseURL,
+}) => {
   interface Sent {
     /** Method and address, without the token that Next gives a page it loads ahead. */
     what: string;
     all: string;
   }
+  // Later routes come first, so this takes the place of `withoutAnalytics`.
+  const hits = await recordAnalytics(context);
   /** One visit of the same length, with a game or without. */
   const visit = async (play: boolean) => {
+    hits.length = 0;
     const tab = await context.newPage();
     const sent: Sent[] = [];
     const note = (what: string, body: string) =>
@@ -1296,7 +1316,7 @@ test("nothing of the game leaves this browser tab", async ({ context }) => {
     await tab.evaluate(() => window.dispatchEvent(new Event("pagehide")));
     const after = await state();
     await tab.close();
-    return { sent, before, after };
+    return { sent, before, after, analytics: [...hits] };
   };
   const idle = await visit(false);
   const game = await visit(true);
@@ -1327,6 +1347,32 @@ test("nothing of the game leaves this browser tab", async ({ context }) => {
   );
   expect(ofTheGame.test(JSON.stringify(TYPICAL.first))).toBe(true);
   expect(game.sent.filter(({ all }) => ofTheGame.test(all))).toEqual([]);
+
+  // Both analytics services are there. What the page hands them is the same as without a game, and all
+  // that they can read beside it is the address and the title, which a game never changes.
+  const { origin } = new URL(baseURL!);
+  for (const to of ["google", "vercel"] as const) {
+    const [idleHits, gameHits] = [idle, game].map(({ analytics }) =>
+      analytics
+        .filter((hit) => hit.to === to)
+        .map(({ text }) => JSON.parse(text))
+    ) as [LearntFromPage[], LearntFromPage[]];
+    const given = (learnt: LearntFromPage[]) =>
+      learnt
+        .filter(({ what }) => what === "given")
+        // Google's first message is the time.
+        .map(({ more }) => (more[0] === "js" ? ["js"] : more));
+    expect(given(idleHits).length, to).toBeGreaterThan(0);
+    expect(given(gameHits), to).toEqual(given(idleHits));
+    expect(
+      gameHits.filter(({ what }) => what === "click").length
+    ).toBeGreaterThan(TYPICAL.first.length);
+    expect(
+      new Set(gameHits.map(({ address, title }) => `${address} ${title}`)),
+      to
+    ).toEqual(new Set([`${origin}/play ${PAGE.title}`]));
+  }
+  expect(game.analytics.filter(({ text }) => ofTheGame.test(text))).toEqual([]);
 
   // The game adds the one entry of this tab. Without a game the site keeps what it keeps of every page.
   const { session: sessionBefore, ...restBefore } = game.before;
@@ -1626,4 +1672,38 @@ test("a game in real time arrives by itself, without an error", async ({
     main(page).getByRole("link", { name: BUTTONS.order })
   ).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("who has the game open can finish it after the page was switched off, and describe a project", async ({
+  page,
+}) => {
+  await open(page);
+  // What the server answers once the switch is off.
+  await page.route(
+    (url) => url.pathname === "/play",
+    (route) => route.fulfill({ status: 404, body: "" })
+  );
+  await playGame(page, TYPICAL.first);
+  await expect(heading(page)).toContainText("You kept up with Halvorn.");
+  await settle(page);
+  await main(page).getByRole("link", { name: BUTTONS.order }).click();
+  await expect(page).toHaveURL((url) => url.pathname + url.hash === "/#start");
+  await pass(page, 2_000);
+  await expect(
+    page.getByRole("textbox", { name: "What do you want to build?" })
+  ).toBeInViewport();
+});
+
+test.describe("With a sign-in", () => {
+  // Back to the session of `auth.setup.ts`, which the project sets.
+  test.use({ storageState: undefined });
+
+  test("the page opens, too", async ({ page, context }) => {
+    expect((await context.cookies()).length).toBeGreaterThan(0);
+    await open(page);
+    await settle(page);
+    await team(page, "two").click();
+    await expect(skipButton(page)).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/play");
+  });
 });

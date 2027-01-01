@@ -61,7 +61,9 @@ export function FirstScreen({
   return (
     <div className="qp-first">
       <p className="qp-ad">{FIRST.advertising}</p>
-      <h1 tabIndex={-1}>{TITLE}</h1>
+      <h1 tabIndex={-1} data-ui-bridge-id="play-title">
+        {TITLE}
+      </h1>
       {note ? <p className="qp-strong">{note}</p> : null}
       {last ? <p className="qp-strong">{lastTime(last)}</p> : null}
       <p>
@@ -79,9 +81,13 @@ export function FirstScreen({
       <div className="qp-wide">
         <Floors day={SHOWN_DAY} s={seated} />
       </div>
-      <p className="qp-goal">{FIRST.goal}</p>
+      <p className="qp-goal" data-ui-bridge-id="play-goal">
+        {FIRST.goal}
+      </p>
       <div className="qp-ask">
-        <h2 className="qp-q">{FIRST.question}</h2>
+        <h2 className="qp-q" data-ui-bridge-id="play-question">
+          {FIRST.question}
+        </h2>
         <p className="qp-length">{FIRST.length}</p>
         <p className="qp-why">{FIRST.why}</p>
         <div className="qp-answers">
@@ -90,6 +96,7 @@ export function FirstScreen({
               key={id}
               type="button"
               className="qp-ans qp-team"
+              data-ui-bridge-id={`play-team-${id}`}
               disabled={!isReady}
               onMouseEnter={() => setSeat(id)}
               onMouseLeave={() => setSeat(null)}
@@ -110,7 +117,7 @@ export function FirstScreen({
       </div>
       <div className="qp-fine">
         <div>
-          <p>
+          <p data-ui-bridge-id="play-price">
             <b>{FIRST.price.first}</b>
             {FIRST.price.rest}
           </p>

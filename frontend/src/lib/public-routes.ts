@@ -20,6 +20,7 @@
 export const PUBLIC_PATHS = [
   "/",
   "/work",
+  "/play", // This one address, never a prefix: nothing lies under it.
   "/signup",
   "/login",
   "/impressum",

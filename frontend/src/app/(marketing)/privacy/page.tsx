@@ -13,7 +13,7 @@ export default function PrivacyPolicy() {
     <div className="legal-page min-h-screen bg-white">
       <div className="max-w-4xl mx-auto px-4 py-12">
         <h1 className="text-4xl font-bold mb-2">Privacy Policy</h1>
-        <p className="text-sm text-text-muted mb-8">Last updated: 2026-12-27</p>
+        <p className="text-sm text-text-muted mb-8">Last updated: 2027-01-01</p>
 
         <div className="space-y-8 text-muted-foreground">
           <section data-testid="privacy-overview-section">
@@ -62,14 +62,14 @@ export default function PrivacyPolicy() {
               Analytics on our public pages
             </h2>
             <p>
-              Our public pages — the home page, the product pages, and the legal
-              pages — load analytics from two other companies. Neither loads on
-              the sign-in page, on the sign-up page, on the page you return to
-              after signing in, or anywhere inside the application. The Sign In
-              button at the top of our public pages opens a box over the page
-              you are on, where Google Analytics is still running; you then type
-              your sign-in details on a separate sign-in page, auth.qontinui.io,
-              which Amazon Cognito runs for us.
+              Our public pages — the home page, the product pages, the game, and
+              the legal pages — load analytics from two other companies. Neither
+              loads on the sign-in page, on the sign-up page, on the page you
+              return to after signing in, or anywhere inside the application.
+              The Sign In button at the top of our public pages opens a box over
+              the page you are on, where Google Analytics is still running; you
+              then type your sign-in details on a separate sign-in page,
+              auth.qontinui.io, which Amazon Cognito runs for us.
             </p>
             <p className="mt-4">
               Vercel Web Analytics, from Vercel, which hosts this site, counts
@@ -84,6 +84,10 @@ export default function PrivacyPolicy() {
               stores identifiers on your device in cookies whose names begin
               with <code>_ga</code>, and it sends the page address and the
               referring page to Google.
+            </p>
+            <p className="mt-4">
+              The game keeps your decisions in this browser tab. They are not
+              sent to us.
             </p>
             <p className="mt-4">
               Global Privacy Control and Do Not Track stop the error reports
