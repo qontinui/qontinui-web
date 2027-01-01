@@ -86,14 +86,28 @@ describe("the landing page as the server sends it", () => {
     expect(film?.querySelector(".ql-film-player")).toBeNull();
     // The film must follow the statement: it is what the visitor scrolls into.
     const order = [
-      ...page.querySelectorAll("#ql-hero-title, #film, #try, #start"),
+      ...page.querySelectorAll(
+        "#ql-hero-title, #film, #try, #ql-own-title, #ql-built-title, #start"
+      ),
     ];
     expect(order.map(({ id }) => id)).toEqual([
       "ql-hero-title",
       "film",
       "try",
+      "ql-own-title",
+      "ql-built-title",
       "start",
     ]);
+  });
+
+  it("leads to the game with one link, and names no amount there", () => {
+    const own = page.querySelector(".ql-own");
+    expect(textOf(own)).toBe(
+      "What would it take with your own team?Two companies need the same program: Halvorn orders it from us, you build it with your own people.Play it: about five minutes"
+    );
+    const links = [...page.querySelectorAll('a[href="/play"]')];
+    expect(links).toHaveLength(1);
+    expect(links[0]?.closest(".ql-own")).toBe(own);
   });
 
   it("puts money only in the example, and says whose price it is and what is extra", () => {

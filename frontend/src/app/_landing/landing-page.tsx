@@ -6,6 +6,7 @@ import { External, LandingFooter, LandingHeader } from "./chrome";
 import { FilmInWords } from "./film/film-in-words";
 import { FilmStage } from "./film/film-stage";
 import { Opening } from "./opening/opening";
+import { playIsOn } from "./play/switch";
 import { SignedInRedirect } from "./signed-in-redirect";
 import { StartPrompt } from "./start/start-prompt";
 import { WhatHappens } from "./start/what-happens";
@@ -58,6 +59,29 @@ export function LandingPage() {
             </section>
           </div>
         </div>
+
+        {playIsOn() ? (
+          <section className="ql-own" aria-labelledby="ql-own-title">
+            <div className="ql-wrap">
+              <h2 id="ql-own-title" data-ui-bridge-id="landing-play-title">
+                What would it take with your own team?
+              </h2>
+              <div>
+                <p>
+                  Two companies need the same program: Halvorn orders it from
+                  us, you build it with your own people.
+                </p>
+                <Link
+                  className="ql-btn ql-btn-plain"
+                  href="/play"
+                  data-ui-bridge-id="landing-play-link"
+                >
+                  Play it: about five minutes
+                </Link>
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         <section className="ql-built" aria-labelledby="ql-built-title">
           <div className="ql-wrap">

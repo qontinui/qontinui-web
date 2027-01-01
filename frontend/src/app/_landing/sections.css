@@ -1,14 +1,32 @@
 /*
- * The rest of the landing page after the film and the live screen: the two built products and the
- * visitor's own prompt (`landing-page.tsx`, `start/`). Scoped under `.qn-landing`, colours from the
+ * The rest of the landing page after the film and the live screen: the way to the game, the two built
+ * products and the visitor's own prompt (`landing-page.tsx`, `start/`). Scoped under `.qn-landing`, colours from the
  * token variables `landing.css` declares.
  */
 
-/* The three sections after the film begin in the same size. */
-.qn-landing :is(.ql-try-head, .ql-built, .ql-start-sheet) h2 {
+/* The four sections after the film begin in the same size. */
+.qn-landing :is(.ql-try-head, .ql-own, .ql-built, .ql-start-sheet) h2 {
   font-size: var(--ql-t-h2);
   line-height: 1.02;
   letter-spacing: -0.042em;
+}
+
+/* ---------- the way to the game ---------- */
+/* On the same paper as the built products, whose own room above them divides the two. */
+.qn-landing .ql-own {
+  padding-top: clamp(72px, 9vw, 128px);
+}
+.qn-landing .ql-own .ql-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 25em);
+  align-items: end;
+  gap: 14px 48px;
+}
+.qn-landing .ql-own h2 {
+  max-width: 11em;
+}
+.qn-landing .ql-own .ql-btn {
+  margin-top: 20px;
 }
 
 /* ---------- two built products ---------- */
@@ -84,6 +102,14 @@
   font-size: var(--ql-t-small);
 }
 
+@media (max-width: 1100px) {
+  .qn-landing .ql-own .ql-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qn-landing .ql-own p {
+    max-width: 34em;
+  }
+}
 @media (max-width: 940px) {
   .qn-landing .ql-start .ql-wrap {
     grid-template-columns: minmax(0, 1fr);
