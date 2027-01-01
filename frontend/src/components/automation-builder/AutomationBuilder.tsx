@@ -1,6 +1,8 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { UnifiedProcessLibrary } from "@/components/unified-process-library";
 import { ActionProperties } from "@/components/action-properties";
 import { BuilderModeSelector } from "./components/BuilderModeSelector";
@@ -10,19 +12,62 @@ import { EditorContent } from "./components/EditorContent";
 import { BuilderDialogs } from "./components/BuilderDialogs";
 import { useBuilderState } from "./hooks/useBuilderState";
 
+const PANELS = [
+  { id: "library", label: "Library" },
+  { id: "steps", label: "Steps" },
+  { id: "properties", label: "Properties" },
+] as const;
+
+type PanelId = (typeof PANELS)[number]["id"];
+
 function AutomationBuilderContent() {
   const builder = useBuilderState();
+  // Below `lg` there is room for one panel; from `lg` on all three are shown.
+  const [panel, setPanel] = useState<PanelId>("library");
+  // Opening a workflow, or the other editor for it, shows it. Set while
+  // rendering and not in an effect: a graph that mounts in a hidden panel has
+  // no size to fit itself to.
+  const opened = builder.selectedItem
+    ? `${builder.mode}:${builder.selectedItem.id}`
+    : null;
+  const [shown, setShown] = useState<string | null>(null);
+  if (opened !== shown) {
+    setShown(opened);
+    if (opened) setPanel("steps");
+  }
 
   return (
     <div
       className="flex flex-col h-[calc(100vh-4rem)] overflow-hidden"
       data-tutorial-id="automation-builder-container"
     >
+      <div
+        role="group"
+        aria-label="Panel to show"
+        className="flex gap-1 border-b border-border-subtle p-2 lg:hidden"
+      >
+        {PANELS.map(({ id, label }) => (
+          <Button
+            key={id}
+            size="sm"
+            variant={panel === id ? "secondary" : "ghost"}
+            aria-pressed={panel === id}
+            onClick={() => setPanel(id)}
+            className="flex-1"
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+
       {/* Main content area */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left Panel - Library */}
         <div
-          className="w-64 xl:w-72 2xl:w-80 flex-shrink-0 border-r border-border-subtle bg-surface-raised/50 overflow-hidden flex flex-col"
+          className={cn(
+            "w-full lg:w-64 xl:w-72 2xl:w-80 flex-shrink-0 lg:border-r border-border-subtle bg-surface-raised/50 overflow-hidden flex-col lg:flex",
+            panel === "library" ? "flex" : "hidden"
+          )}
           data-tutorial-id="action-library"
         >
           {/* Mode Selector */}
@@ -40,7 +85,10 @@ function AutomationBuilderContent() {
           <div className="flex-1 p-4 overflow-y-auto">
             <UnifiedProcessLibrary
               selectedItem={builder.selectedItem}
-              onSelectItem={builder.handleSelectItem}
+              onSelectItem={(item) => {
+                builder.handleSelectItem(item);
+                setPanel("steps");
+              }}
               onDeleteItem={builder.handleDeleteItem}
               onDeleteItems={builder.handleDeleteItems}
               onUpdateWorkflow={builder.handleUpdateWorkflow}
@@ -53,7 +101,10 @@ function AutomationBuilderContent() {
 
         {/* Center Panel - Editor (constrained width for action timeline) */}
         <div
-          className="flex-1 min-w-0 max-w-2xl flex flex-col overflow-hidden"
+          className={cn(
+            "flex-1 min-w-0 lg:max-w-2xl flex-col overflow-hidden lg:flex",
+            panel === "steps" ? "flex" : "hidden"
+          )}
           data-tutorial-id="workflow-editor"
         >
           {/* Toolbar */}
@@ -96,7 +147,10 @@ function AutomationBuilderContent() {
 
         {/* Right Panel - Properties */}
         <div
-          className="flex-1 min-w-[20rem] border-l border-border-subtle bg-surface-raised/50 p-4 overflow-y-auto"
+          className={cn(
+            "flex-1 min-w-0 lg:min-w-[20rem] lg:border-l border-border-subtle bg-surface-raised/50 p-4 overflow-y-auto lg:block",
+            panel === "properties" ? "block" : "hidden"
+          )}
           data-tutorial-id="properties-panel"
         >
           {builder.selectedItem && !builder.selectedAction ? (
@@ -104,7 +158,7 @@ function AutomationBuilderContent() {
               item={builder.selectedItem}
               onUpdate={builder.handleUpdateItem}
               currentPermission={builder.myPermission}
-              collaboratorCount={builder.collaborators.length}
+              collaboratorCount={builder.collaboratorCount}
               onOpenShare={builder.handleShare}
               states={builder.states}
             />
