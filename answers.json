@@ -1,15 +1,55 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "a97d1a2a6e11cf571",
- "arm": "code-reviewer",
+ "reviewer": "",
+ "arm": "",
  "answers": {
-  "f08121e315c232d7": {
-   "verdict": "accept",
-   "landed_needs": "Migration project_embed_01 drops the four embedding columns, so their four entries must leave _ACCEPTED, because the test fails when an accepted difference no longer exists.",
-   "lane_needs": "The User model stops mapping auth.users.email_verification_token while the column stays in the database until a later migration, so _ACCEPTED must list that one new difference.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_models_match_migrations.py::test_every_model_matches_the_migrated_schema"
+  "c6db24d69e3f94cb": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "270f29e7316b781f": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "25985b8c1e541a11": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "f06eca70137a4940": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "0c1328c498009588": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
+  },
+  "3dac78dab8811ce2": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   }
  }
 }

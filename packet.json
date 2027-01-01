@@ -1,0 +1,325 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "51324ddbf844a2afdd7ff6616afc3ed06bb5d57e",
+ "head": "66be5ff4eb137cc398ebe9c65ea839d7a645c2ff",
+ "released_head": "af261a88bc4059e591c2d3565748f2d11ba4bf05",
+ "commits": [
+  {
+   "released": "ad7f8a565da4db51d4793d65ffbd4c4be857bc1a",
+   "stem": "2026-12-31-followup-qontinui-web-pr-2858",
+   "resolved": "457c6c67e62a836bee9fea22be5fd9c2c289c251"
+  },
+  {
+   "released": "20297bc6011a11b3c8cf6c8b6ca8fa1a6348361c",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "543a98ab922f0157b77acfc2fe817a5b62b74eaf"
+  },
+  {
+   "released": "8294f4ab4b0397963b809e4c53a252b7675d4643",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "d02ebb0f494f9f377c188f40683e087949a010e0"
+  },
+  {
+   "released": "7543cf10fdda6ba4fbd9505c1994f9bc79a6b5b6",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "154d2ccad3aef117408781606c31b876721b8d5a"
+  },
+  {
+   "released": "aa7f69a326ef3c6bcc166f879915621c569f5484",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "1938271f8cdfcb03b66c3e1a6d176b7c3e6b96f4"
+  },
+  {
+   "released": "a8e66376f702f70ad8fa3e434445cac989e78b02",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "31dbc3a9683f6a3c598c72e54878c0cf45a54341"
+  },
+  {
+   "released": "536fad12cfebd601d9a74df6f705f93afb3c83e6",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "a4e988187d660b60150a34c80875ce53b78a2302"
+  },
+  {
+   "released": "6796b9ca9ccd35e0167f5f0e99f6c1a64e76614b",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "64c837aa049c214d6a039b30132a087ec444e625"
+  },
+  {
+   "released": "af1d24c13578abacb96ed4ed59d32b5e4a046192",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "720724c325091d80eae5f8250b709ca2f65142f1"
+  },
+  {
+   "released": "0049e83dac595f09fcb3f901ea8f044987287aa5",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "1de007cda156a9bec1ad86bed3eff59cb7cd70da"
+  },
+  {
+   "released": "f57fdc7e1dbc75484b3a3838ec78f26c1eadaa2c",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "17757b4f2c4759e9ba4078379813843e9f358408"
+  },
+  {
+   "released": "b48f07eb8da44b0b7833688c8925c42ad89b5d2f",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "87f48b25a3429b3447cdadebfd3d7fa0ce76170e"
+  },
+  {
+   "released": "fcc2d3fe66a1ffafc00336a01d808381ed2d4ab5",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "41c5024ac7d0e25bc71f3414fb94d1b79c0f4b88"
+  },
+  {
+   "released": "72a9bec275cb0859bbe685efa6d78ae1b1e98d09",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "15c4e191c438660f43d495e4b87d31d4fe56e10b"
+  },
+  {
+   "released": "0c82260cf059d0ed1a3bde82ca17478c13499fd2",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "f8cce8240684753d41c19a982ecfb31e2f6fa4fc"
+  },
+  {
+   "released": "5bed3989732f00d6645eff597a9752567ed30bc8",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "e3db22c1df8480a340a88f6466b9e9fa2957506c"
+  },
+  {
+   "released": "194176c51c516e25729ec23694e94f2a08e8a30d",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "e49cd6005d0454284db703cc940f05dbe9bceb27"
+  },
+  {
+   "released": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "resolved": "84ef9ff03e0ed767164cd3202fa7c993f4279db0"
+  },
+  {
+   "released": "83ab4c5416c21b7808733a7a47ce262361852341",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2884",
+   "resolved": "4f8b88731a4ee4680b653330498f77e9bc638827"
+  },
+  {
+   "released": "33442b395c7c60fd9b2dbea35c2bada660826a3b",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "97509797a350efda109d45afdeb27e04e361dbb5"
+  },
+  {
+   "released": "de83a36099ee3cd07f09c02cc5f969a2e76c2fd9",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "adf79f2866b6e39bcec06be3823ff795b562c8c4"
+  },
+  {
+   "released": "0b32512533fa9bb39fd80fd30715ac9a7d6dc4a2",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "83e6545a6277e4faa29b76fdfeaacb795c52b426"
+  },
+  {
+   "released": "98af97d951cc5628fa1404b75a713c7776af5232",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "resolved": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59"
+  },
+  {
+   "released": "5ec68e7f84a607f8295ea04575e710dcac93dfd4",
+   "stem": "2026-10-11-local-cloud-as-twin-substrate",
+   "resolved": "759d1bc4f72540e8b94c21c25a97d36b3384a745"
+  },
+  {
+   "released": "af261a88bc4059e591c2d3565748f2d11ba4bf05",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "resolved": "66be5ff4eb137cc398ebe9c65ea839d7a645c2ff"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "c6db24d69e3f94cb",
+   "kind": "outside",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "path": "backend/tests/services/test_metrics_batch_writer_removed.py",
+   "released_commit": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
+   "resolved_commit": "84ef9ff03e0ed767164cd3202fa7c993f4279db0",
+   "line": 15,
+   "above": "\n\ndef test_the_metrics_service_module_is_gone() -> None:\n",
+   "below": "    assert importlib.util.find_spec(\"app.services.metrics_service\") is None\n\n\n",
+   "before": "",
+   "landed": "",
+   "lane": "    assert importlib.util.find_spec(\"app.services.auth_analytics_service\"), \"control\"\n",
+   "resolved": "    assert importlib.util.find_spec(\"app.services.object_storage\"), \"control\"\n",
+   "other_side": [
+    {
+     "commit": "159927f3fc61e234f16dc8268b90b4ffb3b74fd1",
+     "subject": "fix: record an uploaded project image, and retire the routes that hid it",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-a-project-image-upload-is-answered-by-a-handler-that-never-records-the-image"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "270f29e7316b781f",
+   "kind": "conflict",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
+   "resolved_commit": "84ef9ff03e0ed767164cd3202fa7c993f4279db0",
+   "line": 113,
+   "above": "#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n",
+   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
+   "before": "BASELINE = 723\n",
+   "landed": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\nBASELINE = 721\n",
+   "lane": "#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with\n#: the file. A deletion, not a conversion.\nBASELINE = 721\n",
+   "resolved": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\n#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with\n#: the file. A deletion, not a conversion.\nBASELINE = 719\n",
+   "other_side": [
+    {
+     "commit": "159927f3fc61e234f16dc8268b90b4ffb3b74fd1",
+     "subject": "fix: record an uploaded project image, and retire the routes that hid it",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-a-project-image-upload-is-answered-by-a-handler-that-never-records-the-image"
+     ],
+     "side": "landed"
+    }
+   ]
+  },
+  {
+   "id": "25985b8c1e541a11",
+   "kind": "outside",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/.bare-refusals-allowlist",
+   "released_commit": "98af97d951cc5628fa1404b75a713c7776af5232",
+   "resolved_commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "line": 85,
+   "above": "\nbackend/app/api/v1/endpoints/helper_tasks.py 2\n\n",
+   "below": "\nbackend/app/api/v1/endpoints/integration_testing.py 8\n\n",
+   "before": "",
+   "landed": "",
+   "lane": "backend/app/api/v1/endpoints/images.py 4\n",
+   "resolved": "backend/app/api/v1/endpoints/images.py 0\n",
+   "other_side": []
+  },
+  {
+   "id": "f06eca70137a4940",
+   "kind": "outside",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/.bare-refusals-allowlist",
+   "released_commit": "98af97d951cc5628fa1404b75a713c7776af5232",
+   "resolved_commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "line": 111,
+   "above": "\nbackend/app/api/v1/endpoints/project_files.py 19\n\n",
+   "below": "\nbackend/app/api/v1/endpoints/project_screenshots.py 2\n\n",
+   "before": "",
+   "landed": "",
+   "lane": "backend/app/api/v1/endpoints/project_images.py 4\n",
+   "resolved": "backend/app/api/v1/endpoints/project_images.py 5\n",
+   "other_side": []
+  },
+  {
+   "id": "0c1328c498009588",
+   "kind": "outside",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/.bare-refusals-allowlist",
+   "released_commit": "98af97d951cc5628fa1404b75a713c7776af5232",
+   "resolved_commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "line": 113,
+   "above": "\nbackend/app/api/v1/endpoints/project_images.py 5\n\n",
+   "below": "\nbackend/app/api/v1/endpoints/project_sync.py 7\n\n",
+   "before": "",
+   "landed": "",
+   "lane": "backend/app/api/v1/endpoints/project_screenshots.py 1\n",
+   "resolved": "backend/app/api/v1/endpoints/project_screenshots.py 2\n",
+   "other_side": []
+  },
+  {
+   "id": "3dac78dab8811ce2",
+   "kind": "conflict",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "98af97d951cc5628fa1404b75a713c7776af5232",
+   "resolved_commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "line": 49,
+   "above": "from collections import Counter\nfrom pathlib import Path\n\n",
+   "below": "APP_DIR = Path(__file__).resolve().parent.parent / \"app\"\nALLOWLIST = Path(__file__).resolve().parent / \".bare-refusals-allowlist\"\nROW_PREFIX = \"backend/app/\"\n",
+   "before": "#: The exact count on the head that introduced this ratchet (848 on the\n#: ``origin/main`` it was measured against, 04d134535, before the D2\n#: conversions on the same change). Lower it when a conversion lands; never\n#: raise it.\n#: 795 (from 800), plan 2026-10-30-memory-session-scope-clamp-trusts-an-unproven-\n#: caller-session: five memory 404s (by-id, graph, supersede, hold, delete) now\n#: pass ``_RECORD_NOT_FOUND_IN_TENANT``, a module constant this syntactic\n#: detector does not count. That is NOT a conversion: those refusals are still\n#: free text, and the by-id detail is a coord wire contract, so moving them to\n#: ``refusal_error`` belongs in its own change. The PR's two NEW refusals\n#: (``_refuse_withheld_scopes``, ``_withheld_duplicate_conflict``) do use\n#: ``refusal_error``.\n#: 789 (from 795), plan 2026-11-06-verification-stores-nothing-writes-are-\n#: deleted-and-their-open-write-doors-close Phase 2: the six bare refusals of\n#: ``endpoints/historical.py`` left with the file when every\n#: ``/api/v1/testing/historical`` route was deleted. A deletion, not a\n#: conversion.\n#: 788 (from 789), plan 2026-11-08-save-per-tab-runner-session-lists-on-sessions-\n#: page-kept-14-days: the runner HTTP relay moved out of\n#: ``endpoints/device_bridge_ws.py`` into ``app/services/runner_relay.py``. That\n#: is NOT a conversion: the 413 \"request body exceeds relay size cap\" refusal is\n#: still free text, but it now reaches the response through\n#: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does\n#: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to\n#: ``refusal_error`` belongs in its own change.\n#: 785 (from 788), f69c1a00c: the three bare refusals of the deleted\n#: mock-execute and PDF report routes. A deletion, not a conversion.\n#: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-\n#: found-by-the-design-loop-study Phase 2: the three bare refusals of the\n#: design-policy routes left with them when the routes were deleted (the\n#: design_policies table itself is dropped by a later revision, once this\n#: code removal is deployed). A deletion, not a conversion. (Measured as 786 from\n#: 789 on #2324's own base; rebased onto main's 785 by its adoption.)\n#: 779 (from 782), 2026-12-19, plan 2026-12-07-the-factory-arq-path-enqueues-\n#: into-a-queue-nothing-reads Phase 2: the three bare refusals of\n#: ``endpoints/auth/verification.py`` left with the file when the\n#: device-verification routes were deleted. A deletion, not a conversion.\n#: 753 (from 779), plan 2026-11-06-verification-stores-nothing-writes-are-\n#: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted\n#: writer-less testing store (``endpoints/testing/deps.py`` 4,\n#: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``\n#: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a\n#: conversion.\n#: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts\n#: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted\n#: ``rag_export`` route module was deleted.\n#: 739 (from 740), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-\n#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of\n#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now\n#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401\n#: the same change adds beside it is typed from the start, so it never counts.)\n#: 729 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted\n#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``\n#: (1) and ``services/known_issue_service.py`` (4) left with their files. A\n#: deletion, not a conversion.\n#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 2: nine copies of the task-run 404 and 403 in\n#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\n#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases\n#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the\n#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count did not read them; they were later moved to\n#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with\n#: the file. A deletion, not a conversion.\nBASELINE = 721\n\n",
+   "landed": "#: The exact count on the head that introduced this ratchet (848 on the\n#: ``origin/main`` it was measured against, 04d134535, before the D2\n#: conversions on the same change). Lower it when a conversion lands; never\n#: raise it.\n#: 795 (from 800), plan 2026-10-30-memory-session-scope-clamp-trusts-an-unproven-\n#: caller-session: five memory 404s (by-id, graph, supersede, hold, delete) now\n#: pass ``_RECORD_NOT_FOUND_IN_TENANT``, a module constant this syntactic\n#: detector does not count. That is NOT a conversion: those refusals are still\n#: free text, and the by-id detail is a coord wire contract, so moving them to\n#: ``refusal_error`` belongs in its own change. The PR's two NEW refusals\n#: (``_refuse_withheld_scopes``, ``_withheld_duplicate_conflict``) do use\n#: ``refusal_error``.\n#: 789 (from 795), plan 2026-11-06-verification-stores-nothing-writes-are-\n#: deleted-and-their-open-write-doors-close Phase 2: the six bare refusals of\n#: ``endpoints/historical.py`` left with the file when every\n#: ``/api/v1/testing/historical`` route was deleted. A deletion, not a\n#: conversion.\n#: 788 (from 789), plan 2026-11-08-save-per-tab-runner-session-lists-on-sessions-\n#: page-kept-14-days: the runner HTTP relay moved out of\n#: ``endpoints/device_bridge_ws.py`` into ``app/services/runner_relay.py``. That\n#: is NOT a conversion: the 413 \"request body exceeds relay size cap\" refusal is\n#: still free text, but it now reaches the response through\n#: ``InvalidRequest.detail``, a dataclass attribute this syntactic detector does\n#: not count (device_bridge_ws.py 8 -> 7, runner_relay.py 0). Moving it to\n#: ``refusal_error`` belongs in its own change.\n#: 785 (from 788), f69c1a00c: the three bare refusals of the deleted\n#: mock-execute and PDF report routes. A deletion, not a conversion.\n#: 782 (from 785), plan 2026-11-19-design-surface-defects-and-stale-records-\n#: found-by-the-design-loop-study Phase 2: the three bare refusals of the\n#: design-policy routes left with them when the routes were deleted (the\n#: design_policies table itself is dropped by a later revision, once this\n#: code removal is deployed). A deletion, not a conversion. (Measured as 786 from\n#: 789 on #2324's own base; rebased onto main's 785 by its adoption.)\n#: 779 (from 782), 2026-12-19, plan 2026-12-07-the-factory-arq-path-enqueues-\n#: into-a-queue-nothing-reads Phase 2: the three bare refusals of\n#: ``endpoints/auth/verification.py`` left with the file when the\n#: device-verification routes were deleted. A deletion, not a conversion.\n#: 753 (from 779), plan 2026-11-06-verification-stores-nothing-writes-are-\n#: deleted-and-their-open-write-doors-close Phase 3: the 26 bare refusals of the deleted\n#: writer-less testing store (``endpoints/testing/deps.py`` 4,\n#: ``query_endpoints.py`` 1, ``runner_endpoints.py`` 2, ``visual_baselines.py``\n#: 11, ``visual_comparison.py`` 8) left with their files. A deletion, not a\n#: conversion.\n#: 740 (from 753), the post-merge follow-up of qontinui-web#2001 (adopts\n#: #2155): ``runs_drift`` moved to ``refusal_error``, and the unmounted\n#: ``rag_export`` route module was deleted.\n#: 739 (from 740), plan 2026-09-22-the-plan-corpus-has-no-tenant-axis-so-a-\n#: multi-bound-device-cannot-scope-its-plans: the missing-``tenant_id`` 401 of\n#: ``GET /devices/me`` moved into ``DeviceTokenContext.tenant_claim`` and is now\n#: built with ``refusal_error``. A conversion. (The malformed-``tenant_id`` 401\n#: the same change adds beside it is typed from the start, so it never counts.)\n#: 729 (from 739), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 3 (adopts qontinui-web#2738): the bare refusals of the deleted\n#: ``endpoints/state_machine_configs.py`` (5), ``endpoints/known_issues.py``\n#: (1) and ``services/known_issue_service.py`` (4) left with their files. A\n#: deletion, not a conversion.\n#: 726 (from 729), plan 2026-12-23-web-models-realigned-with-the-migrated-\n#: schema Phase 2: nine copies of the task-run 404 and 403 in\n#: ``endpoints/task_runs.py`` became the two in ``_owned_task_run_id``, and four\n#: new bare refusals came in (``endpoints/error_monitor.py`` 1 and the\n#: ``services/task_run`` modules 3). A de-duplication, not a conversion.\n#: 725 (from 726), plan 2026-12-26-unified-workflow-service-followups Phases\n#: 1-3: the five by-id 404s of ``endpoints/unified_workflows.py`` became the\n#: one in ``services/unified_workflow_service.py``, and three new 422s came in\n#: (that module 1, ``services/workflow_definition.py`` 2). A de-duplication,\n#: not a conversion.\n#: Lowered again for the marketplace request fix: the f-string refusal of\n#: ``create_package`` became ``detail=str(e)`` raises, and ``update_package``\n#: gained one. This count did not read them; they were later moved to\n#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\n#: Lowered for the deleted ``auth/devices.py``: its two bare refusals left with\n#: the file. A deletion, not a conversion.\nBASELINE = 719\n\n",
+   "lane": "",
+   "resolved": "",
+   "other_side": [
+    {
+     "commit": "84ef9ff03e0ed767164cd3202fa7c993f4279db0",
+     "subject": "feat: delete the device-session surface that lost its last writer",
+     "pull_request": null,
+     "plans": [
+      "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups"
+     ],
+     "side": "earlier commit of this batch"
+    },
+    {
+     "commit": "159927f3fc61e234f16dc8268b90b4ffb3b74fd1",
+     "subject": "fix: record an uploaded project image, and retire the routes that hid it",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-a-project-image-upload-is-answered-by-a-handler-that-never-records-the-image"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "#: ``endpoints/images.py``, and two came in for an image or screenshot that",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "#: handler-that-never-records-the-image Phases 1-2: four left with",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "#: storage would not delete. A deletion, not a conversion.",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "BASELINE = 721",
+    "need": 1,
+    "have": 0
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
