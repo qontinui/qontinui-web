@@ -128,10 +128,6 @@ Your annotation will be saved as `annotations/screenshot_name_annotations.json`:
 ### "No annotation files found"
 → Run `python annotation_tool.py` and click "Save Annotations"
 
-### "SAM2 not available"
-→ SAM2 is optional. Other detectors will work fine.
-→ To install: `pip install torch torchvision`
-
 ### Can't see boxes clearly
 → Use mouse wheel to zoom in
 → Use middle mouse button to pan
@@ -188,10 +184,10 @@ A: The system will report the best method found. You can:
 A: Yes! Press Ctrl+C to stop. Results are saved after each iteration.
 
 **Q: What methods are tested?**
-A: Edge detection, contour detection, color clustering, MSER, selective search, template matching, SAM2, and hybrid approaches - with multiple parameter configurations each.
+A: Edge detection, contour detection, color clustering, MSER, selective search, template matching, and hybrid approaches - with multiple parameter configurations each.
 
 **Q: Do I need a GPU?**
-A: No! All traditional CV methods work on CPU. SAM2 benefits from GPU but is optional.
+A: No! Every detector works on CPU.
 
 **Q: Can I use this for my own project?**
 A: Yes, under the terms of the repository's AGPL-3.0-or-later licence (see the repository [LICENSE](../LICENSE)).
