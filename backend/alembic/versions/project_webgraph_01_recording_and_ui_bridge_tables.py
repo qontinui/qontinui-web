@@ -19,14 +19,18 @@ web query on the three names failed. This creates the names its models now use:
 
 The runner's three tables are not touched.
 
-The children of those tables do exist, with no foreign key to a parent. Each one
-gets its key ``NOT VALID``, and a second step in an autocommit block validates it
-under ``SHARE UPDATE EXCLUSIVE``. A child that holds orphans keeps its key
-``NOT VALID``, which still checks every new row, and the count is logged. No row
-is deleted or changed to make a key valid.
+The children of those tables do exist, with no foreign key to a parent. The new
+tables are committed first, because creating them blocks writes to ``auth.users``
+and ``project.projects``, and a child's key may have to wait for an open write to
+that child. Then, in an autocommit block, each child gets its key ``NOT VALID``,
+which waits for no reader, and the key is validated under ``SHARE UPDATE
+EXCLUSIVE``. A child that holds orphans keeps its key ``NOT VALID``, which still
+checks every new row, and the count is logged. No row is deleted or changed to make
+a key valid.
 
-Re-runnable: a crash between the steps leaves the revision unstamped, and the next
-run keeps the tables and re-adds the keys.
+Re-runnable: a crash or a lock timeout between the steps leaves the revision
+unstamped. The next run keeps the tables and keys that are there, adds the missing
+ones, and validates the keys that were not validated yet.
 
 ``recordingstatus`` and ``processingphase`` already exist (``processing_logs`` uses
 the second), so neither direction creates or drops them.
@@ -71,18 +75,12 @@ def upgrade() -> None:
     _create_states()
     _create_transitions()
 
-    for child, column, parent in _CHILD_KEYS:
-        op.execute(
-            f"ALTER TABLE project.{child} "
-            f"DROP CONSTRAINT IF EXISTS {child}_{column}_fkey, "
-            f"ADD CONSTRAINT {child}_{column}_fkey FOREIGN KEY ({column}) "
-            f"REFERENCES project.{parent} (id) ON DELETE CASCADE NOT VALID"
-        )
-
+    # Entering the block commits the tables, which frees auth.users and projects.
     with op.get_context().autocommit_block():
         op.execute("SET lock_timeout = '3s'")
         try:
             for child, column, parent in _CHILD_KEYS:
+                _add_key_if_missing(child, column, parent)
                 _validate_unless_orphaned(child, column, parent)
         finally:
             op.execute("RESET lock_timeout")
@@ -235,6 +233,27 @@ def _create_transitions() -> None:
         if_not_exists=True,
     )
     _index(_TRANSITIONS, "config_id", ["config_id"])
+
+
+def _add_key_if_missing(child: str, column: str, parent: str) -> None:
+    """PostgreSQL has no ``ADD CONSTRAINT IF NOT EXISTS``.
+
+    Removing the key first instead would lock out the readers of the child.
+    """
+    present = op.get_bind().scalar(
+        sa.text(
+            "SELECT count(*) FROM pg_constraint "
+            f"WHERE contype = 'f' AND conname = '{child}_{column}_fkey' "
+            f"AND conrelid = 'project.{child}'::regclass "
+            f"AND confrelid = 'project.{parent}'::regclass"
+        )
+    )
+    if not present:
+        op.execute(
+            f"ALTER TABLE project.{child} "
+            f"ADD CONSTRAINT {child}_{column}_fkey FOREIGN KEY ({column}) "
+            f"REFERENCES project.{parent} (id) ON DELETE CASCADE NOT VALID"
+        )
 
 
 def _validate_unless_orphaned(child: str, column: str, parent: str) -> None:
