@@ -1,6 +1,6 @@
 /**
  * The wire shapes of the `estimates` resource and the calls beyond it — the
- * project settings (read, and the base-currency write) and an estimate's rollup.
+ * project settings (read, and the base-currency and exchange-rate writes) and an estimate's rollup.
  *
  * The estimate itself is read and written through the overview authoring kit
  * (`@/components/overview/editing/api`: `listResource("estimates")`,
@@ -376,27 +376,57 @@ type SettingsReplacement = Required<
 >;
 
 /**
- * Change the base currency and nothing else: every other field goes back as
+ * Change what `change` names and nothing else: every other field goes back as
  * read. `editing_roles` stays out deliberately, because absent is what leaves
  * the stored set alone. `expected_version` makes the server refuse a write
  * built on settings somebody has since changed. `pin` names the project
  * `settings` was read for, the only one this write can land in.
  */
-export function saveBaseCurrency(
+function saveSettings(
   settings: OverviewSettings,
-  baseCurrency: string,
+  change: Partial<Pick<OverviewSettings, "base_currency" | "fx_rates">>,
   { pin }: { pin: ProjectPin }
 ): Promise<OverviewSettings> {
   const body: SettingsReplacement = {
-    base_currency: baseCurrency,
+    base_currency: settings.base_currency,
     fx_rates: settings.fx_rates,
     labour_billing: settings.labour_billing,
     hours_per_day: settings.hours_per_day,
     working_day_factor: settings.working_day_factor,
     first_value_date: settings.first_value_date,
     expected_version: settings.version,
+    ...change,
   };
   return writeSettings<OverviewSettings>(body, { pin });
+}
+
+/**
+ * Change the base currency. A rate is worth in the OLD base currency, so a
+ * changed one clears them: kept, they would convert at the wrong amount (and
+ * the server refuses it).
+ */
+export function saveBaseCurrency(
+  settings: OverviewSettings,
+  baseCurrency: string,
+  options: { pin: ProjectPin }
+): Promise<OverviewSettings> {
+  return saveSettings(
+    settings,
+    {
+      base_currency: baseCurrency,
+      ...(baseCurrency === settings.base_currency ? {} : { fx_rates: {} }),
+    },
+    options
+  );
+}
+
+/** Replace the exchange rates into the base currency `settings` has. */
+export function saveExchangeRates(
+  settings: OverviewSettings,
+  rates: OverviewSettings["fx_rates"],
+  options: { pin: ProjectPin }
+): Promise<OverviewSettings> {
+  return saveSettings(settings, { fx_rates: rates }, options);
 }
 
 export function fetchRollup(

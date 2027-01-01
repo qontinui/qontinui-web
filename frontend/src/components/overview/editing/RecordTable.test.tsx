@@ -275,4 +275,64 @@ describe("RecordTable", () => {
       expect(within(all[1] as HTMLElement).getByLabelText("Code")).toBeTruthy();
     });
   });
+
+  describe("rows and fields a viewer can't change", () => {
+    const table = {
+      ...ESTIMATE_ROLES,
+      identity: [],
+      fields: ESTIMATE_ROLES.fields.map((f) =>
+        f.field === "name" ? { ...f, readOnly: true, emptyLabel: "You" } : f
+      ),
+    } as typeof ESTIMATE_ROLES;
+    const showOwn = () => {
+      const onChange = vi.fn();
+      render(
+        <RecordTable
+          table={table}
+          rows={rows}
+          onChange={onChange}
+          canEdit
+          rowEditable={(row) => row.code === "DL"}
+          rowSchema={ROLE_SCHEMA}
+          uiBridgeId="t.roles"
+        />
+      );
+      return onChange;
+    };
+    const rowOf = (text: string) => screen.getByText(text).closest("tr")!;
+
+    it("puts controls only on the rows that may change", () => {
+      showOwn();
+      expect(
+        within(rowOf("Delivery lead")).getByRole("button", { name: "Edit" })
+      ).toBeTruthy();
+      expect(within(rowOf("Backend")).queryByRole("button")).toBeNull();
+    });
+
+    it("shows a read-only value in the editor and sends it back as it was", () => {
+      const onChange = showOwn();
+      fireEvent.click(
+        within(rowOf("Delivery lead")).getByRole("button", { name: "Edit" })
+      );
+      expect(screen.queryByLabelText("Role")).toBeNull();
+      expect(screen.getByText("Delivery lead")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Code"), {
+        target: { value: "PM" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(onChange.mock.calls[0]![0][0]).toEqual({ ...rows[0], code: "PM" });
+    });
+
+    it("takes a second row like the first when rows may repeat", () => {
+      const onChange = showOwn();
+      fireEvent.click(screen.getByRole("button", { name: "Add a role" }));
+      expect(screen.getByText("You")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Code"), {
+        target: { value: "DL" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange.mock.calls[0]![0]).toHaveLength(3);
+    });
+  });
 });

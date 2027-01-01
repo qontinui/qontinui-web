@@ -6,12 +6,16 @@
  * bills still need their amount.
  *
  * Every figure is the server's (`GET /overview/costs/summary`), one line per
- * currency — currencies are never added together. A total that leaves out a
- * bill whose amount is not known says so, rather than reading as complete.
+ * currency — currencies are never added together. Below them, and never in
+ * their place, one total in the base currency at the rates the project
+ * entered. A total that leaves something out (a bill whose amount is not
+ * known, a currency with no rate) says so, rather than reading as complete.
  */
 
-import { formatMicros } from "@/components/overview/money";
+import { formatDecimal, formatMicros } from "@/components/overview/money";
 import type { CostSummary, CurrencyTotals } from "../../_lib/costs-api";
+import { rateText } from "../../_lib/fx";
+import { formatDay } from "../../_lib/timeline";
 
 function Fact({
   label,
@@ -58,6 +62,57 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+const WHOLE_CENTS = { maximumFractionDigits: 2 };
+
+/** One total across currencies and logged time. Absent when it would only
+ *  repeat the figure above it. */
+function converted(summary: CostSummary): string | null {
+  const { base, base_currency: code, missing_rates: missing = [] } = summary;
+  if (base === undefined) return null;
+  const without = missing.map((m) => m.currency).join(", ");
+  if (base === null)
+    return without
+      ? `There is no exchange rate for ${without} yet, so there is no total in ${code}.`
+      : null;
+  if (base.rates.length === 0 && missing.length === 0 && !base.labour_micros)
+    return null;
+  const total = formatMicros(base.total_micros, code, WHOLE_CENTS);
+  const rates = base.rates
+    .map((r) =>
+      rateText(
+        { currency: r.currency, rate: r.rate, asOf: r.as_of },
+        code,
+        formatDay
+      )
+    )
+    .join(", ");
+  return [
+    `${total} in all${base.labour_micros ? ", with logged time" : ""}${
+      rates ? `, at your exchange rates: ${rates}` : ""
+    }.`,
+    without && `Leaves out ${without}, which has no exchange rate yet.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function logged(labour: CostSummary["labour"]): string | null {
+  if (!labour || Number(labour.hours) === 0) return null;
+  const costs = labour.costs
+    .map((c) => formatMicros(c.amount_micros, c.currency, WHOLE_CENTS))
+    .join(" + ");
+  const unpriced = labour.unpriced_entries;
+  return [
+    `Time logged: ${formatDecimal(labour.hours)} hours, ${formatDecimal(labour.person_days, 1)} days of one person${
+      costs ? `, costing ${costs}` : ""
+    }.`,
+    unpriced > 0 &&
+      `Leaves out the cost of ${plural(unpriced, "entry", "entries")} with no day rate.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 export function CostHeadline({ summary }: { summary: CostSummary }) {
   const scheduled = summary.currencies.some((t) => t.scheduled_micros !== 0);
   const missing = summary.awaiting_amount_count;
@@ -71,6 +126,9 @@ export function CostHeadline({ summary }: { summary: CostSummary }) {
   ]
     .filter(Boolean)
     .join(" ");
+
+  const inBase = converted(summary);
+  const time = logged(summary.labour);
 
   return (
     <section data-ui-bridge-id="overview.costs.header">
@@ -119,6 +177,14 @@ export function CostHeadline({ summary }: { summary: CostSummary }) {
           uiBridgeId="overview.costs.header.bills"
         />
       </dl>
+      {(inBase || time) && (
+        <div className="mt-6 space-y-1 text-sm leading-relaxed text-foreground">
+          {inBase && (
+            <p data-ui-bridge-id="overview.costs.header.converted">{inBase}</p>
+          )}
+          {time && <p data-ui-bridge-id="overview.costs.header.time">{time}</p>}
+        </div>
+      )}
     </section>
   );
 }

@@ -30,7 +30,8 @@ import {
   formatSpendDay,
 } from "../../_lib/spend";
 import type { SpendSummary, SpendVendor } from "../../_lib/spend-api";
-import type { BreakdownBy, Loadable } from "../../_hooks/useSpend";
+import type { Loadable } from "../../_hooks/useLoad";
+import type { BreakdownBy } from "../../_hooks/useSpend";
 
 const BY_LABEL: Record<BreakdownBy, string> = {
   scope: "repository or service",

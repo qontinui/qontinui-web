@@ -34,6 +34,14 @@ import type {
 } from "@/components/overview/editing/useResource";
 import { bodyOf, planWrites, type Writes } from "../../_lib/costs";
 
+/** What is said under the table. `rule`: an open row that can't be sent as it
+ *  stands. `send`: a write that was refused or lost. */
+interface Problems {
+  from: "rule" | "send";
+  lines: string[];
+}
+const NO_PROBLEMS: Problems = { from: "send", lines: [] };
+
 interface Audited extends VersionedRecord {
   updated_at: string;
   updated_by: string | null;
@@ -76,6 +84,8 @@ export interface RecordSectionProps<
   /** The record as text, for the conflict dialog. */
   describe: (row: Row) => string;
   canEdit: boolean;
+  /** Which rows this viewer may change; omitted, all of them. */
+  rowEditable?: (row: Row) => boolean;
   create: (
     body: Record<string, unknown>,
     options?: { source?: WriteSource }
@@ -114,6 +124,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   label,
   describe,
   canEdit,
+  rowEditable,
   create,
   update,
   remove,
@@ -147,7 +158,8 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   );
   const rows = useMemo(() => arranged.map(toRow), [arranged, toRow]);
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [problems, setProblems] = useState<Problems>(NO_PROBLEMS);
+  const setFailures = (lines: string[]) => setProblems({ from: "send", lines });
   // Every overtaken write of one save, shown one at a time so none is lost.
   const [conflicts, setConflicts] = useState<Pending<Rec, Row>[]>([]);
   // One at a time, and not while a row is being combined or written: settling
@@ -187,9 +199,13 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [combining, rows]);
   // Stable, so the table calls it only when its editor opens or closes —
-  // closing it (Done or Cancel) ends the combine.
-  const endCombining = useCallback((open: boolean) => {
-    if (!open) setCombining(null);
+  // closing it (Done or Cancel) ends the combine, and what was wrong with the
+  // row that was open goes with it. A failed write stays said: Done closes the
+  // editor too, and the failure can arrive with it.
+  const editorChanged = useCallback((open: boolean) => {
+    if (open) return;
+    setCombining(null);
+    setProblems((was) => (was.from === "rule" ? NO_PROBLEMS : was));
   }, []);
 
   const removeRecord = async (record: Rec): Promise<string | null> => {
@@ -213,16 +229,16 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
   const apply = (next: Row[], how: "edit" | "import"): boolean => {
     const plan = planWrites(rows, next, how, writable, matchKey);
     if (rowProblem) {
-      const problems: string[] = [];
+      const broken: string[] = [];
       for (const row of [
         ...plan.creates,
         ...plan.updates.map((u) => ({ ...u.row, ...u.patch })),
       ]) {
         const problem = rowProblem(row);
-        if (problem) problems.push(`${label(row)}: ${problem}`);
+        if (problem) broken.push(`${label(row)}: ${problem}`);
       }
-      if (problems.length > 0) {
-        setErrors(problems);
+      if (broken.length > 0) {
+        setProblems({ from: "rule", lines: broken });
         return false;
       }
     }
@@ -277,7 +293,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       else wrote = true;
     }
     setBusy(false);
-    setErrors(failures);
+    setFailures(failures);
     if (wrote) onWritten();
   };
 
@@ -286,7 +302,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
     setBusy(true);
     if (chosen.kind === "delete") {
       const failure = await removeRecord(chosen.theirs);
-      if (failure) setErrors([failure]);
+      if (failure) setFailures([failure]);
       else onWritten();
     } else {
       const { merged, mineOnly, both } = rebase(
@@ -298,7 +314,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
       // Nothing left to send when they made the same change.
       if (fields.length > 0) {
         const body = toBody(bodyOf(merged, fields) as Partial<Row>, "update");
-        if (typeof body === "string") setErrors([body]);
+        if (typeof body === "string") setFailures([body]);
         else {
           const result = await update(chosen.theirs, body);
           if (result.ok) onWritten();
@@ -308,7 +324,7 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
               { ...chosen, theirs: result.conflict },
               ...all,
             ]);
-          else setErrors([result.error]);
+          else setFailures([result.error]);
         }
       }
     }
@@ -333,8 +349,8 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         <div
           ref={combiningNote}
           role="note"
-          // Focused when the dialog closes, so it is read out and the open
-          // row is the next stop.
+          // Focused when the dialog closes, so it is read out and the table
+          // holding the open row comes next.
           tabIndex={-1}
           aria-labelledby={`${combiningId}-text`}
           aria-describedby={
@@ -375,21 +391,22 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         table={table}
         rows={rows}
         canEdit={canEdit}
+        rowEditable={rowEditable}
         busy={busy}
         rowSchema={descriptor?.schemas.create}
         onChange={apply}
-        onEditingChange={endCombining}
+        onEditingChange={editorChanged}
         reopen={combined}
         uiBridgeId={`${uiBridgeId}.table`}
         newRowFirst={newRowFirst}
       />
-      {errors.length > 0 && (
+      {problems.lines.length > 0 && (
         <ul
           role="alert"
           className="space-y-1 text-sm text-destructive"
           data-ui-bridge-id={`${uiBridgeId}.errors`}
         >
-          {errors.map((e) => (
+          {problems.lines.map((e) => (
             <li key={e}>{e}</li>
           ))}
         </ul>

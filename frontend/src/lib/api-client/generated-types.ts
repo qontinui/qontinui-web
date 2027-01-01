@@ -19725,6 +19725,89 @@ export interface paths {
         patch: operations["api_v1_overview_cost_entries_record_id_patch"];
         trace?: never;
     };
+    "/api/v1/overview/costs/effort-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Effort Entries */
+        get: operations["api_v1_overview_costs_effort_entries_get"];
+        put?: never;
+        /** Create Effort Entries */
+        post: operations["api_v1_overview_costs_effort_entries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/costs/effort-entries/{record_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Effort Entries */
+        get: operations["api_v1_overview_costs_effort_entries_record_id_get"];
+        put?: never;
+        post?: never;
+        /** Delete Effort Entries */
+        delete: operations["api_v1_overview_costs_effort_entries_record_id_delete"];
+        options?: never;
+        head?: never;
+        /** Update Effort Entries */
+        patch: operations["api_v1_overview_costs_effort_entries_record_id_patch"];
+        trace?: never;
+    };
+    "/api/v1/overview/costs/estimate-comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Estimate Comparison
+         * @description The baseline estimate's labour, phase by phase, beside the time logged
+         *     against it. Money is compared only where both sides are known in full.
+         *     Readable by anyone on the team.
+         */
+        get: operations["api_v1_overview_costs_estimate_comparison_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/costs/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Ledger
+         * @description Every cost and every logged hour, newest first. ``kind`` repeats;
+         *     ``category_id`` and ``phase_id`` take an id or ``none``. ``format=csv``
+         *     ignores ``limit`` and ``offset`` and returns every matching row, up to
+         *     50 000, with ``X-Ledger-Truncated: true`` when there were more. Readable
+         *     by anyone on the team.
+         */
+        get: operations["api_v1_overview_costs_ledger_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview/costs/summary": {
         parameters: {
             query?: never;
@@ -19734,9 +19817,10 @@ export interface paths {
         };
         /**
          * Read Cost Summary
-         * @description What the project has spent, per currency; the month-by-category table;
-         *     and every recurring period that has fallen due, recorded or not. Computed
-         *     on read against today (UTC); readable by any member.
+         * @description What the project has spent, per currency and in its base currency; the
+         *     time logged and what it cost; the month-by-category table; and every
+         *     recurring period that has fallen due, recorded or not. Computed on read
+         *     against today (UTC); readable by any member.
          */
         get: operations["api_v1_overview_costs_summary_get"];
         put?: never;
@@ -30571,6 +30655,25 @@ export interface components {
             style_family: string | null;
         };
         /**
+         * BaseTotals
+         * @description The same money in the project's base currency, at the rates entered in
+         *     its settings. Shown beside the per-currency totals, never instead.
+         */
+        BaseTotals: {
+            /** Labour Micros */
+            labour_micros: number | null;
+            /** Partial */
+            partial: boolean;
+            /** Rates */
+            rates: components["schemas"]["FxApplied"][];
+            /** Spent To Date Micros */
+            spent_to_date_micros: number;
+            /** This Month Micros */
+            this_month_micros: number;
+            /** Total Micros */
+            total_micros: number;
+        };
+        /**
          * BatchActionCreate
          * @description Schema for batch creating actions.
          */
@@ -33625,6 +33728,29 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * ComparisonFigures
+         * @description Planned against logged. Time worked in a client-side role is left out
+         *     of both (``client_side_hours`` counts it).
+         */
+        ComparisonFigures: {
+            /** Difference Micros */
+            difference_micros: number | null;
+            /** Difference Person Days */
+            difference_person_days: string;
+            /** Logged Cost Micros */
+            logged_cost_micros: number | null;
+            /** Logged Hours */
+            logged_hours: string;
+            /** Logged Person Days */
+            logged_person_days: string;
+            /** No Cost Reason */
+            no_cost_reason: ("labour_not_billed" | "labour_fixed_fee" | "estimate_not_priced" | "time_not_priced" | "mixed_currencies") | null;
+            /** Planned Fee Micros */
+            planned_fee_micros: number | null;
+            /** Planned Person Days */
+            planned_person_days: string;
+        };
         /** ComparisonOut */
         ComparisonOut: {
             /**
@@ -33678,6 +33804,46 @@ export interface components {
              * @enum {string}
              */
             winner: "a" | "b" | "tie";
+        };
+        /** ComparisonPhase */
+        ComparisonPhase: {
+            /** Code */
+            code: string;
+            /** Difference Micros */
+            difference_micros: number | null;
+            /** Difference Person Days */
+            difference_person_days: string;
+            /** Logged Cost Micros */
+            logged_cost_micros: number | null;
+            /** Logged Hours */
+            logged_hours: string;
+            /** Logged Person Days */
+            logged_person_days: string;
+            /** Name */
+            name: string;
+            /** No Cost Reason */
+            no_cost_reason: ("labour_not_billed" | "labour_fixed_fee" | "estimate_not_priced" | "time_not_priced" | "mixed_currencies") | null;
+            /**
+             * Phase Id
+             * Format: uuid
+             */
+            phase_id: string;
+            /** Planned Fee Micros */
+            planned_fee_micros: number | null;
+            /** Planned Person Days */
+            planned_person_days: string;
+        };
+        /**
+         * ComparisonUnplanned
+         * @description Logged time with no planned figure to set it against.
+         */
+        ComparisonUnplanned: {
+            /** Logged Cost Micros */
+            logged_cost_micros: number | null;
+            /** Logged Hours */
+            logged_hours: string;
+            /** Logged Person Days */
+            logged_person_days: string;
         };
         /** ComponentCreate */
         ComponentCreate: {
@@ -34944,12 +35110,16 @@ export interface components {
             awaiting_amount_count: number;
             /** Awaiting Delivery Count */
             awaiting_delivery_count: number;
+            base: components["schemas"]["BaseTotals"] | null;
             /** Base Currency */
             base_currency: string;
             /** Categories */
             categories: components["schemas"]["CategoryTotal"][];
             /** Currencies */
             currencies: components["schemas"]["CurrencyTotals"][];
+            labour: components["schemas"]["LabourTotals"];
+            /** Missing Rates */
+            missing_rates: components["schemas"]["FxMissing"][];
             /** Months */
             months: components["schemas"]["MonthCategoryTotal"][];
             /** Periods */
@@ -35150,8 +35320,9 @@ export interface components {
         };
         /**
          * CurrencyTotals
-         * @description Every figure in one currency. Currencies are never added together:
-         *     there is no exchange rate the page could honestly apply.
+         * @description Every cost in one currency. Currencies are never added together here;
+         *     ``CostSummary.base`` converts them, at the project's own rates. Logged
+         *     time is not in these figures (``CostSummary.labour``).
          */
         CurrencyTotals: {
             /** Awaiting Delivery Micros */
@@ -37698,6 +37869,125 @@ export interface components {
             /** User Id */
             user_id: string | null;
         };
+        /** EffortEntriesItem */
+        EffortEntriesItem: {
+            /** Can Edit */
+            can_edit: boolean;
+            item: components["schemas"]["EffortEntryRead"];
+        };
+        /** EffortEntriesList */
+        EffortEntriesList: {
+            /** Can Edit */
+            can_edit: boolean;
+            /** Degraded */
+            degraded?: string | null;
+            /** Items */
+            items: components["schemas"]["EffortEntryRead"][];
+            /** Total */
+            total: number;
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
+        };
+        /** EffortEntryCreate */
+        EffortEntryCreate: {
+            /** Hours */
+            hours: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Person */
+            person?: string | null;
+            /** Person User Id */
+            person_user_id?: string | null;
+            /** Phase Id */
+            phase_id?: string | null;
+            /** Role Code */
+            role_code?: string | null;
+            /** Task Number */
+            task_number?: string | null;
+            /**
+             * Work Date
+             * Format: date
+             */
+            work_date: string;
+        };
+        /** EffortEntryRead */
+        EffortEntryRead: {
+            /** Cost Micros */
+            cost_micros: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Editable */
+            editable: boolean;
+            /** Hours */
+            hours: string;
+            /** Hours Per Day Used */
+            hours_per_day_used: string | null;
+            /** Id */
+            id: string;
+            /** Note */
+            note: string;
+            /** Person */
+            person: string;
+            /** Person User Id */
+            person_user_id: string | null;
+            /** Phase Id */
+            phase_id: string | null;
+            /** Rate Currency */
+            rate_currency: string | null;
+            /** Rate Micros Used */
+            rate_micros_used: number | null;
+            /** Role Code */
+            role_code: string | null;
+            /** Task Number */
+            task_number: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Work Date
+             * Format: date
+             */
+            work_date: string;
+        };
+        /**
+         * EffortEntryUpdate
+         * @description A field left out is unchanged; ``null`` clears a nullable one.
+         */
+        EffortEntryUpdate: {
+            /** Hours */
+            hours?: (number | string) | null;
+            /** Note */
+            note?: string | null;
+            /** Person */
+            person?: string | null;
+            /** Person User Id */
+            person_user_id?: string | null;
+            /** Phase Id */
+            phase_id?: string | null;
+            /** Role Code */
+            role_code?: string | null;
+            /** Task Number */
+            task_number?: string | null;
+            /** Work Date */
+            work_date?: string | null;
+        };
         /**
          * ElementAnnotation
          * @description Element annotation for backend storage.
@@ -38505,6 +38795,27 @@ export interface components {
             };
             /** Total */
             total: number;
+        };
+        /** EstimateComparison */
+        EstimateComparison: {
+            /** Client Side Hours */
+            client_side_hours: string;
+            /** Currency */
+            currency: string | null;
+            /** Estimate Id */
+            estimate_id: string | null;
+            /** Estimate Name */
+            estimate_name: string | null;
+            /**
+             * Labour Billing
+             * @enum {string}
+             */
+            labour_billing: "unbilled" | "day_rates" | "fixed_fee";
+            no_phase: components["schemas"]["ComparisonUnplanned"];
+            other_estimates: components["schemas"]["ComparisonUnplanned"];
+            /** Phases */
+            phases: components["schemas"]["ComparisonPhase"][];
+            total: components["schemas"]["ComparisonFigures"] | null;
         };
         /**
          * EstimateContent
@@ -42051,6 +42362,37 @@ export interface components {
             total_functions: number;
         };
         /**
+         * FxApplied
+         * @description One rate a read used, and how much it converted.
+         */
+        FxApplied: {
+            /** As Of */
+            as_of?: string | null;
+            /** Base Micros */
+            base_micros: number;
+            /** Currency */
+            currency: string;
+            /** Original Micros */
+            original_micros: number;
+            /** Rate */
+            rate: string;
+        };
+        /**
+         * FxMissing
+         * @description A currency a read could NOT convert; its amounts are in no base total.
+         */
+        FxMissing: {
+            /** Currency */
+            currency: string;
+            /** Original Micros */
+            original_micros: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_rate" | "unreadable_rate";
+        };
+        /**
          * GateDoctorSweepRequest
          * @description Body for ``POST /admin-dev/gates/doctor/sweep``.
          *
@@ -43845,6 +44187,32 @@ export interface components {
          * @enum {string}
          */
         LabelKind: "class" | "false_finish";
+        /** LabourCost */
+        LabourCost: {
+            /** Amount Micros */
+            amount_micros: number;
+            /** Currency */
+            currency: string;
+        };
+        /**
+         * LabourTotals
+         * @description Logged time, and what it costs as the project bills labour.
+         */
+        LabourTotals: {
+            /**
+             * Billing
+             * @enum {string}
+             */
+            billing: "unbilled" | "day_rates" | "fixed_fee";
+            /** Costs */
+            costs: components["schemas"]["LabourCost"][];
+            /** Hours */
+            hours: string;
+            /** Person Days */
+            person_days: string;
+            /** Unpriced Entries */
+            unpriced_entries: number;
+        };
         /**
          * LaterReportNotice
          * @description D7: a later report exists without readable rows, so this verdict may be
@@ -43952,6 +44320,68 @@ export interface components {
             workflow_json: {
                 [key: string]: unknown;
             };
+        };
+        /** LedgerPage */
+        LedgerPage: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Labour Billing
+             * @enum {string}
+             */
+            labour_billing: "unbilled" | "day_rates" | "fixed_fee";
+            /** Limit */
+            limit: number;
+            /** Missing Rates */
+            missing_rates: components["schemas"]["FxMissing"][];
+            /** Offset */
+            offset: number;
+            /** Rates */
+            rates: components["schemas"]["FxApplied"][];
+            /** Rows */
+            rows: components["schemas"]["LedgerRow"][];
+            /** Total Rows */
+            total_rows: number;
+        };
+        /** LedgerRow */
+        LedgerRow: {
+            /** Amount Micros */
+            amount_micros: number | null;
+            /** Base Micros */
+            base_micros: number | null;
+            /** Category Id */
+            category_id: string | null;
+            /** Currency */
+            currency: string | null;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Description */
+            description: string;
+            /** Hours */
+            hours: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cost" | "recurring" | "effort";
+            /** Person */
+            person: string | null;
+            /** Phase Id */
+            phase_id: string | null;
+            /** Role Code */
+            role_code: string | null;
+            /** Unpriced */
+            unpriced: boolean;
+            /** Vendor */
+            vendor: string;
         };
         /**
          * LifecycleHoldResponse
@@ -90884,6 +91314,219 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CostEntriesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_effort_entries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffortEntriesList"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_effort_entries_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortEntryCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffortEntriesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_effort_entries_record_id_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffortEntriesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_effort_entries_record_id_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_effort_entries_record_id_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string | null;
+            };
+            path: {
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EffortEntryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffortEntriesItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_estimate_comparison_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateComparison"];
+                };
+            };
+        };
+    };
+    api_v1_overview_costs_ledger_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                kind?: ("cost" | "recurring" | "effort")[] | null;
+                category_id?: string | null;
+                phase_id?: string | null;
+                limit?: number;
+                offset?: number;
+                format?: "json" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LedgerPage"];
+                    "text/csv": string;
                 };
             };
             /** @description Validation Error */

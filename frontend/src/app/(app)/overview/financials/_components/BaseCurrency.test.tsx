@@ -71,10 +71,19 @@ function catalog(canEdit: boolean | "absent") {
   };
 }
 
-function show({ hold = false, onChanged = vi.fn() } = {}) {
+function show({
+  hold = false,
+  onChanged = vi.fn(),
+  ratesNeeded = [] as string[],
+} = {}) {
   render(
     <OverviewPermissionsProvider tenantId="t1" hold={false}>
-      <BaseCurrency projectId="t1" hold={hold} onChanged={onChanged} />
+      <BaseCurrency
+        projectId="t1"
+        hold={hold}
+        ratesNeeded={ratesNeeded}
+        onChanged={onChanged}
+      />
     </OverviewPermissionsProvider>
   );
   return onChanged;
@@ -132,10 +141,11 @@ describe("BaseCurrency", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it("sends every other setting back unchanged, and the version it read", async () => {
+  it("sends every other setting but the rates back unchanged, and the version it read", async () => {
     api.writeSettings.mockResolvedValue({
       ...STORED,
       base_currency: "EUR",
+      fx_rates: {},
       version: 8,
     });
     const onChanged = show();
@@ -149,7 +159,8 @@ describe("BaseCurrency", () => {
     });
     expect(api.writeSettings.mock.calls[0]![0]).toStrictEqual({
       base_currency: "EUR",
-      fx_rates: { CHF: "0.91", GBP: { rate: "0.79", as_of: "2026-10-01" } },
+      // They were into USD.
+      fx_rates: {},
       labour_billing: "day_rates",
       hours_per_day: "7.50",
       working_day_factor: "0.8500",
@@ -158,8 +169,147 @@ describe("BaseCurrency", () => {
     });
     await value("EUR");
     expect(screen.getByRole("status").textContent).toBe(
-      "Base currency set to EUR. Nothing was converted."
+      "Base currency set to EUR. Nothing was converted. The exchange rates were into USD, so they were cleared."
     );
+  });
+
+  it("keeps the rates when the code chosen is the one stored", async () => {
+    read.fetchSettings.mockResolvedValue({ ...STORED, is_default: true });
+    api.writeSettings.mockResolvedValue({ ...STORED, version: 8 });
+    const onChanged = show();
+    type(await openEditor(), "USD");
+    clickSave();
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(api.writeSettings.mock.calls[0]![0].fx_rates).toStrictEqual(
+      STORED.fx_rates
+    );
+    expect(screen.getByRole("status").textContent).toBe(
+      "Base currency set to USD. Nothing was converted."
+    );
+  });
+
+  describe("the exchange rates", () => {
+    const rate = (code: string) =>
+      screen.getByRole("textbox", { name: `USD for one ${code}` });
+    const saveRates = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Save rates" }));
+    const openRates = async () =>
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Change rates" })
+      );
+
+    it("saves a changed rate and every other setting as it was", async () => {
+      api.writeSettings.mockImplementation(async (body: object) => ({
+        ...STORED,
+        ...body,
+        version: 8,
+      }));
+      const onChanged = show({ ratesNeeded: ["EUR"] });
+      await openRates();
+      type(rate("EUR"), "1.08");
+      saveRates();
+      await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+      expect(api.writeSettings.mock.calls).toStrictEqual([
+        [
+          {
+            base_currency: "USD",
+            fx_rates: { ...STORED.fx_rates, EUR: { rate: "1.08" } },
+            labour_billing: "day_rates",
+            hours_per_day: "7.50",
+            working_day_factor: "0.8500",
+            first_value_date: "2026-03-01",
+            expected_version: 7,
+          },
+          { pin: { tenant: "t1" } },
+        ],
+      ]);
+      expect(screen.queryByRole("button", { name: "Save rates" })).toBeNull();
+      expect(document.body.textContent).toContain("1 EUR = 1.08 USD");
+    });
+
+    it("refuses a rate that is not a number without asking the server", async () => {
+      show();
+      await openRates();
+      type(rate("CHF"), "a lot");
+      saveRates();
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Enter how much USD one CHF is worth, as a number such as 0.92."
+      );
+      expect(api.writeSettings).not.toHaveBeenCalled();
+    });
+
+    it("keeps what was typed when somebody else saved first, and saves it on their version", async () => {
+      api.writeSettings.mockRejectedValueOnce(
+        new ResourceError(409, "version_conflict", "Somebody else saved this")
+      );
+      const onChanged = show();
+      await openRates();
+      type(rate("CHF"), "0.95");
+      read.fetchSettings.mockResolvedValue({
+        ...STORED,
+        hours_per_day: "6.00",
+        version: 9,
+      });
+      saveRates();
+      expect((await screen.findByRole("alert")).textContent).toContain(
+        "Nothing was saved. Save again"
+      );
+      expect((rate("CHF") as HTMLInputElement).value).toBe("0.95");
+      api.writeSettings.mockImplementation(async (body: object) => ({
+        ...STORED,
+        ...body,
+        version: 10,
+      }));
+      saveRates();
+      await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+      expect(api.writeSettings.mock.calls[1]![0]).toMatchObject({
+        hours_per_day: "6.00",
+        expected_version: 9,
+        fx_rates: { CHF: { rate: "0.95" } },
+      });
+    });
+
+    it("drops what was typed when the base currency changed under it", async () => {
+      api.writeSettings.mockRejectedValueOnce(
+        new ResourceError(409, "version_conflict", "Somebody else saved this")
+      );
+      show();
+      await openRates();
+      type(rate("CHF"), "0.95");
+      read.fetchSettings.mockResolvedValue({
+        ...STORED,
+        base_currency: "EUR",
+        fx_rates: {},
+        version: 9,
+      });
+      saveRates();
+      await value("EUR");
+      expect(screen.getByRole("alert").textContent).toContain(
+        "the rates you typed no longer apply"
+      );
+      expect(screen.queryByRole("button", { name: "Save rates" })).toBeNull();
+    });
+
+    it("says a save with no clear answer landed when the re-read shows it", async () => {
+      api.writeSettings.mockRejectedValueOnce(
+        new ResourceError(503, null, "unavailable")
+      );
+      const onChanged = show();
+      await openRates();
+      type(rate("CHF"), "0.950");
+      read.fetchSettings.mockResolvedValue({
+        ...STORED,
+        fx_rates: { ...STORED.fx_rates, CHF: { rate: "0.95" } },
+        version: 8,
+      });
+      saveRates();
+      await waitFor(() =>
+        expect(screen.getByRole("status").textContent).toContain(
+          "Exchange rates saved."
+        )
+      );
+      expect(onChanged).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("leaves editing_roles out of the write, so the stored set is left alone", async () => {
@@ -272,7 +422,7 @@ describe("BaseCurrency", () => {
       type(await openEditor(), "EUR");
       localStorage.setItem(ACTIVE_TENANT_STORAGE_KEY, "t2");
       clickSave();
-      expect(screen.getByRole("alert").textContent).toBe(
+      expect((await screen.findByRole("alert")).textContent).toBe(
         "This page's project is no longer the selected one, so saving here would change a different project's settings. Nothing was saved. Reload this page, check which project it shows, and select the one you meant before saving."
       );
       expect(api.writeSettings).not.toHaveBeenCalled();
@@ -284,7 +434,7 @@ describe("BaseCurrency", () => {
       type(await openEditor(), "EUR");
       localStorage.removeItem(ACTIVE_TENANT_STORAGE_KEY);
       clickSave();
-      expect(screen.getByRole("alert").textContent).toBe(
+      expect((await screen.findByRole("alert")).textContent).toBe(
         "This browser isn't reporting which project is selected, so a save could land in the wrong one. Nothing was saved. Reload this page and try again; if this keeps happening, allow this site to store data in your browser."
       );
       expect(api.writeSettings).not.toHaveBeenCalled();
@@ -508,7 +658,7 @@ describe("BaseCurrency", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(api.writeSettings.mock.calls[1]![0]).toStrictEqual({
       base_currency: "EUR",
-      fx_rates: { JPY: "150" },
+      fx_rates: {},
       labour_billing: "day_rates",
       hours_per_day: "6.00",
       working_day_factor: "0.8500",
@@ -785,10 +935,17 @@ describe("BaseCurrency", () => {
   it("reads nothing until the project is known, then shows a failed read as a failure", async () => {
     read.fetchSettings.mockRejectedValue(new Error("GET failed: 500"));
     const { rerender } = render(
-      <BaseCurrency projectId="t1" hold onChanged={vi.fn()} />
+      <BaseCurrency projectId="t1" hold ratesNeeded={[]} onChanged={vi.fn()} />
     );
     expect(read.fetchSettings).not.toHaveBeenCalled();
-    rerender(<BaseCurrency projectId="t1" hold={false} onChanged={vi.fn()} />);
+    rerender(
+      <BaseCurrency
+        projectId="t1"
+        hold={false}
+        ratesNeeded={[]}
+        onChanged={vi.fn()}
+      />
+    );
     await waitFor(() =>
       expect(document.body.textContent).toContain("GET failed: 500")
     );

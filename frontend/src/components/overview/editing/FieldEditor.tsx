@@ -120,6 +120,7 @@ export function FieldEditor<Row>({
       aria-label={field.label}
       type={field.kind === "date" ? "date" : "text"}
       inputMode={field.kind === "decimal" ? "decimal" : undefined}
+      placeholder={field.placeholder}
       value={value(field.field)}
       onChange={(e) => set(field.field, e.target.value)}
       className={`${INPUT} ${border} ${

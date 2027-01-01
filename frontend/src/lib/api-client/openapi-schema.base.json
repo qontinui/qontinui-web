@@ -4564,6 +4564,55 @@
         "title": "BalanceCell",
         "type": "object"
       },
+      "BaseTotals": {
+        "description": "The same money in the project's base currency, at the rates entered in\nits settings. Shown beside the per-currency totals, never instead.",
+        "properties": {
+          "labour_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labour Micros"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "rates": {
+            "items": {
+              "$ref": "#/components/schemas/FxApplied"
+            },
+            "title": "Rates",
+            "type": "array"
+          },
+          "spent_to_date_micros": {
+            "title": "Spent To Date Micros",
+            "type": "integer"
+          },
+          "this_month_micros": {
+            "title": "This Month Micros",
+            "type": "integer"
+          },
+          "total_micros": {
+            "title": "Total Micros",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spent_to_date_micros",
+          "this_month_micros",
+          "labour_micros",
+          "total_micros",
+          "partial",
+          "rates"
+        ],
+        "title": "BaseTotals",
+        "type": "object"
+      },
       "BatchActionCreate": {
         "description": "Schema for batch creating actions.",
         "properties": {
@@ -11697,6 +11746,94 @@
         "title": "CompareSnapshot",
         "type": "object"
       },
+      "ComparisonFigures": {
+        "description": "Planned against logged. Time worked in a client-side role is left out\nof both (``client_side_hours`` counts it).",
+        "properties": {
+          "difference_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Micros"
+          },
+          "difference_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Difference Person Days",
+            "type": "string"
+          },
+          "logged_cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logged Cost Micros"
+          },
+          "logged_hours": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Logged Hours",
+            "type": "string"
+          },
+          "logged_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Logged Person Days",
+            "type": "string"
+          },
+          "no_cost_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "labour_not_billed",
+                  "labour_fixed_fee",
+                  "estimate_not_priced",
+                  "time_not_priced",
+                  "mixed_currencies"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Cost Reason"
+          },
+          "planned_fee_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Fee Micros"
+          },
+          "planned_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Planned Person Days",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planned_person_days",
+          "logged_hours",
+          "logged_person_days",
+          "difference_person_days",
+          "planned_fee_micros",
+          "logged_cost_micros",
+          "difference_micros",
+          "no_cost_reason"
+        ],
+        "title": "ComparisonFigures",
+        "type": "object"
+      },
       "ComparisonOut": {
         "properties": {
           "a_id": {
@@ -11836,6 +11973,142 @@
           "created_at"
         ],
         "title": "ComparisonOut",
+        "type": "object"
+      },
+      "ComparisonPhase": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "difference_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Micros"
+          },
+          "difference_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Difference Person Days",
+            "type": "string"
+          },
+          "logged_cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logged Cost Micros"
+          },
+          "logged_hours": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Logged Hours",
+            "type": "string"
+          },
+          "logged_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Logged Person Days",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "no_cost_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "labour_not_billed",
+                  "labour_fixed_fee",
+                  "estimate_not_priced",
+                  "time_not_priced",
+                  "mixed_currencies"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Cost Reason"
+          },
+          "phase_id": {
+            "format": "uuid",
+            "title": "Phase Id",
+            "type": "string"
+          },
+          "planned_fee_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Fee Micros"
+          },
+          "planned_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Planned Person Days",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planned_person_days",
+          "logged_hours",
+          "logged_person_days",
+          "difference_person_days",
+          "planned_fee_micros",
+          "logged_cost_micros",
+          "difference_micros",
+          "no_cost_reason",
+          "phase_id",
+          "code",
+          "name"
+        ],
+        "title": "ComparisonPhase",
+        "type": "object"
+      },
+      "ComparisonUnplanned": {
+        "description": "Logged time with no planned figure to set it against.",
+        "properties": {
+          "logged_cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logged Cost Micros"
+          },
+          "logged_hours": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Logged Hours",
+            "type": "string"
+          },
+          "logged_person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Logged Person Days",
+            "type": "string"
+          }
+        },
+        "required": [
+          "logged_hours",
+          "logged_person_days",
+          "logged_cost_micros"
+        ],
+        "title": "ComparisonUnplanned",
         "type": "object"
       },
       "ComponentCreate": {
@@ -14790,6 +15063,16 @@
             "title": "Awaiting Delivery Count",
             "type": "integer"
           },
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaseTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "base_currency": {
             "title": "Base Currency",
             "type": "string"
@@ -14806,6 +15089,16 @@
               "$ref": "#/components/schemas/CurrencyTotals"
             },
             "title": "Currencies",
+            "type": "array"
+          },
+          "labour": {
+            "$ref": "#/components/schemas/LabourTotals"
+          },
+          "missing_rates": {
+            "items": {
+              "$ref": "#/components/schemas/FxMissing"
+            },
+            "title": "Missing Rates",
             "type": "array"
           },
           "months": {
@@ -14832,6 +15125,9 @@
           "today",
           "base_currency",
           "currencies",
+          "labour",
+          "base",
+          "missing_rates",
           "categories",
           "months",
           "periods",
@@ -15190,7 +15486,7 @@
         "type": "object"
       },
       "CurrencyTotals": {
-        "description": "Every figure in one currency. Currencies are never added together:\nthere is no exchange rate the page could honestly apply.",
+        "description": "Every cost in one currency. Currencies are never added together here;\n``CostSummary.base`` converts them, at the project's own rates. Logged\ntime is not in these figures (``CostSummary.labour``).",
         "properties": {
           "awaiting_delivery_micros": {
             "title": "Awaiting Delivery Micros",
@@ -21287,6 +21583,468 @@
         "title": "EditCommandResponse",
         "type": "object"
       },
+      "EffortEntriesItem": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "item": {
+            "$ref": "#/components/schemas/EffortEntryRead"
+          }
+        },
+        "required": [
+          "item",
+          "can_edit"
+        ],
+        "title": "EffortEntriesItem",
+        "type": "object"
+      },
+      "EffortEntriesList": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "degraded": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degraded"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EffortEntryRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "withheld": {
+            "default": false,
+            "title": "Withheld",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "can_edit"
+        ],
+        "title": "EffortEntriesList",
+        "type": "object"
+      },
+      "EffortEntryCreate": {
+        "properties": {
+          "hours": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1000.0,
+                "exclusiveMinimum": 0.0,
+                "maximum": 24.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Hours",
+            "x-numeric": {
+              "precision": 5,
+              "scale": 2
+            }
+          },
+          "note": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Note",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "person_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person User Id"
+          },
+          "phase_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "task_number": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Number"
+          },
+          "work_date": {
+            "format": "date",
+            "formatMaximum": "2200-12-31",
+            "formatMinimum": "1970-01-01",
+            "title": "Work Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "work_date",
+          "hours"
+        ],
+        "title": "EffortEntryCreate",
+        "type": "object"
+      },
+      "EffortEntryRead": {
+        "properties": {
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "hours": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Hours",
+            "type": "string"
+          },
+          "hours_per_day_used": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Per Day Used"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "person_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person User Id"
+          },
+          "phase_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
+          },
+          "rate_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Currency"
+          },
+          "rate_micros_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Micros Used"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "task_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Number"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "work_date": {
+            "format": "date",
+            "title": "Work Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "created_at",
+          "updated_at",
+          "created_by",
+          "updated_by",
+          "id",
+          "work_date",
+          "person",
+          "person_user_id",
+          "hours",
+          "role_code",
+          "phase_id",
+          "task_number",
+          "note",
+          "rate_micros_used",
+          "rate_currency",
+          "hours_per_day_used",
+          "cost_micros",
+          "editable"
+        ],
+        "title": "EffortEntryRead",
+        "type": "object"
+      },
+      "EffortEntryUpdate": {
+        "description": "A field left out is unchanged; ``null`` clears a nullable one.",
+        "properties": {
+          "hours": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "exclusiveMaximum": 1000.0,
+                    "exclusiveMinimum": 0.0,
+                    "maximum": 24.0,
+                    "type": "number"
+                  },
+                  {
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                    "type": "string"
+                  }
+                ],
+                "x-numeric": {
+                  "precision": 5,
+                  "scale": 2
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "person_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person User Id"
+          },
+          "phase_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "task_number": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Number"
+          },
+          "work_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "formatMaximum": "2200-12-31",
+                "formatMinimum": "1970-01-01",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Date"
+          }
+        },
+        "title": "EffortEntryUpdate",
+        "type": "object"
+      },
       "ElementAnnotation": {
         "description": "Element annotation for backend storage.",
         "properties": {
@@ -23021,6 +23779,94 @@
           "by_category"
         ],
         "title": "ErrorMonitorSummary",
+        "type": "object"
+      },
+      "EstimateComparison": {
+        "properties": {
+          "client_side_hours": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Client Side Hours",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "estimate_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Id"
+          },
+          "estimate_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate Name"
+          },
+          "labour_billing": {
+            "enum": [
+              "unbilled",
+              "day_rates",
+              "fixed_fee"
+            ],
+            "title": "Labour Billing",
+            "type": "string"
+          },
+          "no_phase": {
+            "$ref": "#/components/schemas/ComparisonUnplanned"
+          },
+          "other_estimates": {
+            "$ref": "#/components/schemas/ComparisonUnplanned"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonPhase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonFigures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "estimate_id",
+          "estimate_name",
+          "labour_billing",
+          "currency",
+          "phases",
+          "no_phase",
+          "other_estimates",
+          "total",
+          "client_side_hours"
+        ],
+        "title": "EstimateComparison",
         "type": "object"
       },
       "EstimateContent": {
@@ -30384,6 +31230,76 @@
         "title": "FunctionStats",
         "type": "object"
       },
+      "FxApplied": {
+        "description": "One rate a read used, and how much it converted.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "base_micros": {
+            "title": "Base Micros",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "original_micros": {
+            "title": "Original Micros",
+            "type": "integer"
+          },
+          "rate": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Rate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "rate",
+          "original_micros",
+          "base_micros"
+        ],
+        "title": "FxApplied",
+        "type": "object"
+      },
+      "FxMissing": {
+        "description": "A currency a read could NOT convert; its amounts are in no base total.",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "original_micros": {
+            "title": "Original Micros",
+            "type": "integer"
+          },
+          "reason": {
+            "enum": [
+              "no_rate",
+              "unreadable_rate"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "reason",
+          "original_micros"
+        ],
+        "title": "FxMissing",
+        "type": "object"
+      },
       "GateDoctorSweepRequest": {
         "description": "Body for ``POST /admin-dev/gates/doctor/sweep``.\n\nMirrors coord's ``GateDoctorSweepRequest`` defaults verbatim\n(``qontinui-coord/src/api/gate_routes.rs``): dry-run-first, and the\n``land_backfill`` sweep mode (re-clear ``failed`` ``pr_merged``-on-coord\ngates whose work actually landed). ``mode`` is passed through unvalidated\nso coord remains the single authority on the mode set \u2014 an unknown mode\nis coord's ``400`` to raise, not the web layer's.",
         "properties": {
@@ -33807,6 +34723,68 @@
         "title": "LabelKind",
         "type": "string"
       },
+      "LabourCost": {
+        "properties": {
+          "amount_micros": {
+            "title": "Amount Micros",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount_micros"
+        ],
+        "title": "LabourCost",
+        "type": "object"
+      },
+      "LabourTotals": {
+        "description": "Logged time, and what it costs as the project bills labour.",
+        "properties": {
+          "billing": {
+            "enum": [
+              "unbilled",
+              "day_rates",
+              "fixed_fee"
+            ],
+            "title": "Billing",
+            "type": "string"
+          },
+          "costs": {
+            "items": {
+              "$ref": "#/components/schemas/LabourCost"
+            },
+            "title": "Costs",
+            "type": "array"
+          },
+          "hours": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Hours",
+            "type": "string"
+          },
+          "person_days": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Person Days",
+            "type": "string"
+          },
+          "unpriced_entries": {
+            "title": "Unpriced Entries",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "billing",
+          "hours",
+          "person_days",
+          "costs",
+          "unpriced_entries"
+        ],
+        "title": "LabourTotals",
+        "type": "object"
+      },
       "LaterReportNotice": {
         "description": "D7: a later report exists without readable rows, so this verdict may be\nout of date.",
         "properties": {
@@ -34128,6 +35106,212 @@
           "published_info"
         ],
         "title": "LearnedWorkflowResponse",
+        "type": "object"
+      },
+      "LedgerPage": {
+        "properties": {
+          "base_currency": {
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "labour_billing": {
+            "enum": [
+              "unbilled",
+              "day_rates",
+              "fixed_fee"
+            ],
+            "title": "Labour Billing",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "missing_rates": {
+            "items": {
+              "$ref": "#/components/schemas/FxMissing"
+            },
+            "title": "Missing Rates",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "rates": {
+            "items": {
+              "$ref": "#/components/schemas/FxApplied"
+            },
+            "title": "Rates",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "base_currency",
+          "labour_billing",
+          "rows",
+          "total_rows",
+          "offset",
+          "limit",
+          "rates",
+          "missing_rates"
+        ],
+        "title": "LedgerPage",
+        "type": "object"
+      },
+      "LedgerRow": {
+        "properties": {
+          "amount_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Micros"
+          },
+          "base_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Micros"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "cost",
+              "recurring",
+              "effort"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "phase_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Id"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "boolean"
+          },
+          "vendor": {
+            "title": "Vendor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "date",
+          "description",
+          "vendor",
+          "category_id",
+          "amount_micros",
+          "currency",
+          "base_micros",
+          "phase_id",
+          "person",
+          "hours",
+          "role_code",
+          "unpriced"
+        ],
+        "title": "LedgerRow",
         "type": "object"
       },
       "LifecycleHoldResponse": {
@@ -40100,6 +41284,7 @@
           },
           "fx_rates": {
             "additionalProperties": true,
+            "maxProperties": 200,
             "title": "Fx Rates",
             "type": "object"
           },
@@ -127668,9 +128853,494 @@
         ]
       }
     },
+    "/api/v1/overview/costs/effort-entries": {
+      "get": {
+        "operationId": "api_v1_overview_costs_effort_entries_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffortEntriesList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Effort Entries",
+        "tags": [
+          "overview",
+          "overview:costs/effort-entries"
+        ]
+      },
+      "post": {
+        "operationId": "api_v1_overview_costs_effort_entries_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffortEntryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffortEntriesItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Effort Entries",
+        "tags": [
+          "overview",
+          "overview:costs/effort-entries"
+        ]
+      }
+    },
+    "/api/v1/overview/costs/effort-entries/{record_id}": {
+      "delete": {
+        "operationId": "api_v1_overview_costs_effort_entries_record_id_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Effort Entries",
+        "tags": [
+          "overview",
+          "overview:costs/effort-entries"
+        ]
+      },
+      "get": {
+        "operationId": "api_v1_overview_costs_effort_entries_record_id_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffortEntriesItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Effort Entries",
+        "tags": [
+          "overview",
+          "overview:costs/effort-entries"
+        ]
+      },
+      "patch": {
+        "operationId": "api_v1_overview_costs_effort_entries_record_id_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffortEntryUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffortEntriesItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Effort Entries",
+        "tags": [
+          "overview",
+          "overview:costs/effort-entries"
+        ]
+      }
+    },
+    "/api/v1/overview/costs/estimate-comparison": {
+      "get": {
+        "description": "The baseline estimate's labour, phase by phase, beside the time logged\nagainst it. Money is compared only where both sides are known in full.\nReadable by anyone on the team.",
+        "operationId": "api_v1_overview_costs_estimate_comparison_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateComparison"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Estimate Comparison",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
+    "/api/v1/overview/costs/ledger": {
+      "get": {
+        "description": "Every cost and every logged hour, newest first. ``kind`` repeats;\n``category_id`` and ``phase_id`` take an id or ``none``. ``format=csv``\nignores ``limit`` and ``offset`` and returns every matching row, up to\n50 000, with ``X-Ledger-Truncated: true`` when there were more. Readable\nby anyone on the team.",
+        "operationId": "api_v1_overview_costs_ledger_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "cost",
+                      "recurring",
+                      "effort"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Phase Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 50000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "csv"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPage"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Ledger",
+        "tags": [
+          "overview"
+        ]
+      }
+    },
     "/api/v1/overview/costs/summary": {
       "get": {
-        "description": "What the project has spent, per currency; the month-by-category table;\nand every recurring period that has fallen due, recorded or not. Computed\non read against today (UTC); readable by any member.",
+        "description": "What the project has spent, per currency and in its base currency; the\ntime logged and what it cost; the month-by-category table; and every\nrecurring period that has fallen due, recorded or not. Computed on read\nagainst today (UTC); readable by any member.",
         "operationId": "api_v1_overview_costs_summary_get",
         "responses": {
           "200": {

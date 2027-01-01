@@ -31,6 +31,11 @@ interface BaseField<Row> {
    *  rows are a hierarchy shown in tree order. The cell is shown indented
    *  by it; editing and sorting are unaffected. */
   indent?: (row: Row) => number;
+  /** Shown, never typed: a value the server works out. The editor shows it as
+   *  text, and a write never carries a change to it. */
+  readOnly?: boolean;
+  /** What an empty input says will happen if it is left empty. */
+  placeholder?: string;
 }
 
 /**
@@ -47,7 +52,11 @@ interface BaseField<Row> {
  *   phases it has loaded; an empty choice stores `null`.
  */
 export type FieldDeclaration<Row> =
-  | (BaseField<Row> & { kind: "code" | "text" })
+  | (BaseField<Row> & {
+      kind: "code" | "text";
+      /** Shown when there is no text, instead of a dash. */
+      emptyLabel?: string;
+    })
   | (BaseField<Row> & { kind: "decimal" })
   | (BaseField<Row> & { kind: "date" })
   | (BaseField<Row> & {
@@ -77,7 +86,8 @@ export interface TableDeclaration<Row> {
   plural: string;
   /** Said when the table has no rows. */
   emptyText: string;
-  /** The fields that identify a row: no two rows may share all of them. */
+  /** The fields that identify a row: no two rows may share all of them.
+   *  Empty when rows may repeat (the same work on the same day, twice). */
   identity: (keyof Row & string)[];
   fields: FieldDeclaration<Row>[];
   /** A row to start an added one from. */

@@ -137,6 +137,12 @@ const PAGES: PageCase[] = [
       "overview/cost-entries",
       "overview/recurring-costs",
       "overview/cost-categories",
+      "overview/costs/effort-entries",
+      "overview/costs/ledger",
+      "overview/costs/estimate-comparison",
+      // What time can be logged against.
+      "overview/estimates",
+      "overview/estimates/e1/rollup",
     ],
   },
   {
@@ -423,6 +429,21 @@ describe("what a customer's page writes", () => {
     });
     expect(elsewhere(B)).toEqual([]);
   });
+
+  it("downloads the ledger from B, as the filters stand", async () => {
+    const page = casesNamed("Costs");
+    render(pageIn(B, page));
+    await settled(page);
+    const before = server.sent.length;
+    type("overview.costs.ledger.kind", "effort");
+    await press("overview.costs.ledger.download");
+    await waitFor(() =>
+      expect(server.sent.slice(before).map((r) => r.path)).toContain(
+        "/api/v1/overview/costs/ledger?kind=effort&format=csv"
+      )
+    );
+    expect(elsewhere(B)).toEqual([]);
+  });
 });
 
 /** Click a control once it is there and takes clicks. */
@@ -475,6 +496,12 @@ const WRITES: {
     page: "Costs",
     act: removeFirst("overview.costs.categories.table"),
     sends: "DELETE cost-categories/category-1",
+  },
+  {
+    does: "removes logged time",
+    page: "Costs",
+    act: removeFirst("overview.costs.time.table"),
+    sends: "DELETE costs/effort-entries/time-1",
   },
   {
     does: "changes a cost: it has arrived",

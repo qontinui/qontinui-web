@@ -26,6 +26,8 @@ const CALLS: Record<string, (opts?: Opts) => Promise<unknown>> = {
   deleteCostEntry: (o) => api.deleteCostEntry("c1", 1, o),
   deleteRecurringCost: (o) => api.deleteRecurringCost("c1", 1, o),
   deleteCostCategory: (o) => api.deleteCostCategory("c1", 1, o),
+  deleteEffortEntry: (o) => api.deleteEffortEntry("t1", 1, o),
+  fetchLedgerFile: (o) => api.fetchLedgerFile({ kind: "cost" }, o),
   fetchPageVersions: (o) => api.fetchPageVersions("p1", o),
   fetchPageVersion: (o) => api.fetchPageVersion("p1", 1, o),
   fetchPageBacklinks: (o) => api.fetchPageBacklinks("p1", o),

@@ -184,6 +184,7 @@ export function textToRow<Row extends object>(
   };
   const errors: Record<string, string> = {};
   for (const field of table.fields) {
+    if (field.readOnly) continue;
     const read = readField(field, text, rowSchema);
     if ("error" in read) errors[field.field] = read.error;
     else Object.assign(values, read.values);
@@ -235,10 +236,12 @@ export function cellText<Row extends object>(
           { maximumFractionDigits: 2 }
         ) ?? field.emptyLabel
       );
-    default:
+    default: {
+      const none = "emptyLabel" in field ? field.emptyLabel : undefined;
       return value === null || value === undefined || value === ""
-        ? "—"
+        ? (none ?? "—")
         : String(value);
+    }
   }
 }
 

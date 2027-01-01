@@ -43,6 +43,14 @@ vi.mock("../_lib/spend-api", () => ({
   fetchSpendSummary: mocks.fetchSpendSummary,
   fetchRenewals: mocks.fetchRenewals,
 }));
+vi.mock("../_lib/effort-api", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchTimeChoices: () => Promise.resolve({ roles: [], phases: [] }),
+}));
+vi.mock("./_components/Ledger", () => ({ Ledger: () => null }));
+vi.mock("./_components/EstimateComparison", () => ({
+  EstimateComparison: () => null,
+}));
 vi.mock("./_components/BillsToEnter", () => ({ BillsToEnter: () => null }));
 vi.mock("./_components/CostHeadline", () => ({ CostHeadline: () => null }));
 vi.mock("./_components/MonthTable", () => ({ MonthTable: () => null }));
@@ -147,6 +155,9 @@ describe("the provider-reported spend on the Costs page", () => {
       "Coming up",
       "Recurring costs",
       "Costs",
+      "Logged time",
+      "Estimate against actual",
+      "Ledger",
       "By category",
     ]) {
       expect(await screen.findByRole("heading", { name: title })).toBeTruthy();

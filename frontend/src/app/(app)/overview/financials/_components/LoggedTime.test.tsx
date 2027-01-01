@@ -1,0 +1,163 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@/components/overview/__fixtures__/renderInTeamView";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const may = vi.hoisted(() => ({ edit: {} as Record<string, boolean> }));
+vi.mock("@/components/overview/editing/permissions", () => ({
+  useCanEdit: (resource: string) => may.edit[resource] ?? false,
+  useResourceDescriptor: () => null,
+}));
+vi.mock("@/components/overview/editing/ChangeLogPanel", () => ({
+  ChangeLogPanel: () => null,
+}));
+const store = vi.hoisted(() => ({
+  items: [] as unknown[],
+  create: vi.fn(),
+  update: vi.fn(),
+}));
+vi.mock("@/components/overview/editing/useResource", () => ({
+  useResourceList: () => ({
+    list: { state: "ready", items: store.items, total: 1, canEdit: true },
+    create: store.create,
+    update: store.update,
+    drop: vi.fn(),
+    replace: vi.fn(),
+  }),
+}));
+
+import type { EffortEntry, TimeChoices } from "../../_lib/effort-api";
+import { LoggedTime } from "./LoggedTime";
+
+const entry = (over: Partial<EffortEntry>): EffortEntry => ({
+  id: "t1",
+  work_date: "2026-11-01",
+  person: "Ana Horvat",
+  person_user_id: "u1",
+  hours: "6.00",
+  role_code: "BE",
+  phase_id: "p1",
+  task_number: null,
+  note: "Login page",
+  rate_micros_used: null,
+  rate_currency: null,
+  hours_per_day_used: null,
+  cost_micros: null,
+  editable: true,
+  version: 1,
+  created_at: "2026-11-01T00:00:00Z",
+  updated_at: "2026-11-01T00:00:00Z",
+  created_by: null,
+  updated_by: null,
+  ...over,
+});
+const CHOICES: TimeChoices = {
+  roles: [{ code: "BE", name: "Backend" }],
+  phases: [{ id: "p1", code: "A1", name: "Discovery" }],
+};
+
+function show(
+  billing: "unbilled" | "day_rates" = "unbilled",
+  choices: TimeChoices | null = CHOICES
+) {
+  const onWritten = vi.fn();
+  render(
+    <LoggedTime
+      projectId="t1"
+      hold={false}
+      billing={billing}
+      choices={choices}
+      onWritten={onWritten}
+    />
+  );
+  return onWritten;
+}
+const fill = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  may.edit = { effort_entries: true };
+  store.items = [
+    entry({}),
+    entry({ id: "t2", person: "Ivo", note: "Review", editable: false }),
+  ];
+  store.create.mockImplementation(async () => ({ ok: true, item: entry({}) }));
+});
+
+describe("LoggedTime", () => {
+  it("gives a team member controls on their own entries only", () => {
+    show();
+    const row = (text: string) => screen.getByText(text).closest("tr")!;
+    expect(
+      within(row("Login page")).getByRole("button", { name: "Edit" })
+    ).toBeTruthy();
+    expect(within(row("Review")).queryByRole("button")).toBeNull();
+  });
+
+  it("logs a member's own time without naming anybody", async () => {
+    const onWritten = show();
+    fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
+    expect(screen.queryByLabelText("Who")).toBeNull();
+    fill("Day", "2026-11-02");
+    fill("Hours", "2.5");
+    fill("Phase", "p1");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(onWritten).toHaveBeenCalled());
+    const body = store.create.mock.calls[0]![0];
+    expect(body).toMatchObject({
+      work_date: "2026-11-02",
+      hours: "2.5",
+      phase_id: "p1",
+    });
+    for (const key of ["person", "cost_micros", "editable", "rate_currency"])
+      expect(body).not.toHaveProperty(key);
+  });
+
+  it("lets whoever keeps the costs name somebody else", async () => {
+    may.edit = { effort_entries: true, cost_entries: true };
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
+    fill("Day", "2026-11-02");
+    fill("Hours", "2");
+    fill("Who", "Ivo");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(store.create.mock.calls[0]?.[0]).toMatchObject({ person: "Ivo" })
+    );
+  });
+
+  it("needs a role where day rates price time, and says so when there is none", () => {
+    show("day_rates", { roles: [], phases: [] });
+    expect(
+      document.querySelector(
+        '[data-ui-bridge-id="overview.costs.time.no-roles"]'
+      )
+    ).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
+    fill("Day", "2026-11-02");
+    fill("Hours", "2");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(store.create).not.toHaveBeenCalled();
+  });
+
+  it("does not say there are no roles before they are known", () => {
+    show("day_rates", null);
+    expect(
+      document.querySelector(
+        '[data-ui-bridge-id="overview.costs.time.no-roles"]'
+      )
+    ).toBeNull();
+  });
+
+  it("gives a reader the entries and no controls", () => {
+    may.edit = {};
+    show();
+    expect(screen.getByText("Login page")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add|Edit|Paste/ })).toBeNull();
+  });
+});

@@ -13,6 +13,7 @@
  * is `null`, never 0.
  */
 
+import type { components } from "@/lib/api-client/generated-types";
 import { pinned } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import {
@@ -132,10 +133,21 @@ export interface RecurringPeriod {
   currency: string;
 }
 
+type Schemas = components["schemas"];
+
 export interface CostSummary {
   today: string;
   base_currency: string;
   currencies: CurrencyTotals[];
+  // The three below are absent from a backend older than logged time, which
+  // this page can be served beside for the length of a deploy.
+  /** Logged time, and its cost as the project bills labour. */
+  labour?: Schemas["LabourTotals"];
+  /** The same money in the base currency, beside the totals above and never
+   *  instead of them; `null` when no rate converts any of it. */
+  base?: Schemas["BaseTotals"] | null;
+  /** The currencies `base` leaves out. */
+  missing_rates?: Schemas["FxMissing"][];
   categories: CategoryTotal[];
   months: MonthCategoryTotal[];
   /** Every period that has fallen due, newest first. */

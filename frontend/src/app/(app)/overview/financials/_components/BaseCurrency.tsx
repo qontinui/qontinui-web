@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * The project's base currency, on the page that spends in it: shown to every
- * reader, and changeable by whoever the served permission for the `settings`
- * resource says may change it (`useCanEdit`). For anyone else, and until that
- * answer has arrived, the control is absent.
+ * The project's base currency and its exchange rates into it, on the page that
+ * spends in them: shown to every reader, and changeable by whoever the served
+ * permission for the `settings` resource says may change it (`useCanEdit`).
+ * For anyone else, and until that answer has arrived, the controls are absent.
  *
- * It writes the one field and carries every other setting back unchanged
- * (`saveBaseCurrency`). A save built on settings somebody has since changed is
+ * Each save writes its own field and carries every other setting back
+ * unchanged (`saveBaseCurrency`, `saveExchangeRates`); changing the currency
+ * also clears the rates, which were into the old one. A save built on settings somebody has since changed is
  * refused with a 409: the settings are read again, so the next save is built
  * on what is stored now, and nothing is written until the editor says so.
  *
@@ -45,8 +46,11 @@ import {
   SETTINGS,
   fetchSettings,
   saveBaseCurrency,
+  saveExchangeRates,
   type OverviewSettings,
 } from "../../_lib/estimate-api";
+import { sameRates } from "../../_lib/fx";
+import { ExchangeRates } from "./ExchangeRates";
 
 type Loaded =
   | { state: "loading" }
@@ -100,6 +104,19 @@ async function readSettingsOf(
   return settings;
 }
 
+/** What a change of base currency did, beyond the code itself. */
+function currencyNotice(now: OverviewSettings, was: OverviewSettings): string {
+  const cleared =
+    now.base_currency !== was.base_currency &&
+    Object.keys(was.fx_rates).length > 0 &&
+    Object.keys(now.fx_rates).length === 0;
+  return `Base currency set to ${now.base_currency}. Nothing was converted.${
+    cleared
+      ? ` The exchange rates were into ${was.base_currency}, so they were cleared.`
+      : ""
+  }`;
+}
+
 function failureText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -107,6 +124,7 @@ function failureText(err: unknown): string {
 export function BaseCurrency({
   projectId,
   hold,
+  ratesNeeded,
   onChanged,
 }: {
   /** The project on screen. */
@@ -114,8 +132,10 @@ export function BaseCurrency({
   /** The project list has not resolved, so a read could answer for the wrong
    *  project. */
   hold: boolean;
-  /** The stored base currency moved, by this control or by somebody else:
-   *  whatever else shows or uses it should read it again. */
+  /** Currencies the project has money in and no rate that can be used. */
+  ratesNeeded: string[];
+  /** The stored base currency or a rate moved, by this control or by somebody
+   *  else: whatever else shows or uses them should read them again. */
   onChanged: () => void;
 }) {
   const pin = useOverviewPin();
@@ -238,6 +258,24 @@ export function BaseCurrency({
     return selected === projectId ? null : PROJECT_MOVED;
   };
 
+  /** The project a save must name, or why it must not be sent. */
+  const clearToSave = async (): Promise<ProjectPin | string> => {
+    const refusal = saveRefusal();
+    if (refusal) return refusal;
+    try {
+      await confirmProject(projectId, pin);
+    } catch (err) {
+      return err instanceof ProjectMoved
+        ? PROJECT_MOVED
+        : "Couldn't confirm which project this would save to. Nothing was saved. Try again in a moment.";
+    }
+    // The catalog read took time, and its answer covers only that request: the
+    // selection could have moved since.
+    const refusalNow = saveRefusal();
+    if (refusalNow || projectId === null) return refusalNow ?? PROJECT_UNKNOWN;
+    return { tenant: projectId };
+  };
+
   /** The read a failed save leaves us needing. `null` when it could not be
    *  trusted, having said why. */
   const reread = async (
@@ -248,7 +286,11 @@ export function BaseCurrency({
       await confirmProject(projectId, pin);
       const fresh = await readSettingsOf(projectId, pin);
       setLoaded({ state: "ready", settings: fresh });
-      if (fresh.base_currency !== settings.base_currency) onChanged();
+      if (
+        fresh.base_currency !== settings.base_currency ||
+        !sameRates(fresh.fx_rates, settings.fx_rates)
+      )
+        onChanged();
       return fresh;
     } catch (err) {
       if (err instanceof ProjectMoved) setError(whenMoved);
@@ -257,16 +299,31 @@ export function BaseCurrency({
     }
   };
 
+  /** The re-read failed too: show that, and offer no form to save from. */
+  const unread = (said: string) => (err: unknown) => {
+    owedChange.current = true;
+    setDraft(null);
+    setError(said);
+    setLoaded({ state: "error", message: failureText(err) });
+  };
+  const rereadAfterConflict = () =>
+    reread(
+      PROJECT_MOVED,
+      unread(
+        "Somebody else changed this project's settings first. Nothing was saved, and the current settings could not be read."
+      )
+    );
+  const rereadAfterLostSave = () =>
+    reread(
+      LOST_AND_MOVED,
+      unread(
+        "The save got no clear answer and the current settings could not be read, so whether it was saved is not known."
+      )
+    );
+
   /** Somebody saved first. Build the next attempt on what is stored now. */
   const reloadAfterConflict = async (wanted: string) => {
-    const fresh = await reread(PROJECT_MOVED, (err) => {
-      owedChange.current = true;
-      setDraft(null);
-      setError(
-        "Somebody else changed this project's settings first. Nothing was saved, and the current settings could not be read."
-      );
-      setLoaded({ state: "error", message: failureText(err) });
-    });
+    const fresh = await rereadAfterConflict();
     if (!fresh) return;
     if (fresh.base_currency === wanted) {
       close();
@@ -282,20 +339,13 @@ export function BaseCurrency({
 
   /** No clear answer (a 5xx, a timeout): the write may have landed. Find out. */
   const reconcileLostSave = async (wanted: string, failure: unknown) => {
-    const fresh = await reread(LOST_AND_MOVED, (err) => {
-      owedChange.current = true;
-      setDraft(null);
-      setError(
-        "The save got no clear answer and the current settings could not be read, so whether it was saved is not known."
-      );
-      setLoaded({ state: "error", message: failureText(err) });
-    });
+    const fresh = await rereadAfterLostSave();
     if (!fresh) return;
     // The version too: choosing a default as is leaves the code the same, so
     // the code alone can't show that anything landed.
     if (fresh.base_currency === wanted && fresh.version > settings.version) {
       close();
-      setNotice(`Base currency set to ${wanted}. Nothing was converted.`);
+      setNotice(currencyNotice(fresh, settings));
     } else if (fresh.base_currency !== settings.base_currency) {
       setError(
         `${describeWriteFailure(failure)} Somebody else has changed the base currency to ${fresh.base_currency} meanwhile.`
@@ -322,42 +372,20 @@ export function BaseCurrency({
       );
       return;
     }
-    const refusal = saveRefusal();
-    if (refusal) {
-      setError(refusal);
-      return;
-    }
     setSaving(true);
     setError(null);
     setNotice(null);
-    try {
-      await confirmProject(projectId, pin);
-    } catch (err) {
-      setError(
-        err instanceof ProjectMoved
-          ? PROJECT_MOVED
-          : "Couldn't confirm which project this would save to. Nothing was saved. Try again in a moment."
-      );
-      setSaving(false);
-      return;
-    }
-    // The catalog read took time, and its answer covers only that request: the
-    // selection could have moved since.
-    const refusalNow = saveRefusal();
-    if (refusalNow || projectId === null) {
-      setError(refusalNow ?? PROJECT_UNKNOWN);
+    const target = await clearToSave();
+    if (typeof target === "string") {
+      setError(target);
       setSaving(false);
       return;
     }
     try {
-      const saved = await saveBaseCurrency(settings, code, {
-        pin: { tenant: projectId },
-      });
+      const saved = await saveBaseCurrency(settings, code, { pin: target });
       setLoaded({ state: "ready", settings: saved });
       close();
-      setNotice(
-        `Base currency set to ${saved.base_currency}. Nothing was converted.`
-      );
+      setNotice(currencyNotice(saved, settings));
       onChanged();
     } catch (err) {
       if (err instanceof ResourceError && err.status === 409) {
@@ -372,6 +400,54 @@ export function BaseCurrency({
       } else {
         await reconcileLostSave(code, err);
       }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Save the exchange rates: null once stored, else why they were not, said
+   *  beside what was typed. */
+  const saveRates = async (
+    rates: OverviewSettings["fx_rates"]
+  ): Promise<string | null> => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const target = await clearToSave();
+      if (typeof target === "string") return target;
+      const saved = await saveExchangeRates(settings, rates, { pin: target });
+      setLoaded({ state: "ready", settings: saved });
+      setNotice("Exchange rates saved. Nothing that is recorded has changed.");
+      onChanged();
+      return null;
+    } catch (err) {
+      const overtaken = err instanceof ResourceError && err.status === 409;
+      if (!overtaken && isRefusal(err)) return describeWriteFailure(err);
+      const fresh = overtaken
+        ? await rereadAfterConflict()
+        : await rereadAfterLostSave();
+      // `reread` has said why.
+      if (!fresh) return null;
+      if (fresh.base_currency !== settings.base_currency) {
+        // The editor starts again on the new currency (its `key`).
+        setError(
+          `Somebody else has changed the base currency to ${fresh.base_currency}, so the rates you typed no longer apply. Nothing was saved.`
+        );
+        return null;
+      }
+      if (
+        fresh.version > settings.version &&
+        sameRates(fresh.fx_rates, rates)
+      ) {
+        setNotice(
+          "Exchange rates saved. Nothing that is recorded has changed."
+        );
+        return null;
+      }
+      return overtaken
+        ? "Somebody else changed this project's settings first. Nothing was saved. Save again to store the rates shown here."
+        : describeWriteFailure(err);
     } finally {
       setSaving(false);
     }
@@ -405,6 +481,7 @@ export function BaseCurrency({
               type="button"
               size="sm"
               variant="outline"
+              disabled={saving}
               onClick={() => {
                 setNotice(null);
                 setDraft(settings.base_currency);
@@ -465,6 +542,16 @@ export function BaseCurrency({
         cost always names its own. Costs already recorded keep the currency they
         have: changing this converts nothing. Totals list this currency first.
       </p>
+      <ExchangeRates
+        // A rate is into one base currency: a new one starts the editor again.
+        key={settings.base_currency}
+        base={settings.base_currency}
+        stored={settings.fx_rates}
+        needed={ratesNeeded}
+        canEdit={canEdit}
+        busy={saving || draft !== null}
+        save={saveRates}
+      />
       {error && (
         <p
           id={errorId}

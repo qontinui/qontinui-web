@@ -156,8 +156,11 @@ function shared(initial: CostEntry[]) {
 function SharedHarness({
   server,
   show = () => true,
+  failing = false,
 }: {
   server: ReturnType<typeof shared>;
+  /** Every save is refused. */
+  failing?: boolean;
   /** The page's category filter. */
   show?: (e: CostEntry) => boolean;
 }) {
@@ -180,6 +183,7 @@ function SharedHarness({
       create={vi.fn()}
       update={async (current, patch) => {
         server.sent.push({ id: current.id, version: current.version, patch });
+        if (failing) return { ok: false, error: "The server is down" };
         const stored = server.store.get(current.id)!;
         if (stored.version !== current.version) {
           replace(stored);
@@ -334,6 +338,33 @@ describe("RecordSection when somebody else saved first", () => {
     );
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("forgets the broken rule when the combined row is cancelled", async () => {
+    const server = shared([
+      { ...entry("a", "2026-01-10", "Server"), expects_delivery: true },
+    ]);
+    render(<SharedHarness server={server} />);
+    server.write("a", { expects_delivery: false });
+    edit("Server", { Received: "2026-01-12" });
+    await choose("Combine them myself");
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("alert").textContent).toContain("received");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(server.sent).toHaveLength(1);
+  });
+
+  it("still says a save failed after its row has closed", async () => {
+    const server = start();
+    render(<SharedHarness server={server} failing />);
+    edit("Server", { Notes: "my note" });
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The server is down"
+    );
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("moves focus to the note above the reopened row", async () => {

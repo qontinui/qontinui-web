@@ -23,6 +23,7 @@ import {
   isRefusal,
   uploadFile,
 } from "@/components/overview/editing/api";
+import { saveBlob } from "@/components/overview/save-blob";
 import { useOverviewPin } from "@/components/overview/view-context";
 import type { ListState } from "@/components/overview/editing/useResource";
 import { formatRelativeTime } from "@/lib/time-utils";
@@ -49,19 +50,6 @@ function newKey(): string {
     return crypto.randomUUID();
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-/** Offer a downloaded blob to the reader under the file's own name. */
-function saveBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  // After the click has handed the URL to the download.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 export function FilesPanel({

@@ -12,6 +12,11 @@ import type {
   CostSummary,
   RecurringCost,
 } from "@/app/(app)/overview/_lib/costs-api";
+import type {
+  EffortEntry,
+  EstimateComparison,
+  LedgerPage,
+} from "@/app/(app)/overview/_lib/effort-api";
 import type { IntentDocument } from "@/app/(app)/overview/_lib/intent";
 import type { PageRecord } from "@/app/(app)/overview/_lib/pages";
 import { summary } from "@/app/(app)/overview/_lib/spend-fixtures";
@@ -51,6 +56,7 @@ const RESOURCES = [
   "cost_entries",
   "recurring_costs",
   "cost_categories",
+  "effort_entries",
   "success_metrics",
   "metric_text",
 ];
@@ -172,6 +178,58 @@ const COSTS: CostSummary = {
   months: [],
   awaiting_delivery_count: 1,
   awaiting_amount_count: 1,
+  labour: {
+    billing: "day_rates",
+    hours: "6",
+    person_days: "0.75",
+    costs: [],
+    unpriced_entries: 1,
+  },
+  base: null,
+  missing_rates: [],
+};
+const TIME: EffortEntry = {
+  ...AUDIT,
+  id: "time-1",
+  work_date: "2026-11-01",
+  person: "Ana Horvat",
+  person_user_id: null,
+  hours: "6",
+  role_code: null,
+  phase_id: null,
+  task_number: null,
+  note: "Kick-off",
+  rate_micros_used: null,
+  rate_currency: null,
+  hours_per_day_used: null,
+  cost_micros: null,
+  editable: true,
+};
+const LEDGER: LedgerPage = {
+  base_currency: "EUR",
+  labour_billing: "day_rates",
+  rows: [],
+  total_rows: 0,
+  offset: 0,
+  limit: 50,
+  rates: [],
+  missing_rates: [],
+};
+const NO_BASELINE_TIME = {
+  logged_cost_micros: null,
+  logged_hours: "0",
+  logged_person_days: "0",
+};
+const COMPARISON: EstimateComparison = {
+  estimate_id: null,
+  estimate_name: null,
+  labour_billing: "day_rates",
+  currency: null,
+  phases: [],
+  no_phase: NO_BASELINE_TIME,
+  other_estimates: NO_BASELINE_TIME,
+  client_side_hours: "0",
+  total: null,
 };
 
 const intent = (kind: string, name: string, body: string): IntentDocument => ({
@@ -412,6 +470,14 @@ function answer(
       };
     case "GET overview/costs/summary":
       return COSTS;
+    case "GET overview/costs/ledger":
+      return LEDGER;
+    case "GET overview/costs/estimate-comparison":
+      return COMPARISON;
+    case "GET overview/costs/effort-entries":
+      return list([TIME]);
+    case `DELETE overview/costs/effort-entries/${TIME.id}`:
+      return {};
     case "GET overview/spend/summary":
       return summary();
     case "GET overview/spend/renewals":

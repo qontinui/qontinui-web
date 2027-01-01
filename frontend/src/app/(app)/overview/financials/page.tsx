@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Project Overview — Costs. What the project has actually spent, entered by
- * hand: one-time purchases (servers and their parts, a trademark filing),
+ * Project Overview — Costs. What the project has actually spent, and the time
+ * people logged, entered by hand: one-time purchases (servers and their parts, a trademark filing),
  * recurring costs that charge the same each time (a Claude Code plan) or
  * vary (AWS, GitHub usage), each under a category the project chooses.
  *
@@ -14,8 +14,12 @@
  *   every recurring period that has fallen due. This page adds nothing up
  *   beyond a table row's total; a bill whose amount is not entered is
  *   counted, never shown as zero.
- * - `GET`/`PUT /settings`, in `BaseCurrency`: the project's base currency, the
- *   one setting this page may change.
+ * - `GET`/`PUT /settings`, in `BaseCurrency`: the project's base currency and
+ *   its exchange rates, the settings this page may change.
+ * - `effort_entries`, in `LoggedTime`: hours worked, each person's own.
+ * - `GET /costs/ledger` and `GET /costs/estimate-comparison`, in `Ledger` and
+ *   `EstimateComparison`: everything above in one list, and logged time beside
+ *   the baseline estimate, whose roles and phases time is logged against.
  * - `GET /spend/summary` and `GET /spend/renewals` (`useSpend`): what each
  *   provider reports it charged, beside this ledger's own money, for the
  *   "As the providers report it" sections. A provider that could not be read
@@ -45,6 +49,7 @@ import {
   usePinnedState,
 } from "@/components/overview/view-context";
 import { useOverviewProject } from "../_hooks/useOverviewProject";
+import { useLoad } from "../_hooks/useLoad";
 import { useSpend, type BreakdownBy } from "../_hooks/useSpend";
 import {
   AMOUNT_KIND_LABEL,
@@ -85,6 +90,7 @@ import {
   type CostSummary,
   type RecurringCost,
 } from "../_lib/costs-api";
+import { fetchTimeChoices } from "../_lib/effort-api";
 import { formatFetched, formatSpendDay } from "../_lib/spend";
 import { formatDay } from "../_lib/timeline";
 import { AlertsList, RenewalsList } from "./_components/AlertsAndRenewals";
@@ -94,6 +100,9 @@ import { CategoryTree } from "./_components/CategoryTree";
 import { BreakdownTable } from "./_components/BreakdownTable";
 import { CostHeadline } from "./_components/CostHeadline";
 import { DailySpendChart } from "./_components/DailySpendChart";
+import { EstimateComparison } from "./_components/EstimateComparison";
+import { Ledger } from "./_components/Ledger";
+import { LoggedTime } from "./_components/LoggedTime";
 import { MonthTable } from "./_components/MonthTable";
 import { RecordSection } from "./_components/RecordSection";
 import { SourcesStrip } from "./_components/SourcesStrip";
@@ -322,6 +331,15 @@ export default function CostsPage() {
     breakdownVendor,
   });
 
+  const choicesRead = useLoad(
+    () => fetchTimeChoices({ pin }),
+    [],
+    hold,
+    projectId,
+    pin
+  );
+  const timeChoices = choicesRead.state === "ready" ? choicesRead.data : null;
+
   const categoryItems = useMemo(
     () => (categories.list.state === "ready" ? categories.list.items : []),
     [categories.list]
@@ -455,6 +473,10 @@ export default function CostsPage() {
     ]);
 
   const periods = summary.state === "ready" ? summary.summary.periods : [];
+  const ratesNeeded =
+    summary.state === "ready"
+      ? (summary.summary.missing_rates ?? []).map((m) => m.currency)
+      : [];
 
   return (
     <div className="space-y-14" data-ui-bridge-id="overview.costs">
@@ -477,6 +499,7 @@ export default function CostsPage() {
           key={projectId ?? ""}
           projectId={projectId}
           hold={hold}
+          ratesNeeded={ratesNeeded}
           onChanged={refresh}
         />
       </div>
@@ -592,6 +615,61 @@ export default function CostsPage() {
             newRowFirst
           />
         </div>
+      </Section>
+
+      <Section
+        id="overview.costs.section.time"
+        title="Logged time"
+        lede="Who worked, when and on what. Each person logs their own hours; whoever keeps the project's costs can log them for others too."
+      >
+        <div className="space-y-3">
+          {choicesRead.state === "error" && (
+            <LoadFailure
+              what="the roles and phases to log time against"
+              message={choicesRead.message}
+              uiBridgeId="overview.costs.time.choices.error"
+              announce={false}
+            />
+          )}
+          <LoggedTime
+            projectId={projectId}
+            hold={hold}
+            billing={
+              summary.state === "ready"
+                ? (summary.summary.labour?.billing ?? null)
+                : null
+            }
+            choices={timeChoices}
+            onWritten={refresh}
+          />
+        </div>
+      </Section>
+
+      <Section
+        id="overview.costs.section.comparison"
+        title="Estimate against actual"
+        lede="The work the baseline estimate plans for each phase, beside the time logged on it."
+      >
+        <EstimateComparison
+          projectId={projectId}
+          hold={hold}
+          refreshToken={token}
+        />
+      </Section>
+
+      <Section
+        id="overview.costs.section.ledger"
+        title="Ledger"
+        lede="Every cost, every recurring charge that fell due and all logged time in one list, newest first. Narrow it, or download it as a spreadsheet."
+      >
+        <Ledger
+          projectId={projectId}
+          hold={hold}
+          refreshToken={token}
+          categories={tree}
+          categoryName={categoryName}
+          phases={timeChoices?.phases ?? []}
+        />
       </Section>
 
       <Section

@@ -51,6 +51,7 @@ export function RecordTable<Row extends object>({
   rows,
   onChange,
   canEdit,
+  rowEditable,
   busy = false,
   rowSchema,
   onEditingChange,
@@ -65,6 +66,9 @@ export function RecordTable<Row extends object>({
    *  what was typed, and the caller says why. */
   onChange: (rows: Row[], how: ChangeHow) => boolean | void;
   canEdit: boolean;
+  /** Which rows this viewer may change; the others carry no controls.
+   *  Omitted, every row follows `canEdit`. */
+  rowEditable?: (row: Row) => boolean;
   busy?: boolean;
   /** The row shape the server validates, from the resource catalog. */
   rowSchema: JsonSchema | undefined;
@@ -150,10 +154,12 @@ export function RecordTable<Row extends object>({
       return;
     }
     const key = identityKey(table, read.row);
-    const clash = rows.some(
-      (other, index) =>
-        index !== editing.at && identityKey(table, other) === key
-    );
+    const clash =
+      table.identity.length > 0 &&
+      rows.some(
+        (other, index) =>
+          index !== editing.at && identityKey(table, other) === key
+      );
     if (clash) {
       const first = table.identity[0] as string;
       const label = table.fields.find((f) => f.field === first)?.label ?? first;
@@ -186,6 +192,19 @@ export function RecordTable<Row extends object>({
       {table.fields.map((field) => {
         const errorId = `${baseId}-${field.field}-error`;
         const error = state.errors[field.field] ?? null;
+        if (field.readOnly) {
+          const shown =
+            state.at === "new" ? table.blank() : (rows[state.at] as Row);
+          return (
+            <td
+              key={field.field}
+              className="px-2 py-3 text-muted-foreground"
+              data-ui-bridge-id={`${uiBridgeId}.editor.${field.field}`}
+            >
+              {cellText(field, shown)}
+            </td>
+          );
+        }
         return (
           <td key={field.field} className="px-2 py-1.5">
             <FieldEditor
@@ -350,7 +369,8 @@ export function RecordTable<Row extends object>({
                   ))}
                   {canEdit && (
                     <td className="whitespace-nowrap px-2 py-1.5 text-right">
-                      {removing === index ? (
+                      {rowEditable && !rowEditable(row) ? null : removing ===
+                        index ? (
                         <span
                           role="group"
                           aria-label={`Remove this ${table.singular}?`}

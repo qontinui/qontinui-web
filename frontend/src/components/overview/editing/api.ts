@@ -344,7 +344,7 @@ export async function updateResource<T>(
 /**
  * Replace the settings of `pin`'s project. This route REPLACES every field and defaults
  * what is omitted, so `body` must carry all of them; build it with
- * `saveBaseCurrency`, never by hand. It answers the bare settings, not an
+ * `saveBaseCurrency` or `saveExchangeRates`, never by hand. It answers the bare settings, not an
  * `{item}` envelope, and a stale `expected_version` is a 409 whose body has no
  * server copy: a {@link ResourceError} with status 409, so re-read to continue.
  *
@@ -425,6 +425,34 @@ export async function deleteCostCategory<T>(
     { ifMatch: version, source: "ui", pin }
   );
   if (!response.ok) throw await refusal<T>(response);
+}
+
+/** Delete a logged-time entry. */
+export async function deleteEffortEntry<T>(
+  id: string,
+  version: number,
+  { pin }: RequestOptions = {}
+): Promise<void> {
+  const response = await send(
+    "DELETE",
+    `${OVERVIEW_API}/costs/effort-entries/${encodeURIComponent(id)}`,
+    { ifMatch: version, source: "ui", pin }
+  );
+  if (!response.ok) throw await refusal<T>(response);
+}
+
+/** The costs ledger as a spreadsheet file: every row `params` matches. */
+export async function fetchLedgerFile(
+  params: Record<string, string>,
+  { pin }: RequestOptions = {}
+): Promise<Blob> {
+  const response = await send(
+    "GET",
+    `${OVERVIEW_API}/costs/ledger${query({ ...params, format: "csv" })}`,
+    { pin }
+  );
+  if (!response.ok) throw await readError(response);
+  return response.blob();
 }
 
 /** A page's versions, newest first. */

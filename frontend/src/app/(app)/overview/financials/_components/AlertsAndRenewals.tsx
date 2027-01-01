@@ -20,7 +20,7 @@ import {
   spentText,
 } from "../../_lib/spend";
 import type { Renewal, SpendSummary } from "../../_lib/spend-api";
-import type { Loadable } from "../../_hooks/useSpend";
+import type { Loadable } from "../../_hooks/useLoad";
 import { SpendStatusBadge } from "./SpendStatusBadge";
 
 export function AlertsList({ summary }: { summary: SpendSummary }) {

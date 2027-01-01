@@ -752,22 +752,23 @@ function newestFirst(a: CostEntry, b: CostEntry): number {
 }
 
 /**
- * The order the Costs table is shown in before the reader sorts a column:
- * latest entry at the top, earliest at the bottom. Entries just added in this
- * view (`pinned`: one batch per add or paste, most recent batch first) sit
- * above everything else — directly under the add buttons — even when their
- * day is older, until the page is reloaded. Within a batch the same
- * newest-first order applies. Does not mutate `entries`.
+ * The order a table of dated records is shown in before the reader sorts a
+ * column: latest at the top, earliest at the bottom, as `newestFirst` says.
+ * Records just added in this view (`pinned`: one batch per add or paste, most
+ * recent batch first) sit above everything else — directly under the add
+ * buttons — even when their day is older, until the page is reloaded. Within a
+ * batch the same newest-first order applies. Does not mutate `entries`.
  */
-export function arrangeEntries(
-  entries: CostEntry[],
-  pinned: readonly (readonly string[])[] = []
-): CostEntry[] {
+export function arrangeNewestFirst<Rec extends { id: string }>(
+  entries: Rec[],
+  pinned: readonly (readonly string[])[],
+  newestFirst: (a: Rec, b: Rec) => number
+): Rec[] {
   const byId = new Map(entries.map((e) => [e.id, e]));
   const placed = new Set<string>();
-  const top: CostEntry[] = [];
+  const top: Rec[] = [];
   for (const batch of pinned) {
-    const found: CostEntry[] = [];
+    const found: Rec[] = [];
     for (const id of batch) {
       const e = byId.get(id);
       if (e && !placed.has(id)) {
@@ -779,6 +780,14 @@ export function arrangeEntries(
   }
   const rest = entries.filter((e) => !placed.has(e.id)).sort(newestFirst);
   return [...top, ...rest];
+}
+
+/** The Costs table's order: {@link arrangeNewestFirst} by the day paid. */
+export function arrangeEntries(
+  entries: CostEntry[],
+  pinned: readonly (readonly string[])[] = []
+): CostEntry[] {
+  return arrangeNewestFirst(entries, pinned, newestFirst);
 }
 
 /** The server's cross-field rule, refused before sending. */
