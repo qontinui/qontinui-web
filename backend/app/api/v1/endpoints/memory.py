@@ -868,7 +868,7 @@ async def query_records(
 
     Optionally a THIRD arm: with ``link_expansion=true`` the endpoint
     fuses twice — once over vector+FTS to pick the top
-    :data:`LINK_SEED_COUNT` seeds, then again after one-hop expansion of
+    :data:`~app.services.memory_query.LINK_SEED_COUNT` seeds, then again after one-hop expansion of
     those seeds over ``coord.memory_links``. ``link_arm`` says which of
     ``expanded`` / ``skipped_disabled`` / ``skipped_no_seeds`` happened,
     and a hit reached only that way carries ``link_rank`` with both other

@@ -376,7 +376,7 @@ def _format_pgvector_opt(vector: list[float] | None) -> str | None:
 
     ``None`` means "not vectorized (yet)" — a supported state since the
     request path stopped embedding (embeddings are client-supplied). It
-    lands as a NULL ``embedding``, which :func:`fetch_reindex_batch`
+    lands as a NULL ``embedding``, which :func:`~app.services.memory_store.corruption.fetch_reindex_batch`
     already targets for later vectorization.
     """
     return None if vector is None else format_pgvector(vector)
@@ -541,7 +541,7 @@ async def facets(
     **Liveness is :data:`_RETRIEVAL_LIVE_PREDICATE`, not
     :data:`_LIVE_DEDUP_PREDICATE`.** The two differ on ``valid_until``,
     and the difference is not hypothetical:
-    :func:`expire_closed_session_records` stamps ``valid_until = closed_at
+    :func:`~app.services.memory_store.lifecycle.expire_closed_session_records` stamps ``valid_until = closed_at
     + interval '7 days'`` on session-scoped rows, so for up to a week
     those rows are returned by ``/memory/query`` and listed by ``GET
     /records`` while dedup-liveness counts them dead. Measuring them dead
@@ -1661,7 +1661,7 @@ def glob_to_posix_regex(glob: str) -> str:
     character is escaped to a literal. ``**`` collapses to ``*``.
 
     ``*`` deliberately crosses ``/``, so ``backend/*`` matches
-    ``backend/app/services/memory_store.py``. This is the FORGIVING
+    ``backend/app/services/memory_store/records.py``. This is the FORGIVING
     direction on purpose: the failure this feature must not have is
     silently withholding a memory the session needed, and a
     slightly-over-inclusive recall is visible to the reader while a
@@ -1943,7 +1943,7 @@ async def mark_superseded(
     """Point the old row at its replacement and end its validity.
 
     Deliberately ignores ``source.lifecycle_hold``, unlike
-    :func:`supersede_many`. This is NOT because every caller is explicit —
+    :func:`~app.services.memory_store.lifecycle.supersede_many`. This is NOT because every caller is explicit —
     it is not. Two callers reach here:
 
     * the memory API's supersede endpoint (explicit, human-initiated —
@@ -1952,7 +1952,7 @@ async def mark_superseded(
       scheduler's 15-minute ``memory_bridge_sync`` cadence).
 
     The hold is honoured for the automatic caller at its own SELECTOR
-    instead: :func:`list_bridged_records` excludes held rows, so the
+    instead: :func:`~app.services.memory_store.bridge.list_bridged_records` excludes held rows, so the
     bridge never obtains a held ``memory_id`` to pass here (or to
     :func:`tombstone_record`). Gating THIS function would break the
     explicit path, which must be able to override a hold — that override

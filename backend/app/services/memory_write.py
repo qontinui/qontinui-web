@@ -66,7 +66,7 @@ def _violated_provenance_fk(exc: IntegrityError) -> str | None:
 
     The name-returning half of :func:`_is_provenance_fk_violation`, split
     out so the degrade path can say WHICH column dangled. That is the
-    device arm's diagnosis: :func:`_existing_provenance` deliberately does
+    device arm's diagnosis: :func:`~app.api.v1.endpoints.memory._existing_provenance` deliberately does
     not resolve ``device_id`` (web's read boundary is closed against
     coord's schema), so the insert side is where a dangling device id
     becomes visible — and it is visible for every arm, not just the
@@ -95,7 +95,7 @@ async def _write_degrading_dangling_provenance[T](
     Why a fallback rather than one more existence lookup. Every
     provenance id on every arm is ultimately a claim about a row some
     other service owns, so no pre-check can be more than a prediction:
-    :func:`_existing_provenance` resolves the coord-service arm's
+    :func:`~app.api.v1.endpoints.memory._existing_provenance` resolves the coord-service arm's
     ``user_id`` and is still a TOCTOU window, and extending it to the
     DEVICE column would either breach web's closed read boundary against
     ``coord.*`` or put a coord HTTP round trip on the fleet's hottest

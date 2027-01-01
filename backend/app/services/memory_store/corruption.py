@@ -150,7 +150,7 @@ async def find_orphaned_document_parts(
 
 
 def cluster_items_from_rows(rows: list[dict[str, Any]]) -> list[ClusterItem]:
-    """Adapt :func:`fetch_cluster_candidates` rows to clustering items."""
+    """Adapt :func:`~app.services.memory_store.lifecycle.fetch_cluster_candidates` rows to clustering items."""
     return [
         ClusterItem(
             memory_id=r["memory_id"],

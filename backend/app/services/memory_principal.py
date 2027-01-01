@@ -30,12 +30,12 @@ class MemoryPrincipal:
     never *dangling*: an id that names no row would abort the INSERT with
     a ``ForeignKeyViolation``, which is the same rejected write by another
     name. Two mechanisms keep that from happening, and they are not
-    redundant. :func:`_existing_provenance` resolves the COORD-SERVICE
+    redundant. :func:`~app.api.v1.endpoints.memory._existing_provenance` resolves the COORD-SERVICE
     arm's ``user_id`` up front (its ``device_id`` is left to the insert
     side; that function's docstring says why) — a diagnostic, because that arm is the one whose
     ids could be systematically from the wrong keyspace, and a per-request
     warning is how that stays visible.
-    :func:`_write_degrading_dangling_provenance` then wraps every insert
+    :func:`~app.services.memory_write._write_degrading_dangling_provenance` then wraps every insert
     in a savepoint and retries unattributed on a provenance FK violation —
     the guarantee itself, covering every arm (including the device arm's
     unresolved ``device_id``) and the raced deletion no pre-check can see.

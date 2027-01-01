@@ -46,7 +46,7 @@ async def compute_retention_scores(
     """SQL-side retention scores for a tenant's non-tombstone rows.
 
     Exists so tests can assert the SQL formula agrees with the pure
-    Python :func:`memory_lifecycle.retention_score` on the same rows.
+    Python :func:`~app.services.memory_lifecycle.retention_score` on the same rows.
     """
     rows = await session.execute(
         text(
@@ -230,8 +230,8 @@ async def anchor_gone_sweep(
     * **The liveness guards.** The restore carries ``is_tombstone =
       false`` and ``superseded_by IS NULL`` — the hide half's guard plus
       the one it did not need. A hidden row is still supersedable
-      (:func:`get_record` has no liveness gate), and
-      :func:`_validity_filters` enforces supersession PURELY through
+      (:func:`~app.services.memory_store.records.get_record` has no liveness gate), and
+      :func:`~app.services.memory_store.records._validity_filters` enforces supersession PURELY through
       ``valid_until``, never through ``superseded_by``. So NULLing
       ``valid_until`` on a superseded row would return it to retrieval to
       compete with its own successor, and leave it permanently
@@ -267,7 +267,7 @@ async def anchor_gone_sweep(
     # It is reachable by ordinary operations, not by a race: row A
     # anchored to X is hidden when X goes gone, which frees hash H;
     # ``existing_hashes`` and the ON CONFLICT arbiter both key on
-    # :data:`_LIVE_DEDUP_PREDICATE`, so a writer re-posting identical
+    # :data:`~app.services.memory_store._sql._LIVE_DEDUP_PREDICATE`, so a writer re-posting identical
     # content sees nothing live and inserts B with the same H — and,
     # identical content implying identical ground truth, the same anchor;
     # X is still gone so B is hidden too; X comes back and A and B roll
@@ -589,7 +589,7 @@ async def set_lifecycle_hold(
     the hold on exactly the rows that most need it, leaving their
     evidence to be physically deleted at the grace boundary. Tombstoned
     and superseded records are therefore holdable, matching
-    :func:`get_record`, which the API's 404 check uses and which is
+    :func:`~app.services.memory_store.records.get_record`, which the API's 404 check uses and which is
     likewise validity-blind.
 
     Returns True when a row in ``tenant_id`` matched (False maps to 404;
@@ -1050,7 +1050,7 @@ async def supersede_many(
     additive synthesized row is exactly the pre-supersession state. It
     self-corrects when the hold is released and the next cluster forms.
 
-    Deliberately ASYMMETRIC with :func:`mark_superseded`, which honours no
+    Deliberately ASYMMETRIC with :func:`~app.services.memory_store.records.mark_superseded`, which honours no
     hold: automatic supersession respects the flag, explicit
     caller-initiated supersession (how a held record is adjudicated)
     overrides it.
