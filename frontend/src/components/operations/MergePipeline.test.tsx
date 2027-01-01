@@ -189,7 +189,7 @@ describe("MergePipeline", () => {
     // The unified label, not the scheduler enum.
     expect(screen.getByText("Testing merge")).toBeInTheDocument();
     expect(screen.queryByText("dry-rebasing")).not.toBeInTheDocument();
-    expect(screen.getByText("qontinui-web#761")).toBeInTheDocument();
+    expect(screen.getByText("web#761")).toBeInTheDocument();
   });
 
   it("green when merging normally; conflicts alone never turn the strip red", () => {
@@ -253,7 +253,7 @@ describe("MergePipeline", () => {
     fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
     const rows = screen.getAllByTestId("pipeline-row");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("qontinui-web#2");
+    expect(rows[0]).toHaveTextContent("web#2");
   });
 
   it("expands a row into detail with the merge-candidate CI link", () => {
@@ -702,8 +702,8 @@ describe("MergePipeline", () => {
     const rows = screen.getAllByTestId("pipeline-row");
     expect(rows).toHaveLength(2);
     // Most recent merge on top.
-    expect(rows[0]).toHaveTextContent("qontinui-web#2");
-    expect(rows[1]).toHaveTextContent("qontinui-web#1");
+    expect(rows[0]).toHaveTextContent("web#2");
+    expect(rows[1]).toHaveTextContent("web#1");
     // Merge time, relative in the row and absolute on hover.
     expect(within(rows[0]).getByTestId("row-time")).toHaveTextContent(
       "merged 5m ago"
@@ -754,7 +754,7 @@ describe("MergePipeline", () => {
 
     render(<MergePipeline />);
     fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
-    fireEvent.click(screen.getByText("qontinui-web#7"));
+    fireEvent.click(screen.getByText("web#7"));
 
     const detail = screen.getByTestId("landed-detail");
     expect(detail).toHaveTextContent("How it landed");
@@ -784,7 +784,7 @@ describe("MergePipeline", () => {
 
     render(<MergePipeline />);
     fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
-    fireEvent.click(screen.getByText("qontinui-web#8"));
+    fireEvent.click(screen.getByText("web#8"));
 
     expect(screen.getByTestId("landed-detail")).toHaveTextContent(
       /Merged into main/
@@ -806,7 +806,7 @@ describe("MergePipeline", () => {
 
     render(<MergePipeline />);
     fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
-    fireEvent.click(screen.getByText("qontinui-web#9"));
+    fireEvent.click(screen.getByText("web#9"));
 
     expect(screen.getByTestId("landed-commit-link")).toHaveTextContent(
       "0ff1ce1"
@@ -1051,10 +1051,10 @@ describe("MergePipeline", () => {
 
     const rows = screen.getAllByTestId("pipeline-row");
     expect(rows).toHaveLength(4);
-    expect(rows[0]).toHaveTextContent("qontinui-web#2");
-    expect(rows[1]).toHaveTextContent("qontinui-web#3");
-    expect(rows[2]).toHaveTextContent("qontinui-web#1");
-    expect(rows[3]).toHaveTextContent("qontinui-web#4");
+    expect(rows[0]).toHaveTextContent("web#2");
+    expect(rows[1]).toHaveTextContent("web#3");
+    expect(rows[2]).toHaveTextContent("web#1");
+    expect(rows[3]).toHaveTextContent("web#4");
 
     // The time cell reports the clock the list is ordered by, or the list
     // would read as unsorted.
@@ -1071,7 +1071,7 @@ describe("MergePipeline", () => {
     // What needs someone is read by how long it has been open.
     fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
     const attention = screen.getAllByTestId("pipeline-row");
-    expect(attention[0]).toHaveTextContent("qontinui-web#1");
+    expect(attention[0]).toHaveTextContent("web#1");
     expect(within(attention[0]).getByTestId("row-time")).toHaveTextContent(
       /opened/
     );
@@ -1166,7 +1166,7 @@ describe("MergePipeline", () => {
     fireEvent.click(screen.getByTestId("pipeline-filter-merged"));
     const rows = screen.getAllByTestId("pipeline-row");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("qontinui-web#55");
+    expect(rows[0]).toHaveTextContent("web#55");
   });
 
   it("REGRESSION: renders it once when the MERGED read itself carries both copies", () => {
@@ -1371,7 +1371,7 @@ describe("MergePipeline", () => {
       hookData.current.prs = [pr({ pr_number: 901, hold: null })];
 
       render(<MergePipeline />);
-      fireEvent.click(screen.getByText("qontinui-web#901"));
+      fireEvent.click(screen.getByText("web#901"));
 
       expect(screen.getByTestId("pr-hold-place")).toBeInTheDocument();
       expect(screen.queryByTestId("pr-hold-release")).not.toBeInTheDocument();
@@ -1392,7 +1392,7 @@ describe("MergePipeline", () => {
       ];
 
       render(<MergePipeline />);
-      fireEvent.click(screen.getByText("qontinui-web#900"));
+      fireEvent.click(screen.getByText("web#900"));
 
       // Clicking the button must NOT fire the mutation directly — it opens a
       // confirm whose copy names the auto-land consequence.
@@ -1802,7 +1802,7 @@ describe("MergePipeline gate decisions as row evidence", () => {
 
   it("does not re-state the PR's identity inside its own row", () => {
     // The standalone form must name the PR; the in-row form must not. Saying
-    // `qontinui-web#761` inside the row for qontinui-web#761 is exactly the
+    // `web#761` inside the row for web#761 is exactly the
     // duplication this redesign removes.
     hookData.current.prs = [pr()];
     hookData.current.gateBlocks = [blockForDefaultPr()];
@@ -1839,7 +1839,7 @@ describe("MergePipeline gate decisions as row evidence", () => {
     render(<MergePipeline />);
     const section = screen.getByTestId("gate-decisions");
     // The unlisted one is here…
-    expect(section).toHaveTextContent("qontinui-coord#4242");
+    expect(section).toHaveTextContent("coord#4242");
     // …and the one with a row of its own is NOT duplicated into it.
     expect(section).not.toHaveTextContent("#761");
   });
@@ -2153,9 +2153,7 @@ describe("MergePipeline gate join across row shapes", () => {
 
     // …and it is on the member's OWN row, not on the web row beside it.
     const rows = screen.getAllByTestId("pipeline-row");
-    const coordRow = rows.find((r) =>
-      r.textContent?.includes("qontinui-coord#762")
-    );
+    const coordRow = rows.find((r) => r.textContent?.includes("coord#762"));
     expect(coordRow).toBeDefined();
     fireEvent.click(coordRow!.querySelector("button")!);
     expect(screen.getByTestId("row-gate-decision")).toBeInTheDocument();
@@ -2178,9 +2176,7 @@ describe("MergePipeline gate join across row shapes", () => {
     );
     expect(screen.queryByTestId("row-gate-decision")).not.toBeInTheDocument();
     // It is residue instead — visible, not dropped.
-    expect(screen.getByTestId("gate-decisions")).toHaveTextContent(
-      "qontinui-web#761"
-    );
+    expect(screen.getByTestId("gate-decisions")).toHaveTextContent("web#761");
   });
 });
 
@@ -2414,7 +2410,7 @@ describe("MergePipeline next-step column", () => {
     fireEvent.click(screen.getByTestId("pipeline-filter-attention"));
     const rows = screen.getAllByTestId("pipeline-row");
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("qontinui-web#2");
+    expect(rows[0]).toHaveTextContent("web#2");
   });
 
   it("a landed row keeps its Merged status even if coord attached a next step", () => {
@@ -2491,11 +2487,11 @@ describe("MergePipeline next-step column", () => {
     ).toHaveTextContent("unknown");
     expect(detail).toHaveTextContent("shared by 32 open PRs");
     expect(detail).toHaveTextContent("green on the default branch");
-    expect(within(detail).getByText("qontinui-coord#5250")).toHaveAttribute(
+    expect(within(detail).getByText("coord#5250")).toHaveAttribute(
       "href",
       "https://github.com/qontinui/qontinui-coord/pull/5250"
     );
-    expect(detail).toHaveTextContent("Page's own read");
+    expect(detail).toHaveTextContent("Counted as");
   });
 });
 
@@ -2593,10 +2589,10 @@ describe("MergePipeline as it opens", () => {
     expect(screen.getByTestId("pipeline-health")).toHaveTextContent(
       "needs someone 3"
     );
-    expect(cells(WEB)).toEqual(["qontinui-web", "4", "3", "0", "9d", "3h"]);
+    expect(cells(WEB)).toEqual(["web", "4", "3", "0", "9d", "3h"]);
     expect(cells(CORE)).toEqual(["qontinui", "1", "0", "0", "2d", ">48h"]);
     expect(screen.getByTestId("merge-by-repo-oldest")).toHaveTextContent(
-      "oldest 9d, in qontinui-web"
+      "oldest 9d, in web"
     );
   });
 

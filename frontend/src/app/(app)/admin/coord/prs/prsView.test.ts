@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   activitySecs,
-  branchTitle,
   countPrGroups,
   defaultPrGroup,
   matchesPrQuery,
+  isDeployTracked,
   mergedHeadline,
   mergedPrs,
   prGroupOf,
+  prRowStatus,
   prsHeadline,
   prsLevel,
-  repoShortName,
   rowReason,
   shortDuration,
   sortPrs,
@@ -49,7 +49,7 @@ describe("prGroupOf", () => {
     [{ merge_status: "predicate-blocked" }, "held"],
     [{ merge_status: "awaiting-specialist-review" }, "held"],
     [{ merge_status: "queued" }, "moving"],
-    [{ merge_status: "landed-open", pr_state: "merged" }, "moving"],
+    [{ merge_status: "landed-open", pr_state: "merged" }, "landed"],
     // coord names running checks before the hold; the hold still stops it.
     [
       {
@@ -106,6 +106,27 @@ describe("the sentence on top", () => {
       "No open PRs except drafts"
     );
     expect(prsHeadline([])).toBe("No open PRs");
+  });
+
+  it("counts a landed change apart, and names it", () => {
+    const landed = pr({ merge_status: "landed-open" });
+    expect(countPrGroups([landed, pr()])).toMatchObject({
+      landed: 1,
+      moving: 1,
+    });
+    expect(prsHeadline([landed, pr()])).toBe(
+      "Every open PR is moving on its own · 1 merged, not closed on GitHub yet"
+    );
+    expect(prsHeadline([landed])).toBe(
+      "Nothing left to land · 1 merged, not closed on GitHub yet"
+    );
+    expect(prsHeadline([landed, pr({ merge_status: "ci-failed" })])).toBe(
+      "1 of 1 open PR needs someone: 1 with failed checks · 1 merged, not closed on GitHub yet"
+    );
+    expect(prRowStatus(landed)).toMatchObject({
+      label: "Merged",
+      attention: "none",
+    });
   });
 });
 
@@ -169,6 +190,29 @@ describe("the merged tab", () => {
     ).toBe("amber");
     expect(mergedHeadline([]).level).toBe("green");
   });
+
+  it("is not green when a repository that deploys reports nothing", () => {
+    const silent = (repo: string, pr_number: number) =>
+      pr({ repo, pr_number, merge_status: "merged" });
+    expect(
+      mergedHeadline([
+        silent("qontinui/qontinui-web", 1),
+        silent("qontinui/qontinui-coord", 2),
+        silent("qontinui/qontinui-runner", 3),
+      ])
+    ).toEqual({
+      level: "amber",
+      headline:
+        "3 PRs merged in the last 24 hours · 2 without a deployment report · 1 in repositories without tracking",
+    });
+    // coord never reports on this one, so its silence is no news.
+    expect(mergedHeadline([silent("qontinui/qontinui-runner", 3)]).level).toBe(
+      "green"
+    );
+    // coord's own rule: any owner, `qontinui-` and nothing else dropped.
+    expect(isDeployTracked("acme/Qontinui-Coord")).toBe(true);
+    expect(isDeployTracked("acme/acme-web")).toBe(false);
+  });
 });
 
 describe("search", () => {
@@ -211,13 +255,6 @@ describe("order, names and durations", () => {
     expect(order("oldest")).toEqual([3, 2, 1]);
     expect(order("newest")).toEqual([2, 3, 1]);
     expect(order("quiet")).toEqual([3, 2, 1]);
-  });
-
-  it("shortens names without making two the same", () => {
-    expect(repoShortName("qontinui/qontinui-coord")).toBe("coord");
-    expect(repoShortName("qontinui/qontinui")).toBe("qontinui");
-    expect(branchTitle("agent/aa-bb/do/this")).toBe("do/this");
-    expect(branchTitle("lane/auto-1/2")).toBe("lane/auto-1/2");
   });
 
   it("names failing checks on a row that says it has them, beside a conflict too", () => {

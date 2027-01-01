@@ -315,10 +315,10 @@ describe("the action of a row", () => {
       );
       expect(screen.queryByTestId("pr-hold-place")).toBeNull();
       fireEvent.click(screen.getByTestId("pr-copy-for-agent"));
-      expect(writeText).toHaveBeenCalledWith(
-        "Get qontinui/qontinui-web#761 ready to land. Status: Failed checks.\n" +
-          "Reason: CI failed\nFailing checks: lint\n" +
-          "https://github.com/qontinui/qontinui-web/pull/761"
+      const text = writeText.mock.calls[0]![0] as string;
+      expect(text).toContain("no other session already works on it");
+      expect(text).toContain(
+        "- https://github.com/qontinui/qontinui-web/pull/761 (Failed checks: CI failed); failing checks: lint"
       );
       // The action did not open the row under it.
       expect(screen.queryByTestId("pr-row-detail")).toBeNull();

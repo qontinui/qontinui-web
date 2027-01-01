@@ -173,15 +173,15 @@ function PrLink({ refText }: { refText: string }) {
 
 /**
  * The expanded form: what coord decided, who does it, and every input it
- * served. `derivedLabel` is the page's own status for the same PR, shown so an
- * operator can see where the client derivation and coord disagree.
+ * served. `countedAs` is what the page counts the PR as (`landingWords`), so the
+ * row can be found back in the totals above it.
  */
 export function NextStepDetail({
   step,
-  derivedLabel,
+  countedAs,
 }: {
   step: NextStep;
-  derivedLabel: string;
+  countedAs: string | null;
 }) {
   const owner = ownerReading(step);
   const kind = sessionKindLabel(step);
@@ -268,7 +268,7 @@ export function NextStepDetail({
             ))}
           </Fact>
         )}
-        <Fact label="Page's own read">{derivedLabel}</Fact>
+        {countedAs && <Fact label="Counted as">{countedAs}</Fact>}
       </dl>
       {step.reason_code && (
         <p className="text-[11px] font-mono text-muted-foreground m-0">

@@ -80,6 +80,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { createLogger } from "@/lib/logger";
+import { repoShortName } from "./prNames";
 import { messageFromErrorBody } from "@/lib/errors/backend-error-message";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import {
@@ -339,9 +340,7 @@ function layoutNodes(
 
 function PrNodeComponent({ data }: NodeProps<Node<PrNodeData>>) {
   const tint = nodeTint(data, data.isCycleMember);
-  const repoShort = data.repo.includes("/")
-    ? data.repo.split("/").slice(-1)[0]
-    : data.repo;
+  const repoShort = repoShortName(data.repo);
   const landable = isLandable(data);
   const topo = topoMergeReady(data);
   const blockReason =
@@ -568,7 +567,7 @@ export function MergeDependencyGraph({ repo, pr }: MergeDependencyGraphProps) {
           {graph.topo_order.map((n, i) => (
             <span key={`${n.repo}#${n.pr}`}>
               <span className="font-mono">
-                {n.repo.split("/").slice(-1)[0]}#{n.pr}
+                {repoShortName(n.repo)}#{n.pr}
               </span>
               {i < graph.topo_order.length - 1 && (
                 <span className="mx-1">→</span>

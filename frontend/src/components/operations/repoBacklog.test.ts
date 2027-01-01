@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrRow, ProposalDetail } from "./mergeTypes";
-import { buildPipelineRows } from "./prPipeline";
+import { buildPipelineRows, derivePipelineHealth } from "./prPipeline";
 import {
   agentHandoverText,
   compareOldestFirst,
@@ -8,7 +8,6 @@ import {
   deriveRepoBacklog,
   hasKnownOwner,
   lastLandedWords,
-  readableBranch,
   stuckReasonOf,
 } from "./repoBacklog";
 
@@ -131,24 +130,31 @@ describe("the list of what needs someone", () => {
     ]);
   });
 
+  it("counts a speculative test as in test, like the shared rule", () => {
+    const inTest = buildPipelineRows(
+      [pr({ pr_number: 1 })],
+      [
+        {
+          proposal_id: "p",
+          agent_id: "agent",
+          status: "speculative-ci",
+          requires_clean_ci: true,
+          created_at: ago(1),
+          updated_at: ago(1),
+          repos: [{ repo: "o/a", branch: "b1", head_sha: "1", pr_number: 1 }],
+        } as unknown as ProposalDetail,
+      ]
+    );
+    expect(deriveRepoBacklog(inTest)[0]!.testing).toBe(1);
+    expect(derivePipelineHealth(inTest, Date.now()).inFlight).toBe(1);
+  });
+
   it("hands over links and reasons, and asks to check for an owner", () => {
     const text = agentHandoverText(rows);
     expect(text).toContain("These 3 changes");
     expect(text).toContain("no other session already works on it");
     expect(text).toMatch(
-      /https:\/\/github\.com\/o\/a\/pull\/3 \(Failed checks: failing: lint/
-    );
-  });
-});
-
-describe("readableBranch", () => {
-  it("drops the allocation prefix and nothing else", () => {
-    expect(readableBranch("agent/bcf4751acd29-01a2d0684f46/fix-x")).toBe(
-      "fix-x"
-    );
-    expect(readableBranch("lane/auto-9/1")).toBe("lane/auto-9/1");
-    expect(readableBranch("agent/bcf4751acd29-01a2d0684f46/")).toBe(
-      "agent/bcf4751acd29-01a2d0684f46/"
+      /https:\/\/github\.com\/o\/a\/pull\/3 \(Failed checks: [^)]*\); failing checks: lint/
     );
   });
 });

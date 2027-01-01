@@ -218,7 +218,7 @@ describe("parsePrRef", () => {
     expect(parsePrRef("qontinui/qontinui-web#1823")).toEqual({
       repo: "qontinui/qontinui-web",
       prNumber: 1823,
-      label: "qontinui-web#1823",
+      label: "web#1823",
       href: "https://github.com/qontinui/qontinui-web/pull/1823",
     });
     expect(parsePrRef({ repo: "qontinui/x", pr_number: 2 })?.label).toBe("x#2");
@@ -258,7 +258,7 @@ describe("plan of attack readers", () => {
           "qontinui/qontinui-claude-config#2",
         ],
       })
-    ).toBe("frontmatter (7) in qontinui-claude-config · 32 PRs");
+    ).toBe("frontmatter (7) in claude-config · 32 PRs");
   });
 
   it("labels a PR item by ref and coord's action", () => {
@@ -269,7 +269,7 @@ describe("plan of attack readers", () => {
         pr: "qontinui/qontinui-web#1823",
         next_step: step({ action: "resolve_conflict" }),
       })
-    ).toBe("qontinui-web#1823 · Resolve conflict");
+    ).toBe("web#1823 · Resolve conflict");
   });
 
   it("a cluster's count is coord's cluster_size, not the (maybe truncated) list", () => {

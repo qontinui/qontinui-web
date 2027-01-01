@@ -268,9 +268,7 @@ describe("CiRepoStrip structure", () => {
       expect(row.querySelectorAll("p")).toHaveLength(0);
       // The repo name and the verdict badge are SIBLINGS on one line, not
       // parent-and-child on two.
-      const repoName = within(row as HTMLElement).getByText(
-        /qontinui-(web|coord)$/
-      );
+      const repoName = within(row as HTMLElement).getByText(/^(web|coord)$/);
       const verdict = within(row as HTMLElement).getByText(/^(✕ )?main:/);
       expect(repoName.parentElement).toBe(verdict.parentElement);
     }

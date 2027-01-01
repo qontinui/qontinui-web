@@ -66,6 +66,7 @@ import {
   attentionOf,
   relativeTime,
 } from "@/components/console";
+import { repoShortName } from "./prNames";
 import { setPrHold } from "@/lib/api/operations/prMerge";
 import {
   canOfferRelease,
@@ -115,7 +116,7 @@ export function PrHoldControl({
 
   const owner = useMemo(() => splitOwnerRepo(repo), [repo]);
   const view = holdViewOf(hold);
-  const repoShort = owner ? owner[1] : repo;
+  const repoShort = repoShortName(repo);
 
   const submit = useCallback(
     async (held: boolean, why: string | null) => {

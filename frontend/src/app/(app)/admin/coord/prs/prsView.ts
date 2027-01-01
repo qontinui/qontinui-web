@@ -7,21 +7,29 @@
  */
 
 import type { HealthStripLevel } from "@/components/console";
+import type { Attention } from "@/components/console/attention";
 import type { RowStatus } from "@/components/console/statusRow";
 import {
   formatContextNames,
   proposalIsActive,
 } from "@/components/operations/prPipeline";
 import {
-  alsoWords,
   countLandings,
+  landingAttention,
   landingOf,
   landingProblemLabel,
   landingReason,
   notStuckWords,
+  stepReason,
   type LandingCounts,
   type LandingProblem,
 } from "@/components/operations/prLanding";
+import { type NextStep } from "@/components/operations/mergeTypes";
+import {
+  actionLabel,
+  nextStepAttention,
+  parseNextStep,
+} from "@/components/operations/nextStepStatus";
 import type { PrRow } from "@/services/admin-dev-service";
 import { derivePrStatus, mergeStatusLabel, type PrRowKind } from "./prStatus";
 
@@ -34,21 +42,28 @@ export type PrListRow = PrRow & {
   opened_at?: string | null;
   /** Seconds since coord last saw somebody act on the PR on GitHub. */
   last_activity_secs?: number | null;
+  /** coord's own next step; absent means not served. */
+  next_step?: unknown;
 };
 
 // ---- groups ---------------------------------------------------------------
 
-export type PrGroup = "stuck" | "held" | "unknown" | "moving" | "draft";
+export type PrGroup =
+  | "stuck"
+  | "held"
+  | "unknown"
+  | "moving"
+  | "draft"
+  | "landed";
 export type PrGroupFilter = PrGroup | "all";
 
 /**
  * What a row means for somebody asking "will this land by itself?" — the rule
- * `/admin/coord/pipeline` counts by too. A landed change that GitHub still
- * shows open is listed under `moving`: nothing is left to do.
+ * `/admin/coord/pipeline` counts by too. `landed` is a change that is in its
+ * base branch while GitHub still shows it open; Pipeline calls it merged.
  */
 export function prGroupOf(pr: PrListRow): PrGroup {
-  const { standing } = landingOf(pr);
-  return standing === "landed" ? "moving" : standing;
+  return landingOf(pr).standing;
 }
 
 /**
@@ -57,7 +72,14 @@ export function prGroupOf(pr: PrListRow): PrGroup {
  */
 export function prRowStatus(pr: PrListRow): RowStatus<PrRowKind> {
   const own = derivePrStatus(pr);
-  const { problem } = landingOf(pr);
+  const { problem, standing } = landingOf(pr);
+  if (standing === "landed")
+    return {
+      kind: "landed-open",
+      label: "Merged",
+      reason: "It is in its base branch; GitHub has not closed it yet",
+      attention: "none",
+    };
   if (problem === null) {
     // coord blames the author and the shared rule does not.
     if (own.attention !== "author" || prGroupOf(pr) === "draft") return own;
@@ -98,6 +120,7 @@ export function countPrGroups(prs: readonly PrListRow[]): PrGroupCounts {
     unknown: 0,
     moving: 0,
     draft: 0,
+    landed: 0,
   };
   for (const pr of prs) counts[prGroupOf(pr)] += 1;
   return counts;
@@ -138,6 +161,10 @@ function stuckCauses(counts: LandingCounts): string {
     .join(", ");
 }
 
+function landedWords(n: number): string {
+  return `${n} merged, not closed on GitHub yet`;
+}
+
 /**
  * Drafts are left out of the total: nobody asked for them to land. While
  * something is stuck the sentence is about that; the tabs under it count what
@@ -146,44 +173,36 @@ function stuckCauses(counts: LandingCounts): string {
  */
 export function prsHeadline(prs: readonly PrListRow[]): string {
   const counts = countLandings(prs.map(landingOf));
-  const { open, stuck, draft } = counts;
+  const { open, stuck, draft, landed } = counts;
   if (open === 0) {
+    if (landed > 0) return `Nothing left to land · ${landedWords(landed)}`;
     return draft > 0 ? "No open PRs except drafts" : "No open PRs";
   }
+  const all = (sentence: string) =>
+    landed > 0 ? `${sentence} · ${landedWords(landed)}` : sentence;
   if (stuck > 0) {
-    return `${stuck} of ${open} open PR${open === 1 ? "" : "s"} ${stuck === 1 ? "needs" : "need"} someone: ${stuckCauses(counts)}`;
+    return all(
+      `${stuck} of ${open} open PR${open === 1 ? "" : "s"} ${stuck === 1 ? "needs" : "need"} someone: ${stuckCauses(counts)}`
+    );
   }
   const parts = notStuckWords(counts);
   // Alone on the line, "3 unknown" would not say what is unknown.
   if (counts.unknown > 0) {
     parts[parts.length - 1] = `${counts.unknown} with unknown status`;
   }
-  if (parts.length === 0) return "Every open PR is moving on its own";
-  return parts.join(" · ");
+  if (parts.length === 0) return all("Every open PR is moving on its own");
+  return all(parts.join(" · "));
 }
 
 // ---- search, filters, order -----------------------------------------------
-
-/** `qontinui/qontinui-coord` → `coord`; the full name stays in the title. */
-export function repoShortName(repo: string): string {
-  return repo.slice(repo.lastIndexOf("/") + 1).replace(/^qontinui-(?=.)/, "");
-}
-
-/**
- * The readable part of a branch. Agent branches are
- * `agent/<device>-<session>/<what it does>`; the two ids in front hide the only
- * words that say what the change is. Any other branch is shown whole.
- */
-export function branchTitle(branch: string): string {
-  return /^agent\/[^/]+\/(.+)$/.exec(branch)?.[1] ?? branch;
-}
 
 /** Every word must match; a number matches the start of a PR number. */
 export function matchesPrQuery(pr: PrListRow, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
+  const step = rowStep(pr);
   const text =
-    `${pr.repo}#${pr.pr_number} ${pr.branch} ${prRowStatus(pr).label} ${mergeStatusLabel(pr.merge_status)}`.toLowerCase();
+    `${step ? actionLabel(step.action) : ""} ${pr.repo}#${pr.pr_number} ${pr.branch} ${prRowStatus(pr).label} ${mergeStatusLabel(pr.merge_status)}`.toLowerCase();
   const number = String(pr.pr_number);
   return words.every((word) =>
     /^#?\d+$/.test(word)
@@ -254,10 +273,29 @@ export function isMergeStateRecalibrating(
 // ---- one row --------------------------------------------------------------
 
 /**
+ * coord's own next step for an open row. Both pages show it as the row's badge
+ * when it is served; a landed row keeps its "Merged".
+ */
+export function rowStep(pr: PrListRow): NextStep | null {
+  return prGroupOf(pr) === "landed" ? null : parseNextStep(pr.next_step);
+}
+
+/** Who has to act, for the row's accent: Pipeline's `rowAttention`. */
+export function prRowAttention(pr: PrListRow): Attention {
+  const step = rowStep(pr);
+  return landingAttention(
+    landingOf(pr),
+    step ? nextStepAttention(step) : prRowStatus(pr).attention
+  );
+}
+
+/**
  * The short reason beside the badge: the failing checks by name when there are
  * any, because "Failed checks" is already the badge. Otherwise coord's sentence.
  */
 export function rowReason(pr: PrListRow): string | null {
+  const step = rowStep(pr);
+  if (step) return stepReason(step, pr) ?? null;
   const status = prRowStatus(pr);
   const failing = pr.failing_contexts ?? [];
   const red =
@@ -270,21 +308,6 @@ export function rowReason(pr: PrListRow): string | null {
 
 export function prGithubUrl(pr: Pick<PrRow, "repo" | "pr_number">): string {
   return `https://github.com/${pr.repo}/pull/${pr.pr_number}`;
-}
-
-/** What "Copy for agent" puts on the clipboard: enough to start from. */
-export function agentBrief(pr: PrListRow): string {
-  const status = prRowStatus(pr);
-  const also = alsoWords(landingOf(pr));
-  const failing = pr.failing_contexts ?? [];
-  return [
-    `Get ${pr.repo}#${pr.pr_number} ready to land. Status: ${status.label}${also ? `, ${also}` : ""}.`,
-    status.reason ? `Reason: ${status.reason}` : null,
-    failing.length > 0 ? `Failing checks: ${failing.join(", ")}` : null,
-    prGithubUrl(pr),
-  ]
-    .filter(Boolean)
-    .join("\n");
 }
 
 /** Short duration, one unit: `45m`, `7h`, `29d`. `null` when not known. */
@@ -346,6 +369,20 @@ export function mergedPrs(
   return [...merged, ...landedOpen].sort((a, b) => at(b) - at(a));
 }
 
+/**
+ * The repositories whose deployments coord follows. Only for these does a row
+ * without `deploy_state` mean that a report is missing: for every other one
+ * coord leaves the field out on purpose, and the response does not say which
+ * of the two it is. So this repeats coord's `service_repo_mirror_slug`
+ * (`deploy_inclusion.rs`), names and normalisation both, and has to follow it.
+ */
+const DEPLOY_TRACKED: ReadonlySet<string> = new Set(["coord", "web"]);
+
+export function isDeployTracked(repo: string): boolean {
+  const service = repo.slice(repo.lastIndexOf("/") + 1).toLowerCase();
+  return DEPLOY_TRACKED.has(service.replace(/^qontinui-/, ""));
+}
+
 /** The merged tab's sentence and light, from `mergedPrs`. */
 export function mergedHeadline(merged: readonly PrListRow[]): {
   level: HealthStripLevel;
@@ -360,14 +397,19 @@ export function mergedHeadline(merged: readonly PrListRow[]): {
   const bad = count("stale", "rolled-back");
   const pending = count("in-flight");
   const unknown = count("unknown");
-  const unreported = merged.filter((pr) => !pr.deploy_state).length;
+  const silent = merged.filter((pr) => !pr.deploy_state);
+  const unreported = silent.filter((pr) => isDeployTracked(pr.repo)).length;
+  const untracked = silent.length - unreported;
   const parts = [`${n} PR${n === 1 ? "" : "s"} merged in the last 24 hours`];
   if (bad > 0) parts.push(`${bad} with a deployment problem`);
   if (pending > 0) parts.push(`${pending} not live yet`);
   if (unknown > 0) parts.push(`${unknown} not known to be live`);
   if (unreported > 0) parts.push(`${unreported} without a deployment report`);
+  if (untracked > 0)
+    parts.push(`${untracked} in repositories without tracking`);
   return {
-    level: bad > 0 ? "red" : pending + unknown > 0 ? "amber" : "green",
+    level:
+      bad > 0 ? "red" : pending + unknown + unreported > 0 ? "amber" : "green",
     headline: parts.join(" · "),
   };
 }

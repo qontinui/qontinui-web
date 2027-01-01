@@ -23,9 +23,23 @@ import {
   proposalIsActive,
   unstableHasFailure,
 } from "@/components/operations/prPipeline";
+import {
+  handoverItemOf,
+  handoverText,
+} from "@/components/operations/agentHandover";
+import {
+  NextStepCell,
+  NextStepDetail,
+} from "@/components/operations/NextStepView";
+import { branchTitle, repoShortName } from "@/components/operations/prNames";
 import { PrHoldControl } from "@/components/operations/PrHoldControl";
 import { holdViewOf } from "@/components/operations/prHold";
-import { alsoWords, landingOf } from "@/components/operations/prLanding";
+import {
+  alsoWords,
+  landingOf,
+  landingWords,
+  stepReason,
+} from "@/components/operations/prLanding";
 import {
   NAVIGATION_ONLY_PROPS,
   RecordDetail,
@@ -37,15 +51,15 @@ import {
 import { mergeStatusLabel, PR_STATUS_PALETTE } from "../prStatus";
 import {
   activitySecs,
-  agentBrief,
-  branchTitle,
+  isDeployTracked,
   normalizeMergeState,
   openForSecs,
   prGithubUrl,
   prGroupOf,
   prRowStatus,
-  repoShortName,
+  prRowAttention,
   rowReason,
+  rowStep,
   shortDuration,
   type PrListRow,
 } from "../prsView";
@@ -116,12 +130,17 @@ const DEPLOY_STATE_META: Record<
 function DeployCell({ pr }: { pr: PrListRow }) {
   const state = pr.deploy_state;
   if (!state) {
+    const tracked = isDeployTracked(pr.repo);
     return (
       <span
         className="text-xs text-muted-foreground"
-        title="coord reports no deployment for this change"
+        title={
+          tracked
+            ? "coord follows this repository's deployments and has no report for this change"
+            : "coord does not follow this repository's deployments"
+        }
       >
-        No deployment reported
+        {tracked ? "No deployment reported" : "Deployment not tracked"}
       </span>
     );
   }
@@ -160,7 +179,7 @@ function HoldControl({ pr, onActed }: { pr: PrListRow; onActed?: () => void }) {
 function CopyForAgent({ pr }: { pr: PrListRow }) {
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(agentBrief(pr));
+      await navigator.clipboard.writeText(handoverText([handoverItemOf(pr)]));
       toast.success(
         `#${pr.pr_number} copied — paste it into an agent session.`
       );
@@ -203,6 +222,7 @@ export function PrRowItem({
   onActed?: () => void;
 }) {
   const status = prRowStatus(pr);
+  const step = rowStep(pr);
   const group = prGroupOf(pr);
   const reason = rowReason(pr);
   const openFor = shortDuration(openForSecs(pr));
@@ -211,7 +231,8 @@ export function PrRowItem({
   const held = holdViewOf(pr).state === "held";
   // A hold stops a landing. A stuck PR cannot land, so its row offers the way
   // to get it fixed instead; its hold is in the opened row.
-  const holdInRow = !held && group !== "stuck" && group !== "draft";
+  const holdInRow =
+    !held && group !== "stuck" && group !== "draft" && group !== "landed";
   const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
@@ -219,7 +240,7 @@ export function PrRowItem({
       data-testid={`pr-row-${pr.repo}-${pr.pr_number}`}
       data-expanded={expanded ? "true" : "false"}
       // On the merged tab every row is done: no accent.
-      {...(merged ? {} : rowAccentProps(status))}
+      {...(merged ? {} : rowAccentProps({ attention: prRowAttention(pr) }))}
     >
       <div
         className={`cursor-pointer py-1.5 hover:bg-accent/60 xl:min-h-10 xl:py-0.5 ${rowGridClass(merged)}`}
@@ -280,9 +301,15 @@ export function PrRowItem({
           </>
         ) : (
           <>
-            <div className="order-last flex min-w-0 items-center gap-2 max-sm:col-span-2 xl:order-none">
+            <div
+              className={`order-last flex min-w-0 items-center gap-2 ${step ? "flex-wrap" : ""} max-sm:col-span-2 xl:order-none`}
+            >
               <span data-testid="blocking-badge" className="contents">
-                <StatusBadge status={status} palette={PR_STATUS_PALETTE} />
+                {step ? (
+                  <NextStepCell step={step} />
+                ) : (
+                  <StatusBadge status={status} palette={PR_STATUS_PALETTE} />
+                )}
               </span>
               {also && (
                 <Badge
@@ -381,6 +408,7 @@ function PrDetail({
   onActed?: () => void;
 }) {
   const status = prRowStatus(pr);
+  const step = rowStep(pr);
   const failing = pr.failing_contexts ?? [];
   const quiet = shortDuration(activitySecs(pr, readAt));
   return (
@@ -391,10 +419,18 @@ function PrDetail({
         <div className="space-y-1 text-xs text-muted-foreground">
           {!merged && (
             <>
-              <p className="text-foreground">
-                {status.reason ||
-                  `coord reports this PR as “${mergeStatusLabel(pr.merge_status)}”.`}
-              </p>
+              {step && (
+                <NextStepDetail
+                  step={step}
+                  countedAs={landingWords(landingOf(pr), pr)}
+                />
+              )}
+              {!step?.summary && (
+                <p className="text-foreground">
+                  {(step ? stepReason(step, pr) : status.reason) ||
+                    `coord reports this PR as “${mergeStatusLabel(pr.merge_status)}”.`}
+                </p>
+              )}
               <p data-testid="pr-detail-github">
                 {checksSentence(pr)} {mergeStateHint(pr)}
                 {pr.review_decision &&
@@ -443,9 +479,13 @@ function PrDetail({
                 </span>
               )}
               {/* A phone has no room for the action in the row. */}
-              <span className={holdInRow ? "sm:hidden" : "min-w-0 max-w-full"}>
-                <HoldControl pr={pr} onActed={onActed} />
-              </span>
+              {prGroupOf(pr) !== "landed" && (
+                <span
+                  className={holdInRow ? "sm:hidden" : "min-w-0 max-w-full"}
+                >
+                  <HoldControl pr={pr} onActed={onActed} />
+                </span>
+              )}
             </>
           )}
         </div>

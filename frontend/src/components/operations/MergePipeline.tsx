@@ -127,12 +127,18 @@ import {
   deriveRepoBacklog,
   rowRepos,
   isDefaultBranchName,
-  readableBranch,
   stuckReasonOf,
   type LandedRead,
 } from "./repoBacklog";
-import { alsoWords, countLandings, type LandingProblem } from "./prLanding";
+import {
+  alsoWords,
+  countLandings,
+  landingWords,
+  stepReason,
+  type LandingProblem,
+} from "./prLanding";
 import { holdViewOf } from "./prHold";
+import { branchTitle, repoShortName } from "./prNames";
 import { MergeDependencyGraph } from "./MergeDependencyGraph";
 import { relativeTime } from "./utils";
 import {
@@ -715,8 +721,15 @@ function RowDetail({
   nextStep?: NextStep | null;
 }) {
   const active = row.activeProposal;
-  // Beside coord's step this is the page's own, second reading.
-  const status = nextStep ? row.status : rowStatus(row);
+  const status = rowStatus(row);
+  const landing = rowLanding(row);
+  // coord's summary is in the step's own block; do not say it twice.
+  const reason = !nextStep
+    ? status.reason
+    : nextStep.summary
+      ? undefined
+      : stepReason(nextStep, row.pr ?? {});
+  const countedAs = landing && row.pr ? landingWords(landing, row.pr) : null;
   // The five R5 slots, in the order `<RecordDetail>` fixes them: why →
   // problems → actions → history → raw. Each slot is a fragment, so the
   // panel's `space-y-3` spaces the real content nodes exactly as it did when
@@ -733,16 +746,12 @@ function RowDetail({
             {row.baseBranch && ` → ${row.baseBranch}`}
           </p>
           {/* coord's own next step, first: it is the answer to "what happens
-              to this PR next", and the derived reason below is the page's
-              second opinion. */}
-          {nextStep && (
-            <NextStepDetail step={nextStep} derivedLabel={status.label} />
-          )}
+              to this PR next". The page's own reason is for rows without
+              one. */}
+          {nextStep && <NextStepDetail step={nextStep} countedAs={countedAs} />}
           {/* why, in plain language */}
-          {status.reason && (
-            <p className="text-[13px] text-foreground/85 m-0">
-              {status.reason}
-            </p>
+          {reason && (
+            <p className="text-[13px] text-foreground/85 m-0">{reason}</p>
           )}
           {/* The four-word inline marker, spelled out. The glyph is what
               survives the scan; this is what the operator reads once it has
@@ -920,8 +929,8 @@ function GroupMembers({ row }: { row: PipelineRow }) {
         >
           <Badge variant="outline" className="font-mono text-[11px]">
             {m.pr
-              ? `${m.repo.repo.split("/").pop()}#${m.pr.pr_number}`
-              : m.repo.repo.split("/").pop()}
+              ? `${repoShortName(m.repo.repo)}#${m.pr.pr_number}`
+              : repoShortName(m.repo.repo)}
           </Badge>
           <span className="text-muted-foreground truncate">
             {m.repo.branch}
@@ -978,16 +987,20 @@ function PipelineRowDisplay({
       onToggle={onToggle}
       attention={rowAttention(row)}
       identity={
-        row.members
-          ? `${row.members.length}-repo change`
-          : row.prNumber !== null
-            ? `${row.repoShort}#${row.prNumber}`
-            : row.repoShort
+        row.members ? (
+          `${row.members.length}-repo change`
+        ) : (
+          <span title={row.repo}>
+            {row.prNumber !== null
+              ? `${row.repoShort}#${row.prNumber}`
+              : row.repoShort}
+          </span>
+        )
       }
       label={
         <>
           <span className="text-foreground/90" title={row.branch}>
-            {readableBranch(row.branch)}
+            {branchTitle(row.branch)}
           </span>
           {row.baseBranch && !isDefaultBranchName(row.baseBranch) && (
             <span className="text-muted-foreground"> → {row.baseBranch}</span>
@@ -995,8 +1008,7 @@ function PipelineRowDisplay({
           {row.members && (
             <span className="text-muted-foreground">
               {" "}
-              ·{" "}
-              {row.members.map((m) => m.repo.repo.split("/").pop()).join(" + ")}
+              · {row.members.map((m) => repoShortName(m.repo.repo)).join(" + ")}
             </span>
           )}
         </>
@@ -1020,7 +1032,7 @@ function PipelineRowDisplay({
           )}
         </>
       }
-      reason={nextStep ? (nextStep.summary ?? undefined) : status.reason}
+      reason={nextStep ? stepReason(nextStep, row.pr ?? {}) : status.reason}
       time={<PipelineRowTime row={row} basis={timeBasis} />}
     >
       <RowDetail
@@ -1202,7 +1214,7 @@ export function MergePipeline() {
     [scopedRows]
   );
   const inChosenRepo =
-    repoFilter === null ? "" : ` in ${repoFilter.split("/").pop()}`;
+    repoFilter === null ? "" : ` in ${repoShortName(repoFilter)}`;
   const landed: LandedRead = {
     loaded: mergedPrs !== null,
     failed: mergedError !== null,

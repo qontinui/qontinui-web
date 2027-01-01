@@ -35,6 +35,8 @@ import {
   type Attention,
   type AttentionMap,
 } from "@/components/console/attention";
+import { redactSecrets } from "./mergeTypes";
+import { repoShortName } from "./prNames";
 // TYPE-ONLY: this module has no runtime dependency on the React primitives,
 // so `prPipeline` (pure, no JSX) can read a row's next step through it. The
 // actor → badge-class table lives beside the badge, in `NextStepView.tsx`.
@@ -138,7 +140,11 @@ export function parseNextStep(raw: unknown): NextStep | null {
   if (!isObject(raw)) return null;
   if (typeof raw.action !== "string" || raw.action === "") return null;
   if (typeof raw.actor !== "string" || raw.actor === "") return null;
-  return raw as unknown as NextStep;
+  const step = raw as unknown as NextStep;
+  if (typeof step.summary !== "string") return step;
+  // Free text from coord, and every reader shows it.
+  const summary = redactSecrets(step.summary);
+  return summary === step.summary ? step : { ...step, summary };
 }
 
 /** The badge's status for a step: actor-keyed colour, action-keyed label. */
@@ -299,7 +305,7 @@ export function parsePrRef(
     n = typeof candidate === "number" ? candidate : null;
   }
   if (!repo || n === null || !Number.isFinite(n)) return null;
-  const short = repo.includes("/") ? repo.split("/").slice(1).join("/") : repo;
+  const short = repoShortName(repo);
   return {
     repo,
     prNumber: n,
@@ -388,7 +394,7 @@ export function workItemLabel(item: PlanOfAttackWorkItem): string {
           : null;
     const repo =
       typeof item.repo === "string" && item.repo
-        ? ` in ${item.repo.split("/").pop()}`
+        ? ` in ${repoShortName(item.repo)}`
         : "";
     const count = n !== null ? ` · ${n} PR${n === 1 ? "" : "s"}` : "";
     return `${what}${repo}${count}`;

@@ -5,25 +5,23 @@
 // page already holds, so it costs no read of its own.
 // ============================================================================
 
-import { redactSecrets } from "./mergeTypes";
-import { actionLabel, ownerReading } from "./nextStepStatus";
+import {
+  handoverItemOf,
+  handoverText,
+  type HandoverItem,
+} from "./agentHandover";
+import { ownerReading } from "./nextStepStatus";
 import {
   formatDurationShort,
   isOpenRow,
   matchesFilter,
   rowLanding,
   rowNextStep,
-  rowStatus,
   rowSubmittedMs,
   type PipelineRow,
 } from "./prPipeline";
-import { alsoWords, sortProblems, type LandingProblem } from "./prLanding";
-
-const TESTING: ReadonlySet<string> = new Set([
-  "dry-rebasing",
-  "awaiting-ci",
-  "landing",
-]);
+import { IN_TEST, sortProblems, type LandingProblem } from "./prLanding";
+import { repoShortName } from "./prNames";
 
 export interface RepoBacklog {
   repo: string;
@@ -51,7 +49,7 @@ export function rowRepos(row: PipelineRow): string[] {
 function emptyBacklog(repo: string): RepoBacklog {
   return {
     repo,
-    repoShort: repo.includes("/") ? repo.slice(repo.indexOf("/") + 1) : repo,
+    repoShort: repoShortName(repo),
     open: 0,
     stuck: 0,
     testing: 0,
@@ -86,7 +84,7 @@ export function deriveRepoBacklog(rows: PipelineRow[]): RepoBacklog[] {
     for (const repo of rowRepos(row)) {
       const entry = entryFor(repo);
       if (matchesFilter(row, "attention")) entry.stuck += 1;
-      if (attempt !== undefined && TESTING.has(attempt)) entry.testing += 1;
+      if (attempt !== undefined && IN_TEST.has(attempt)) entry.testing += 1;
     }
     // A multi-repo group's own row has no PR; its members have rows of their own.
     if (!isOpenRow(row)) continue;
@@ -165,15 +163,6 @@ export function compareOldestFirst(a: PipelineRow, b: PipelineRow): number {
 // Names and hand-over
 // ----------------------------------------------------------------------------
 
-/**
- * A branch without the `agent/<device>-<allocation>/` prefix every allocated
- * branch carries. Those ids say nothing about the change and push what does
- * out of a truncated row.
- */
-export function readableBranch(branch: string): string {
-  return branch.replace(/^agent\/[0-9a-f]+-[0-9a-f]+\/(?=.)/, "");
-}
-
 /** `main` and `master` go without saying; any other target is worth showing. */
 export function isDefaultBranchName(branch: string): boolean {
   return branch === "main" || branch === "master";
@@ -185,33 +174,24 @@ export function hasKnownOwner(row: PipelineRow): boolean {
   return step !== null && ownerReading(step).state === "held";
 }
 
-function handoverLine(row: PipelineRow): string {
-  const name =
-    row.prNumber === null
-      ? `${rowRepos(row).join(" + ")}, branch ${row.branch}`
-      : `https://github.com/${row.repo}/pull/${row.prNumber}`;
-  const step = rowNextStep(row);
-  const status = rowStatus(row);
-  const landing = rowLanding(row);
-  const also = landing && alsoWords(landing);
-  const label = [step ? actionLabel(step.action) : status.label, also]
-    .filter(Boolean)
-    .join(", ");
-  const why = step ? step.summary : status.reason;
-  const owner = step ? ownerReading(step) : null;
-  return [
-    `- ${name} (${label}${why ? `: ${redactSecrets(why)}` : ""})`,
-    owner?.state === "held"
-      ? `, session ${owner.owner.session_id} works on it`
-      : "",
-  ].join("");
+function handoverItem(row: PipelineRow): HandoverItem {
+  if (row.pr !== null && row.members === null)
+    return handoverItemOf({
+      ...row.pr,
+      // The live attempt is the queue's own word, as in `rowLanding`.
+      proposal_status: row.activeProposal?.status ?? row.pr.proposal_status,
+    });
+  return {
+    name:
+      row.prNumber === null
+        ? `${rowRepos(row).join(" + ")}, branch ${row.branch}`
+        : `https://github.com/${row.repo}/pull/${row.prNumber}`,
+    status: row.status.label,
+    reason: row.status.reason,
+  };
 }
 
-/** The listed pull requests as a task an agent can start on. */
+/** The listed changes as a task an agent can start on. */
 export function agentHandoverText(rows: PipelineRow[]): string {
-  return [
-    `${rows.length === 1 ? "This change does" : `These ${rows.length} changes do`} not land without somebody's work. Before you start on one, check that no other session already works on it, and read its current state: the reasons below were true when this list was copied. Then bring it into its base branch, or close it and say why.`,
-    "",
-    ...rows.map(handoverLine),
-  ].join("\n");
+  return handoverText(rows.map(handoverItem));
 }

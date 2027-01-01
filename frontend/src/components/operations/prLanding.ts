@@ -14,9 +14,11 @@
  * The problems after the first are in `also`, so a row can show both.
  */
 
+import type { Attention } from "@/components/console/attention";
 import { redactSecrets, type NextStep, type PrFreshen } from "./mergeTypes";
 import { actionLabel, actorKindOf, parseNextStep } from "./nextStepStatus";
 import { holdViewOf, type PrHoldFields } from "./prHold";
+import { branchTitle } from "./prNames";
 import {
   isFreshenPromiseToken,
   PR_ATTENTION_BY_MERGE_STATUS,
@@ -159,7 +161,7 @@ export function isMergedPr(
 export const WAITING_STALE_MAX_MS = 24 * 60 * 60 * 1000;
 
 /** Attempts the merge train is working on now, not only holding in line. */
-const IN_TEST: ReadonlySet<string> = new Set([
+export const IN_TEST: ReadonlySet<string> = new Set([
   "dry-rebasing",
   "speculative-ci",
   "awaiting-ci",
@@ -427,9 +429,10 @@ export function landingReason(
     if (own) return own;
   }
   // A stacked change: its base is an agent's branch, whose name is two ids.
-  const base = pr.base_branch?.startsWith("agent/")
-    ? "the change it is stacked on"
-    : pr.base_branch || "main";
+  const base =
+    pr.base_branch && branchTitle(pr.base_branch) !== pr.base_branch
+      ? "the change it is stacked on"
+      : pr.base_branch || "main";
   switch (problem) {
     case "conflict":
       return pr.proposal_status === "conflict" && !hasConflict(pr)
@@ -452,6 +455,33 @@ export function landingReason(
   }
 }
 
+const STANDING_WORDS: Record<LandingStanding, string> = {
+  stuck: "Needs someone",
+  held: "Held back",
+  unknown: "Unknown",
+  moving: "Moving",
+  draft: "Draft",
+  landed: "Merged",
+};
+
+/** What both pages count a row as: "Needs someone: Merge conflict", "Moving". */
+export function landingWords(landing: Landing, pr: LandingInput): string {
+  const standing = STANDING_WORDS[landing.standing];
+  return landing.problem === null
+    ? standing
+    : `${standing}: ${landingProblemLabel(landing.problem, pr)}`;
+}
+
+/**
+ * Who has to act on a row, for its accent: the rule's answer, else `own` — but
+ * never somebody, when the rule does not count the row.
+ */
+export function landingAttention(landing: Landing, own: Attention): Attention {
+  if (landing.standing === "stuck") return "author";
+  if (own !== "author") return own;
+  return landing.standing === "draft" ? "none" : "waiting";
+}
+
 /** "also failed checks", or `null` when the first problem is the only one. */
 export function alsoWords(landing: Landing): string | null {
   return landing.also.length === 0
@@ -464,6 +494,17 @@ export function landingSummary(
   pr: Pick<LandingInput, "blocking_summary">
 ): string {
   return redactSecrets(pr.blocking_summary?.trim() ?? "");
+}
+
+/** The sentence of a row with a step: coord's about it, else the rule's. */
+export function stepReason(
+  step: NextStep,
+  pr: LandingInput
+): string | undefined {
+  if (step.summary) return step.summary;
+  const { problem } = landingOf(pr);
+  const own = problem ? landingReason(problem, pr) : landingSummary(pr);
+  return own || undefined;
 }
 
 // ---- the same figures on both pages ---------------------------------------

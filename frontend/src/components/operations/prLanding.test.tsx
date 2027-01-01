@@ -9,6 +9,24 @@ import { describe, expect, it, vi } from "vitest";
 import type { MergePipelineData } from "./useMergePipelineData";
 import type { PrRow, ProposalDetail, ProposalStatus } from "./mergeTypes";
 
+const emptyData = {
+  proposals: [],
+  prs: [],
+  mergedPrs: [],
+  mergedError: null,
+  prsError: null,
+  prsLoaded: true,
+  mergedCount: 0,
+  economicsByRepo: {},
+  suggestions: [],
+  gateBlocks: [],
+  gateTotalBlocks: 0,
+  gateTotalEvals: null,
+  error: null,
+  suggestionBusy: null,
+  onSuggestionAction: () => {},
+  refetch: () => {},
+};
 const hookData = vi.hoisted(() => ({ current: {} as unknown }));
 vi.mock("./useMergePipelineData", () => ({
   useMergePipelineData: () => hookData.current,
@@ -27,9 +45,13 @@ import {
   prGroupOf,
   prRowStatus,
   prsHeadline,
+  rowReason,
   type PrListRow,
 } from "@/app/(app)/admin/coord/prs/prsView";
+import { handoverItemOf, handoverText } from "./agentHandover";
 import { MergePipeline } from "./MergePipeline";
+import { actionLabel } from "./nextStepStatus";
+import { agentHandoverText } from "./repoBacklog";
 import {
   alsoWords,
   countLandings,
@@ -41,6 +63,7 @@ import { PR_ATTENTION_BY_MERGE_STATUS } from "./prMergeStatus";
 import {
   buildPipelineRows,
   matchesFilter,
+  matchesQuery,
   rowLanding,
   rowStatus,
   type PipelineRow,
@@ -346,6 +369,17 @@ describe("the sentence beside the problem", () => {
     expect(rowStatus(pipelineOf([row])[0]!).reason).toContain(words);
   });
 
+  it("explains coord's step, not another problem, when it has no summary", () => {
+    const row = pr({
+      ...conflict,
+      ...failed,
+      merge_status: "ci-failed",
+      blocking_summary: "CI failed on lint",
+      next_step: { action: "resolve_conflict", actor: "author" },
+    });
+    expect(rowReason(asListed([row])[0]!)).toContain("conflict with main");
+  });
+
   it("does not say the train has a change whose attempt failed", () => {
     const row = pr({
       ...failed,
@@ -488,6 +522,104 @@ describe("both pages read the same rows alike", () => {
   });
 });
 
+describe("what the two pages say about one change", () => {
+  const step = {
+    action: "fix_red",
+    actor: "agent_session",
+    summary: "Fix the lint check.",
+    owner_session: { session_id: "11111111-2222" },
+  };
+
+  it.each([
+    [
+      "with coord's step",
+      { ...failed, merge_status: "ci-failed", next_step: step },
+    ],
+    [
+      "with two problems",
+      { ...conflict, ...failed, merge_status: "ci-failed" },
+    ],
+  ])("is the same copied text, %s", (_, over) => {
+    const row = pr({ ...over, failing_contexts: ["lint"] });
+    const text = handoverText([handoverItemOf(asListed([row])[0]!)]);
+    expect(agentHandoverText(pipelineOf([row]))).toBe(text);
+    expect(text).toContain("no other session already works on it");
+    expect(text).toContain("failing checks: lint");
+    if ("next_step" in over)
+      expect(text).toContain("session 11111111-2222 works on it");
+  });
+
+  it.each([
+    ["stuck", { next_step: step }, "Needs someone: Failed checks"],
+    [
+      "held",
+      {
+        next_step: { action: "hold", actor: "nobody" },
+        hold,
+        blocking_summary: "waits for the release window",
+      },
+      "Held back",
+    ],
+    [
+      "in checks",
+      {
+        merge_status: "ci-pending",
+        merge_state_status: "BLOCKED" as const,
+        ci_lifecycle: "pending",
+        next_step: {
+          action: "wait_ci",
+          actor: "ci",
+          summary: "push failed: https://x:secret@github.com/o/r",
+        },
+      },
+      "Moving",
+    ],
+  ])("is the same badge and opened row when it is %s", (_, over, counted) => {
+    window.history.replaceState(null, "", "/");
+    const prs = [pr({ merge_status: "ready", ...over })];
+    const read = () => screen.getByTestId("next-step-detail").textContent;
+
+    const list = render(<PrsTable prs={asListed(prs)} />);
+    const badge = screen.getByTestId("next-step-cell").textContent;
+    fireEvent.click(screen.getByTestId("pr-row-toggle"));
+    const detail = read();
+    expect(detail).toContain(`Counted as${counted}`);
+    expect(detail).not.toContain("x:secret@");
+    const reasons = [
+      screen
+        .getByTestId("prs-table")
+        .textContent!.includes("waits for the release window"),
+      true,
+    ];
+    list.unmount();
+
+    hookData.current = {
+      ...emptyData,
+      proposals: queueOf(prs),
+      prs,
+    } satisfies MergePipelineData;
+    render(<MergePipeline />);
+    fireEvent.click(screen.getByTestId("pipeline-filter-all"));
+    expect(screen.getByTestId("next-step-cell").textContent).toBe(badge);
+    fireEvent.click(
+      screen.getByTestId("pipeline-row").querySelector("button")!
+    );
+    expect(read()).toBe(detail);
+    if ("blocking_summary" in over)
+      expect(reasons).toEqual([
+        true,
+        screen
+          .getByTestId("pipeline-row")
+          .textContent!.includes("waits for the release window"),
+      ]);
+    expect(
+      pipelineOf(prs).every((r) =>
+        matchesQuery(r, actionLabel(over.next_step.action))
+      )
+    ).toBe(true);
+  });
+});
+
 describe("the two pages on screen", () => {
   it("show the same numbers, reasons and second problem", () => {
     window.history.replaceState(null, "", "/");
@@ -503,22 +635,9 @@ describe("the two pages on screen", () => {
       pr({ pr_state: "draft", merge_status: "draft", ...conflict }),
     ];
     hookData.current = {
+      ...emptyData,
       proposals: queueOf(prs),
       prs,
-      mergedPrs: [],
-      mergedError: null,
-      prsError: null,
-      prsLoaded: true,
-      mergedCount: 0,
-      economicsByRepo: {},
-      suggestions: [],
-      gateBlocks: [],
-      gateTotalBlocks: 0,
-      gateTotalEvals: null,
-      error: null,
-      suggestionBusy: null,
-      onSuggestionAction: () => {},
-      refetch: () => {},
     } satisfies MergePipelineData;
 
     expect(prsHeadline(asListed(prs))).toBe(

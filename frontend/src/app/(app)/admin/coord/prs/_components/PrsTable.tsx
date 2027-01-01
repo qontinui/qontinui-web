@@ -19,13 +19,13 @@ import {
   matchesPrQuery,
   prGroupOf,
   prRowStatus,
-  repoShortName,
   sortPrs,
   type PrGroup,
   type PrGroupFilter,
   type PrListRow,
   type PrSort,
 } from "../prsView";
+import { repoShortName } from "@/components/operations/prNames";
 import { PrRowItem, rowGridClass } from "./PrRowItem";
 
 const ALL = "__all__";
@@ -43,6 +43,10 @@ const GROUP_LABEL: Record<PrGroup, { label: string; title: string }> = {
   },
   moving: { label: "Moving", title: "On its way to main, nothing to do" },
   draft: { label: "Drafts", title: "Not offered for landing" },
+  landed: {
+    label: "Merged, not closed",
+    title: "In its base branch already; GitHub still shows it open",
+  },
 };
 const GROUPS = Object.keys(GROUP_LABEL) as PrGroup[];
 
@@ -161,9 +165,12 @@ export function PrsTable({
               chooseGroup(next);
             }}
             tabs={[
-              // "Unknown" appears only when there is one, or while it is open.
+              // These two appear only when there is one, or while open.
               ...GROUPS.filter(
-                (g) => g !== "unknown" || view.groups.unknown > 0 || group === g
+                (g) =>
+                  (g !== "unknown" && g !== "landed") ||
+                  view.groups[g] > 0 ||
+                  group === g
               ).map((g) => ({
                 id: g,
                 ...GROUP_LABEL[g],

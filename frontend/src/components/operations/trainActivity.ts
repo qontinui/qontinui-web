@@ -52,6 +52,7 @@ import {
   economicsFor,
   type CandidateChurn,
 } from "./prPipeline";
+import { repoShortName } from "./prNames";
 import { formatStallAge, isAfter } from "./utils";
 
 // ----------------------------------------------------------------------------
@@ -554,6 +555,7 @@ export interface TrainSummary {
 // Helpers
 // ----------------------------------------------------------------------------
 
+/** Without the owner, for the sentences; a row's name is `repoShortName`. */
 function shortRepo(repo: string): string {
   const i = repo.indexOf("/");
   return i === -1 ? repo : repo.slice(i + 1);
@@ -1445,7 +1447,7 @@ export function buildRepoTrainRows(
 
     rows.push({
       repo,
-      repoShort: shortRepo(repo),
+      repoShort: repoShortName(repo),
       activity,
       reasons,
       readyUnmerged: ready,

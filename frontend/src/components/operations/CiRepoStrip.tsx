@@ -70,6 +70,7 @@ import {
   unknownVerdictReason,
 } from "./ciVerdictStatus";
 import { createLogger } from "@/lib/logger";
+import { repoShortName } from "./prNames";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { armNotifyWhenGreen } from "@/lib/api/operations/ciStatus";
 import { useCiStatusStream } from "./useCiStatusStream";
@@ -360,9 +361,7 @@ function CiStatusRow({ row }: { row: RepoCiRow }) {
   const [arm, setArm] = useState<ArmState>({ kind: "idle" });
 
   const tone = useMemo(() => deriveDotTone(row), [row]);
-  const repoShort = row.repo.includes("/")
-    ? row.repo.split("/").slice(1).join("/")
-    : row.repo;
+  const repoShort = repoShortName(row.repo);
 
   // The "Notify when green" action only makes sense when main is NOT
   // already green, and it needs a concrete head SHA to bind the

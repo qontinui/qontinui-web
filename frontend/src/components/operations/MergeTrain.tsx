@@ -38,6 +38,7 @@ import {
 import { AUTHOR_RED, WAITING_AMBER } from "@/components/console";
 import { relativeTime } from "./utils";
 import { redactSecrets } from "./mergeTypes";
+import { repoShortName } from "./prNames";
 import {
   gateFirstSeenDay,
   gateRepeatCount,
@@ -482,9 +483,7 @@ function GateDecisionEvidence({ block }: { block: BlastRadiusBlock }) {
  */
 export function GateDecisionRow({ block }: { block: BlastRadiusBlock }) {
   const honesty = honestyLabel(block);
-  const repoShort = block.repo.includes("/")
-    ? block.repo.split("/").slice(1).join("/")
-    : block.repo;
+  const repoShort = repoShortName(block.repo);
   return (
     <div
       className="border rounded-md p-3 border-border bg-muted/10"
@@ -549,8 +548,8 @@ export function GateDecisionDetail({ block }: { block: BlastRadiusBlock }) {
       </div>
       <GateDecisionEvidence block={block} />
       <p className="text-[11px] text-muted-foreground m-0">
-        The most recent time the gate reached this decision, within
-        coord&apos;s retention window — not proof the PR is still held.
+        The most recent time the gate reached this decision, within coord&apos;s
+        retention window — not proof the PR is still held.
       </p>
     </div>
   );

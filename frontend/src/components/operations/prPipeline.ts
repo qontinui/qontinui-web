@@ -16,6 +16,7 @@
 import type { Attention } from "@/components/console/attention";
 import { redactSecrets } from "./mergeTypes";
 import {
+  actionLabel,
   actorKindOf,
   nextStepAttention,
   parseNextStep,
@@ -23,7 +24,9 @@ import {
 } from "./nextStepStatus";
 import {
   hasPendingChecks,
+  IN_TEST,
   isMergedPr,
+  landingAttention,
   landingOf,
   landingProblemLabel,
   landingReason,
@@ -32,6 +35,7 @@ import {
   type Landing,
   type LandingProblem,
 } from "./prLanding";
+import { repoShortName } from "./prNames";
 import {
   freshenStateOf,
   isFreshenPromiseToken,
@@ -1208,6 +1212,7 @@ export interface PipelineRow {
   members: GroupMember[] | null;
 }
 
+/** Without the owner; a key for lookups. What a row shows is `repoShortName`. */
 function shortRepo(repo: string): string {
   return repo.includes("/") ? repo.split("/").slice(1).join("/") : repo;
 }
@@ -1481,7 +1486,7 @@ export function buildPipelineRows(
     rows.push({
       key,
       repo: pr.repo,
-      repoShort: shortRepo(pr.repo),
+      repoShort: repoShortName(pr.repo),
       prNumber: pr.pr_number,
       branch: pr.branch,
       baseBranch: pr.base_branch,
@@ -1525,7 +1530,7 @@ export function buildPipelineRows(
     rows.push({
       key,
       repo: first.repo,
-      repoShort: shortRepo(first.repo),
+      repoShort: repoShortName(first.repo),
       prNumber: null,
       branch: first.branch,
       baseBranch: null,
@@ -1671,11 +1676,9 @@ export function rowLanding(row: PipelineRow): Landing | null {
  */
 export function rowAttention(row: PipelineRow): Attention {
   const landing = rowLanding(row);
-  if (landing?.standing === "stuck") return "author";
   const step = rowNextStep(row);
   const own = step ? nextStepAttention(step) : rowStatus(row).attention;
-  if (landing === null || own !== "author") return own;
-  return landing.standing === "draft" ? "none" : "waiting";
+  return landing === null ? own : landingAttention(landing, own);
 }
 
 const KIND_BY_PROBLEM: Record<LandingProblem, UnifiedStatusKind> = {
@@ -1912,6 +1915,7 @@ export function matchesFilter(row: PipelineRow, f: PipelineFilter): boolean {
 export function matchesQuery(row: PipelineRow, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
+  const step = rowNextStep(row);
   return [
     row.repo,
     row.repoShort,
@@ -1919,6 +1923,7 @@ export function matchesQuery(row: PipelineRow, query: string): boolean {
     row.prNumber !== null ? `#${row.prNumber}` : "",
     row.prNumber !== null ? String(row.prNumber) : "",
     rowStatus(row).label,
+    step ? actionLabel(step.action) : "",
   ]
     .join(" ")
     .toLowerCase()
@@ -2171,12 +2176,7 @@ export function derivePipelineHealth(
   const blocked = active.filter(
     (p) => p.status === "blocked-by-overlap"
   ).length;
-  const inFlight = active.filter(
-    (p) =>
-      p.status === "dry-rebasing" ||
-      p.status === "awaiting-ci" ||
-      p.status === "landing"
-  ).length;
+  const inFlight = active.filter((p) => IN_TEST.has(p.status)).length;
   const needsAttention = rows.filter(
     (r) => rowAttention(r) === "author"
   ).length;

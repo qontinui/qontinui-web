@@ -142,9 +142,9 @@ describe("PlanOfAttackPanel", () => {
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("#1");
     expect(items[0]).toHaveTextContent(
-      "frontmatter (7) in qontinui-claude-config · 2 PRs"
+      "frontmatter (7) in claude-config · 2 PRs"
     );
-    expect(items[1]).toHaveTextContent("qontinui-web#1823 · Resolve conflict");
+    expect(items[1]).toHaveTextContent("web#1823 · Resolve conflict");
     expect(within(items[1]!).getByTestId("next-step-cell")).toBeInTheDocument();
 
     const claimed = screen.getAllByTestId("plan-of-attack-claimed-item");
