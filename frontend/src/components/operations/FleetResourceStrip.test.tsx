@@ -1567,6 +1567,53 @@ describe("CPU temperature column — display only, never a fabricated zero", () 
   });
 });
 
+describe("CPU busy — the verdict, the number and the age", () => {
+  const cell = (overrides: Partial<ResourceSampleRow>) => {
+    renderStrip({ latest: [sample(overrides)], history: [] });
+    return screen.getByTestId("fleet-resource-cpu-busy").textContent;
+  };
+
+  it("leads with the verdict beside the temperature", () => {
+    expect(cell({ cpu_busy_permille: 999, age_secs: 28 })).toMatch(
+      /^CPU full · 99\.9 % busy · \d+s ago$/
+    );
+    const headers = screen
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent);
+    expect(headers.indexOf("CPU")).toBe(headers.indexOf("Temperature") - 1);
+  });
+
+  it("reads a stale sample as unknown, with its age", () => {
+    expect(cell({ cpu_busy_permille: 100, age_secs: 600 })).toBe(
+      "CPU unknown · sample too old · 10m ago"
+    );
+  });
+
+  it("ages a payload that was fresh when fetched and whose polls then fail", () => {
+    render(
+      <FleetResourceStrip
+        devices={[{ device_id: DEV, hostname: "msi" }]}
+        resources={{
+          data: {
+            latest: [sample({ cpu_busy_permille: 999, age_secs: 28 })],
+            history: [],
+          },
+          loading: false,
+          error: "timeout",
+          fetchedAtMs: Date.now() - 20 * 60_000,
+          refresh: vi.fn(),
+        }}
+      />
+    );
+    expect(screen.getByTestId("fleet-resource-cpu-busy").textContent).toBe(
+      "CPU unknown · sample too old · 20m ago"
+    );
+    expect(screen.getByTestId("fleet-resource-stale-badge").textContent).toBe(
+      "stale · 20m ago"
+    );
+  });
+});
+
 describe("host commit attribution + time-to-floor — UNKNOWN, never blank", () => {
   // Plan 2026-11-05-devops-a-host-commit-climb-to-99-7-percent-names-no-consumer-and-reads-ok-two-minutes-out D4.
   it("renders null top_consumers and null ETA as unknown on a warned host lane", () => {

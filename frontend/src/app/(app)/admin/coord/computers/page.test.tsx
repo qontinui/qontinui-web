@@ -40,6 +40,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const httpGet = vi.fn();
+/** The full-CPU line's own read, apart from the computer reads under test. */
+const alertRows: { current: unknown[] } = { current: [] };
 vi.mock("@/services/service-factory", () => ({
   // The computer reads go through `httpClient.fetch` (the typed client's
   // `fetchComputers` / `fetchComputer`). Every case here answers as `httpGet`'s
@@ -47,8 +49,19 @@ vi.mock("@/services/service-factory", () => ({
   // rejection passes through exactly as `get`'s did.
   httpClient: {
     fetch: async (url: string, init?: unknown) =>
-      new Response(JSON.stringify(await httpGet(url, init)), { status: 200 }),
+      new Response(
+        JSON.stringify(
+          url.includes("/alerts?")
+            ? { alerts: alertRows.current }
+            : await httpGet(url, init)
+        ),
+        { status: 200 }
+      ),
   },
+}));
+
+vi.mock("@/contexts/tenant-context", () => ({
+  useOptionalTenant: () => ({ activeTenantId: "acting-tenant" }),
 }));
 
 import {
@@ -74,6 +87,7 @@ function rejection(status: number, body: string): Error {
 // mirrors coord's `computers.rs` serialization field for field.
 beforeEach(() => {
   httpGet.mockReset();
+  alertRows.current = [];
 });
 
 afterEach(() => {
@@ -93,6 +107,95 @@ describe("/admin/coord/computers", () => {
     expect(screen.getByTestId("coord-computers-count-badge").textContent).toBe(
       "computers –"
     );
+  });
+
+  it("names a machine at full CPU above a list of 12 computers", async () => {
+    // One device, two tenants: only the acting one's row speaks.
+    alertRows.current = [
+      { tenant_id: "acting-tenant", claimed: null },
+      {
+        tenant_id: "another-tenant",
+        claimed: true,
+        claim: { claimed_by: "agent:a-1" },
+      },
+    ].map(({ tenant_id, ...claim }) => ({
+      alert_key: tenant_id,
+      kind: "device_resource_headroom_breach",
+      device_id: "device-7",
+      last_seen_at: new Date().toISOString(),
+      ...claim,
+      detail: {
+        tenant_id,
+        breaches: [
+          {
+            axis: "s13",
+            grade: "breach",
+            opened_at: new Date().toISOString(),
+            evidence: { threshold_permille: 980 },
+          },
+        ],
+      },
+    }));
+    httpGet.mockResolvedValue(
+      listFx(
+        Array.from({ length: 12 }, (_, i) =>
+          computerFx({
+            computer_id: `computer-${i}`,
+            hostname: `box-${i}`,
+            devices: [
+              {
+                device_id: `device-${i}`,
+                hostname: `box-${i}`,
+                role: null,
+                capabilities: [],
+                state: "healthy",
+                last_seen_at: null,
+              },
+            ],
+          })
+        )
+      )
+    );
+    render(<CoordComputersPage />);
+    expect(await screen.findAllByTestId("coord-computer-row")).toHaveLength(12);
+    const line = await screen.findByTestId("sustained-cpu-machine");
+    expect(line.textContent).toMatch(
+      /^box-7: CPU at 98 % or more, .* · handling unknown$/
+    );
+    // Directly under the health strip, so above every list.
+    expect(
+      screen.getByTestId("coord-computers-health").nextElementSibling
+    ).toBe(screen.getByTestId("sustained-cpu"));
+  });
+
+  it("leads a lane's CPU cell with the verdict, and null is unknown", async () => {
+    httpGet.mockResolvedValue(
+      listFx([
+        computerFx({
+          lanes: [
+            laneFx({ cpu_busy_permille: 999 }),
+            laneFx({ lane_instance: "b", cpu_busy_permille: null }),
+            laneFx({
+              lane_instance: "c",
+              cpu_busy_permille: 100,
+              age_secs: 600,
+            }),
+          ],
+        }),
+      ])
+    );
+    render(<CoordComputersPage />);
+    fireEvent.click(
+      within(await screen.findByTestId("coord-computer-row")).getAllByRole(
+        "button"
+      )[0]!
+    );
+    const cells = (await screen.findAllByTestId("coord-computer-lane-cpu")).map(
+      (c) => c.textContent
+    );
+    expect(cells[0]).toMatch(/^CPU full · 99\.9 % busy · 1\ds ago$/);
+    expect(cells[1]).toMatch(/^CPU unknown · not measured · /);
+    expect(cells[2]).toBe("CPU unknown · sample too old · 10m ago");
   });
 
   it("renders coord's 503 schema_pending the same way", async () => {

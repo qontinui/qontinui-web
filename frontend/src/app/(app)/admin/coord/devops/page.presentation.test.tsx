@@ -538,6 +538,11 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     const aliasB = sessionMachineAliases.aliasFor({ deviceId: DEV_B });
     expect(aliasA).not.toBe(aliasB);
 
+    // The full-CPU line: the same alias, and no id or name from the alert row.
+    expect(screen.getByTestId("sustained-cpu-machine").textContent).toMatch(
+      new RegExp(`^${aliasA}: CPU at 98 % or more, .* · someone is on it$`)
+    );
+
     // Machine card: the one carrying the drained state.
     const drainedCard = screen
       .getAllByTestId("machine-maintenance-badge")

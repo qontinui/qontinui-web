@@ -168,8 +168,9 @@ export interface CoordAlertClaim {
 
 /**
  * The shape of one `coord.alerts` row as the web proxy serves it. Lives here
- * because this banner is the operator UI's one remaining reader of the raw
- * alert rows — the alerts page that used to own it is deleted.
+ * because this banner was the operator UI's one remaining reader of the raw
+ * alert rows once the alerts page was deleted; `SustainedCpuLine` now reads
+ * them too, through this type and {@link parseAlertClaim}.
  *
  * `alert_key` is present because it is the row's DEDUP IDENTITY (the React key,
  * the thing coord upserts on) — it is deliberately NOT a display string.

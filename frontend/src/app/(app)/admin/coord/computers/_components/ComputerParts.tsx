@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { StatCluster, StatusBadge, type Stat } from "@/components/console";
 import { PressureSparkline } from "@/components/operations/PressureSparkline";
 import {
+  cpuBusyReading,
   formatAge,
   formatPercent,
   type RowTone,
@@ -368,6 +369,12 @@ export function LaneTable({
             </th>
             <th
               className="font-normal pb-1 pr-3"
+              title="share of CPU time in use over the sample interval"
+            >
+              CPU
+            </th>
+            <th
+              className="font-normal pb-1 pr-3"
               title="PSI some avg60: share of time at least one task stalled"
             >
               PSI mem / cpu / io (60s)
@@ -385,6 +392,7 @@ export function LaneTable({
               nowMs
             );
             const stale = fr.kind !== "fresh";
+            const busy = cpuBusyReading(lane, !stale);
             const ratio = lanePressureRatio(lane);
             const tone: RowTone = stale
               ? "unknown"
@@ -470,6 +478,12 @@ export function LaneTable({
                   {readingText(readLaneField(lane, "load_1m"), load)} /{" "}
                   {readingText(readLaneField(lane, "load_5m"), load)} /{" "}
                   {readingText(readLaneField(lane, "load_15m"), load)}
+                </Cell>
+                <Cell
+                  testId="coord-computer-lane-cpu"
+                  muted={busy.kind === "unknown"}
+                >
+                  {busy.text} · {formatAge(fr.ageSecs)}
                 </Cell>
                 <Cell testId="coord-computer-lane-psi">
                   {readingText(

@@ -65,6 +65,7 @@ export function laneFx(
     psi_cpu_some_avg60: 1.5,
     psi_cpu_full_avg10: 0,
     psi_cpu_full_avg60: 0,
+    cpu_busy_permille: 460,
     psi_io_some_avg10: 0.1,
     psi_io_some_avg60: 0.1,
     psi_io_full_avg10: 0,

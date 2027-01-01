@@ -328,6 +328,8 @@ interface Fixture {
    * that is not a census, which the section must render as UNKNOWN.
    */
   dependencyAdvisories?: { status: number; body: unknown };
+  /** Rows of `/operations/alerts`, the full-CPU line's read. */
+  alerts?: unknown[];
 }
 
 /**
@@ -432,22 +434,24 @@ function mockRoutes(fixture: Fixture) {
         json: () => Promise.resolve(fixture.capacity),
       });
     }
-    const json = u.includes("/devenv/machines")
-      ? (fixture.machines ?? [])
-      : u.includes("/fleet/tasks")
-        ? { task_runs: [], total: 0 }
-        : u.includes("/fleet/volumes")
-          ? { devices: [] }
-          : u.endsWith("/fleet")
-            ? {
-                runners: fixture.runners,
-                claude_sessions: {},
-                total_runners: fixture.runners.length,
-                total_healthy: fixture.runners.length,
-                total_running_tasks: 0,
-                total_claude_sessions: 0,
-              }
-            : {};
+    const json = u.includes("/operations/alerts?")
+      ? { alerts: fixture.alerts ?? [] }
+      : u.includes("/devenv/machines")
+        ? (fixture.machines ?? [])
+        : u.includes("/fleet/tasks")
+          ? { task_runs: [], total: 0 }
+          : u.includes("/fleet/volumes")
+            ? { devices: [] }
+            : u.endsWith("/fleet")
+              ? {
+                  runners: fixture.runners,
+                  claude_sessions: {},
+                  total_runners: fixture.runners.length,
+                  total_healthy: fixture.runners.length,
+                  total_running_tasks: 0,
+                  total_claude_sessions: 0,
+                }
+              : {};
     return Promise.resolve({
       ok: true,
       status: 200,
@@ -463,6 +467,51 @@ describe("/admin/coord/devops", () => {
     routerPush.mockReset();
     deviceStatusRows.clear();
     window.localStorage.clear();
+  });
+
+  it("names a machine at full CPU under the Conditions panel, above 11 machines", async () => {
+    mockRoutes({
+      devices: Array.from({ length: 11 }, (_, i) =>
+        coordDevice(`d-${i}`, `box-${i}`, "healthy")
+      ),
+      runners: [],
+      samples: [],
+      // One device, two tenants: only the acting one's row speaks.
+      alerts: [
+        { tenant_id: "t-a", claimed: false },
+        {
+          tenant_id: "another-tenant",
+          claimed: true,
+          claim: { claimed_by: "agent:a-1" },
+        },
+      ].map(({ tenant_id, ...claim }) => ({
+        alert_key: tenant_id,
+        kind: "device_resource_headroom_breach",
+        device_id: "d-7",
+        last_seen_at: new Date().toISOString(),
+        ...claim,
+        detail: {
+          tenant_id,
+          breaches: [
+            {
+              axis: "s13",
+              grade: "breach",
+              opened_at: new Date().toISOString(),
+              evidence: { threshold_permille: 980 },
+            },
+          ],
+        },
+      })),
+    });
+    render(<CoordDevOpsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("sustained-cpu-machine").textContent).toMatch(
+        /^box-7: CPU at 98 % or more, .* · no agent has taken it$/
+      )
+    );
+    expect(
+      screen.getByTestId("coord-devops-conditions-panel").nextElementSibling
+    ).toBe(screen.getByTestId("sustained-cpu"));
   });
 
   it("renders exactly ONE machine list", async () => {
@@ -2072,13 +2121,16 @@ describe("/admin/coord/devops — the Conditions panel", () => {
     // The strip's fault-to-visibility badge (plan
     // `2026-09-20-the-second-ratchet-…` Phase 8) reads its own
     // `/alerts/fault-to-visibility` route — a percentile, not the alert rows —
-    // so it is the one `/alerts` path this page may touch. Any OTHER is the
+    // — and the full-CPU line reads the rows of one kind. Any OTHER is the
     // retired severity read coming back.
+    const allowed = [
+      "/api/v1/operations/alerts/fault-to-visibility",
+      "/api/v1/operations/alerts?include_resolved=false&limit=1000&kind=device_resource_headroom_breach",
+    ];
     const alertReads = (calls: unknown[][]) =>
       calls.filter(
         (c) =>
-          String(c[0]).includes("/alerts") &&
-          String(c[0]) !== "/api/v1/operations/alerts/fault-to-visibility"
+          String(c[0]).includes("/alerts") && !allowed.includes(String(c[0]))
       );
     expect(alertReads(httpGet.mock.calls)).toHaveLength(0);
     expect(alertReads(httpFetch.mock.calls)).toHaveLength(0);

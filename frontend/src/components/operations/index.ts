@@ -137,6 +137,8 @@ export type {
 export { FleetConditionsPanel } from "./FleetConditionsPanel";
 export type { FleetConditionsPanelProps } from "./FleetConditionsPanel";
 export { FleetResourcesSection } from "./FleetResourcesSection";
+export { SustainedCpuLine } from "./SustainedCpuLine";
+export type { SustainedCpuDevice } from "./SustainedCpuLine";
 export { FleetWorktreeSlotsSection } from "./FleetWorktreeSlotsSection";
 export { FleetCapacitySection } from "./FleetCapacitySection";
 export { DependencyAdvisoriesSection } from "./DependencyAdvisoriesSection";

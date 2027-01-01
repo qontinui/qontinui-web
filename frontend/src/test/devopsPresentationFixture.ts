@@ -613,6 +613,32 @@ export function mockDevOpsRoutes(
         status: 200,
         json: () => Promise.resolve(json),
       });
+    if (u.includes("/operations/alerts?")) {
+      // One machine at full CPU; the row's own text names it.
+      return ok({
+        alerts: [
+          {
+            alert_key: `device-resource-headroom:${DEV_A}`,
+            kind: "device_resource_headroom_breach",
+            device_id: DEV_A,
+            summary: `device ${DEV_A} on ${HOST_A} at full CPU`,
+            last_seen_at: NOW_ISO(),
+            claimed: true,
+            claim: { claimed_by: `operator:${OPERATOR_ID}` },
+            detail: {
+              breaches: [
+                {
+                  axis: "s13",
+                  grade: "breach",
+                  opened_at: NOW_ISO(),
+                  evidence: { threshold_permille: 980 },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
     if (u.includes("/fleet/drain")) {
       return ok({
         // Coord dates the read itself (`fleet_drain.rs`).

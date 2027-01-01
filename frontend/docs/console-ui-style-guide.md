@@ -2042,6 +2042,34 @@ The same strip shows the other half of R1: beside a count that leaves some rows
 out ("11/16"), it names the rows left out, each a press away from its detail,
 from the function that counts them. The names cannot disagree with the number.
 
+### 3.20 The full-CPU line — recorded under §6.4
+
+`components/operations/SustainedCpuLine.tsx` names each machine coord has an
+open sustained-CPU alert for, since when, and whether anyone is on it (plan
+`2027-01-01-devops-a-host-at-full-cpu-reads-headroom-ok-because-the-computer-model-and-alerts-skip-cpu-busy`
+Phase 4). `/admin/coord/computers` mounts it directly under its strip and the
+Dev Ops Overview directly under the Conditions panel, so it stands above every
+machine list on both.
+
+- **Its absence means "no open alert was served", not "no machine is at full
+  CPU".** A coord that does not grade sustained CPU, or cannot grade one
+  machine's, sends no alert either; the CPU cell is what shows that machine.
+- **What it cannot read it says** (R6): "Machines at full CPU: unknown" for a
+  failed or unusable answer, "… for some machines" when coord cut the answer
+  short, "… for 1 machine" for a row it cannot read. The last good answer stays
+  below, dated, and goes on saying what it said.
+- **Ages are judged by the server's time** (the answer's `Date` header), never
+  the viewer's clock. Without that header the line prints when coord last
+  confirmed the alert and judges nothing.
+- **Coord's token never shows** (R8), and the percentage is the threshold the
+  alert was graded against, never a number the page keeps.
+- **It is not a strip.** Each line is one machine with R4's amber edge: an
+  agent's work, which the operator waits on.
+
+The CPU cell on both pages has one reader, `cpuBusyReading`: the verdict, then
+the number, then the sample's age. A missing or old reading is "CPU unknown"
+with its reason, never "not full".
+
 ---
 
 ## 4. The attention palette

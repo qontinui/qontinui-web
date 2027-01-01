@@ -43,6 +43,7 @@ import { useFleetResourceSamples } from "./useFleetResourceSamples";
 import { useFleetVolumes } from "./useFleetVolumes";
 import { useFleetHealth } from "./useFleetHealth";
 import { useFleetDrain } from "./useFleetDrain";
+import { useSustainedCpu } from "./useSustainedCpu";
 import { useFleetMachines, useWindowReadiness } from "./useMaintenanceWindow";
 import { useCiRunnerMirror } from "./useCiRunnerMirror";
 import { useSymbolClaimsStream } from "./useSymbolClaimsStream";
@@ -241,6 +242,11 @@ const POLLS: PollCase[] = [
   {
     name: "useFleetDrain",
     mount: hook(() => useFleetDrain()),
+    intervalMs: 30_000,
+  },
+  {
+    name: "useSustainedCpu",
+    mount: hook(() => useSustainedCpu()),
     intervalMs: 30_000,
   },
   {

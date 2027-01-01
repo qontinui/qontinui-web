@@ -43,3 +43,43 @@ export async function fetchOpenAlertsOfKinds(
   });
   return readJson<unknown>(res, `GET ${url}`);
 }
+
+/** The most rows one alerts read may ask for (the handler's own bound). */
+export const ALERTS_MAX_LIMIT = 1000;
+
+/** An alerts answer, and when the server says it gave it. */
+export interface DatedAlertsAnswer {
+  body: unknown;
+  /**
+   * The response's `Date` header in epoch ms; `null` when it carried none a
+   * page can read. The body states no time of its own, and the viewer's clock
+   * is not a stand-in: a wrong one would misjudge every row's age.
+   */
+  servedAtMs: number | null;
+}
+
+/**
+ * {@link fetchOpenAlertsOfKinds} at the largest page the route allows, with
+ * the server's own time beside the body. For a reader that must name EVERY
+ * open row and judge how old each is. A non-null `next_cursor` in the body
+ * still means rows were left out.
+ */
+export async function fetchDatedOpenAlertsOfKinds(
+  kinds: readonly [string, ...string[]],
+  options: HttpOptions = {}
+): Promise<DatedAlertsAnswer> {
+  const kindParams = kinds
+    .map((kind) => `&kind=${encodeURIComponent(kind)}`)
+    .join("");
+  const url = `${OPERATIONS_BASE}/alerts?include_resolved=false&limit=${ALERTS_MAX_LIMIT}${kindParams}`;
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
+  const served = Date.parse(res.headers?.get("date") ?? "");
+  return {
+    body: await readJson<unknown>(res, `GET ${url}`),
+    servedAtMs: Number.isNaN(served) ? null : served,
+  };
+}

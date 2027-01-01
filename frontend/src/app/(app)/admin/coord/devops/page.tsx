@@ -79,7 +79,7 @@
  * reaches it, not that work has stopped being sent, because coord's dispatchers
  * rank machines by load and only prefer (`ci_dispatch.rs`).
  *
- * Beside the device-status stream's own reads, it opens ELEVEN POLLS, each of a
+ * Beside the device-status stream's own reads, it opens TWELVE POLLS, each of a
  * DIFFERENT route: `/fleet/health` here at
  * 10 s, `/fleet/resource-samples` inside `FleetResourcesSection` (which passes
  * the same rows to both the strip and the CI panel), `/fleet/machines` here at
@@ -112,7 +112,9 @@
  * `2026-11-05-one-free-resource-model-places-sessions-builds-and-ci`
  * Phase 11): `/fleet/capacity` at 30 s (coord caches one answer per tenant
  * for 15 s) and the capacity-model dial `/fleet/capacity-model` at 60 s,
- * re-read at once after a write from this page.
+ * re-read at once after a write from this page. `SustainedCpuLine` owns the
+ * twelfth: `/alerts` at 30 s, narrowed to the resource-headroom kind, which
+ * names the machines at full CPU under the Conditions panel.
  *
  * The machines poll (plan
  * `2026-09-28-machine-maintenance-pause-ci-and-drain-in-one-place` §D7) is
@@ -175,6 +177,7 @@ import {
   FleetCapacitySection,
   FleetWorktreeSlotsSection,
   OperatorAuditPanel,
+  SustainedCpuLine,
 } from "@/components/operations";
 import { DevOpsHeadlineStrip } from "@/components/operations/DevOpsHeadlineStrip";
 import {
@@ -309,6 +312,15 @@ export default function CoordDevOpsPage() {
         answered: fleet.data !== null,
       }),
     [devices, fleet.loading, fleet.error, fleet.data]
+  );
+  const cpuLineDevices = useMemo(
+    () =>
+      devices.map((d) => ({
+        deviceId: d.device_id,
+        machineKey: d.device_id,
+        name: d.hostname ?? null,
+      })),
+    [devices]
   );
   // Coord's fleet-partition ratio, in words (`fleetPartitionRatio.ts`). Null
   // until a body has been read; an older coord's absent block is an explicit
@@ -666,6 +678,13 @@ export default function CoordDevOpsPage() {
         health={fleet}
         nowMs={nowMs}
         onNavigate={navigate}
+      />
+
+      {/* Which machines are at full CPU, above every machine list. */}
+      <SustainedCpuLine
+        devices={cpuLineDevices}
+        nowMs={nowMs}
+        tenantId={activeTenantId}
       />
 
       {/* The three notes below tell the OPERATOR where to act — the hosted-CI

@@ -10,6 +10,7 @@
 import { describe, it, expect } from "vitest";
 import {
   anchorKey,
+  cpuBusyReading,
   cpuTempReading,
   formatPsi,
   formatSliceLimit,
@@ -1279,6 +1280,36 @@ describe("cpuTempReading — temperature is measured or it is not, never zero", 
       kind: "value",
       text: "64 C",
     });
+  });
+});
+
+describe("cpuBusyReading — the verdict first, and null is never idle", () => {
+  const text = (cpu_busy_permille: number | null | undefined) =>
+    cpuBusyReading({ lane: "host", cpu_busy_permille }, true).text;
+
+  it("calls it full above 875 permille, and not at 875", () => {
+    expect(text(999)).toBe("CPU full · 99.9 % busy");
+    expect(text(876)).toBe("CPU full · 87.6 % busy");
+    expect(text(875)).toBe("CPU not full · 87.5 % busy");
+    expect(text(460)).toBe("CPU not full · 46 % busy");
+  });
+
+  it("keeps 0 as a reading, and null, absent and nonsense as unknown", () => {
+    expect(text(0)).toBe("CPU not full · 0 % busy");
+    expect(text(null)).toBe("CPU unknown · not measured");
+    expect(text(undefined)).toBe("CPU unknown · not reported");
+    expect(text(1001)).toBe("CPU unknown · unreadable");
+    expect(
+      cpuBusyReading({ lane: "wsl", cpu_busy_permille: null }, true).text
+    ).toBe("CPU unknown · measured on the host lane only");
+  });
+
+  it("calls an old sample unknown, whatever it read", () => {
+    for (const cpu_busy_permille of [0, 999]) {
+      expect(
+        cpuBusyReading({ lane: "host", cpu_busy_permille }, false)
+      ).toMatchObject({ kind: "unknown", reason: "sample too old" });
+    }
   });
 });
 

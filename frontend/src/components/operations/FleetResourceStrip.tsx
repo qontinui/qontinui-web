@@ -132,6 +132,7 @@ import {
   HEADROOM_MEANING,
   headroomSetBy,
   hostIsBindingConstraint,
+  cpuBusyReading,
   cpuTempReading,
   formatSliceLimit,
   psiHasAnyFigure,
@@ -1278,6 +1279,31 @@ function TemperatureCell({ row }: { row: StripRow }) {
   );
 }
 
+/** CPU busy, verdict first, with the sample's age (`cpuBusyReading`). */
+function CpuBusyCell({ row }: { row: StripRow }) {
+  const s = row.sample;
+  const reading = s ? cpuBusyReading(s, row.freshness === "fresh") : null;
+  return (
+    <span
+      className={`whitespace-nowrap ${
+        reading === null || reading.kind === "unknown"
+          ? "text-muted-foreground"
+          : ""
+      }`}
+      data-testid="fleet-resource-cpu-busy"
+      data-cpu={reading?.kind ?? "unknown"}
+    >
+      {reading?.text ?? "CPU unknown · no sample"}
+      {s && (
+        <span className="text-muted-foreground">
+          {" "}
+          · {formatAge(row.ageSecs)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Free/total memory for the lane, plus the COUPLED figure on a WSL row. */
 function MemoryCell({ row }: { row: StripRow }) {
   const s = row.sample;
@@ -1505,7 +1531,7 @@ function AgeCell({ row }: { row: StripRow }) {
   if (row.freshness === "fresh") {
     return (
       <span className="text-[11px] text-muted-foreground tabular-nums">
-        {formatAge(s.age_secs)}
+        {formatAge(row.ageSecs)}
       </span>
     );
   }
@@ -1517,7 +1543,7 @@ function AgeCell({ row }: { row: StripRow }) {
           data-testid="fleet-resource-stale-badge"
         >
           {row.freshness === "unknown" ? "unknown" : "stale"} ·{" "}
-          {formatAge(s.age_secs)}
+          {formatAge(row.ageSecs)}
         </Badge>
       </TooltipTrigger>
       <TooltipContent className="max-w-[20rem] text-[11px]">
@@ -1985,6 +2011,7 @@ export function FleetResourceStrip({
                       </TooltipContent>
                     </Tooltip>
                   </th>
+                  <th className="py-1 pr-3 font-medium">CPU</th>
                   <th className="py-1 pr-3 font-medium">Temperature</th>
                   <th className="py-1 pr-3 font-medium">Memory (per lane)</th>
                   <th className="py-1 pr-3 font-medium">Slices / PSI</th>
@@ -2202,6 +2229,9 @@ export function FleetResourceStrip({
                               unknown
                             </span>
                           )}
+                        </td>
+                        <td className="py-1.5 pr-3 tabular-nums text-[11px]">
+                          <CpuBusyCell row={row} />
                         </td>
                         <td className="py-1.5 pr-3 tabular-nums text-[11px]">
                           <TemperatureCell row={row} />

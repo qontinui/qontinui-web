@@ -335,6 +335,13 @@ export interface ResourceSampleRow {
    */
   cpu_temp_c?: number | null;
   /**
+   * CPU busy over the publisher's sample interval, permille (0..=1000).
+   * `null` = not measured and an absent key = a coord that predates the field;
+   * both are UNKNOWN. 0 is a real reading, an idle machine. Only the runner's
+   * `host` lane measures it. Read through {@link cpuBusyReading}.
+   */
+  cpu_busy_permille?: number | null;
+  /**
    * Per watched cgroup slice (`ci-runners.slice`, `agent-builds.slice`,
    * `qontinui-runner.slice`): `memory_current`, `memory_high`, `memory_max`
    * (a number or the string `"max"`) and the monotonic `events`
@@ -1596,6 +1603,12 @@ export interface StripRow {
   lane: string | null;
   laneInstance: string | null;
   freshness: Freshness;
+  /**
+   * The sample's age NOW (`effectiveAgeSecs`), which is what `freshness` is
+   * judged on and what a cell prints. `sample.age_secs` stands still while
+   * polls fail. `null` without a sample.
+   */
+  ageSecs: number | null;
   /** null for a device that reported nothing at all. */
   sample: ResourceSampleRow | null;
   /** The `host` lane row for this same device, when one exists. */
@@ -1678,6 +1691,7 @@ export function buildMachineGroups(
             lane: s.lane,
             laneInstance: s.lane_instance,
             freshness: classifyFreshness(s, sinceFetchSecs),
+            ageSecs: effectiveAgeSecs(s, sinceFetchSecs),
             sample: s,
             hostSample,
           }))
@@ -1689,6 +1703,7 @@ export function buildMachineGroups(
               lane: null,
               laneInstance: null,
               freshness: "unknown",
+              ageSecs: null,
               sample: null,
               hostSample: null,
             },
@@ -2102,6 +2117,50 @@ export function cpuTempReading(
     return { kind: "not_measurable_host" };
   }
   return { kind: "unknown" };
+}
+
+/**
+ * Above this a machine's CPU is called full: fewer than one in eight threads
+ * idle. It words a cell; what alerts is coord's own, higher threshold.
+ */
+const CPU_FULL_ABOVE_PERMILLE = 875;
+
+/** What a CPU busy cell says for one sample. */
+export type CpuBusyReading =
+  | { kind: "full" | "not_full"; permille: number; text: string }
+  | { kind: "unknown"; reason: string; text: string };
+
+/**
+ * Decide the CPU busy cell for one sample, verdict first. Shared by the Dev Ops
+ * strip and the computers console, so the two cannot disagree.
+ *
+ * A sample that is not `fresh` is unknown whatever it read: an old "not full"
+ * is not a statement about now.
+ */
+export function cpuBusyReading(
+  s: Pick<ResourceSampleRow, "cpu_busy_permille" | "lane">,
+  fresh: boolean
+): CpuBusyReading {
+  const unknown = (reason: string): CpuBusyReading => ({
+    kind: "unknown",
+    reason,
+    text: `CPU unknown · ${reason}`,
+  });
+  const p = s.cpu_busy_permille;
+  if (!fresh) return unknown("sample too old");
+  if (p === undefined) return unknown("not reported");
+  if (p === null) {
+    return unknown(
+      s.lane === "host" ? "not measured" : "measured on the host lane only"
+    );
+  }
+  if (!Number.isFinite(p) || p < 0 || p > 1000) return unknown("unreadable");
+  const full = p > CPU_FULL_ABOVE_PERMILLE;
+  return {
+    kind: full ? "full" : "not_full",
+    permille: p,
+    text: `CPU ${full ? "full" : "not full"} · ${p / 10} % busy`,
+  };
 }
 
 // ---------------------------------------------------------------------------

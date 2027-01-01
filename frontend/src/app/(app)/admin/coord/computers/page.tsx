@@ -8,7 +8,8 @@
  * Plan `2026-09-30-the-fleet-machine-is-not-a-first-class-coord-entity-and-coord-
  * has-no-resource-model` Phase 5. Reads coord's `GET /coord/computers` (the
  * plan's Phase 3.2) through the web backend's passthrough proxy
- * (`useComputers`). One poll, and the strip is derived from it (R1).
+ * (`useComputers`). One poll, and the strip is derived from it (R1). The
+ * full-CPU line under the strip owns a second one, of the alerts route.
  *
  * ## What this page will not say
  *
@@ -43,6 +44,8 @@ import {
   relativeTime,
   rowAccentClass,
 } from "@/components/console";
+import { SustainedCpuLine } from "@/components/operations/SustainedCpuLine";
+import { useOptionalTenant } from "@/contexts/tenant-context";
 import {
   COMPUTER_PALETTE,
   ambiguousClaimants,
@@ -350,6 +353,7 @@ function UnreportedDevices({
 
 export default function CoordComputersPage() {
   const read = useComputers();
+  const tenantId = useOptionalTenant()?.activeTenantId ?? null;
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   // The page's clock, advanced independently of the read: a computer goes
   // stale by TIME, and the computer that stopped reporting is exactly the one
@@ -365,6 +369,17 @@ export default function CoordComputersPage() {
     [read.data, read.fetchedAtMs, nowMs]
   );
   const loaded = read.data !== null;
+  const devices = useMemo(
+    () =>
+      rows.flatMap(({ computer }) =>
+        (computer.devices ?? []).map((d) => ({
+          deviceId: d.device_id,
+          machineKey: computer.computerId,
+          name: computerName(computer),
+        }))
+      ),
+    [rows]
+  );
   // The registrar lists are a measurement only when coord says its registrar
   // read succeeded (`registrar_read_ok === true`); `false` or absent is
   // UNKNOWN, not "none" (coord also sends them `null` on a failed read).
@@ -408,6 +423,8 @@ export default function CoordComputersPage() {
         detail={health.detail}
         badges={health.badges}
       />
+
+      <SustainedCpuLine devices={devices} nowMs={nowMs} tenantId={tenantId} />
 
       <div className="flex flex-wrap items-center gap-2">
         <RefreshButton

@@ -140,6 +140,8 @@ export interface ComputerLaneWire {
   psi_io_some_avg60: number | null;
   psi_io_full_avg10: number | null;
   psi_io_full_avg60: number | null;
+  /** CPU busy, permille. `null` / absent (an older coord) = unknown; 0 = idle. */
+  cpu_busy_permille?: number | null;
   oom_kill_total: number | null;
   boot_id: string | null;
   measured: Record<string, string> | null;
@@ -253,6 +255,8 @@ export interface HistoryPointWire {
   pressure: number | null;
   psi_memory_some_avg60: number | null;
   psi_cpu_some_avg60: number | null;
+  /** CPU busy, permille. `null` / absent (an older coord) = unknown; 0 = idle. */
+  cpu_busy_permille?: number | null;
   psi_io_some_avg60: number | null;
 }
 
