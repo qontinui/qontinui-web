@@ -9,7 +9,17 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, String, text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -47,7 +57,7 @@ class UIBridgeTransition(Base):
     )
 
     # Transition identifier (user-defined or auto-generated)
-    transition_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    transition_id: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Human-readable name
     name: Mapped[str] = mapped_column(String(255), nullable=False)

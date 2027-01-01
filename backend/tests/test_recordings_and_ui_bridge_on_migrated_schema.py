@@ -598,3 +598,28 @@ async def test_a_config_keeps_its_states_transitions_and_knowledge(
     assert not await _count(session_factory, links, links.state_id, state_id)
     for model in (UIBridgeState, UIBridgeTransition):
         assert not await _count(session_factory, model, model.config_id, config)
+
+
+@pytest.mark.asyncio
+async def test_ids_have_no_length_limit_of_their_own(
+    client: httpx.AsyncClient,
+    session_factory: SessionFactory,
+    project: uuid.UUID,
+) -> None:
+    configs = f"/api/v1/projects/{project}/ui-bridge-configs"
+    created = await client.post(configs, json={"name": "c"})
+    assert created.status_code == 201, created.text
+    config = created.json()["id"]
+    async with session_factory() as db:
+        await _apply_merge_to_pg(
+            db,
+            config_id=uuid.UUID(config),
+            result_payload={"states": [{"id": "s" * 300, "name": "s"}]},
+        )
+        await db.commit()
+
+    # The id is the name in lower case, where "İ" has two characters.
+    transition = await client.post(
+        f"{configs}/{config}/transitions", json={"name": "İ" * 255}
+    )
+    assert transition.status_code == 201, transition.text

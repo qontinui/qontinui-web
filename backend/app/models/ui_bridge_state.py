@@ -229,7 +229,7 @@ class UIBridgeState(Base):
     )
 
     # State identifier from discovery (e.g., "state_000")
-    state_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    state_id: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Human-readable name (can be edited by user)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
