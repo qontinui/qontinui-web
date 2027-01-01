@@ -5,123 +5,61 @@
  *
  * Lives inside the coord operator console (`CoordLayout`), which already
  * enforces the superuser gate and renders the console header + CoordNav.
- * This page therefore does NOT re-implement auth or a top header — it
- * renders a sub-header + summary cards + gates table + rollout panel within
- * the layout's `<main>`.
+ * This page therefore does NOT re-implement auth or a top header.
  *
  * Data: `adminDevService.getOverview()` → web backend
  * `GET /api/v1/admin-dev/overview` → coord `GET /coord/dev-overview`. The
  * frontend never talks to coord directly.
  *
- * ## Reach: every gate, not the newest 200 (2026-12-07)
+ * ## Where things live
  *
- * Plan `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`
- * Phase 2. This page used to load the newest 200 gates and run its search and
- * filters over those rows only: of 5,001 open gates (coord finding 280105bb,
- * 2026-12-07) all but those 200 — where an operator decision left waiting
- * sits — could not be seen, searched or acted on, and a `?gate=<id>` link to
- * one landed on "No gates match". Now:
+ * This file calls the reads, runs the poll and lays the parts out. Each part
+ * says its own rules:
  *
- * - the search text, the verdict and the Needs-operator chip are SERVER
- *   filters, and the list pages newest first by coord's keyset cursor ("Load
- *   more");
- * - `?gate=<id>` (full id or 8+ hex prefix) is a server read by id, rendered as
- *   the Linked gate at the top whatever the filters;
- * - `?view=needs-operator` is coord's `needs_me` set, loaded whole, oldest
- *   first;
- * - nothing is claimed that the server did not echo: a filter or a cursor an
- *   older coord or backend dropped is named, and its rows are never presented
- *   as a filtered answer. The rules live in `gatesList.ts`.
+ * - `_hooks/useGatesFilters` — the controls and the URL;
+ * - `_hooks/useGatesList` (and `decisionWalk.ts`) — the list, page by page;
+ * - `_hooks/useLinkedGate`, `_hooks/useGateChipCounts` — the by-id reads and
+ *   the chip counts;
+ * - `_hooks/useActedGates`, `_hooks/useConfirmedRows` — what happens to a gate
+ *   after the operator acts on it;
+ * - `_components/GatesReadClaims` — what the page may claim about a read;
+ * - `_components/CoordBanners` — coord reconnecting, and coord down;
+ * - `gatesList.ts` — the filters, the echo rules and the cursor.
  *
- * Auto-refresh: opt-in, default ON, ~45s interval, with a "updated Xs ago"
- * stamp that ticks every second and a pause/resume toggle. A poll replaces
- * page 1 while one page is loaded and is PAUSED while more are (re-walking the
- * loaded depth every 45s would cost one request per page); the chip counts and
- * the Linked gate are re-read on every tick either way. A poll never
- * overlaps an in-flight read; a filter change or "Load more" pre-empts one, and
- * a response renders only if it answers the newest request. Auto-poll reads
- * through the backend's ~30s cache; manual Refresh passes `refresh:true`
- * (`?refresh=1`) to bypass it and restarts from the newest page. A gate acted
- * on is re-read by id; until that re-read answers fresh its decisions are
- * withheld and it is re-read every ~5s (the list poll may be paused), so a
- * reconnecting answer never leaves a decided gate offering a second decision.
- * Once it answers fresh, that row is CONFIRMED: a later list or by-id answer
- * read before the confirmation (the backend's 30 s cache, or a poll already in
- * flight at the click) does not put the pre-action row back. The Linked gate
- * is re-read on every poll tick, paused list or not.
+ * ## Reach: every gate, not the newest 200
  *
- * ## The one gates surface (Phase 4, 2026-08-25)
+ * The search text, the verdict and the Needs-operator chip are SERVER filters,
+ * and the list pages newest first by coord's keyset cursor. This page used to
+ * search and filter the newest 200 gates only, which hid an operator decision
+ * left waiting: of 5,001 open gates (coord finding 280105bb, 2026-12-07) all
+ * but those 200 could not be seen, searched or acted on (plan
+ * `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`).
  *
- * `components/operations/GatesPanel` — the second gate UI, mounted in the
- * pipeline page's `System details` drawer — is DELETED, and this page did not
- * have to grow anything to absorb it. The two never had different action sets:
- * both already mutated through the same helpers (then the `gate*Url`
- * builders of `components/operations/utils.ts`, now the typed client
- * `lib/api/operations/coordGates.ts`) onto the same
- * `/api/v1/operations/gates/{id}/*` routes, and this page held a strict
- * SUPERSET — it alone has reject, force-clear, continuation-cancel and
- * change-clearance-audience (`git grep -c force GatesPanel.tsx` was 0). What
- * genuinely diverged was the LIST read, and the surviving one is this page's.
+ * ## Auto-refresh
  *
- * ## What WAS lost, said out loud: the `exclude_orphans` filter
+ * Default ON, ~45s interval, with a pause/resume toggle. A poll replaces page 1
+ * while one page is loaded and is PAUSED while more are (re-walking the loaded
+ * depth every 45s would cost one request per page); the chip counts and the
+ * Linked gate are re-read on every tick either way. While coord is reconnecting
+ * the poll runs every ~5s until a fresh answer returns.
  *
- * `GatesPanel` had one control this page does not: a "Show orphaned gates"
- * toggle that flipped `?exclude_orphans=1` on `GET /operations/gates/list`.
- * It is **unportable**, not merely unported. Verified against `qontinui-coord`
- * `origin/main` @ `e40b28a7`: `DevOverviewQuery`
- * (`crates/coord/src/api/dev_overview.rs:316-333`) accepted exactly `limit`,
- * `verdict`, `include_archived` and `would_reap` then. Plan
- * `2026-12-02-coord-gates-page-cannot-reach-gates-older-than-its-newest-200`
- * adds `cursor`, `gate_id`, `q`, `audience`, `predicate_kind` and `muted`, and
- * still not `exclude_orphans`, which exists only on `ListGatesQuery`
- * (`gate_routes.rs:338`), the door behind the retired read.
- * Nor can it be reconstructed client-side: the filter hides a `pr_merged` gate
- * on a known-closed PR and a `commit_live` gate on a dead SHA, and
- * `GateOverviewRow` carries neither piece of repo state.
+ * ## The one gates surface
  *
- * So orphaned gate residue is now VISIBLE here, and the page says so where the
- * toggle used to be (`gates-orphans-note`). Keeping a whole duplicate panel
- * alive to preserve one filter was the alternative, and dropping the filter
- * silently was the other; both are worse than a sentence. Adding the param to
- * `/coord/dev-overview` is a coord change, out of scope for a frontend-only
- * plan, and is recorded as that plan's follow-up.
- *
- * Deploy resilience (stale-while-revalidate): a coord rolling deploy causes a
- * seconds-long leader failover during which a coord read can time out. The
- * backend then serves the last-known-good envelope flagged `coord_reconnecting`
- * (the reads aren't leader-gated, so the data is still valid). This page renders
- * a subtle "reconnecting — showing data from Ns ago" hint OVER the live data
- * (never the hard "unavailable" banner, which is reserved for a true cold-start
- * outage) and polls faster (~5s) until a fresh success returns, so a deploy
- * never blanks the page or requires a manual Refresh.
+ * `components/operations/GatesPanel`, the second gate UI, is DELETED. Both
+ * mutated through the same `/api/v1/operations/gates/{id}/…` routes, and this
+ * page held a strict SUPERSET of its actions. The one control it alone had is
+ * named in `_components/GatesToolbar`.
  */
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Archive,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Skull,
-  Wrench,
-  X,
-} from "lucide-react";
 import { SummaryCards } from "./_components/SummaryCards";
 import { GatesTable } from "./_components/GatesTable";
 import { BackendErrorMessage } from "@/components/console";
-import {
-  LABEL_TICK_MS,
-  ROWS_TICK_MS,
-  UpdatedAgo,
-  agoPhrase,
-  useClock,
-} from "../_shared/agoClock";
+import { ROWS_TICK_MS, useClock } from "../_shared/agoClock";
 import { useClearanceRuleSet } from "../_shared/useClearanceRuleSet";
-import { AWAITING_REASON, useActedGates } from "./_hooks/useActedGates";
+import { useActedGates } from "./_hooks/useActedGates";
 import { useConfirmedRows } from "./_hooks/useConfirmedRows";
 import { useGateChipCounts } from "./_hooks/useGateChipCounts";
 import { useGatesFilters } from "./_hooks/useGatesFilters";
@@ -137,51 +75,17 @@ import {
   readClaims,
 } from "./_components/GatesReadClaims";
 import { LiveRegion } from "./_components/LiveRegion";
+import { CoordBanners } from "./_components/CoordBanners";
+import { GatesToolbar } from "./_components/GatesToolbar";
+import { LinkedGate, linkedStatusText } from "./_components/LinkedGate";
+import { NeedsOperatorChips } from "./_components/NeedsOperatorChips";
 import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
-import { RunSweepDialog } from "./_components/RunSweepDialog";
-import { RegisterDecisionGateDialog } from "./_components/RegisterDecisionGateDialog";
-import {
-  RECONNECT_REFRESH_MS,
-  idStartsWith,
-  type ChipCount,
-  type GatesView,
-  type LinkedReading,
-  type VerdictChoice,
-  shortId,
-} from "./gatesList";
+import { RECONNECT_REFRESH_MS, type VerdictChoice } from "./gatesList";
 
 // Auto-refresh cadence. Slightly above the backend's ~30s cache TTL so a
 // poll usually lands a fresh server-side eval rather than a cache hit.
 const AUTO_REFRESH_MS = 45_000;
-// The Archived and Would-reap toggles do not apply in the chip views, which
-// are coord's `needs_me` set exactly (`gatesList.ts` `filtersForView`).
-const NOT_IN_DECISION_VIEW =
-  "Not applied in this view: it is coord's needs_me set (open, unarchived operator approvals), the same set as Home's “Needs you”";
-
-function generatedAtLabel(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString();
-}
-
-// "Xs ago" for an ISO-8601 timestamp (the last-known-good `generated_at`),
-// used by the reconnecting hint so it reflects true data staleness rather
-// than the last (stale) poll's wall-clock.
-function isoAgoLabel(iso: string | null | undefined, now: number): string {
-  if (!iso) return "";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "";
-  return agoPhrase(Math.max(0, Math.round((now - t) / 1000)));
-}
-
-/** The ticking age of a kept copy, or the words for a stamp that cannot be read. */
-function KeptAge({ iso }: { iso: string | null | undefined }) {
-  const age = isoAgoLabel(iso, useClock(LABEL_TICK_MS));
-  return <>{age ? `from ${age}` : "of unknown age"}</>;
-}
-
 export default function CoordGatesPage() {
   // `useSearchParams` needs a Suspense boundary in Next 15.
   return (
@@ -189,44 +93,6 @@ export default function CoordGatesPage() {
       <CoordGatesPageInner />
     </Suspense>
   );
-}
-
-/**
- * The Linked gate's one-line status for the page's live region: its head, and
- * when a poll confirmed nothing, that it may be out of date (the panel says
- * that in its own paragraph, so the visible head leaves it out).
- */
-function linkedStatusText(reading: LinkedReading, id: string): string {
-  const head = linkedHeadText(reading, id);
-  return reading.kind === "found" && reading.stale
-    ? `${head} (may be out of date)`
-    : head;
-}
-
-/** What the Linked gate's head says, as plain text. */
-function linkedHeadText(reading: LinkedReading, id: string): string {
-  switch (reading.kind) {
-    case "loading":
-      return `Looking up gate ${id}…`;
-    case "not-found":
-      return `No gate ${id} in this tenant`;
-    case "coord-unavailable":
-      return `Coord is unavailable; gate ${id} could not be looked up`;
-    case "unsupported":
-      return "This server cannot look up a gate by id yet";
-    case "timeout":
-      return "Gate lookup timed out";
-    case "failed":
-      return "Gate lookup failed";
-    case "malformed":
-      return `${id} is not a gate id, so this link cannot name a gate`;
-    case "found": {
-      const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));
-      return rows.length === 1
-        ? `Linked gate ${shortId(rows[0]?.gate_id ?? id)}`
-        : `${rows.length} gates start with ${id}`;
-    }
-  }
 }
 
 function CoordGatesPageInner() {
@@ -250,11 +116,6 @@ function CoordGatesPageInner() {
     showEverything,
   } = useGatesFilters();
   const [autoRefresh, setAutoRefresh] = useState(true);
-  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
-  // Controls the "Run land-backfill sweep" dialog (dry-run-first, operator-only).
-  const [sweepOpen, setSweepOpen] = useState(false);
-  // Controls the "Register decision gate" dialog (project Overview, Phase 8).
-  const [registerOpen, setRegisterOpen] = useState(false);
 
   // Keeps the rows' relative times moving while no list read lands: Auto off,
   // or the list poll paused with more than one page loaded.
@@ -328,8 +189,6 @@ function CoordGatesPageInner() {
   const overview = list.overview;
   const reconnecting = overview?.coord_reconnecting === true;
   const pollPaused = !decisionView && list.pagesLoaded > 1;
-  // Whether the list poll will re-read a kept page by itself.
-  const pollRereadsKept = autoRefresh && !pollPaused;
   const pollRef = useRef<() => void>(() => {});
   pollRef.current = () => {
     // The Linked gate is re-read on every tick, whether or not the list poll
@@ -373,166 +232,20 @@ function CoordGatesPageInner() {
 
   return (
     <div className="p-3 sm:p-6 space-y-4" data-testid="coord-gates-page">
-      {/* ---- R9: page chrome is ONE line. The console shell
-           (`coord/layout.tsx`) already supplies the title bar and nav crumb. ---- */}
-      <div className="flex items-center gap-3 flex-wrap">
-        {/* R9 deletes the DUPLICATED VISIBLE title but NOT the content-registry
-            anchor the deleted `GatesPanel` owned (`heading-gates`), kept at
-            zero vertical cost with `sr-only`. */}
-        <h2
-          className="sr-only"
-          data-content-role="heading"
-          data-content-id="heading-gates"
-        >
-          Gates &amp; rollout
-        </h2>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-          {/* Exactly where the deleted panel's "Show orphaned gates" checkbox
-              sat, in the filter-control row — a capability that goes away is
-              stated, not quietly dropped. Pinned as a SIBLING of the Archived
-              toggle by `page.consolidation.test.tsx`; never `hidden`. */}
-          <span
-            className="text-xs text-muted-foreground max-w-[22rem] basis-full sm:basis-auto"
-            data-ui-bridge-id="coord.gates-orphans-note"
-            data-testid="gates-orphans-note"
-            title="coord's /coord/dev-overview read has no exclude_orphans param (it pages, searches and filters by verdict, audience, predicate kind, muted, archived and would-reap), and the filter needs repo state this page does not have."
-          >
-            Orphaned gates are shown. The <code>exclude_orphans</code> filter is
-            gone with the old gates panel and cannot be rebuilt here — gates on
-            a closed PR or a dead SHA stay in this list.
-          </span>
-          {updatedAt !== null && !reconnecting && (
-            <span
-              className="text-xs text-muted-foreground tabular-nums"
-              data-testid="gates-updated-ago"
-              title={
-                overview
-                  ? `coord generated_at ${generatedAtLabel(overview.generated_at)}`
-                  : undefined
-              }
-            >
-              <UpdatedAgo at={updatedAt} />
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setIncludeArchived((v) => !v)}
-            data-testid="gates-archived-toggle"
-            aria-pressed={includeArchived}
-            disabled={decisionView}
-            title={
-              decisionView
-                ? NOT_IN_DECISION_VIEW
-                : includeArchived
-                  ? "Showing archived gates — click to hide"
-                  : "Show reaper-archived gates"
-            }
-          >
-            <Archive className="h-3.5 w-3.5 mr-1" />
-            {includeArchived
-              ? decisionView
-                ? "Archived: on (not in this view)"
-                : "Archived: on"
-              : "Archived"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setAutoRefresh((v) => !v)}
-            data-testid="gates-autorefresh-toggle"
-            aria-pressed={autoRefresh}
-            title={
-              autoRefresh
-                ? "Auto-refresh on (~45s) — click to pause"
-                : "Auto-refresh paused — click to resume"
-            }
-          >
-            {autoRefresh ? (
-              <Pause className="h-3.5 w-3.5 mr-1" />
-            ) : (
-              <Play className="h-3.5 w-3.5 mr-1" />
-            )}
-            {autoRefresh ? "Auto" : "Paused"}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setRegisterOpen(true)}
-            data-testid="gates-register-decision"
-            data-ui-bridge-id="coord.gates-register-decision"
-            title="Register a gate that waits for a person's decision on a work unit's phase"
-          >
-            <Plus className="h-3.5 w-3.5 mr-1" />
-            Register decision gate
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setMaintenanceOpen((v) => !v)}
-            data-testid="gates-maintenance"
-            aria-expanded={maintenanceOpen}
-            title="Maintenance: the land-backfill sweep and the shadow would-reap audit"
-          >
-            <Wrench className="h-3.5 w-3.5 mr-1" />
-            Maintenance
-          </Button>
-          {(maintenanceOpen || wouldReap) && (
-            <span
-              className="flex items-center gap-2"
-              data-testid="gates-maintenance-menu"
-            >
-              {/* Kept visible while ON, so an active filter can always be
-                  turned off from where it shows. */}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setWouldReap((v) => !v)}
-                data-testid="gates-would-reap-toggle"
-                aria-pressed={wouldReap}
-                disabled={decisionView}
-                title={
-                  decisionView
-                    ? NOT_IN_DECISION_VIEW
-                    : wouldReap
-                      ? "Showing the SHADOW would-reap set — click to show all"
-                      : "Show only the Tier-4 SHADOW would-be-reaped gates"
-                }
-              >
-                <Skull className="h-3.5 w-3.5 mr-1" />
-                {wouldReap
-                  ? decisionView
-                    ? "Would-reap: on (not in this view)"
-                    : "Would-reap: on"
-                  : "Would-reap"}
-              </Button>
-              {maintenanceOpen && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setSweepOpen(true)}
-                  data-testid="gates-run-sweep"
-                  title="Run the land-backfill gate-doctor sweep (dry-run first)"
-                >
-                  Run land-backfill sweep
-                </Button>
-              )}
-            </span>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refreshAll}
-            disabled={loading || refreshing}
-            data-testid="gates-refresh"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 mr-1 ${refreshing ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
-        </div>
-      </div>
+      <GatesToolbar
+        overview={overview}
+        updatedAt={updatedAt}
+        decisionView={decisionView}
+        includeArchived={includeArchived}
+        onToggleArchived={() => setIncludeArchived((v) => !v)}
+        autoRefresh={autoRefresh}
+        onToggleAutoRefresh={() => setAutoRefresh((v) => !v)}
+        wouldReap={wouldReap}
+        onToggleWouldReap={() => setWouldReap((v) => !v)}
+        refreshing={refreshing}
+        refreshDisabled={loading || refreshing}
+        onRefresh={refreshAll}
+      />
 
       {/* ---- The Linked gate: a `?gate=<id>` link, read from the server by
            id whatever the filters, directly under the title. ---- */}
@@ -567,76 +280,19 @@ function CoordGatesPageInner() {
         </div>
       )}
 
-      {/* One live region for both coord banners, mounted whether or not
-           either shows, so their appearance is announced. */}
-      <LiveRegion
-        testId="gates-coord-banners"
-        className="flex flex-col gap-4 empty:mb-0"
-      >
-        {/* ---- Reconnecting hint (stale-while-revalidate over live data) ---- */}
-        {overview?.coord_reconnecting && (
-          <div
-            className={
-              // Amber promises the state clears itself (console guide R3):
-              // only while the poll will re-read the kept page. Otherwise
-              // calm, and the ask is in the words.
-              pollRereadsKept
-                ? "flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400"
-                : "flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground"
-            }
-            data-testid="gates-coord-reconnecting"
-            data-recovers={pollRereadsKept ? "auto" : "manual"}
-          >
-            {/* Only the list poll re-reads a kept page: the spinner, the
-                "reconnecting" lead and the promise appear only while it
-                runs; otherwise the notice names the control that re-reads
-                it (Refresh from the newest renders only while Auto is on). */}
-            <RefreshCw
-              className={`h-3.5 w-3.5 shrink-0${pollRereadsKept ? " animate-spin" : ""}`}
-            />
-            <span>
-              {pollRereadsKept
-                ? "Reconnecting to coord"
-                : "Coord was unreachable"}{" "}
-              — showing data{" "}
-              {/* Only a kept read's own stamp dates the notice; an absent or
-                  unreadable one is an unknown age, never the newest read's
-                  time. */}
-              <KeptAge iso={overview?.last_good_generated_at} />.{" "}
-              {pollRereadsKept
-                ? "This recovers automatically."
-                : !autoRefresh
-                  ? "Refresh to re-read it."
-                  : "Refresh from the newest to re-read it."}
-            </span>
-          </div>
-        )}
-
-        {/* ---- coord-unavailable banner (cold-start outage: empty envelope).
-           It owns the state: no skew notice, no "No gates match". ---- */}
-        {coordDown && overview && (
-          <div
-            className={
-              // Amber only while the poll will retry by itself (console
-              // guide R3); otherwise calm, with the ask in the words.
-              pollRereadsKept
-                ? "rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400"
-                : "rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
-            }
-            data-testid="gates-coord-unavailable"
-            data-recovers={pollRereadsKept ? "auto" : "manual"}
-          >
-            coord is currently unavailable ({overview.coord_error}) — showing no
-            gates or rollout state.{" "}
-            {pollRereadsKept
-              ? "Retrying automatically."
-              : "Retry with Refresh."}
-          </div>
-        )}
-      </LiveRegion>
+      <CoordBanners
+        overview={overview}
+        autoRefresh={autoRefresh}
+        pollRereadsKept={autoRefresh && !pollPaused}
+      />
 
       {/* ---- The Needs-operator chip: coord's `needs_me` set ---- */}
-      <ChipRow view={view} chip={chip} mutedChip={mutedChip} onView={setView} />
+      <NeedsOperatorChips
+        view={view}
+        chip={chip}
+        mutedChip={mutedChip}
+        onView={setView}
+      />
 
       {loading && !overview ? (
         <div className="space-y-4" data-testid="gates-loading">
@@ -717,187 +373,6 @@ function CoordGatesPageInner() {
           </div>
         )
       )}
-
-      <RegisterDecisionGateDialog
-        open={registerOpen}
-        onOpenChange={setRegisterOpen}
-        onRegistered={refreshAll}
-      />
-      <RunSweepDialog
-        open={sweepOpen}
-        onOpenChange={setSweepOpen}
-        onCleared={refreshAll}
-      />
     </div>
-  );
-}
-
-/** The Needs-operator chip with its server count, and the muted approvals. */
-function ChipRow({
-  view,
-  chip,
-  mutedChip,
-  onView,
-}: {
-  view: GatesView;
-  chip: ChipCount;
-  mutedChip: ChipCount;
-  onView: (v: GatesView) => void;
-}) {
-  const now = useClock(LABEL_TICK_MS);
-  const active = view === "needs-operator";
-  return (
-    <div
-      className="flex flex-wrap items-center gap-3"
-      data-testid="gates-chip-row"
-    >
-      <Button
-        variant={active ? "default" : "outline"}
-        size="sm"
-        aria-pressed={active}
-        onClick={() => onView(active ? "all" : "needs-operator")}
-        data-testid="gates-chip-needs-operator"
-        title="Open operator-approval gates waiting on a person — the same set as Home's “Needs you”"
-      >
-        Needs operator
-        <span
-          className="ml-2 tabular-nums font-mono"
-          data-testid="gates-chip-count"
-        >
-          {chip.count === null ? <span aria-hidden="true">–</span> : chip.count}
-          {chip.count !== null && chip.stale && (
-            <span
-              data-testid="gates-chip-count-stale"
-              title={`kept from ${isoAgoLabel(chip.keptFrom, now) || "an unknown time"}, coord reconnecting`}
-            >
-              *
-            </span>
-          )}
-        </span>
-        {/* The dash is a glyph; its meaning is said in words. */}
-        {chip.count === null && (
-          <span className="sr-only" data-testid="gates-chip-count-unknown">
-            , count unknown
-          </span>
-        )}
-      </Button>
-      {/* Hidden only for a COUNTED zero: a count the read could not make is
-          UNKNOWN, and the view stays one click away with the count said so. */}
-      {mutedChip.count !== 0 && (
-        <Button
-          variant="link"
-          size="sm"
-          className="h-auto p-0 text-xs"
-          aria-pressed={view === "muted-approvals"}
-          onClick={() =>
-            onView(view === "muted-approvals" ? "all" : "muted-approvals")
-          }
-          data-testid="gates-muted-approvals-link"
-          title={
-            mutedChip.count === null
-              ? "The muted count could not be read"
-              : mutedChip.stale
-                ? `kept from ${isoAgoLabel(mutedChip.keptFrom, now) || "an unknown time"}, coord reconnecting`
-                : undefined
-          }
-        >
-          {mutedChip.count === null
-            ? "Muted approvals (count unknown)"
-            : `${mutedChip.count}${mutedChip.stale ? "*" : ""} muted ${
-                mutedChip.count === 1 ? "approval" : "approvals"
-              }`}
-        </Button>
-      )}
-    </div>
-  );
-}
-
-/** The gate a `?gate=<id>` link names, pinned under the title. */
-function LinkedGate({
-  id,
-  reading,
-  onClose,
-  onActed,
-  rowActionsDisabledReason,
-  clearanceRules,
-}: {
-  id: string;
-  reading: LinkedReading;
-  onClose: () => void;
-  onActed: (gateId: string) => void;
-  rowActionsDisabledReason: (gateId: string) => string | undefined;
-  clearanceRules: ReturnType<typeof useClearanceRuleSet>;
-}) {
-  const head = (text: ReactNode, testid: string) => (
-    <div className="flex items-center gap-2 text-sm" data-testid={testid}>
-      {/* Exposed, so the section says why it is there to a screen reader
-          browsing it; the page's gates-linked-status region announces the
-          change (browse mode reads the sentence twice, the lesser cost). */}
-      <span>{text}</span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="ml-auto h-6 px-2"
-        onClick={onClose}
-        data-testid="gates-linked-close"
-        title="Close the linked gate"
-      >
-        <X className="h-3.5 w-3.5" />
-      </Button>
-    </div>
-  );
-  let body: ReactNode;
-  const text = linkedHeadText(reading, id);
-  switch (reading.kind) {
-    case "loading":
-      body = head(text, "gates-linked-loading");
-      break;
-    case "not-found":
-      body = head(text, "gates-linked-not-found");
-      break;
-    case "coord-unavailable":
-    case "unsupported":
-    case "timeout":
-    case "failed":
-      body = head(text, "gates-linked-unknown");
-      break;
-    case "malformed":
-      body = head(text, "gates-linked-malformed");
-      break;
-    case "found": {
-      const rows = reading.rows.filter((g) => idStartsWith(g.gate_id, id));
-      body = (
-        <div className="space-y-2">
-          {head(text, "gates-linked-head")}
-          {reading.stale && (
-            <div
-              className="text-xs text-amber-700 dark:text-amber-400"
-              data-testid="gates-linked-stale"
-            >
-              This may be out of date: the last read of this gate was not fresh.
-              Decisions wait for a fresh read.
-            </div>
-          )}
-          <GatesTable
-            gates={rows}
-            mode="pinned"
-            onActed={onActed}
-            clearanceRules={clearanceRules}
-            actionsDisabledReason={reading.stale ? AWAITING_REASON : undefined}
-            rowActionsDisabledReason={rowActionsDisabledReason}
-          />
-        </div>
-      );
-      break;
-    }
-  }
-  return (
-    <section
-      className="rounded-md border border-primary/40 bg-primary/5 px-3 py-2"
-      data-testid="gates-linked"
-      aria-label="Linked gate"
-    >
-      {body}
-    </section>
   );
 }

@@ -18,6 +18,21 @@ export function agoPhrase(secs: number): string {
   return `${hrs}h ${mins % 60}m ago`;
 }
 
+/**
+ * "Xs ago" for an ISO-8601 timestamp, empty for one that is absent or cannot be
+ * read. The reconnecting hints use it on the last-known-good `generated_at`, so
+ * they say how old the data is rather than when the last poll ran.
+ */
+export function isoAgoLabel(
+  iso: string | null | undefined,
+  now: number
+): string {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  return agoPhrase(Math.max(0, Math.round((now - t) / 1000)));
+}
+
 function relativeAgoLabel(at: number, now: number): string {
   const secs = Math.max(0, Math.round((now - at) / 1000));
   return `updated ${agoPhrase(secs)}`;
