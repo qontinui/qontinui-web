@@ -27,6 +27,7 @@ from sqlalchemy.pool import NullPool
 
 from tests._dsn_redaction import redact_dsn_passwords, redact_report, redacted_url
 from tests._expire_dead_tmp_locks import expire_dead_tmp_locks, keep_session_dir
+from tests._listed_names import refuse_changed_names
 
 # Set test environment
 os.environ["TESTING"] = "1"
@@ -261,6 +262,11 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "e2e: mark test as end-to-end test")
     config.addinivalue_line("markers", "slow: mark test as slow running")
     config.addinivalue_line("markers", "requires_api: mark test as requiring live API")
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Stop a CI shard if a test's name changed since its job listed the suite."""
+    refuse_changed_names(session)
 
 
 # Configure test collection

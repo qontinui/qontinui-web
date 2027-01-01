@@ -479,7 +479,13 @@ class TestFiles:
         [
             ("tool.exe", b"MZ\x90\x00", "unsupported_type"),
             ("renamed.pdf", b"MZ\x90\x00this is not a pdf", "content_mismatch"),
-            ("sheet.docx", _ooxml("xl/"), "content_mismatch"),
+            # A zip holds the time it was written, and pytest would put it in the name.
+            pytest.param(
+                "sheet.docx",
+                _ooxml("xl/"),
+                "content_mismatch",
+                id="sheet.docx-xlsx-content_mismatch",
+            ),
             ("notes.md", b"\xff\xfe\x00binary", "content_mismatch"),
             ("noextension", PDF, "unsupported_type"),
         ],

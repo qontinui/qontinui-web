@@ -243,8 +243,8 @@ def test_avatar_is_served_publicly(test_client: TestClient, avatar_dir: Path) ->
     "filename",
     [
         "avatar.jpg",  # not a uuid
-        f"{uuid.uuid4()}.html",  # not an image extension
-        f"{uuid.uuid4()}.jpg.meta.json",
+        pytest.param(f"{uuid.uuid4()}.html", id="uuid-html"),  # not an image extension
+        pytest.param(f"{uuid.uuid4()}.jpg.meta.json", id="uuid-jpg-meta-json"),
         "..%2Fsecret.txt",
         "%2e%2e%2f%2e%2e%2fsecret.txt",
     ],

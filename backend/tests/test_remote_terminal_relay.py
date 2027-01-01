@@ -4080,7 +4080,15 @@ async def test_a_created_on_another_targets_channel_is_not_the_answer(
 
 @pytest.mark.parametrize(
     "reported",
-    ["sess-abc", "", "   ", 7, None, {"id": str(uuid4())}, str(uuid4()) + "x"],
+    [
+        "sess-abc",
+        "",
+        "   ",
+        7,
+        None,
+        {"id": str(uuid4())},
+        pytest.param(str(uuid4()) + "x", id="uuid-x"),
+    ],
 )
 async def test_a_coord_session_id_that_is_not_a_uuid_is_dropped(
     relay: RemoteTerminalRelay, reported: Any

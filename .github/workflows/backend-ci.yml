@@ -966,6 +966,11 @@ jobs:
           TESTING: 1
           SECRET_KEY: test-secret-key-for-testing-only-minimum-32-characters-long
           ENVIRONMENT: development
+          # The list that the step "Collect the test suite" wrote. A test that is
+          # missing from it has changed its name since, and tests/_listed_names.py
+          # stops the run. The path is absolute because a test may start its own
+          # pytest in another directory.
+          COLLECTED_NODEIDS: ${{ github.workspace }}/backend/collected-nodeids.txt
         run: |
           # An EXPLICIT file list, never a directory. Handing pytest a bare
           # directory here would make every shard run the entire suite, which is

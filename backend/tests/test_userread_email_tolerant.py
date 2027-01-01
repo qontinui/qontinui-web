@@ -40,10 +40,10 @@ def _payload(email: str) -> dict:
     [
         "real.user@example.com",
         # synthetic placeholder for an email-less federated identity (new domain)
-        f"{uuid4()}@no-reply.qontinui.io",
+        pytest.param(f"{uuid4()}@no-reply.qontinui.io", id="uuid-at-no-reply"),
         # legacy rows already persisted with the reserved `.local` TLD must still
         # render rather than 500 — this is the bug that locked out Google sign-in.
-        f"{uuid4()}@cognito.local",
+        pytest.param(f"{uuid4()}@cognito.local", id="uuid-at-cognito-local"),
     ],
 )
 def test_userread_accepts_synthetic_email(email: str) -> None:
