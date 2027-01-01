@@ -216,12 +216,14 @@ export function ThroughputPanel({
   days,
   onDaysChange,
   refreshFailure = null,
+  defaultOpen = true,
 }: {
   reading: ThroughputReading;
   days: number;
   onDaysChange: (days: number) => void;
   /** Set when the newest refresh failed and `reading` is the held one. */
   refreshFailure?: ThroughputRefreshFailure | null;
+  defaultOpen?: boolean;
 }) {
   const unknown =
     reading.state === "failed" ||
@@ -229,7 +231,7 @@ export function ThroughputPanel({
     refreshFailure !== null;
   return (
     <CollapsiblePanel
-      title="Throughput"
+      title="Throughput, all work units"
       titleAs="h3"
       icon={<BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden />}
       summary={
@@ -262,7 +264,14 @@ export function ThroughputPanel({
           </SelectContent>
         </Select>
       }
-      storageKey="coord-plans-throughput-open"
+      defaultOpen={defaultOpen}
+      // The open-by-default and the closed-by-default panel each remember
+      // their own choice.
+      storageKey={
+        defaultOpen
+          ? "coord-plans-throughput-open"
+          : "coord-plans-throughput-list-open"
+      }
       data-testid="coord-plans-throughput"
     >
       {refreshFailure !== null && (

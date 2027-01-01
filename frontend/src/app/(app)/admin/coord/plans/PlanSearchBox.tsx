@@ -61,7 +61,7 @@ export function PlanSearchBox({
       />
       <Input
         className="pl-8 pr-8"
-        placeholder="Search plans — title, body, or a pasted slug…"
+        placeholder="Search title, text or name"
         aria-label="Search plans"
         value={typed}
         onChange={(e) => setTyped(e.target.value)}

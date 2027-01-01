@@ -943,10 +943,18 @@ export function deriveReconciliationHealth(
   // respelling of it — see `facetsAdmissible`'s own docstring.
   const disagreeMeasured =
     facetsAdmissible(res) && typeof disagree === "number";
+  // A zero over rows that were all `unknown` compared nothing. Saying "no
+  // record disagrees" there is a green light for a check that never ran.
+  const nothingCompared =
+    disagreeMeasured &&
+    disagree === 0 &&
+    byVerdict?.agree === 0 &&
+    typeof unknown === "number" &&
+    unknown > 0;
   const level: ReconciliationHealth["level"] =
     disagreeMeasured && disagree > 0
       ? "red"
-      : !disagreeMeasured
+      : !disagreeMeasured || nothingCompared
         ? "amber"
         : readFailed
           ? "amber"
@@ -960,7 +968,9 @@ export function deriveReconciliationHealth(
         ? "The route served no verdict histogram — whether any record disagrees is unknown"
         : readFailed
           ? "Last refresh failed — these counts are not current"
-          : "No plan record disagrees with reality";
+          : nothingCompared
+            ? `Not checked: ${unknown} of ${total ?? unknown} plans are unknown`
+            : "No plan record disagrees with reality";
   return {
     level,
     headline,

@@ -574,6 +574,20 @@ describe("the health strip never publishes an inadmissible histogram", () => {
     expect(h.level).toBe("green");
   });
 
+  it("does not call a check green when every plan was unknown", () => {
+    const h = deriveReconciliationHealth(
+      {
+        total: 6040,
+        work_unit_population_state: "included",
+        facets: { by_verdict: { agree: 0, disagree: 0, unknown: 6040 } },
+      },
+      true,
+      false
+    );
+    expect(h.headline).toBe("Not checked: 6040 of 6040 plans are unknown");
+    expect(h.level).toBe("amber");
+  });
+
   it("publishes the counts on the good arm", () => {
     const h = deriveReconciliationHealth(
       {

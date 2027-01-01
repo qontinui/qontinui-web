@@ -68,7 +68,7 @@ vi.mock("@/services/service-factory", async () => {
   };
 });
 
-import CoordPlansListPage from "./page";
+import { RecordCheckView as CoordPlansListPage } from "./RecordCheckView";
 
 function row(over: Partial<ReconciliationRowData> = {}): ReconciliationRowData {
   return {

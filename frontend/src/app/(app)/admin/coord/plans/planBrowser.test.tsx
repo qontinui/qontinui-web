@@ -60,7 +60,7 @@ vi.mock("../plan-library/_components/PlanCoveragePanel", () => ({
   PlanCoveragePanel: () => <div data-testid="stub-plan-coverage" />,
 }));
 
-import CoordPlansListPage from "./page";
+import { RecordCheckView as CoordPlansListPage } from "./RecordCheckView";
 
 function row(over: Partial<ReconciliationRowData> = {}): ReconciliationRowData {
   return {
