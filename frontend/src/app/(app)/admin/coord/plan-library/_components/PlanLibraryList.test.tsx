@@ -19,6 +19,9 @@
  *                 is absent (otherwise it would render twice);
  *   off-page id → the pinned anchor renders, carrying the same panel.
  *
+ * One exception: an artifact a `?slug=` link opened is pinned either way, so
+ * the reader never has to scroll to find it.
+ *
  * `ArtifactDetailPanel` is stubbed. This file is about WHERE the panel is
  * anchored and nothing else; the panel's own behaviour — the four coord-link
  * states, the stale-resolution guard, the kind correction — is covered
@@ -28,6 +31,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -36,25 +40,35 @@ import {
 } from "@testing-library/react";
 
 const get = vi.fn();
+const patch = vi.fn();
 vi.mock("@/services/service-factory", () => ({
   httpClient: {
     get: (...a: unknown[]) => get(...a),
     post: vi.fn(),
-    patch: vi.fn(),
+    patch: (...a: unknown[]) => patch(...a),
     delete: vi.fn(),
   },
 }));
 
+/** The page's query string; a test sets it before rendering. */
+let search = "";
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(search),
+}));
+
 /**
- * The panel is stubbed — see the module doc for why. Its one button stands in
- * for an `edge-peer-*` click: it opens an artifact that is NOT on this page.
+ * The panel is stubbed — see the module doc for why. One button stands in for
+ * an `edge-peer-*` click: it opens an artifact that is NOT on this page. The
+ * other stands in for a kind correction.
  */
 vi.mock("./ArtifactDetailPanel", () => ({
   ArtifactDetailPanel: ({
     artifactId,
+    correctKind,
     onOpenArtifact,
   }: {
     artifactId: string | null;
+    correctKind: (id: string, kind: string) => Promise<boolean>;
     onOpenArtifact: (id: string) => void;
   }) => (
     <div data-testid="stub-panel" data-artifact-id={artifactId ?? ""}>
@@ -64,6 +78,13 @@ vi.mock("./ArtifactDetailPanel", () => ({
         onClick={() => onOpenArtifact("art-somewhere-else")}
       >
         peer
+      </button>
+      <button
+        type="button"
+        data-testid="stub-correct-kind"
+        onClick={() => void correctKind(artifactId ?? "", "handoff")}
+      >
+        correct
       </button>
     </div>
   ),
@@ -99,6 +120,9 @@ function artifact(id: string, overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  search = "";
+  patch.mockReset();
+  patch.mockResolvedValue({});
   get.mockReset();
   get.mockResolvedValue({ items: [artifact(ON_PAGE)], total: 1 });
 });
@@ -216,5 +240,251 @@ describe("every row states the currency of its own status", () => {
     expect(badge).toHaveAttribute("data-state", "unknown");
     expect(badge).toHaveTextContent("Currency unknown");
     expect(badge.getAttribute("title")).toContain("fed_from_the_future");
+  });
+});
+
+describe("?slug= in the URL opens that artifact", () => {
+  const SLUG = "operator-return-digest-latest";
+
+  /** Route the slug lookup and the page list to their own answers. */
+  function serve(lookup: () => Promise<unknown>, rows = [artifact(ON_PAGE)]) {
+    get.mockImplementation((url: string) =>
+      new URLSearchParams(url.split("?")[1]).has("slug")
+        ? lookup()
+        : Promise.resolve({ items: rows, total: rows.length })
+    );
+  }
+  const lookups = () =>
+    get.mock.calls
+      .map((c) => new URLSearchParams(String(c[0]).split("?")[1]))
+      .filter((q) => q.has("slug"));
+  const found = (...items: unknown[]) =>
+    Promise.resolve({ items, total: items.length, truncated: false });
+
+  it("looks nothing up, and opens nothing, without one", async () => {
+    await renderList();
+    expect(lookups()).toHaveLength(0);
+    expect(screen.queryByTestId("stub-panel")).toBeNull();
+  });
+
+  it("treats a blank slug as no slug", async () => {
+    search = "slug=%20";
+    await renderList();
+    expect(lookups()).toHaveLength(0);
+    expect(screen.queryByTestId("slug-link-not-found")).toBeNull();
+  });
+
+  it("pins an artifact that is not on this page, by exact slug", async () => {
+    search = `slug=${SLUG}`;
+    serve(() => found(artifact(OFF_PAGE, { slug: SLUG })));
+    await renderList();
+    const pinned = await screen.findByTestId("plan-library-pinned-detail");
+    expect(within(pinned).getByTestId("stub-panel")).toHaveAttribute(
+      "data-artifact-id",
+      OFF_PAGE
+    );
+    expect(lookups()[0]?.get("slug")).toBe(SLUG);
+    // The list itself is not narrowed by the link.
+    expect(screen.getByTestId(`artifact-row-${ON_PAGE}`)).toBeInTheDocument();
+  });
+
+  it("pins it even when it is a row on this page, until the row is clicked", async () => {
+    search = `slug=${SLUG}`;
+    serve(() => found(artifact(ON_PAGE)));
+    await renderList();
+    const pinned = await screen.findByTestId("plan-library-pinned-detail");
+    expect(pinned).toContainElement(screen.getByTestId("stub-panel"));
+    expect(screen.getAllByTestId("stub-panel")).toHaveLength(1);
+
+    const row = openOnPageRow();
+    expect(row).toContainElement(screen.getByTestId("stub-panel"));
+    expect(screen.queryByTestId("plan-library-pinned-detail")).toBeNull();
+  });
+
+  it("does not call a peer followed from the linked artifact linked", async () => {
+    search = `slug=${SLUG}`;
+    serve(() => found(artifact(ON_PAGE)));
+    await renderList();
+    const pinned = await screen.findByTestId("plan-library-pinned-detail");
+    expect(pinned).toHaveTextContent("Opened from the link.");
+    fireEvent.click(screen.getByTestId("stub-follow-edge"));
+    expect(screen.getByTestId("plan-library-pinned-detail")).toHaveTextContent(
+      "Opened from elsewhere"
+    );
+  });
+
+  it("says no artifact has the slug when the library answers with none", async () => {
+    search = "slug=no-such-thing";
+    serve(() => found());
+    await renderList();
+    expect(await screen.findByTestId("slug-link-not-found")).toHaveTextContent(
+      "No artifact with this slug: no-such-thing"
+    );
+    expect(screen.queryByTestId("slug-link-failed")).toBeNull();
+    expect(screen.queryByTestId("stub-panel")).toBeNull();
+  });
+
+  it("says a failed read is unknown, not absent, and can retry it", async () => {
+    search = `slug=${SLUG}`;
+    let fail = true;
+    serve(() =>
+      fail
+        ? Promise.reject(new Error("503 upstream"))
+        : found(artifact(OFF_PAGE, { slug: SLUG }))
+    );
+    await renderList();
+    const failed = await screen.findByTestId("slug-link-failed");
+    expect(failed).toHaveTextContent("503 upstream");
+    expect(failed).toHaveTextContent(/unknown whether/);
+    expect(screen.queryByTestId("slug-link-not-found")).toBeNull();
+
+    fail = false;
+    fireEvent.click(screen.getByTestId("slug-link-retry"));
+    expect(await screen.findByTestId("stub-panel")).toHaveAttribute(
+      "data-artifact-id",
+      OFF_PAGE
+    );
+    expect(screen.queryByTestId("slug-link-failed")).toBeNull();
+  });
+
+  it("treats an answer without a list as a failed read", async () => {
+    search = `slug=${SLUG}`;
+    serve(() => Promise.resolve({}));
+    await renderList();
+    expect(await screen.findByTestId("slug-link-failed")).toBeInTheDocument();
+    expect(screen.queryByTestId("slug-link-not-found")).toBeNull();
+  });
+
+  it("offers every holder of a shared slug and opens only the chosen one", async () => {
+    search = `slug=${SLUG}`;
+    serve(() =>
+      found(
+        artifact("art-a", { kind: "plan", source_repo: "repo-a" }),
+        artifact("art-b", { kind: "handoff", source_repo: "repo-b" })
+      )
+    );
+    await renderList();
+    const a = await screen.findByTestId("slug-link-choice-art-a");
+    const b = screen.getByTestId("slug-link-choice-art-b");
+    expect(a).toHaveTextContent(/plan.*repo-a/i);
+    expect(b).toHaveTextContent(/handoff.*repo-b/i);
+    expect(screen.queryByTestId("stub-panel")).toBeNull();
+
+    fireEvent.click(b);
+    expect(screen.getByTestId("stub-panel")).toHaveAttribute(
+      "data-artifact-id",
+      "art-b"
+    );
+    expect(b).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("relabels a choice only once its kind correction is saved", async () => {
+    search = `slug=${SLUG}`;
+    serve(() => found(artifact("art-a"), artifact("art-b")));
+    await renderList();
+    const a = await screen.findByTestId("slug-link-choice-art-a");
+    fireEvent.click(a);
+
+    patch.mockRejectedValueOnce(new Error("422"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("stub-correct-kind"));
+    });
+    expect(patch).toHaveBeenCalledTimes(1);
+    expect(a).not.toHaveTextContent(/handoff/i);
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("stub-correct-kind"));
+    });
+    expect(a).toHaveTextContent(/handoff/i);
+    expect(screen.getByTestId("slug-link-choice-art-b")).not.toHaveTextContent(
+      /handoff/i
+    );
+  });
+
+  it("pins a chosen holder that is also a row on this page", async () => {
+    search = `slug=${SLUG}`;
+    serve(() => found(artifact(ON_PAGE), artifact("art-b")));
+    await renderList();
+    fireEvent.click(await screen.findByTestId(`slug-link-choice-${ON_PAGE}`));
+    expect(screen.getByTestId("plan-library-pinned-detail")).toContainElement(
+      screen.getByTestId("stub-panel")
+    );
+  });
+
+  it("opens the linked artifact over a row opened while the lookup was out", async () => {
+    search = `slug=${SLUG}`;
+    let answer: (v: unknown) => void = () => {};
+    serve(() => new Promise((r) => (answer = r)));
+    await renderList();
+    openOnPageRow();
+    await act(async () => answer({ items: [artifact(OFF_PAGE)], total: 1 }));
+    expect(screen.getByTestId("stub-panel")).toHaveAttribute(
+      "data-artifact-id",
+      OFF_PAGE
+    );
+  });
+
+  it("says when more artifacts hold the slug than are listed", async () => {
+    search = `slug=${SLUG}`;
+    serve(() =>
+      Promise.resolve({
+        items: [artifact("art-a"), artifact("art-b")],
+        total: 9,
+        truncated: true,
+      })
+    );
+    await renderList();
+    expect(await screen.findByTestId("slug-link-ambiguous")).toHaveTextContent(
+      "More than 2 artifacts"
+    );
+  });
+
+  it("opens the linked artifact over a row opened before a retry", async () => {
+    search = `slug=${SLUG}`;
+    let fail = true;
+    serve(() =>
+      fail ? Promise.reject(new Error("503")) : found(artifact(OFF_PAGE))
+    );
+    await renderList();
+    await screen.findByTestId("slug-link-failed");
+    openOnPageRow();
+    fail = false;
+    fireEvent.click(screen.getByTestId("slug-link-retry"));
+    await waitFor(() =>
+      expect(screen.getByTestId("stub-panel")).toHaveAttribute(
+        "data-artifact-id",
+        OFF_PAGE
+      )
+    );
+  });
+
+  it("follows a changed slug and ignores the previous one's late answer", async () => {
+    const answers: Record<string, (v: unknown) => void> = {};
+    get.mockImplementation((url: string) => {
+      const q = new URLSearchParams(url.split("?")[1]).get("slug");
+      return q === null
+        ? Promise.resolve({ items: [artifact(ON_PAGE)], total: 1 })
+        : new Promise((r) => (answers[q] = r));
+    });
+    const answer = (slug: string) =>
+      act(async () => {
+        answers[slug]?.({ items: [artifact(`art-${slug}`)], total: 1 });
+      });
+    search = "slug=first";
+    const { rerender } = await renderList();
+    openOnPageRow();
+    search = "slug=second";
+    rerender(<PlanLibraryList />);
+    await waitFor(() => expect(answers.second).toBeDefined());
+    // The new link closed what was open...
+    expect(screen.queryByTestId("stub-panel")).toBeNull();
+    // ...and the old link's answer, arriving first, opens nothing.
+    await answer("first");
+    expect(screen.queryByTestId("stub-panel")).toBeNull();
+    await answer("second");
+    expect(screen.getByTestId("stub-panel")).toHaveAttribute(
+      "data-artifact-id",
+      "art-second"
+    );
   });
 });

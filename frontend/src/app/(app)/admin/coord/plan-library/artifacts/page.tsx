@@ -9,7 +9,7 @@
  * kinds the fleet captures into `agent.work_artifacts` would then have had no
  * browsable surface at all; this page is that surface — the all-kinds list
  * with its kind / status / repo facets and full-text search, opening each
- * document in place (`PlanLibraryList`).
+ * document in place (`PlanLibraryList`). `?slug=<slug>` opens one artifact.
  *
  * This store is a captured index, **not a backup**: nothing here restores a
  * file, and a document deleted on disk keeps its history here.
@@ -17,8 +17,10 @@
  * R9: no page-level card and no `<h1>` — the coord layout owns both.
  */
 
+import { Suspense } from "react";
 import Link from "next/link";
 import { Files } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PlanLibraryList } from "../_components/PlanLibraryList";
 
 export default function PlanLibraryArtifactsPage() {
@@ -55,7 +57,11 @@ export default function PlanLibraryArtifactsPage() {
         </p>
       </div>
 
-      <PlanLibraryList />
+      {/* The list reads `?slug=` through `useSearchParams`, which needs a
+          boundary for the page to prerender. */}
+      <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+        <PlanLibraryList />
+      </Suspense>
     </div>
   );
 }

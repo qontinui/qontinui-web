@@ -5,10 +5,15 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
+/** Set by a test to make the list suspend, as `useSearchParams` does. */
+let pending: Promise<void> | null = null;
 vi.mock("../_components/PlanLibraryList", () => ({
-  PlanLibraryList: () => <div data-testid="stub-artifact-list" />,
+  PlanLibraryList: () => {
+    if (pending) throw pending;
+    return <div data-testid="stub-artifact-list" />;
+  },
 }));
 
 import PlanLibraryArtifactsPage from "./page";
@@ -23,5 +28,20 @@ describe("/admin/coord/plan-library/artifacts", () => {
     expect(
       screen.getByTestId("plan-library-artifacts-settings-link")
     ).toHaveAttribute("href", "/admin/coord/plan-library/settings");
+  });
+
+  it("keeps its header while the list is suspended", async () => {
+    let settle = () => {};
+    pending = new Promise<void>((r) => (settle = r));
+    render(<PlanLibraryArtifactsPage />);
+    expect(
+      screen.getByTestId("plan-library-artifacts-page")
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("stub-artifact-list")).toBeNull();
+    await act(async () => {
+      pending = null;
+      settle();
+    });
+    expect(screen.getByTestId("stub-artifact-list")).toBeInTheDocument();
   });
 });

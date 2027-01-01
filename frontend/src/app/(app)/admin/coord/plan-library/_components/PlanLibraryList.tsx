@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,10 @@ import {
 } from "lucide-react";
 import { RecordRow, RowTime } from "@/components/console";
 import { cn } from "@/lib/utils";
+import {
+  useArtifactSlugLink,
+  type ArtifactSlugLink,
+} from "../_hooks/useArtifactSlugLink";
 import { usePlanLibrary } from "../_hooks/usePlanLibrary";
 import { ArtifactDetailPanel } from "./ArtifactDetailPanel";
 import { StatusCurrencyBadge } from "./StatusCurrencyBadge";
@@ -92,6 +97,112 @@ function ArtifactRow({
 }
 
 /**
+ * What the `?slug=` link came to, whenever it is not simply "opened". The
+ * absent slug and the failed read are two sentences: the first is an answer,
+ * the second is the lack of one.
+ */
+function SlugLinkNotice({
+  link,
+  detailId,
+  onOpen,
+  onRetry,
+}: {
+  link: ArtifactSlugLink;
+  detailId: string | null;
+  onOpen: (id: string) => void;
+  onRetry: () => void;
+}) {
+  switch (link.state) {
+    case "none":
+    case "opened":
+      return null;
+    case "loading":
+      return (
+        <p
+          className="text-xs text-muted-foreground"
+          role="status"
+          data-testid="slug-link-loading"
+        >
+          Opening <code className="break-all">{link.slug}</code>…
+        </p>
+      );
+    case "not_found":
+      return (
+        <p
+          className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+          role="status"
+          data-testid="slug-link-not-found"
+        >
+          No artifact with this slug:{" "}
+          <code className="break-all">{link.slug}</code>. The library answered,
+          and none you can read carries it.
+        </p>
+      );
+    case "failed":
+      return (
+        <div
+          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2"
+          role="alert"
+          data-testid="slug-link-failed"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <p className="min-w-0 flex-1 break-words text-xs text-amber-800 dark:text-amber-200">
+            Couldn&apos;t look up <code className="break-all">{link.slug}</code>
+            : {link.message}. It is unknown whether this artifact exists.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onRetry}
+            data-testid="slug-link-retry"
+          >
+            Try again
+          </Button>
+        </div>
+      );
+    case "ambiguous":
+      return (
+        <div
+          className="space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2"
+          data-testid="slug-link-ambiguous"
+        >
+          <p className="text-xs" role="status">
+            {link.truncated
+              ? `More than ${link.matches.length}`
+              : link.matches.length}{" "}
+            artifacts have the slug{" "}
+            <code className="break-all">{link.slug}</code>. Choose one to open
+            {link.truncated ? "; the newest are listed" : ""}:
+          </p>
+          <ul className="space-y-1">
+            {link.matches.map((m) => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  className={cn(
+                    "flex w-full flex-wrap items-center gap-x-2 rounded px-2 py-1 text-left text-xs hover:bg-muted",
+                    detailId === m.id && "bg-muted font-medium"
+                  )}
+                  aria-pressed={detailId === m.id}
+                  onClick={() => onOpen(m.id)}
+                  data-testid={`slug-link-choice-${m.id}`}
+                >
+                  <span>{kindLabel(m.kind)}</span>
+                  <span className="break-all text-muted-foreground">
+                    {m.source_repo ?? "no source repo"}
+                  </span>
+                  <span className="break-words">{m.title || m.slug}</span>
+                  <RowTime at={m.updated_at} verb="Updated" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+  }
+}
+
+/**
  * The ALL-KINDS corpus list (`/admin/coord/plan-library/artifacts`), with the
  * kind / status / repo facets and full-text search.
  *
@@ -123,6 +234,14 @@ function ArtifactRow({
  * panel renders PINNED above the list, saying which artifact it is and why it
  * is not in the list below — one presentation, never a modal, with two
  * positions.
+ *
+ * ## `?slug=` opens one artifact
+ *
+ * A link may name an artifact by slug (the weekly operator return digest
+ * does). It opens at the pinned anchor, wherever in the corpus the artifact
+ * is; `useArtifactSlugLink` owns the lookup. The list and
+ * its filters are untouched by the link. Reads `useSearchParams`, so the page
+ * must render this inside a `<Suspense>` boundary.
  */
 export function PlanLibraryList() {
   const {
@@ -143,22 +262,51 @@ export function PlanLibraryList() {
   /** The open artifact, or `null`. One at a time (R5). */
   const [detailId, setDetailId] = useState<string | null>(null);
 
-  const openArtifact = (id: string) => setDetailId(id);
+  const slug = (useSearchParams().get("slug") ?? "").trim();
+  // A new link replaces whatever the previous one left open. Declared before
+  // the lookup's own effect, so it can never close what the lookup opens.
+  useEffect(() => setDetailId(null), [slug]);
+  /**
+   * The artifact a `?slug=` link opened, while it is the one open. It stays at
+   * the pinned anchor even when it is a row on this page: the row may be far
+   * below the fold, and a panel that moved there as the list loaded would look
+   * as if the link had done nothing. The link's answer also replaces a row
+   * opened while it was out: the link is what the reader came for.
+   */
+  const [linkedId, setLinkedId] = useState<string | null>(null);
+  const openLinked = useCallback((id: string) => {
+    setLinkedId(id);
+    setDetailId(id);
+  }, []);
+  const { link, retry, relabel } = useArtifactSlugLink(slug, openLinked);
+
+  /** The kind is how a shared slug's choices are told apart, so they follow it. */
+  const correctKindEverywhere = async (id: string, kind: WorkArtifactKind) => {
+    const ok = await correctKind(id, kind);
+    if (ok) relabel(id, kind);
+    return ok;
+  };
+
+  const openArtifact = (id: string) => {
+    setLinkedId(null);
+    setDetailId(id);
+  };
   const closeArtifact = () => setDetailId(null);
 
   /**
    * Is the open artifact one of the rows we are showing? When it is not — a
    * provenance peer from elsewhere in the corpus — there is no
    * row to expand beneath, so the panel is pinned above the list instead. See
-   * the module doc.
+   * the module doc. One opened by a link is pinned either way.
    */
-  const openIsOnPage =
-    detailId !== null && items.some((i) => i.id === detailId);
+  const openIsLinked = detailId !== null && detailId === linkedId;
+  const openInRow =
+    detailId !== null && !openIsLinked && items.some((i) => i.id === detailId);
   const detailPanel = (extra?: string) => (
     <ArtifactDetailPanel
       artifactId={detailId}
       fetchDetail={fetchDetail}
-      correctKind={correctKind}
+      correctKind={correctKindEverywhere}
       onOpenArtifact={openArtifact}
       onClose={closeArtifact}
       className={extra}
@@ -243,14 +391,24 @@ export function PlanLibraryList() {
         </Button>
       </div>
 
+      <SlugLinkNotice
+        link={link}
+        detailId={detailId}
+        onOpen={openLinked}
+        onRetry={retry}
+      />
+
       {/* The pinned anchor: an artifact opened from somewhere other than this
-          page's rows (a provenance peer). Same panel, same testid, no modal —
-          it just has no row to sit under. Without this branch, following a
+          page's rows (a provenance peer, which may have no row to sit under,
+          or a `?slug=` link, which is pinned even when it has one). Same
+          panel, same testid, no modal. Without this branch, following a
           provenance edge off this page would silently do nothing. */}
-      {detailId !== null && !openIsOnPage && (
+      {detailId !== null && !openInRow && (
         <div data-testid="plan-library-pinned-detail" className="space-y-1">
           <p className="text-[11px] text-muted-foreground">
-            Opened from elsewhere — this artifact is not on the page below.
+            {openIsLinked
+              ? "Opened from the link."
+              : "Opened from elsewhere — this artifact is not on the page below."}
           </p>
           {detailPanel("rounded-md border-t")}
         </div>
@@ -323,12 +481,14 @@ export function PlanLibraryList() {
             <ArtifactRow
               key={item.id}
               item={item}
-              expanded={detailId === item.id}
+              expanded={openInRow && detailId === item.id}
               onToggle={() =>
-                setDetailId(detailId === item.id ? null : item.id)
+                openInRow && detailId === item.id
+                  ? closeArtifact()
+                  : openArtifact(item.id)
               }
             >
-              {detailId === item.id && detailPanel()}
+              {openInRow && detailId === item.id && detailPanel()}
             </ArtifactRow>
           ))}
         </div>
