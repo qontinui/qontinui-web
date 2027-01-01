@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-2895-conflict3-round1",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "77896445720583e59daeae69b6653bf6c4623329",
@@ -232,68 +232,9 @@
    "kind": "conflict",
    "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
    "path": "frontend/specs/pages/connect-runner/state-machine.derived.json",
-   "released_commit": "b4dac83151a4f6fd784c2e608145fe620254fc0e",
-   "resolved_commit": "886d4b710726f822a8e3a250e5804c9278223097",
-   "line": 90,
-   "above": "          \"assertionType\": \"exists\",\n          \"target\": {\n            \"type\": \"search\",\n",
-   "below": "          },\n          \"source\": \"ai-generated\",\n          \"reviewed\": false,\n",
-   "before": "            \"criteria\": { \"id\": \"content-paragraph-to-pair-a-runner-ope-0\", \"text_contains\": \"Connect with web login\" },\n            \"label\": \"Next-action mention\"\n",
-   "landed": "            \"criteria\": {\n              \"id\": \"content-list-item-new-installopen-qont-0\",\n              \"text_contains\": \"Sign in to Qontinui\"\n            },\n            \"label\": \"New install next action\"\n          },\n          \"source\": \"ai-generated\",\n          \"reviewed\": false,\n          \"enabled\": true\n        },\n        {\n          \"id\": \"connect-runner-instructions-elem-2\",\n          \"description\": \"The route for a runner that is already set up is rendered.\",\n          \"category\": \"element-presence\",\n          \"severity\": \"critical\",\n          \"assertionType\": \"exists\",\n          \"target\": {\n            \"type\": \"search\",\n            \"criteria\": {\n              \"id\": \"content-list-item-already-set-upopen-s-1\"\n            },\n            \"label\": \"Already set up route\"\n          },\n          \"source\": \"ai-generated\",\n          \"reviewed\": false,\n          \"enabled\": true\n        },\n        {\n          \"id\": \"connect-runner-instructions-elem-3\",\n          \"description\": \"The already-set-up route names the runner's control: Sign in with Qontinui.\",\n          \"category\": \"text-content\",\n          \"severity\": \"warning\",\n          \"assertionType\": \"exists\",\n          \"target\": {\n            \"type\": \"search\",\n            \"criteria\": {\n              \"id\": \"content-list-item-already-set-upopen-s-1\",\n              \"text_contains\": \"Sign in with Qontinui\"\n            },\n            \"label\": \"Already set up next action\"\n",
-   "lane": "            \"criteria\": { \"id\": \"content-paragraph-to-pair-a-runner-ope-0\", \"textContains\": \"Connect with web login\" },\n            \"label\": \"Next-action mention\"\n",
-   "resolved": "            \"criteria\": {\n              \"id\": \"content-list-item-new-installopen-qont-0\",\n              \"textContains\": \"Sign in to Qontinui\"\n            },\n            \"label\": \"New install next action\"\n          },\n          \"source\": \"ai-generated\",\n          \"reviewed\": false,\n          \"enabled\": true\n        },\n        {\n          \"id\": \"connect-runner-instructions-elem-2\",\n          \"description\": \"The route for a runner that is already set up is rendered.\",\n          \"category\": \"element-presence\",\n          \"severity\": \"critical\",\n          \"assertionType\": \"exists\",\n          \"target\": {\n            \"type\": \"search\",\n            \"criteria\": {\n              \"id\": \"content-list-item-already-set-upopen-s-1\"\n            },\n            \"label\": \"Already set up route\"\n          },\n          \"source\": \"ai-generated\",\n          \"reviewed\": false,\n          \"enabled\": true\n        },\n        {\n          \"id\": \"connect-runner-instructions-elem-3\",\n          \"description\": \"The already-set-up route names the runner's control: Sign in with Qontinui.\",\n          \"category\": \"text-content\",\n          \"severity\": \"warning\",\n          \"assertionType\": \"exists\",\n          \"target\": {\n            \"type\": \"search\",\n            \"criteria\": {\n              \"id\": \"content-list-item-already-set-upopen-s-1\",\n              \"textContains\": \"Sign in with Qontinui\"\n            },\n            \"label\": \"Already set up next action\"\n",
-   "other_side": [
-    {
-     "commit": "bd320e8e7a124a41bae54036dbae4cf93c93268a",
-     "subject": "fix: /connect-runner without a pairing link says how to connect a runner",
-     "pull_request": null,
-     "plans": [
-      "2026-12-29-the-download-pages-carry-a-visitor-to-a-connected-runner"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "886d4b710726f822a8e3a250e5804c9278223097",
+   "state": "accepted",
+   "test": "frontend/tests/spec-ci/criterion-keys.test.ts > specQueryProblems > finds nothing in any committed spec"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "frontend/specs/pages/connect-runner/state-machine.derived.json",
-    "side": "main",
-    "line": "              \"text_contains\": \"Sign in to Qontinui\"",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/specs/pages/connect-runner/state-machine.derived.json",
-    "side": "main",
-    "line": "              \"text_contains\": \"Sign in with Qontinui\"",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/specs/pages/connect-runner/state-machine.derived.json",
-    "side": "original",
-    "line": "            \"criteria\": { \"id\": \"content-paragraph-to-pair-a-runner-ope-0\", \"textContains\": \"Connect with web login\" },",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "frontend/specs/pages/connect-runner/state-machine.derived.json",
-    "side": "successor",
-    "line": "              \"textContains\": \"Sign in to Qontinui\"",
-    "why": "glue: a line neither side wrote"
-   },
-   {
-    "file": "frontend/specs/pages/connect-runner/state-machine.derived.json",
-    "side": "successor",
-    "line": "              \"textContains\": \"Sign in with Qontinui\"",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
-  }
- }
+ ]
 }
