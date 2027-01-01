@@ -1313,7 +1313,7 @@ def _raw_body(body: dict) -> dict:
         instance.__aenter__ = AsyncMock(return_value=instance)
         instance.__aexit__ = AsyncMock(return_value=False)
         MockClient.return_value = instance
-        resp = client.get(f"{API_PREFIX}/subspace/x/raw")
+        resp = client.get("/api/v1/digital-twin/subspace/x/raw")
     assert resp.status_code == 200
     return resp.json()
 
@@ -1322,7 +1322,7 @@ def _raw_body(body: dict) -> dict:
 # Composite answers: releases and service health are `{surfaces: [...]}`, and
 # settings date only their secrets. The releases, service health and
 # dependencies bodies are coord's own answers of 2027-01-01, shortened to the
-# fields read here. The settings body is written from coord's source
+# fields read here, with some targets renamed. The settings body is written from coord's source
 # (`query_config_state_handler`), whose tool this device could not call.
 # ---------------------------------------------------------------------------
 
@@ -1446,7 +1446,7 @@ def _wrapper_cell(verdict: dict[str, Any]) -> dict:
         )
 
     with _coord(route):
-        resp = TestClient(_build_test_app()).get(f"{API_PREFIX}/subspaces")
+        resp = TestClient(_build_test_app()).get("/api/v1/digital-twin/subspaces")
     return resp.json()["subspaces"][0]
 
 
@@ -1545,6 +1545,7 @@ class TestCompositeReadings:
         reading = _reading({"surfaces": [dated, other]})
         assert reading["age_basis"] == "unknown"
         assert reading["staleness_seconds"] is None
+        assert reading["oldest_surface"] is None
 
     def test_the_oldest_surface_is_not_the_worst_one(self):
         reading = _reading(

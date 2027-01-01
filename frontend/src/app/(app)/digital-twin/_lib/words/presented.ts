@@ -482,7 +482,7 @@ export const presentedWords: TwinWords = {
     },
     violations: (count) => (count === 0 ? "none found" : `${count} found`),
     judged: (judged, unjudged) =>
-      `in ${plural(judged, "part")} the self-check judged` +
+      `in ${plural(judged, "part")} the self-check judged, with or without a clear reading` +
       (unjudged > 0 ? `; ${unjudged} more it could not judge` : ""),
     probeFed: (twins) =>
       `the first three figures of ${twins}, and the statuses of the parts meant to be read live below`,
@@ -517,7 +517,7 @@ export const presentedWords: TwinWords = {
   plans: {
     reading: "Reading the work the plans belong to…",
     readFrom: (units) =>
-      `Plans come from ${plural(units, "piece of work", "pieces of work")} read from the coordination service.`,
+      `Plans come from ${plural(units, "piece of work", "pieces of work")} read from the coordination service. A plan with none counts as status unknown.`,
     incompleteTitle: (reason) =>
       `The plan counts cover only the work that was read: ${reason}.`,
     movingIt: (count, incomplete) =>
@@ -647,7 +647,9 @@ export const presentedWords: TwinWords = {
       return [
         ...(reason === null
           ? []
-          : ["No live reading was made; these are the last stored ones."]),
+          : [
+              "The places were not read live; these are the last stored readings of them.",
+            ]),
         ...(unread === 0
           ? []
           : [`${unread} of ${total} readings did not settle the state.`]),

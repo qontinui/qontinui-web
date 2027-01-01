@@ -279,12 +279,17 @@ def _dated(verdict: dict[str, Any], folded: dict[str, Any] | None) -> dict[str, 
 
     coord omits ``staleness_seconds`` from a DriftVerdict it computed live, so a
     missing one is an age of ``None`` with the basis ``answer``. ``unknown``
-    means that nothing said how old the reading is.
+    means that nothing said how old the reading is, so no place is named as
+    the oldest.
     """
     if folded is not None:
         listed = verdict["surfaces"]
         if not listed or not all(_dates_itself(surface) for surface in listed):
-            return {"age_basis": "unknown", "staleness_seconds": None}
+            return {
+                "age_basis": "unknown",
+                "staleness_seconds": None,
+                "oldest_surface": None,
+            }
         age = folded.get("staleness_seconds")
         return {
             "age_basis": "answer" if age is None else "oldest_surface",

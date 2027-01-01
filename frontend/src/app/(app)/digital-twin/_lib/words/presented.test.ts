@@ -222,7 +222,7 @@ describe("a reading that sums up several places", () => {
   it("says what was not settled, which place is oldest, and no record's name", () => {
     const { prose, facts } = settings({});
     expect(prose).toBe(
-      "Releases: unknown, this reading does not settle it. The reading counts as covering 24% of it, with a trust rating of 70%, and its oldest part was 211 days old when read. No live reading was made; these are the last stored ones. 5 of 10 readings did not settle the state. Oldest reading: Package."
+      "Releases: unknown, this reading does not settle it. The reading counts as covering 24% of it, with a trust rating of 70%, and its oldest part was 211 days old when read. The places were not read live; these are the last stored readings of them. 5 of 10 readings did not settle the state. Oldest reading: Package."
     );
     expect(prose + JSON.stringify(facts)).not.toMatch(/acme|QONTINUI/);
     expect(facts.map((fact) => fact.value)).toContain(
