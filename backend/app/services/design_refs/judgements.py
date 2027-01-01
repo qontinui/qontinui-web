@@ -1,4 +1,7 @@
-"""Judgements: the correlation report (Human judgement item 5)."""
+"""Judgements: which ones a caller may see, and the correlation report.
+
+The report is Human judgement item 5 of the design reference library's plan.
+"""
 
 from __future__ import annotations
 
@@ -11,18 +14,25 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.design_refs import (
     MEASURED_FACETS,
     Capture,
+    Comparison,
     Page,
     PerceptionRating,
     Site,
     SitePersonality,
 )
-from app.services.design_refs.sites import target_sites
+from app.services.design_refs.access import is_operator
+from app.services.design_refs.sites import (
+    is_agent_reference_state,
+    site_splits,
+    target_sites,
+)
+from app.services.memory_principal import MemoryPrincipal
 
 #: Correlation flag thresholds (Human judgement item 5).
 FLAG_MIN_N: Final = 20
@@ -185,3 +195,56 @@ async def correlation_report(db: AsyncSession, tenant_id: UUID) -> list[Correlat
 def flagged_keys(report: Iterable[Correlation]) -> set[str]:
     """Dimension and trait keys that appear in any flagged correlation."""
     return {c.key for c in report if c.flagged}
+
+
+async def _judgements(
+    db: AsyncSession,
+    principal: MemoryPrincipal,
+    kind: str,
+    target_ids: list[UUID],
+) -> tuple[list[PerceptionRating], list[Comparison]]:
+    """The judgements of ``target_ids`` this caller may see.
+
+    A non-operator never sees an OPERATOR row that touches a site which is
+    not a confirmed reference (a holdout, or unconfirmed) — decided per row over
+    EVERY target the row names, so a comparison of a reference page against
+    a holdout one stays hidden when read through the reference side."""
+    if not target_ids:
+        return [], []
+    rating_stmt = select(PerceptionRating).where(
+        PerceptionRating.tenant_id == principal.tenant_id,
+        PerceptionRating.target_kind == kind,
+        PerceptionRating.target_id.in_(target_ids),
+    )
+    comparison_stmt = select(Comparison).where(
+        Comparison.tenant_id == principal.tenant_id,
+        Comparison.target_kind == kind,
+        or_(Comparison.a_id.in_(target_ids), Comparison.b_id.in_(target_ids)),
+    )
+    ratings = list(
+        (await db.execute(rating_stmt.order_by(PerceptionRating.created_at))).scalars()
+    )
+    comparisons = list(
+        (await db.execute(comparison_stmt.order_by(Comparison.created_at))).scalars()
+    )
+    if is_operator(principal):
+        return ratings, comparisons
+    involved: set[UUID] = {r.target_id for r in ratings if r.rater_kind != "ai"}
+    for c in comparisons:
+        if c.rater_kind != "ai":
+            involved |= {c.a_id, c.b_id}
+    sites = await target_sites(db, principal.tenant_id, kind, list(involved))
+    splits = await site_splits(db, principal.tenant_id, set(sites.values()))
+
+    def reference(target: UUID) -> bool:
+        site = sites.get(target)
+        state = splits.get(site) if site is not None else None
+        return state is not None and is_agent_reference_state(*state)
+
+    ratings = [r for r in ratings if r.rater_kind == "ai" or reference(r.target_id)]
+    comparisons = [
+        c
+        for c in comparisons
+        if c.rater_kind == "ai" or (reference(c.a_id) and reference(c.b_id))
+    ]
+    return ratings, comparisons

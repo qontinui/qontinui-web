@@ -84,7 +84,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -134,7 +134,6 @@ from app.schemas.design_refs import (
     CaptureOut,
     CaptureSourceCreate,
     CaptureSourceOut,
-    CompareHit,
     CompareRequest,
     CompareResponse,
     ComparisonOut,
@@ -166,7 +165,6 @@ from app.schemas.design_refs import (
     JudgeBenchRunCreate,
     JudgeBenchRunOut,
     MeasuredExampleOut,
-    PageIdentityOut,
     PageOut,
     PersonalityConfirm,
     PersonalityCreate,
@@ -181,20 +179,16 @@ from app.schemas.design_refs import (
     ReplayBundleCreate,
     ReplayBundleOut,
     ReviewWrite,
-    SearchHit,
     SearchResponse,
     SimilarByStyleRequest,
     SimilarByStyleResponse,
     SiteCreate,
-    SiteIdentityOut,
     SiteOut,
     SiteUpdate,
     StyleFamilyOut,
     StyleFamilyWrite,
-    StyleHit,
     TakedownRequest,
     TakedownResult,
-    TokenDifference,
     TraitOut,
     TraitWrite,
     UploadIntent,
@@ -226,25 +220,17 @@ from app.services.design_refs.capture_jobs import (
     retry_job,
 )
 from app.services.design_refs.examples import (
-    _DROPPED,
-    MEASURED_MAX_CAPTURES,
-    is_measured_token_set,
-    measured_capture,
-    measured_url,
-    measured_viewports,
-    numeric_only,
-    token_differences,
-    token_distance,
+    nearest_references,
+    rank_by_style,
+    read_example,
 )
 from app.services.design_refs.judgements import (
+    _judgements,
     correlation_report,
     flagged_keys,
 )
 from app.services.design_refs.search import (
-    SearchQuery,
-    candidate_entities,
-    measured_domain,
-    search,
+    answer_search,
 )
 from app.services.design_refs.sites import (
     LEVEL_MODELS,
@@ -255,7 +241,6 @@ from app.services.design_refs.sites import (
     is_hidden_holdout,
     normalise_domain,
     reference_support,
-    site_labels,
     site_splits,
     target_sites,
 )
@@ -1765,113 +1750,7 @@ async def search_examples(
     body: DesignRefSearchRequest, principal: Principal, db: Db
 ) -> SearchResponse:
     include_holdout = gate_include_holdout(principal, body.include_holdout)
-    dumped = body.model_dump()
-    measured = {
-        facet: (bounds["min"], bounds["max"])
-        for facet, bounds in (dumped.pop("measured") or {}).items()
-    }
-    outcome = await search(
-        db,
-        principal.tenant_id,
-        SearchQuery(
-            **{
-                **dumped,
-                "include_holdout": include_holdout,
-                "measured": measured or None,
-            }
-        ),
-    )
-    return SearchResponse(
-        vector_arm=outcome.vector_arm,  # type: ignore[arg-type]
-        candidates_capped=outcome.candidates_capped,
-        measured_unknown=outcome.measured_unknown,
-        truncated=outcome.truncated,
-        results=[
-            SearchHit(
-                level=hit.level,  # type: ignore[arg-type]
-                target_id=hit.target_id,
-                site_id=hit.site.id,
-                domain=_shown_domain(hit.site, include_holdout),
-                tier=hit.record.tier,
-                review_state=hit.record.review_state,
-                quality=hit.record.quality,
-                facet_exact=hit.facet_exact,
-                text_rank=hit.text_rank,
-                vector_similarity=hit.vector_similarity,
-                personality_distance=hit.personality_distance,
-                personality_basis=hit.personality_basis,  # type: ignore[arg-type]
-                labels=hit.labels,
-                snippet=hit.snippet,
-                confirmation=hit.site.context_state,  # type: ignore[arg-type]
-                measured=hit.measured,
-            )
-            for hit in outcome.hits
-        ],
-    )
-
-
-async def _judgements(
-    db: AsyncSession,
-    principal: MemoryPrincipal,
-    kind: str,
-    target_ids: list[UUID],
-) -> tuple[list[PerceptionRating], list[Comparison]]:
-    """The judgements of ``target_ids`` this caller may see.
-
-    A non-operator never sees an OPERATOR row that touches a site which is
-    not a confirmed reference (a holdout, or unconfirmed) — decided per row over
-    EVERY target the row names, so a comparison of a reference page against
-    a holdout one stays hidden when read through the reference side."""
-    if not target_ids:
-        return [], []
-    rating_stmt = select(PerceptionRating).where(
-        PerceptionRating.tenant_id == principal.tenant_id,
-        PerceptionRating.target_kind == kind,
-        PerceptionRating.target_id.in_(target_ids),
-    )
-    comparison_stmt = select(Comparison).where(
-        Comparison.tenant_id == principal.tenant_id,
-        Comparison.target_kind == kind,
-        or_(Comparison.a_id.in_(target_ids), Comparison.b_id.in_(target_ids)),
-    )
-    ratings = list(
-        (await db.execute(rating_stmt.order_by(PerceptionRating.created_at))).scalars()
-    )
-    comparisons = list(
-        (await db.execute(comparison_stmt.order_by(Comparison.created_at))).scalars()
-    )
-    if is_operator(principal):
-        return ratings, comparisons
-    involved: set[UUID] = {r.target_id for r in ratings if r.rater_kind != "ai"}
-    for c in comparisons:
-        if c.rater_kind != "ai":
-            involved |= {c.a_id, c.b_id}
-    sites = await target_sites(db, principal.tenant_id, kind, list(involved))
-    splits = await site_splits(db, principal.tenant_id, set(sites.values()))
-
-    def reference(target: UUID) -> bool:
-        site = sites.get(target)
-        state = splits.get(site) if site is not None else None
-        return state is not None and is_agent_reference_state(*state)
-
-    ratings = [r for r in ratings if r.rater_kind == "ai" or reference(r.target_id)]
-    comparisons = [
-        c
-        for c in comparisons
-        if c.rater_kind == "ai" or (reference(c.a_id) and reference(c.b_id))
-    ]
-    return ratings, comparisons
-
-
-def _record_dict(level: str, row: Any) -> dict[str, Any]:
-    schemas: dict[str, type[BaseModel]] = {
-        "site": SiteOut,
-        "page": PageOut,
-        "flow": FlowOut,
-        "component": ComponentOut,
-    }
-    schema = schemas[level]
-    return dict(schema.model_validate(row).model_dump(mode="json"))
+    return await answer_search(db, principal, body, include_holdout=include_holdout)
 
 
 @router.get(
@@ -1889,248 +1768,7 @@ async def get_example(
     include_holdout: bool = False,
 ) -> ExampleOut | MeasuredExampleOut:
     include = gate_include_holdout(principal, include_holdout)
-    found = await candidate_entities(
-        db,
-        principal.tenant_id,
-        level,
-        include_holdout=include,
-        include_anti_pattern=True,
-        proposed_facts=True,
-        ids=[target_id],
-    )
-    if not found:
-        raise _not_found(level)
-    record, site = found[0]
-    if not include and site.context_state != "confirmed":
-        # Only a page of an unconfirmed REFERENCE site reaches here (page
-        # level is the only one proposed_facts widens): measured facts only,
-        # and never one marked anti_pattern.
-        if record.quality == "anti_pattern" or site.quality == "anti_pattern":
-            raise _not_found(level)
-        return await _measured_example(db, principal, record, site)
-    descriptions = list(
-        (
-            await db.execute(
-                select(Description).where(
-                    Description.tenant_id == principal.tenant_id,
-                    Description.level == level,
-                    Description.target_id == target_id,
-                    Description.review_state != "rejected",
-                )
-            )
-        ).scalars()
-    )
-    captures: list[Capture] = []
-    components: list[Component] = []
-    if level == "page":
-        captures = list(
-            (
-                await db.execute(
-                    select(Capture).where(
-                        Capture.tenant_id == principal.tenant_id,
-                        Capture.page_id == target_id,
-                    )
-                )
-            ).scalars()
-        )
-        components = list(
-            (
-                await db.execute(
-                    select(Component).where(
-                        Component.tenant_id == principal.tenant_id,
-                        Component.page_id == target_id,
-                        Component.review_state != "rejected",
-                    )
-                )
-            ).scalars()
-        )
-    ratings: list[PerceptionRating] = []
-    comparisons: list[Comparison] = []
-    if level in ("site", "page", "component"):
-        ratings, comparisons = await _judgements(
-            db,
-            principal,
-            level,
-            [target_id],
-        )
-    personality = list(
-        (
-            await db.execute(
-                select(SitePersonality)
-                .where(
-                    SitePersonality.tenant_id == principal.tenant_id,
-                    SitePersonality.site_id == site.id,
-                )
-                .order_by(SitePersonality.created_at)
-            )
-        ).scalars()
-    )
-    labels = site_labels(site)
-    if record.review_state == "pending":
-        labels.append("unreviewed")
-    return ExampleOut(
-        content="full",
-        confirmation=site.context_state,  # type: ignore[arg-type]
-        level=level,
-        record=_record_dict(level, record),
-        site=SiteOut.model_validate(site),
-        labels=labels,
-        descriptions=[DescriptionOut.model_validate(d) for d in descriptions],
-        captures=[CaptureOut.model_validate(c) for c in captures],
-        components=[ComponentOut.model_validate(c) for c in components],
-        ratings=[RatingOut.model_validate(r) for r in ratings],
-        comparisons=[ComparisonOut.model_validate(c) for c in comparisons],
-        personality=[PersonalityOut.model_validate(p) for p in personality],
-    )
-
-
-def _shown_domain(site: Site, raw: bool) -> str | None:
-    """A site's domain as an agent read serves it: verbatim once the operator
-    confirmed the site (or to an operator's own review read), else only when it
-    is a DNS host name, since an unconfirmed site's domain is device-written."""
-    return (
-        site.domain
-        if raw or site.context_state == "confirmed"
-        else (measured_domain(site.domain))
-    )
-
-
-async def _measured_example(
-    db: AsyncSession, principal: MemoryPrincipal, page: Any, site: Site
-) -> MeasuredExampleOut:
-    """A proposed page: identity plus :func:`measured_capture` of each of
-    its captures. Nothing else of the page or its site is read."""
-    captures = (
-        await db.execute(
-            select(Capture)
-            .where(Capture.tenant_id == principal.tenant_id, Capture.page_id == page.id)
-            .order_by(Capture.created_at.desc())
-            .limit(MEASURED_MAX_CAPTURES)
-        )
-    ).scalars()
-    labels = site_labels(site)
-    if page.review_state == "pending":
-        labels.append("unreviewed")
-    return MeasuredExampleOut(
-        content="measured_facts",
-        confirmation="proposed",
-        level="page",
-        site=SiteIdentityOut(
-            id=site.id,
-            domain=measured_domain(site.domain),
-            tier=site.tier,  # type: ignore[arg-type]
-        ),
-        page=PageIdentityOut(
-            id=page.id,
-            site_id=page.site_id,
-            url=measured_url(page.url, site.domain),
-            captured_at=page.captured_at,
-            viewports=measured_viewports(page.viewports),
-        ),
-        captures=[measured_capture(c) for c in reversed(list(captures))],
-        labels=labels,
-    )
-
-
-async def _page_tokens(
-    db: AsyncSession, tenant_id: UUID, page_ids: list[UUID]
-) -> dict[UUID, dict[str, Any]]:
-    """The newest MEASURED capture's tokens per page.
-
-    A newer capture that carries the stated-unknown sentinel (or no token
-    leaves) does not hide an older measurement: an older measurement is still a
-    measurement. A page with no measured capture at all is absent from the
-    result, and the caller counts it in ``unmeasured_candidates``."""
-    measured: dict[UUID, dict[str, Any]] = {}
-    if not page_ids:
-        return measured
-    rows = await db.execute(
-        select(Capture.page_id, Capture.tokens)
-        .where(Capture.tenant_id == tenant_id, Capture.page_id.in_(page_ids))
-        .order_by(Capture.created_at, Capture.id)
-    )
-    for page_id, value in rows.all():
-        if is_measured_token_set(value or {}):
-            measured[page_id] = value
-    return measured
-
-
-def _require_measured_query(tokens: dict[str, Any]) -> None:
-    """A query token set that is not a measurement (empty, leafless, or the
-    stated-unknown sentinel) has no distance to anything: refuse it rather
-    than rank every candidate 1.0."""
-    if not is_measured_token_set(tokens):
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "tokens_not_measured",
-            "The query tokens are not a measurement: they carry no token values "
-            'or are the stated-unknown sentinel {"state": "unknown"}. Comparing an unknown '
-            "token set against anything is not a distance; capture measured "
-            "tokens first.",
-        )
-
-
-def _split_measured(
-    candidates: list[tuple[Any, Site, dict[str, Any], dict[str, Any]]],
-) -> tuple[list[tuple[Any, Site, dict[str, Any], dict[str, Any]]], int]:
-    """The candidates that can be ranked, and how many could not be: every
-    candidate whose token set is not a measurement (no capture, empty or
-    leafless tokens, or the stated-unknown sentinel)."""
-    measured = [c for c in candidates if is_measured_token_set(c[2])]
-    return measured, len(candidates) - len(measured)
-
-
-async def _style_candidates(
-    db: AsyncSession,
-    principal: MemoryPrincipal,
-    level: str,
-    role: str | None,
-    include_holdout: bool,
-) -> list[tuple[Any, Site, dict[str, Any], dict[str, Any]]]:
-    """Every candidate as ``(row, site, tokens to compare, raw tokens)``
-    (``{}`` to compare when it has none); :func:`_split_measured` decides which
-    can be ranked. Page level also serves unconfirmed reference sites, through
-    the numeric-only filter: what is compared of them is measured numbers,
-    never text."""
-    found = await candidate_entities(
-        db,
-        principal.tenant_id,
-        level,
-        include_holdout=include_holdout,
-        proposed_facts=level == "page",
-        role=role,
-    )
-    if level == "component":
-        raw = [(row, site, row.tokens or {}) for row, site in found]
-    else:
-        tokens = await _page_tokens(
-            db, principal.tenant_id, [row.id for row, _ in found]
-        )
-        raw = [(row, site, tokens.get(row.id, {})) for row, site in found]
-    out: list[tuple[Any, Site, dict[str, Any], dict[str, Any]]] = []
-    for row, site, tokens_ in raw:
-        shown = tokens_
-        if (
-            site.context_state != "confirmed"
-            and not include_holdout
-            and is_measured_token_set(tokens_)
-        ):
-            shown, _dropped = numeric_only(tokens_)
-            if shown is _DROPPED or not isinstance(shown, dict):
-                shown = {}
-        out.append((row, site, shown, tokens_))
-    return out
-
-
-def _ours_for(
-    site: Site, raw: bool, ours: dict[str, Any], ours_numeric: Any
-) -> dict[str, Any]:
-    """The caller's tokens as compared against ``site``: for an unconfirmed site
-    only their numeric part, so a distance cannot be used to test guesses of a
-    withheld (string) value."""
-    if raw or site.context_state == "confirmed":
-        return ours
-    return ours_numeric if isinstance(ours_numeric, dict) else {}
+    return await read_example(db, principal, level, target_id, include_holdout=include)
 
 
 @router.post(
@@ -2145,41 +1783,7 @@ async def similar_by_style(
     The UI Bridge ``/design/style-fingerprint`` primitive does not exist yet,
     so the arm is ``tokens_only`` and the response says so."""
     include = gate_include_holdout(principal, body.include_holdout)
-    _require_measured_query(body.tokens)
-    candidates, unmeasured = _split_measured(
-        await _style_candidates(db, principal, body.level, body.role, include)
-    )
-    ours_numeric = numeric_only(body.tokens)[0]
-    ranked = sorted(
-        (
-            (
-                token_distance(
-                    _ours_for(site, include, body.tokens, ours_numeric), tokens
-                ),
-                row,
-                site,
-            )
-            for row, site, tokens, _raw in candidates
-        ),
-        key=lambda item: (item[0], -item[1].created_at.timestamp()),
-    )[: body.limit]
-    return SimilarByStyleResponse(
-        style_arm="tokens_only",
-        unmeasured_candidates=unmeasured,
-        results=[
-            StyleHit(
-                level=body.level,
-                target_id=row.id,
-                site_id=site.id,
-                domain=_shown_domain(site, include),
-                role=getattr(row, "role", None),
-                token_distance=distance,
-                labels=site_labels(site),
-                confirmation=site.context_state,  # type: ignore[arg-type]
-            )
-            for distance, row, site in ranked
-        ],
-    )
+    return await rank_by_style(db, principal, body, include_holdout=include)
 
 
 @router.post(
@@ -2194,55 +1798,7 @@ async def compare_to_references(
     per-token differences. ``/design/compare`` does not exist yet, so the
     fidelity arm is ``tokens_only`` and the response says so."""
     include = gate_include_holdout(principal, body.include_holdout)
-    level: Literal["page", "component"] = (
-        "component" if body.snapshot.role is not None else "page"
-    )
-    _require_measured_query(body.snapshot.tokens)
-    candidates, unmeasured = _split_measured(
-        await _style_candidates(db, principal, level, body.snapshot.role, include)
-    )
-    ours_numeric = numeric_only(body.snapshot.tokens)[0]
-    ranked = sorted(
-        (
-            (
-                token_distance(
-                    _ours_for(site, include, body.snapshot.tokens, ours_numeric),
-                    tokens,
-                ),
-                row,
-                site,
-                tokens,
-                raw,
-            )
-            for row, site, tokens, raw in candidates
-        ),
-        key=lambda item: (item[0], -item[1].created_at.timestamp()),
-    )[: body.limit]
-    return CompareResponse(
-        fidelity_arm="tokens_only",
-        unmeasured_candidates=unmeasured,
-        results=[
-            CompareHit(
-                target_id=row.id,
-                level=level,
-                site_id=site.id,
-                domain=_shown_domain(site, include),
-                role=getattr(row, "role", None),
-                token_distance=distance,
-                differences=[
-                    TokenDifference(token=name, ours=ours, reference=theirs)
-                    for name, ours, theirs in token_differences(
-                        _ours_for(site, include, body.snapshot.tokens, ours_numeric),
-                        tokens,
-                        raw,
-                    )
-                ],
-                labels=site_labels(site),
-                confirmation=site.context_state,  # type: ignore[arg-type]
-            )
-            for distance, row, site, tokens, raw in ranked
-        ],
-    )
+    return await nearest_references(db, principal, body, include_holdout=include)
 
 
 # ═════════════════════════════ ratings & comparisons ═════════════════════════════

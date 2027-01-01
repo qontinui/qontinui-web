@@ -9,8 +9,8 @@ nothing. No module here commits: the route that owns the request does.
 * ``sites`` — domains, the holdout split and who may see a site.
 * ``blobs`` — blob keys, and deleting the objects behind them.
 * ``capture_jobs`` — what may be captured, and every write to a capture job.
-* ``search`` — the candidates an agent read may serve, and their ranking.
-* ``examples`` — measured facts and the distance between token sets.
-* ``judgements`` — correlations between the judged dimensions.
+* ``search`` — the search read: the candidates it may serve, and their ranking.
+* ``examples`` — the other agent reads: one example, style and reference ranking.
+* ``judgements`` — the judgements a caller may see, and the correlation report.
 * ``takedown`` — the takedown, whole: it is one transaction.
 """

@@ -34,12 +34,14 @@ from app.models.design_refs import (
     Site,
     SitePersonality,
 )
+from app.schemas.design_refs import DesignRefSearchRequest, SearchHit, SearchResponse
 from app.services.design_refs.sites import (
     LEVEL_MODELS,
     agent_visible,
     facts_visible,
     site_labels,
 )
+from app.services.memory_principal import MemoryPrincipal
 
 #: Candidates a search ranks at most (the corpus is curated, not web-scale).
 SEARCH_CANDIDATE_CAP: Final = 2000
@@ -538,4 +540,68 @@ async def search(
             hit.personality_basis = None
     return SearchOutcome(
         vector_arm, ordered, found.capped, found.measured_unknown, truncated
+    )
+
+
+def _shown_domain(site: Site, raw: bool) -> str | None:
+    """A site's domain as an agent read serves it: verbatim once the operator
+    confirmed the site (or to an operator's own review read), else only when it
+    is a DNS host name, since an unconfirmed site's domain is device-written."""
+    return (
+        site.domain
+        if raw or site.context_state == "confirmed"
+        else (measured_domain(site.domain))
+    )
+
+
+async def answer_search(
+    db: AsyncSession,
+    principal: MemoryPrincipal,
+    body: DesignRefSearchRequest,
+    *,
+    include_holdout: bool,
+) -> SearchResponse:
+    """The search read: the query, and every hit as an agent may see it."""
+    dumped = body.model_dump()
+    measured = {
+        facet: (bounds["min"], bounds["max"])
+        for facet, bounds in (dumped.pop("measured") or {}).items()
+    }
+    outcome = await search(
+        db,
+        principal.tenant_id,
+        SearchQuery(
+            **{
+                **dumped,
+                "include_holdout": include_holdout,
+                "measured": measured or None,
+            }
+        ),
+    )
+    return SearchResponse(
+        vector_arm=outcome.vector_arm,  # type: ignore[arg-type]
+        candidates_capped=outcome.candidates_capped,
+        measured_unknown=outcome.measured_unknown,
+        truncated=outcome.truncated,
+        results=[
+            SearchHit(
+                level=hit.level,  # type: ignore[arg-type]
+                target_id=hit.target_id,
+                site_id=hit.site.id,
+                domain=_shown_domain(hit.site, include_holdout),
+                tier=hit.record.tier,
+                review_state=hit.record.review_state,
+                quality=hit.record.quality,
+                facet_exact=hit.facet_exact,
+                text_rank=hit.text_rank,
+                vector_similarity=hit.vector_similarity,
+                personality_distance=hit.personality_distance,
+                personality_basis=hit.personality_basis,  # type: ignore[arg-type]
+                labels=hit.labels,
+                snippet=hit.snippet,
+                confirmation=hit.site.context_state,  # type: ignore[arg-type]
+                measured=hit.measured,
+            )
+            for hit in outcome.hits
+        ],
     )
