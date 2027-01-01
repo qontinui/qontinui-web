@@ -1,6 +1,10 @@
 import { HttpClient } from "./http-client";
 import { ApiConfig } from "./api-config";
 import type { UITarsExtractionConfig } from "@/types/extraction-unified";
+import {
+  plainSentence,
+  readErrorBody,
+} from "@/lib/errors/backend-error-message";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger("ExtractionService");
@@ -47,6 +51,24 @@ export interface ExtractionSessionCreate {
     max_pages?: number;
     auth_cookies?: Record<string, string>;
   };
+}
+
+/**
+ * The error for a create or update the backend did not accept. A refusal
+ * speaks for itself: its own message is thrown unchanged. Any other failure
+ * says which operation failed and the reason the body gives.
+ */
+async function sessionWriteError(
+  response: Response,
+  operation: string
+): Promise<Error> {
+  const reading = readErrorBody(await response.text(), response.status);
+  if (reading.kind === "refusal") {
+    return new Error(
+      plainSentence(reading.refusal.detail ?? "") ?? reading.sentence
+    );
+  }
+  return new Error(`${operation}: ${reading.sentence}`);
 }
 
 export class ExtractionService {
@@ -139,24 +161,10 @@ export class ExtractionService {
     });
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        `Failed to create extraction: ${JSON.stringify(errorData)}`
-      );
+      throw await sessionWriteError(response, "Failed to create extraction");
     }
 
     return response.json();
-  }
-
-  async deleteExtraction(extractionId: string): Promise<void> {
-    const url = `${this.apiUrl}/api/v1/extractions/${extractionId}`;
-    const response = await this.httpClient.fetch(url, {
-      method: "DELETE",
-    });
-
-    if (!response.ok) {
-      throw new Error("Failed to delete extraction");
-    }
   }
 
   async updateExtraction(
@@ -176,10 +184,7 @@ export class ExtractionService {
     });
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        `Failed to update extraction: ${JSON.stringify(errorData)}`
-      );
+      throw await sessionWriteError(response, "Failed to update extraction");
     }
 
     return response.json();

@@ -66,7 +66,7 @@ export function useUIBridgeExploration() {
     resetExploration: strategy.resetExploration,
     getRenderLogsForDiscovery: renderLogProcessing.getRenderLogsForDiscovery,
     isRunning: discovery.isRunning,
-    // Raw Playwright results for PlaywrightResultsView compatibility
+    // Raw Playwright results
     playwrightJob: discovery.playwrightJob,
     playwrightResults: discovery.playwrightResults,
     // Raw UI Bridge results for UIBridgeResultsView

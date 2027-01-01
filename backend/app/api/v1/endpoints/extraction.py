@@ -12,6 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api import deps
+from app.api.extraction_access import (
+    EditableExtractionId,
+    EditableProjectId,
+    ViewableExtractionId,
+    ViewableProjectId,
+)
 from app.models.extraction import ExtractionAnnotation, ExtractionSession
 from app.models.sync_lock import SyncLock
 from app.models.user import User
@@ -39,7 +45,7 @@ router = APIRouter()
     status_code=status.HTTP_201_CREATED,
 )
 async def create_extraction_session(
-    project_id: str,
+    project_id: EditableProjectId,
     data: ExtractionSessionCreate,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
@@ -47,20 +53,12 @@ async def create_extraction_session(
     """Create a new extraction session."""
     logger.info(
         "create_extraction_session",
-        project_id=project_id,
+        project_id=str(project_id),
         user_id=str(current_user.id),
     )
 
-    try:
-        project_uuid = UUID(project_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid project ID format",
-        )
-
     session = ExtractionSession(
-        project_id=project_uuid,
+        project_id=project_id,
         source_urls=data.source_urls,
         config=data.config.model_dump(),
         status="pending",
@@ -79,7 +77,7 @@ async def create_extraction_session(
     response_model=list[ExtractionSessionResponse],
 )
 async def list_extraction_sessions(
-    project_id: str,
+    project_id: ViewableProjectId,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     status_filter: str | None = Query(None, alias="status"),
@@ -87,17 +85,7 @@ async def list_extraction_sessions(
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """List extraction sessions for a project."""
-    try:
-        project_uuid = UUID(project_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid project ID format",
-        )
-
-    query = select(ExtractionSession).where(
-        ExtractionSession.project_id == project_uuid
-    )
+    query = select(ExtractionSession).where(ExtractionSession.project_id == project_id)
 
     if status_filter:
         query = query.where(ExtractionSession.status == status_filter)
@@ -114,33 +102,19 @@ async def list_extraction_sessions(
     response_model=ExtractionSessionDetail,
 )
 async def get_extraction_session(
-    extraction_id: str,
+    extraction_id: ViewableExtractionId,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """Get extraction session with annotations."""
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
     query = (
         select(ExtractionSession)
-        .where(ExtractionSession.id == extraction_uuid)
+        .where(ExtractionSession.id == extraction_id)
         .options(selectinload(ExtractionSession.annotations))
     )
 
     result = await db.execute(query)
-    session = result.scalar_one_or_none()
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Extraction session not found",
-        )
+    session = result.scalar_one()
 
     return session
 
@@ -150,30 +124,16 @@ async def get_extraction_session(
     response_model=ExtractionSessionResponse,
 )
 async def update_extraction_session(
-    extraction_id: str,
+    extraction_id: EditableExtractionId,
     data: ExtractionSessionUpdate,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """Update extraction session status/stats."""
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
-    query = select(ExtractionSession).where(ExtractionSession.id == extraction_uuid)
+    query = select(ExtractionSession).where(ExtractionSession.id == extraction_id)
 
     result = await db.execute(query)
-    session = result.scalar_one_or_none()
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Extraction session not found",
-        )
+    session = result.scalar_one()
 
     update_data = data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
@@ -185,61 +145,20 @@ async def update_extraction_session(
     return session
 
 
-@router.delete(
-    "/extractions/{extraction_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def delete_extraction_session(
-    extraction_id: str,
-    db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-) -> None:
-    """Delete an extraction session."""
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
-    query = select(ExtractionSession).where(ExtractionSession.id == extraction_uuid)
-
-    result = await db.execute(query)
-    session = result.scalar_one_or_none()
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Extraction session not found",
-        )
-
-    await db.delete(session)
-    await db.commit()
-
-
 @router.put(
     "/extractions/{extraction_id}/annotations",
     response_model=ExtractionAnnotationResponse,
 )
 async def update_annotations(
-    extraction_id: str,
+    extraction_id: EditableExtractionId,
     data: AnnotationUpdate,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """Update annotations for a screenshot."""
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
     # Find or create annotation
     query = select(ExtractionAnnotation).where(
-        ExtractionAnnotation.session_id == extraction_uuid,
+        ExtractionAnnotation.session_id == extraction_id,
         ExtractionAnnotation.screenshot_id == data.screenshot_id,
     )
 
@@ -261,7 +180,7 @@ async def update_annotations(
             annotation.vision_results = vision_results_dict  # type: ignore[assignment]
     else:
         annotation = ExtractionAnnotation(
-            session_id=extraction_uuid,
+            session_id=extraction_id,
             screenshot_id=data.screenshot_id,
             source_url=data.source_url,
             viewport_width=data.viewport_width,
@@ -283,22 +202,14 @@ async def update_annotations(
     response_model=list[ExtractionAnnotationResponse],
 )
 async def get_annotations(
-    extraction_id: str,
+    extraction_id: ViewableExtractionId,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """Get all annotations for an extraction."""
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
     query = (
         select(ExtractionAnnotation)
-        .where(ExtractionAnnotation.session_id == extraction_uuid)
+        .where(ExtractionAnnotation.session_id == extraction_id)
         .order_by(ExtractionAnnotation.screenshot_id)
     )
 
@@ -311,7 +222,7 @@ async def get_annotations(
     response_model=ExtractionSessionResponse,
 )
 async def update_state_machine(
-    extraction_id: str,
+    extraction_id: EditableExtractionId,
     data: StateMachineUpdate,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
@@ -322,23 +233,9 @@ async def update_state_machine(
     after extraction completes. This endpoint stores it so the web backend doesn't need
     the qontinui library dependency.
     """
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
-    query = select(ExtractionSession).where(ExtractionSession.id == extraction_uuid)
+    query = select(ExtractionSession).where(ExtractionSession.id == extraction_id)
     result = await db.execute(query)
-    session = result.scalar_one_or_none()
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Extraction session not found",
-        )
+    session = result.scalar_one()
 
     # Store the pre-built state machine
     session.state_machine = {  # type: ignore[assignment]
@@ -351,7 +248,7 @@ async def update_state_machine(
 
     logger.info(
         "state_machine_uploaded",
-        extraction_id=extraction_id,
+        extraction_id=str(extraction_id),
         states_count=len(data.states),
         transitions_count=len(data.transitions),
     )
@@ -412,7 +309,7 @@ def _create_state_config(
     response_model=ImportResult,
 )
 async def import_to_state_structure(
-    extraction_id: str,
+    extraction_id: ViewableExtractionId,
     data: StateImportRequest,
     db: AsyncSession = Depends(deps.get_async_db),
     current_user: User = Depends(deps.current_active_user),
@@ -425,28 +322,14 @@ async def import_to_state_structure(
       Transitions are derived from navigation actions.
     - legacy: Imports raw states from annotations as-is (old behavior).
     """
-    try:
-        extraction_uuid = UUID(extraction_id)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid extraction ID format",
-        )
-
     # Get extraction session with annotations
     query = (
         select(ExtractionSession)
-        .where(ExtractionSession.id == extraction_uuid)
+        .where(ExtractionSession.id == extraction_id)
         .options(selectinload(ExtractionSession.annotations))
     )
     result = await db.execute(query)
-    session = result.scalar_one_or_none()
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Extraction session not found",
-        )
+    session = result.scalar_one()
 
     # Get project and check permissions
     from app.crud.project import get_project
@@ -468,7 +351,7 @@ async def import_to_state_structure(
 
     logger.info(
         "import_states_request",
-        extraction_id=extraction_id,
+        extraction_id=str(extraction_id),
         import_mode=import_mode.value,
         requested_state_ids=data.state_ids,
         annotation_count=len(session.annotations) if session.annotations else 0,
@@ -492,7 +375,7 @@ async def import_to_state_structure(
         "sync_lock_acquired_for_import",
         project_id=str(project_id),
         lock_id=str(lock.id),
-        extraction_id=extraction_id,
+        extraction_id=str(extraction_id),
     )
 
     # Broadcast lock acquired to connected clients
@@ -520,12 +403,12 @@ async def import_to_state_structure(
         if import_mode == ImportMode.STATE_MACHINE:
             # New state machine builder mode
             imported_count, imported_transitions = await _import_state_machine(
-                session, config, extraction_id, data.state_ids
+                session, config, str(extraction_id), data.state_ids
             )
         else:
             # Legacy mode: import raw states
             imported_count = await _import_legacy_states(
-                session, config, extraction_id, data.state_ids
+                session, config, str(extraction_id), data.state_ids
             )
 
         # Update project configuration
@@ -541,7 +424,7 @@ async def import_to_state_structure(
         )
         logger.info(
             "states_imported",
-            extraction_id=extraction_id,
+            extraction_id=str(extraction_id),
             import_mode=import_mode.value,
             imported_states=imported_count,
             imported_transitions=imported_transitions,

@@ -114,7 +114,12 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: 708 (from 721), 2027-01-01, plan 2027-01-01-extraction-sessions-check-
+#: project-access Phase 1: the bad-id 400s and the session 404s of
+#: ``endpoints/extraction.py`` left the handlers. The 400 is now one, in
+#: ``app/api/extraction_access.py``; the 404 there is built with
+#: ``refusal_error``. The deleted DELETE route took two with it.
+BASELINE = 708
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

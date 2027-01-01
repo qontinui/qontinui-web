@@ -297,7 +297,7 @@ export function useExplorationStrategy(
               throw new Error("Invalid results response");
             }
 
-            // Store raw Playwright results for PlaywrightResultsView compatibility
+            // Store raw Playwright results
             const rawResults: PlaywrightRawResults = {
               clickables: results.clickables || [],
               skipped_dangerous: results.skipped_dangerous || [],

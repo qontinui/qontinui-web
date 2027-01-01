@@ -2,7 +2,7 @@
  * Explorer Panel Components
  *
  * Reusable panel components for state/element explorer views.
- * Used by StateExplorerView and PlaywrightStateExplorerView.
+ * Used by StateExplorerView.
  */
 
 import * as React from "react";

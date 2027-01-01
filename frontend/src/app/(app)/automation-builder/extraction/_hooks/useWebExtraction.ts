@@ -76,21 +76,29 @@ export function useWebExtraction({
 
     stateRef.current.setIsCleaningUp(true);
     try {
-      let cleaned = 0;
+      const total = staleExtractions.length;
+      const failures: unknown[] = [];
       for (const extraction of staleExtractions) {
         try {
           await extractionService.updateExtraction(extraction.id, {
             status: "failed",
             error_message: "Marked as failed - extraction was interrupted",
           });
-          cleaned++;
         } catch (error) {
           logger.error(`Failed to cleanup extraction ${extraction.id}:`, error);
+          failures.push(error);
         }
       }
-      toast.success(
-        `Cleaned up ${cleaned} stale extraction${cleaned !== 1 ? "s" : ""}`
-      );
+      const noun = `stale extraction${total !== 1 ? "s" : ""}`;
+      const [first] = failures;
+      if (failures.length > 0) {
+        const reason = first instanceof Error ? first.message : String(first);
+        toast.error(
+          `Could not clean up ${failures.length} of ${total} ${noun}: ${reason}`
+        );
+      } else {
+        toast.success(`Cleaned up ${total} ${noun}`);
+      }
       refetchHistory();
     } catch (error) {
       logger.error("Cleanup failed:", error);

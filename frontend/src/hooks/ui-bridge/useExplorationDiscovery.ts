@@ -127,7 +127,7 @@ export function useExplorationDiscovery(): UseExplorationDiscoveryReturn {
     progress: progress,
   });
 
-  // Raw Playwright results for compatibility with PlaywrightResultsView
+  // Raw Playwright results
   const [playwrightJob, setPlaywrightJob] = useState<PlaywrightJobStatus>({
     job_id: "",
     status: "idle",

@@ -35,15 +35,3 @@ export async function POST(
     OPTIONS
   );
 }
-
-export async function DELETE(
-  request: NextRequest,
-  { params }: Context
-): Promise<NextResponse> {
-  const { projectId } = await params;
-  return proxyToBackend(
-    request,
-    `/api/v1/projects/${encodeURIComponent(projectId)}/extractions`,
-    OPTIONS
-  );
-}

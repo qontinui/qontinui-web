@@ -146,7 +146,7 @@ export interface ExplorationResults {
 }
 
 /**
- * Raw Playwright job status (for compatibility with PlaywrightResultsView)
+ * Raw Playwright job status
  */
 export interface PlaywrightJobStatus {
   job_id: string;
@@ -158,7 +158,7 @@ export interface PlaywrightJobStatus {
 }
 
 /**
- * Raw Playwright results (for compatibility with PlaywrightResultsView)
+ * Raw Playwright results
  */
 export interface PlaywrightRawResults {
   clickables: Array<{

@@ -103131,45 +103131,6 @@
       }
     },
     "/api/v1/extractions/{extraction_id}": {
-      "delete": {
-        "description": "Delete an extraction session.",
-        "operationId": "api_v1_extractions_extraction_id_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "extraction_id",
-            "required": true,
-            "schema": {
-              "title": "Extraction Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Delete Extraction Session",
-        "tags": [
-          "extraction"
-        ]
-      },
       "get": {
         "description": "Get extraction session with annotations.",
         "operationId": "api_v1_extractions_extraction_id_get",

@@ -108,15 +108,6 @@ const CONTRACT: [
     "throw",
   ],
   [
-    extractions,
-    "DELETE",
-    "projects/4/extractions",
-    "forward",
-    "raw",
-    "none",
-    "throw",
-  ],
-  [
     ragDashboard,
     "GET",
     "projects/4/rag/dashboard",

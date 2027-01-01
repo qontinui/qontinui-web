@@ -8241,11 +8241,7 @@ export interface paths {
         get: operations["api_v1_extractions_extraction_id_get"];
         put?: never;
         post?: never;
-        /**
-         * Delete Extraction Session
-         * @description Delete an extraction session.
-         */
-        delete: operations["api_v1_extractions_extraction_id_delete"];
+        delete?: never;
         options?: never;
         head?: never;
         /**
@@ -76649,35 +76645,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ExtractionSessionDetail"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_extractions_extraction_id_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                extraction_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

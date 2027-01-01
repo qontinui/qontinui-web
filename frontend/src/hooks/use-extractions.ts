@@ -4,10 +4,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { extractionService } from "@/services/service-factory";
-import type {
-  ExtractionSession,
-  ExtractionSessionCreate,
-} from "@/services/extraction-service";
+import type { ExtractionSessionCreate } from "@/services/extraction-service";
 
 // Query keys for organizing cache
 export const extractionKeys = {
@@ -55,60 +52,6 @@ export function useCreateExtraction() {
     },
     onSuccess: (_newExtraction, { projectId }) => {
       // Invalidate and refetch extractions list for this project
-      queryClient.invalidateQueries({
-        queryKey: extractionKeys.list(projectId),
-      });
-    },
-  });
-}
-
-/**
- * Hook to delete an extraction
- */
-export function useDeleteExtraction() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({
-      extractionId,
-      projectId,
-    }: {
-      extractionId: string;
-      projectId: string;
-    }) => {
-      await extractionService.deleteExtraction(extractionId);
-      return { extractionId, projectId };
-    },
-    onMutate: async ({ extractionId, projectId }) => {
-      // Cancel outgoing refetches
-      await queryClient.cancelQueries({
-        queryKey: extractionKeys.list(projectId),
-      });
-
-      // Snapshot previous value
-      const previousExtractions = queryClient.getQueryData<ExtractionSession[]>(
-        extractionKeys.list(projectId)
-      );
-
-      // Optimistically remove from list
-      if (previousExtractions) {
-        queryClient.setQueryData<ExtractionSession[]>(
-          extractionKeys.list(projectId),
-          previousExtractions.filter((ext) => ext.id !== extractionId)
-        );
-      }
-
-      return { previousExtractions, projectId };
-    },
-    onError: (_err, _variables, context) => {
-      if (context?.previousExtractions && context?.projectId) {
-        queryClient.setQueryData(
-          extractionKeys.list(context.projectId),
-          context.previousExtractions
-        );
-      }
-    },
-    onSuccess: (_data, { projectId }) => {
       queryClient.invalidateQueries({
         queryKey: extractionKeys.list(projectId),
       });
