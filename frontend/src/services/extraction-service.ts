@@ -53,22 +53,32 @@ export interface ExtractionSessionCreate {
   };
 }
 
+/** An extraction request the backend answered with an error status. */
+export class ExtractionRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = "ExtractionRequestError";
+  }
+}
+
 /**
- * The error for a create or update the backend did not accept. A refusal
- * speaks for itself: its own message is thrown unchanged. Any other failure
- * says which operation failed and the reason the body gives.
+ * The error for a request the backend did not accept. A refusal speaks for
+ * itself: its own message is thrown unchanged. Any other failure says which
+ * operation failed and the reason the body gives.
  */
-async function sessionWriteError(
+export async function extractionRequestError(
   response: Response,
   operation: string
-): Promise<Error> {
+): Promise<ExtractionRequestError> {
   const reading = readErrorBody(await response.text(), response.status);
-  if (reading.kind === "refusal") {
-    return new Error(
-      plainSentence(reading.refusal.detail ?? "") ?? reading.sentence
-    );
-  }
-  return new Error(`${operation}: ${reading.sentence}`);
+  const message =
+    reading.kind === "refusal"
+      ? (plainSentence(reading.refusal.detail ?? "") ?? reading.sentence)
+      : `${operation}: ${reading.sentence}`;
+  return new ExtractionRequestError(message, response.status);
 }
 
 export class ExtractionService {
@@ -85,8 +95,7 @@ export class ExtractionService {
     const response = await this.httpClient.fetch(url);
 
     if (!response.ok) {
-      await response.json().catch(() => ({}));
-      throw new Error(`Failed to get extractions: ${response.statusText}`);
+      throw await extractionRequestError(response, "Failed to get extractions");
     }
 
     return response.json();
@@ -110,7 +119,10 @@ export class ExtractionService {
     const response = await this.httpClient.fetch(url);
 
     if (!response.ok) {
-      throw new Error("Failed to get extraction details");
+      throw await extractionRequestError(
+        response,
+        "Failed to get extraction details"
+      );
     }
 
     return response.json();
@@ -121,7 +133,7 @@ export class ExtractionService {
     const response = await this.httpClient.fetch(url);
 
     if (!response.ok) {
-      throw new Error("Failed to get annotations");
+      throw await extractionRequestError(response, "Failed to get annotations");
     }
 
     return response.json();
@@ -161,7 +173,10 @@ export class ExtractionService {
     });
 
     if (!response.ok) {
-      throw await sessionWriteError(response, "Failed to create extraction");
+      throw await extractionRequestError(
+        response,
+        "Failed to create extraction"
+      );
     }
 
     return response.json();
@@ -184,7 +199,10 @@ export class ExtractionService {
     });
 
     if (!response.ok) {
-      throw await sessionWriteError(response, "Failed to update extraction");
+      throw await extractionRequestError(
+        response,
+        "Failed to update extraction"
+      );
     }
 
     return response.json();

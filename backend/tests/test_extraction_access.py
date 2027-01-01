@@ -19,13 +19,20 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api import extraction_access
 from app.api.deps import current_active_user, get_async_db
 from app.main import app
 from app.models.extraction import ExtractionAnnotation, ExtractionSession
-from app.models.organization import PermissionLevel, ProjectAccessControl
+from app.models.organization import (
+    Organization,
+    PermissionLevel,
+    ProjectAccessControl,
+    TeamMember,
+    TeamRole,
+)
 from app.models.project import Project
 from app.models.sync_lock import SyncLock
 from app.models.user import User
@@ -116,6 +123,31 @@ class World:
                     created_by=self.owner.id,
                     expires_at=expires_at,
                 )
+            )
+            await db.commit()
+        return user
+
+    async def org_member(self, level: PermissionLevel, role: TeamRole) -> User:
+        """A new member of an organization the project is shared with."""
+        user = await self.user()
+        async with self.factory() as db:
+            org = Organization(
+                name="org", slug=uuid.uuid4().hex, owner_id=self.owner.id
+            )
+            db.add(org)
+            await db.flush()
+            db.add_all(
+                [
+                    TeamMember(
+                        organization_id=org.id, user_id=user.id, role=role.value
+                    ),
+                    ProjectAccessControl(
+                        project_id=self.project_id,
+                        organization_id=org.id,
+                        permission_level=level.value,
+                        created_by=self.owner.id,
+                    ),
+                ]
             )
             await db.commit()
         return user
@@ -353,8 +385,11 @@ async def test_an_editor_runs_a_whole_extraction(world: World) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_viewer_reads_and_does_not_write(world: World) -> None:
-    viewer = await world.member(PermissionLevel.VIEW)
+@pytest.mark.parametrize("level", [PermissionLevel.VIEW, PermissionLevel.COMMENT])
+async def test_a_member_below_edit_reads_and_does_not_write(
+    world: World, level: PermissionLevel
+) -> None:
+    viewer = await world.member(level)
     before = await world.rows()
 
     for route in [LIST_ROUTES[1], *SESSION_READS]:
@@ -368,6 +403,66 @@ async def test_a_viewer_reads_and_does_not_write(world: World) -> None:
     assert imported.status_code == 403, imported.text
 
     assert await world.rows() == before
+
+
+@pytest.mark.asyncio
+async def test_a_share_with_an_organization_reaches_its_members(world: World) -> None:
+    editor = await world.org_member(PermissionLevel.EDIT, TeamRole.MEMBER)
+    for route in [*LIST_ROUTES, *SESSION_READS, *SESSION_WRITES]:
+        allowed = await world.call(editor, route)
+        assert allowed.is_success, allowed.text
+
+    # The helper role is for the help portal only: it opens no project.
+    helper = await world.org_member(PermissionLevel.EDIT, TeamRole.HELPER)
+    for route in ALL_ROUTES:
+        refused = await world.call(helper, route)
+        assert refused.status_code == 404, refused.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "route", [LIST_ROUTES[0], *SESSION_WRITES, IMPORT_ROUTE], ids=_route_id
+)
+async def test_a_stranger_with_an_invalid_body_still_reads_not_found(
+    world: World, route: Route
+) -> None:
+    method, path, _ = route
+    invalid = (method, path, ["not", "an", "object"])
+    control = await world.call(world.owner, invalid)
+    assert control.status_code == 422, control.text
+
+    response = await world.call(await world.user(), invalid)
+    assert response.status_code == 404, response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "route",
+    [SESSION_READS[0], SESSION_WRITES[0], SESSION_WRITES[2], IMPORT_ROUTE],
+    ids=_route_id,
+)
+async def test_a_session_deleted_after_the_check_is_not_found(
+    world: World, route: Route, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The project goes away between the access check and the handler's query."""
+    check = extraction_access._require_level
+
+    async def check_then_delete(*args: Any) -> None:
+        await check(*args)
+        async with world.factory() as db:
+            await db.execute(
+                delete(ExtractionSession).where(
+                    ExtractionSession.id == world.extraction_id
+                )
+            )
+            await db.commit()
+
+    monkeypatch.setattr(extraction_access, "_require_level", check_then_delete)
+    response = await world.call(world.owner, route)
+
+    assert response.status_code == 404, response.text
+    discriminator = response.json()["refusal"]["discriminator"]
+    assert discriminator == "extraction_session_not_accessible"
 
 
 @pytest.mark.asyncio

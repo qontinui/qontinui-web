@@ -1,5 +1,5 @@
 /**
- * A refused create or update throws the backend's own sentence, never the
+ * A refused request throws the backend's own sentence, never the
  * JSON it arrived in. A failure that is not a refusal still says what failed.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +45,21 @@ const CALLS = [
     label: "Failed to update extraction",
     call: () => service.updateExtraction("e-1", { status: "failed" }),
   },
+  {
+    name: "getExtractions",
+    label: "Failed to get extractions",
+    call: () => service.getExtractions("p-1"),
+  },
+  {
+    name: "getExtractionDetail",
+    label: "Failed to get extraction details",
+    call: () => service.getExtractionDetail("e-1"),
+  },
+  {
+    name: "getAnnotations",
+    label: "Failed to get annotations",
+    call: () => service.getAnnotations("e-1"),
+  },
 ];
 
 describe.each(CALLS)("$name", ({ label, call }) => {
@@ -59,7 +74,9 @@ describe.each(CALLS)("$name", ({ label, call }) => {
     ],
   ])("throws the message of a %i refusal", async (status, code, message) => {
     fetchMock.mockResolvedValue(refusal(status, code, message));
-    await expect(call()).rejects.toThrow(expect.objectContaining({ message }));
+    await expect(call()).rejects.toThrow(
+      expect.objectContaining({ message, status })
+    );
   });
 
   it("names the operation and the reason when the body is not a refusal", async () => {

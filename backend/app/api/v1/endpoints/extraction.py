@@ -17,6 +17,7 @@ from app.api.extraction_access import (
     EditableProjectId,
     ViewableExtractionId,
     ViewableProjectId,
+    session_not_accessible,
 )
 from app.models.extraction import ExtractionAnnotation, ExtractionSession
 from app.models.sync_lock import SyncLock
@@ -114,7 +115,9 @@ async def get_extraction_session(
     )
 
     result = await db.execute(query)
-    session = result.scalar_one()
+    session = result.scalar_one_or_none()
+    if session is None:  # deleted since the access check
+        raise session_not_accessible(extraction_id)
 
     return session
 
@@ -133,7 +136,9 @@ async def update_extraction_session(
     query = select(ExtractionSession).where(ExtractionSession.id == extraction_id)
 
     result = await db.execute(query)
-    session = result.scalar_one()
+    session = result.scalar_one_or_none()
+    if session is None:  # deleted since the access check
+        raise session_not_accessible(extraction_id)
 
     update_data = data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
@@ -235,7 +240,9 @@ async def update_state_machine(
     """
     query = select(ExtractionSession).where(ExtractionSession.id == extraction_id)
     result = await db.execute(query)
-    session = result.scalar_one()
+    session = result.scalar_one_or_none()
+    if session is None:  # deleted since the access check
+        raise session_not_accessible(extraction_id)
 
     # Store the pre-built state machine
     session.state_machine = {  # type: ignore[assignment]
@@ -329,7 +336,9 @@ async def import_to_state_structure(
         .options(selectinload(ExtractionSession.annotations))
     )
     result = await db.execute(query)
-    session = result.scalar_one()
+    session = result.scalar_one_or_none()
+    if session is None:  # deleted since the access check
+        raise session_not_accessible(extraction_id)
 
     # Get project and check permissions
     from app.crud.project import get_project

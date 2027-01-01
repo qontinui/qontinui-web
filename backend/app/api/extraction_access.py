@@ -56,7 +56,7 @@ def _project_not_accessible(project_id: UUID) -> RefusalHTTPException:
     )
 
 
-def _session_not_accessible(extraction_id: UUID) -> RefusalHTTPException:
+def session_not_accessible(extraction_id: UUID) -> RefusalHTTPException:
     """The 404 for a session that is missing or hidden from the caller."""
     return _not_accessible(
         f"Extraction session {extraction_id} not found, "
@@ -104,7 +104,7 @@ async def _require_session(
     db: AsyncSession, user: User, extraction_id: UUID, level: PermissionLevel
 ) -> None:
     """Refuse unless the session exists and ``user`` has ``level`` on its project."""
-    not_accessible = _session_not_accessible(extraction_id)
+    not_accessible = session_not_accessible(extraction_id)
     session = await db.scalar(
         select(ExtractionSession).where(ExtractionSession.id == extraction_id)
     )

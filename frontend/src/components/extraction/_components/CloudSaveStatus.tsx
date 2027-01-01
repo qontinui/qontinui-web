@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { Cloud, CloudOff, Loader2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -21,11 +20,10 @@ function formatLastSaved(lastSavedAt: number | null): string | null {
 }
 
 export function CloudSaveStatus() {
-  const [saveError, setSaveError] = useState<string | null>(null);
-
   const {
     extractionId,
     isSaving,
+    saveError,
     hasUnsavedChanges,
     lastSavedAt,
     saveToBackend,
@@ -36,12 +34,10 @@ export function CloudSaveStatus() {
   if (!extractionId || conflict.hasConflict) return null;
 
   const handleSave = async () => {
-    setSaveError(null);
     const result = await saveToBackend();
     if (result.success) {
       toast.success("Annotations saved to cloud");
     } else {
-      setSaveError(result.error || "Failed to save");
       toast.error(result.error || "Failed to save annotations");
     }
   };
@@ -84,9 +80,12 @@ export function CloudSaveStatus() {
         {/* Sync status */}
         <div className="flex items-center gap-1 text-xs text-text-muted">
           {saveError ? (
-            <span className="flex items-center gap-1 text-destructive">
-              <CloudOff className="h-3 w-3" />
-              Error
+            <span
+              role="status"
+              className="flex max-w-xs items-center gap-1 text-destructive"
+            >
+              <CloudOff className="h-3 w-3 shrink-0" />
+              Not saved: {saveError}
             </span>
           ) : lastSavedAt ? (
             <span className="opacity-60">

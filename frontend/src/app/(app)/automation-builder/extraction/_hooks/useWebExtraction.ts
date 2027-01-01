@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { ApiConfig } from "@/services/api-config";
 import { tryResolveEndpoint } from "@/lib/errors/endpoint-unresolved";
 import { authService, extractionService } from "@/services/service-factory";
+import { ExtractionRequestError } from "@/services/extraction-service";
 import { useExtractions, useCreateExtraction } from "@/hooks/use-extractions";
 import { useRunnerClient } from "@/lib/runner-client";
 import { useNewWorkRefusal } from "@/contexts/active-runner-context";
@@ -54,6 +55,7 @@ export function useWebExtraction({
   const {
     data: extractionHistory = [],
     isLoading: isLoadingHistory,
+    error: historyError,
     refetch: refetchHistory,
   } = useExtractions(projectId || "", !!projectId);
 
@@ -142,7 +144,11 @@ export function useWebExtraction({
       } catch (error) {
         logger.error("[Extraction] Failed to load extraction detail:", error);
         if (!silent) {
-          toast.error("Failed to load extraction details");
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Failed to load extraction details"
+          );
         }
       } finally {
         if (!silent) {
@@ -436,6 +442,23 @@ export function useWebExtraction({
     const extractionId = stateRef.current.webExtractionProgress.extractionId;
     if (!extractionId) return;
 
+    const stopAsFailed = (errorMessage: string) => {
+      stateRef.current.setIsExtracting(false);
+      if (stateRef.current.pollingRef.current) {
+        clearInterval(stateRef.current.pollingRef.current);
+        stateRef.current.pollingRef.current = null;
+      }
+      stateRef.current.setWebExtractionProgress((prev) => ({
+        ...prev,
+        status: "failed",
+        errorMessage,
+        elapsedSeconds: prev.startTime
+          ? Math.floor((Date.now() - prev.startTime) / 1000)
+          : undefined,
+        startTime: undefined,
+      }));
+    };
+
     try {
       const detail = await extractionService.getExtractionDetail(extractionId);
       logger.info(
@@ -486,29 +509,24 @@ export function useWebExtraction({
         });
         toast.success("Web extraction completed successfully!");
       } else if (detail.status === "failed") {
-        stateRef.current.setIsExtracting(false);
-        if (stateRef.current.pollingRef.current) {
-          clearInterval(stateRef.current.pollingRef.current);
-          stateRef.current.pollingRef.current = null;
-        }
-        stateRef.current.setWebExtractionProgress((prev) => {
-          const finalElapsedSeconds = prev.startTime
-            ? Math.floor((Date.now() - prev.startTime) / 1000)
-            : undefined;
-          return {
-            ...prev,
-            status: "failed",
-            errorMessage: detail.error_message || "Extraction failed",
-            elapsedSeconds: finalElapsedSeconds,
-            startTime: undefined,
-          };
-        });
+        stopAsFailed(detail.error_message || "Extraction failed");
         toast.error(
           `Extraction failed: ${detail.error_message || "Unknown error"}`
         );
       }
     } catch (error) {
       logger.error("Error polling web extraction status:", error);
+      // A refusal repeats on every poll; any other failure may pass.
+      if (
+        error instanceof ExtractionRequestError &&
+        (error.status === 403 || error.status === 404)
+      ) {
+        // An earlier poll's answer can arrive after the run was stopped.
+        if (!stateRef.current.pollingRef.current) return;
+        const message = `Can no longer follow this extraction: ${error.message}`;
+        stopAsFailed(message);
+        toast.error(message);
+      }
     }
   }, []);
 
@@ -645,6 +663,7 @@ export function useWebExtraction({
   return {
     extractionHistory,
     isLoadingHistory,
+    historyError,
     refetchHistory,
     staleExtractions,
     cleanupStaleExtractions,

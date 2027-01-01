@@ -1417,10 +1417,21 @@ function ExtractionPageContentInner() {
                     </Card>
                   )}
 
+                {config.method === "web" && webExtraction.historyError && (
+                  <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>
+                      Could not load the extraction history:{" "}
+                      {webExtraction.historyError.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
                 {/* Idle message for non-UI-Bridge methods */}
                 {config.method !== "ui-bridge" &&
                   ((config.method === "web" &&
                     state.webExtractionProgress.status === "idle" &&
+                    !webExtraction.historyError &&
                     webExtraction.extractionHistory.length === 0) ||
                     ((config.method === "uitars-web" ||
                       config.method === "uitars-desktop") &&

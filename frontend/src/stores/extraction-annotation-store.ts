@@ -158,6 +158,8 @@ interface ExtractionAnnotationState {
 
   // Sync state
   isSaving: boolean;
+  /** Why the last save failed, by hand or automatic; null after a success. */
+  saveError: string | null;
   isLoading: boolean;
   lastSavedAt: number | null;
   lastSyncedAt: number | null;
@@ -401,6 +403,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
       zoom: 1,
       pan: { x: 0, y: 0 },
       isSaving: false,
+      saveError: null,
       isLoading: false,
       lastSavedAt: null,
       lastSyncedAt: null,
@@ -442,6 +445,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
             historyIndex: -1,
             versions: [],
             currentVersionId: null,
+            saveError: null,
             hasUnsavedChanges: false,
             conflict: { hasConflict: false },
           });
@@ -1187,6 +1191,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
           screenshotHeight: 0,
           zoom: 1,
           pan: { x: 0, y: 0 },
+          saveError: null,
           hasUnsavedChanges: false,
           lastSavedAt: null,
           lastSyncedAt: null,
@@ -1226,26 +1231,29 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
             const now = Date.now();
             set({
               isSaving: false,
+              saveError: null,
               hasUnsavedChanges: false,
               lastSavedAt: now,
               lastSyncedAt: now,
             });
           } else {
-            set({ isSaving: false });
+            set({
+              isSaving: false,
+              saveError: result.error || "Failed to save annotations",
+            });
           }
 
           return result;
         } catch (error) {
-          set({ isSaving: false });
-          return {
-            success: false,
-            error: error instanceof Error ? error.message : "Unknown error",
-          };
+          const message =
+            error instanceof Error ? error.message : "Unknown error";
+          set({ isSaving: false, saveError: message });
+          return { success: false, error: message };
         }
       },
 
       loadFromBackend: async (extractionId: string) => {
-        set({ isLoading: true, extractionId });
+        set({ isLoading: true, extractionId, saveError: null });
 
         try {
           const result = await loadAnnotations(extractionId);

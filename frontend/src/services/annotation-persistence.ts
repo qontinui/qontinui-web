@@ -9,6 +9,7 @@ import type { AnnotatedElement } from "@/stores/extraction-annotation-store";
 import type { ElementAnnotation } from "@/types/extraction";
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
+import { extractionRequestError } from "@/services/extraction-service";
 
 const API_BASE = ApiConfig.API_BASE_URL;
 
@@ -131,11 +132,11 @@ export async function saveAnnotations(
     );
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      return {
-        success: false,
-        error: errorData.detail || `HTTP ${response.status}`,
-      };
+      const error = await extractionRequestError(
+        response,
+        "Failed to save annotations"
+      );
+      return { success: false, error: error.message };
     }
 
     return { success: true };
@@ -167,11 +168,11 @@ export async function loadAnnotations(extractionId: string): Promise<{
     );
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      return {
-        success: false,
-        error: errorData.detail || `HTTP ${response.status}`,
-      };
+      const error = await extractionRequestError(
+        response,
+        "Failed to load annotations"
+      );
+      return { success: false, error: error.message };
     }
 
     const data: AnnotationResponse[] = await response.json();
