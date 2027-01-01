@@ -10,6 +10,8 @@
 /* Room below the last element for the box "New version available". */
 html:has(.qp-page) {
   scroll-padding-bottom: 96px;
+  /* Whoever tabs on while the page still glides would end beside the field that has the focus. */
+  scroll-behavior: auto;
 }
 .qn-landing.qp-page .ql-footer {
   padding-bottom: 96px;
@@ -1056,6 +1058,12 @@ html:has(.qp-page) {
   border-bottom: 2px solid var(--ql-violet-ink);
   background: var(--ql-paper);
 }
+/* On a phone held sideways it would take too much of the height, like the header. */
+@media (max-height: 480px) {
+  .qn-landing .qp-own-result {
+    position: static;
+  }
+}
 .qn-landing .qp-own-result p {
   margin: 0;
 }
@@ -1080,7 +1088,7 @@ html:has(.qp-page) {
   min-height: 44px;
   padding: 8px 12px;
   /* Below the header and the result when the focus comes from the keyboard. */
-  scroll-margin-top: 220px;
+  scroll-margin-top: 130px;
 }
 .qn-landing .qp-field .ql-input[aria-invalid="true"] {
   border-color: var(--ql-magenta-ink);

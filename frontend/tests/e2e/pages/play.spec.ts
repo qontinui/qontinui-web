@@ -10,6 +10,7 @@ import { expect, test, type Page, type Request } from "@playwright/test";
 // Types only: what `window.__uiBridgeInjected` is.
 import type {} from "@qontinui/ui-bridge/injected";
 
+import { FIGURES } from "../../../src/app/_landing/play/figures";
 import { BEST, type Decisions } from "../../../src/app/_landing/play/game";
 import { TYPICAL } from "../../../src/app/_landing/play/fixtures/typical";
 import {
@@ -20,8 +21,11 @@ import {
   TERMS,
   TITLE,
   LEFT_OUT,
+  OWN_FIGURES,
   LINK_COPIED,
   betterButton,
+  figuresCount,
+  figuresIntro,
   firstHint,
   titleOf,
 } from "../../../src/app/_landing/play/words";
@@ -287,17 +291,21 @@ test.describe("The bills and the last screen", () => {
         await page.reload();
         await ready(page);
         await expectTidy(page, `${name}, closed`);
-        await openEveryFold(page);
+        await openEveryFold(page, { lists: name === names.at(-1) });
         await expectTidy(page, `${name}, open`);
       }
-      // Both products, four groups of the bill, and both folds at the end.
       const { count, missed } = await missedTargets(page);
       expect(missed).toEqual([]);
-      expect(count).toBeGreaterThanOrEqual(14);
+      // 39 fields with their names, a link for each source, and every fold and button around them.
+      const links = FIGURES.filter(({ url }) => url).length;
+      expect(links).toBeGreaterThan(30);
+      expect(count).toBeGreaterThanOrEqual(2 * 39 + links + 20);
 
       // What is in the price, and what is left out, in no smaller type than the rest.
       for (const text of [...TERMS.map((term) => term.text), LEFT_OUT]) {
-        const line = main(page).getByText(text);
+        const line = main(page)
+          .getByText(text)
+          .and(page.locator(":not(.qp-figures *)"));
         await expect(line).toBeVisible();
         await expect(line).toHaveCSS("font-size", "16px");
       }
@@ -362,6 +370,126 @@ test.describe("The bills and the last screen", () => {
       "/play"
     );
   });
+});
+
+test.describe("The figures on the last screen", () => {
+  const ownField = (page: Page, label: string) =>
+    main(page).getByRole("textbox", { name: new RegExp(`^${label}`) });
+  const ownResult = (page: Page) =>
+    main(page).locator(".qp-own-result .qp-bold");
+  /** Whether the focus is in a field that nothing lies over. */
+  const isFieldInSight = (page: Page) =>
+    page.evaluate(() => {
+      const field = document.activeElement!;
+      const { left, top, right, bottom } = field.getBoundingClientRect();
+      const hit = (y: number) =>
+        document.elementFromPoint((left + right) / 2, y) === field;
+      return field.matches("input.ql-input") && hit(top + 2) && hit(bottom - 2);
+    });
+
+  for (const size of [PHONE, LAPTOP]) {
+    test(`can be read, tried and changed, ${nameOf(size)}`, async ({
+      page,
+    }) => {
+      await open(page, { size, kept: TYPICAL.first });
+      const said = await heading(page).innerText();
+
+      // The line under the bill leads to the list; the four that decide the result stand open.
+      await settle(page);
+      await main(page)
+        .locator(".qp-bill.qp-y")
+        .getByRole("button", { name: BUTTONS.figures })
+        .click();
+      const title = main(page)
+        .locator(".qp-folds summary")
+        .filter({ hasText: BUTTONS.figures });
+      await expect(title).toBeFocused();
+      const { y } = (await title.boundingBox())!;
+      expect(y).toBeGreaterThanOrEqual(HEADER - 1);
+      expect(y).toBeLessThanOrEqual(HEADER + 4);
+      await expect(main(page).getByText(figuresIntro())).toBeVisible();
+      await expect(main(page).locator(".qp-figures dt:visible")).toHaveCount(4);
+
+      // The nine examples, as the plan's table has them for this game.
+      const examples = await openFold(page, BUTTONS.switches);
+      await expect(examples.locator("[data-switch] .qp-value")).toHaveText([
+        "done on day 141, for $253,650",
+        "done on day 141, for $18,810",
+        "done on day 141, for $153,570",
+        "done on day 31, for $46,670",
+        "done on day 26, for $41,510",
+        "done on day 141, for $270,790",
+        "done on day 108, for $184,190",
+        "done on day 141, for $434,590",
+        "done on day 193, for $266,070",
+        "done on day 148, for $250,900",
+      ]);
+
+      // An agent three times as dear, once more with somebody's own figures, comma and point.
+      const own = await openFold(page, OWN_FIGURES.title);
+      await expect(ownResult(page)).toHaveText(
+        "With our figures: done on day 141, for $253,650."
+      );
+      await own.locator("summary").filter({ hasText: "The AI agent" }).click();
+      const small = ownField(page, "The AI agent helps with the writing");
+      const large = ownField(page, "The AI agent writes most of the code");
+      await small.fill("600,0");
+      await page.keyboard.press("Tab");
+      await expect(large).toBeFocused();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("6.000");
+      await expect(ownResult(page)).toHaveText(
+        "Estimate from your own figures: done on day 141, for $270,790. With ours: done on day 141, for $253,650."
+      );
+      await expect(large).toHaveAccessibleDescription(
+        /We read: \$6,000 a month for each developer\.$/
+      );
+      // By keyboard down and up the page: never under the header or the result, which stays in sight.
+      for (const key of [
+        ...Array<string>(8).fill("Tab"),
+        ...Array<string>(8).fill("Shift+Tab"),
+      ]) {
+        await page.keyboard.press(key);
+        expect(await isFieldInSight(page), key).toBe(true);
+        await expect(ownResult(page)).toBeInViewport({ ratio: 1 });
+      }
+      // What is wrong stays there, with the reason, and ours counts.
+      await expect(large).toBeFocused();
+      await large.fill("6,000,00");
+      await expect(large).toHaveValue("6,000,00");
+      await expect(large).toHaveAttribute("aria-invalid", "true");
+      await expect(own.getByText(/^We cannot read this/)).toBeVisible();
+      await expectTidy(page, "a field that is wrong");
+      await small.fill("60000");
+      await expect(
+        own.getByText(
+          "We read: $60,000 a month for each developer. Possible: $0 to $50,000 a month for each developer. Until then, our figure counts."
+        )
+      ).toBeVisible();
+      await expect(ownResult(page)).toHaveText(/^With our figures: /);
+
+      await own.getByRole("button", { name: OWN_FIGURES.reset }).click();
+      await expect(small).toHaveValue("200");
+      await expect(large).toHaveValue("2,000");
+      await expect(own.locator("[aria-invalid=true]")).toHaveCount(0);
+
+      // The next game uses the page's own figures again.
+      await large.fill("50000");
+      await expect(ownResult(page)).toHaveText(/^Estimate from your own/);
+      await expect(heading(page)).toHaveText(said, { useInnerText: true });
+      await main(page).getByRole("button", { name: BUTTONS.again }).click();
+      await expect(
+        main(page).getByText("Last time: done on day 141, for $253,650 in all.")
+      ).toBeVisible();
+      await settle(page);
+      await team(page, "four").click();
+      await skip(page);
+      const { bill } = Object.values(RECORD.inFull)[0]!.at[0]!;
+      await expect(
+        main(page).getByRole("button", { name: /^Bill so far/ })
+      ).toHaveText(`Bill so far: ${dollars(bill)}`, { useInnerText: true });
+    });
+  }
 });
 
 test.describe("The first screen", () => {
@@ -600,8 +728,8 @@ test.describe("The controls", () => {
       await expect(
         main(page).getByRole("link", { name: BUTTONS.order })
       ).toBeVisible();
-      // Products, the order, four groups of the bill, three controls, and two folds.
-      await check("last screen", 11);
+      // Products, the order, four groups of the bill, the figures, three controls, and five folds.
+      await check("last screen", 15);
     });
   }
 });
@@ -1142,6 +1270,14 @@ test("nothing of the game leaves this browser tab", async ({ context }) => {
         .last()
         .click();
       await settle(tab);
+      await openFold(tab, BUTTONS.figures);
+      const own = await openFold(tab, OWN_FIGURES.title);
+      await own.locator("summary").filter({ hasText: "People (" }).click();
+      await own
+        .getByRole("textbox", { name: /^Pay of a developer/ })
+        .fill("87654");
+      await expect(own.getByText(/^We read: €87,654/)).toBeVisible();
+      await expect(own.getByText(/^Estimate from your own/)).toBeVisible();
       await main(tab).getByRole("button", { name: BUTTONS.copy }).click();
       await expect(tab.locator(".qp-copied")).toBeVisible();
     }
@@ -1182,6 +1318,7 @@ test("nothing of the game leaves this browser tab", async ({ context }) => {
       "four people",
       "\\$253,65",
       "\\$18,81",
+      "87[.,]?654",
       ...TYPICAL.first.flatMap(([, choices]) =>
         choices.map((choice) => titleOf(choice))
       ),
@@ -1300,7 +1437,7 @@ const readThroughUiBridge = async (page: Page): Promise<Known[]> => {
   });
 };
 
-test.describe("The client's rows of the first-screen table, read through the UI Bridge", () => {
+test.describe("The first-screen table, read through the UI Bridge", () => {
   /** What stands on the screen without scrolling; `begins` for what only has to start there. */
   const expectOnScreen = (
     known: readonly Known[],
@@ -1349,9 +1486,31 @@ test.describe("The client's rows of the first-screen table, read through the UI 
           FIRST.goal,
           FIRST.question,
           ...(size === PHONE ? months : []),
+          // The evaluator's row, at a desk.
+          ...(isWide(size)
+            ? [
+                /Companies and days are invented, your costs estimated/,
+                "About $42,000 plus VAT is the price we really ask, from businesses only",
+                "We have not finished a project at this price yet",
+                /^What makes Halvorn look better here: its AI agents do most of the work, while yours only helps\. We count your people as if other projects needed them\. And we chose the size of the program\./,
+                new RegExp(`^${BUTTONS.figures}`),
+              ]
+            : []),
         ],
         isTiny ? months.slice(0, 1) : []
       );
+      // At every width the figures are one press away.
+      await expect(main(page).getByText(figuresCount())).toBeVisible();
+      const figures = await openFold(page, BUTTONS.figures);
+      await expect(figures.getByText(figuresIntro())).toBeVisible();
+      await expect(figures.locator("dt:visible")).toHaveText([
+        "What Halvorn pays",
+        "Work in the program, for one person without an AI agent",
+        "Your own people",
+        "Your AI agent",
+      ]);
+      await expectTidy(page, "the figures on the first screen");
+      await figures.locator("summary").first().click();
 
       await settle(page);
       await team(page, "four").click();

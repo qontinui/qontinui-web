@@ -18,6 +18,7 @@ import {
   BUTTONS,
   DESK_LABEL,
   LEAVE,
+  OWN_FIGURES,
   titleOf,
 } from "../../../src/app/_landing/play/words";
 
@@ -271,11 +272,24 @@ export async function openFold(page: Page, title: string): Promise<Locator> {
   await expect(fold.locator("p").first()).toBeVisible();
   return fold;
 }
-/** Opens all of them, with the groups of the bill, and waits for the pictures. */
-export async function openEveryFold(page: Page) {
-  const closed = main(page).locator("details:not([open]) > summary:visible");
+/** The long lists at the end of the last screen: they look the same after every game. */
+const LISTS = [BUTTONS.switches, BUTTONS.figures, OWN_FIGURES.title];
+/**
+ * Opens all of them, with the groups of the bill, and waits for the pictures; `lists: false` leaves the
+ * long lists closed.
+ */
+export async function openEveryFold(page: Page, { lists = true } = {}) {
+  let closed = main(page).locator("details:not([open]) > summary:visible");
+  if (!lists) {
+    for (const title of LISTS) closed = closed.filter({ hasNotText: title });
+  }
   await settle(page);
-  while ((await closed.count()) > 0) await closed.first().click();
+  // A fold gets its content a moment after the press, and there can be more folds in it.
+  const empty = main(page).locator("details[open]:not(:has(> summary + *))");
+  while ((await closed.count()) > 0) {
+    await closed.first().click();
+    await expect(empty).toHaveCount(0);
+  }
   await expect(main(page).locator("img").first()).toBeVisible();
 }
 /** What the player's bill on the screen comes to. */
@@ -413,7 +427,7 @@ export const missedTargets = (page: Page) =>
     const missed: string[] = [];
     let count = 0;
     const controls = document.querySelectorAll<HTMLElement>(
-      "main :is(button, a, label, summary)"
+      'main :is(button, a, label, summary, input:not([type="checkbox"]))'
     );
     for (const control of controls) {
       if (!control.checkVisibility({ visibilityProperty: true })) continue;
