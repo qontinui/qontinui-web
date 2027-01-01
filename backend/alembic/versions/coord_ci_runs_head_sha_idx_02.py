@@ -21,15 +21,18 @@ untouched (same oid), and a missing one is built.
 
 Never repair by hand with a plain ``DROP INDEX``: its ACCESS EXCLUSIVE lock
 queues behind any long reader and stalls every coord read and write on the
-table behind it. A live build also reads ``indisvalid = false``; this revision
-does not guard against a concurrent build of the same name, which only another
-alembic run would start.
+table behind it. A live build also reads ``indisvalid = false``, and this
+revision does not guard against one. Other alembic upgrades are serialised by
+``env.py``'s migration lock (``app/db/migration_lock.py``), but an operator
+following ``_01``'s docstring, which says to re-run its
+``CREATE INDEX CONCURRENTLY`` by hand, takes no such lock. Do not hand-build
+this index during a deploy.
 
 ``down_revision`` is this repo's LOCAL single alembic head and is re-pointed,
 never merged, when another revision lands first (``alembic-graph-pr.yml``).
 The ``DROP INDEX CONCURRENTLY`` in ``upgrade()`` is a repair of an invalid
-object, not a data drop, but coord's land-time re-point (clause E6) reads it as
-destructive, so that re-point is done by hand.
+object, not a data drop. It does not force a hand re-point: coord has
+re-pointed this file itself.
 
 Downgrade
 =========

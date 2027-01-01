@@ -24,7 +24,7 @@
  * through `apiClient` answering 504 is issued exactly ONCE, while a GET
  * answering the same 504 still retries.
  *
- * The last test pins the sweep itself: the one site that carries
+ * The last test pins the sweep itself: one site that carries
  * `idempotent: true` is covered, so deleting that declaration goes red
  * instead of quietly costing the endpoint its resilience. The rule's
  * `POST`/`PATCH` breadth is proved upstream, against `HttpClient` directly,
@@ -33,7 +33,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { apiClient } from "./api-client";
-import { httpClient } from "@/services/service-factory";
+import { httpClient, ragDashboardService } from "@/services/service-factory";
 
 // Recomputed exactly as api-client.ts computes it, so the expectation tracks
 // the environment rather than hard-coding one deployment's shape.
@@ -226,21 +226,47 @@ describe("ApiClient retry is method-aware", () => {
     expect(counter.calls()).toBe(5);
   });
 
-  it("retries the opted-in POST — the read-shaped presigned-URL refresh", async () => {
-    // Pins one half of the Phase 3 sweep. The handler verifies the object
-    // exists in S3 and mints a URL; it writes nothing, so re-issuing is free.
+  it("retries an opted-in POST — the read-shaped embedding search", async () => {
+    // Pins one half of the Phase 3 sweep. `ApiClient` itself no longer has an
+    // opted-in POST, so this one goes through the same `httpClient` from a
+    // sibling service. The handler is a similarity read; it writes nothing.
     // Deleting its `idempotent: true` turns this red.
     const counter = countedFetch(504);
 
     vi.useFakeTimers();
-    const pending = apiClient.refreshPresignedUrl(1, "images/u/p/a.png");
-    const assertion = expect(pending).rejects.toThrow(
-      /Failed to refresh presigned URL: 504/
-    );
+    const pending = ragDashboardService.search("p", { query: "q" });
+    const assertion = expect(pending).rejects.toThrow(/Search failed: 504/);
 
     await vi.advanceTimersByTimeAsync(30_000);
     await assertion;
 
     expect(counter.calls()).toBe(5);
+  });
+});
+
+describe("uploadProjectImage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rejects with the reason the server gave", async () => {
+    class RefusingRequest extends EventTarget {
+      upload = new EventTarget();
+      status = 422;
+      responseText = JSON.stringify({
+        error: "VALIDATION_ERROR",
+        message: "File content does not match image/png format",
+      });
+      withCredentials = false;
+      timeout = 0;
+      open() {}
+      setRequestHeader() {}
+      send() {
+        this.dispatchEvent(new Event("load"));
+      }
+    }
+    vi.stubGlobal("XMLHttpRequest", RefusingRequest);
+
+    await expect(
+      apiClient.uploadProjectImage(1, new File(["x"], "i.png"))
+    ).rejects.toThrow("File content does not match image/png format");
   });
 });

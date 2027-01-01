@@ -192,7 +192,7 @@ class ProjectScreenshotService:
             s3_key: Storage key
 
         Returns:
-            True if deleted successfully
+            True if the file is gone, including one that was already missing
         """
         try:
             return object_storage.delete_file(s3_key)

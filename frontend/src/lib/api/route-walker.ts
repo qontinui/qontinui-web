@@ -100,8 +100,6 @@ export const MULTI_SEGMENT_TEMPLATE_PARAMS: readonly (readonly [
     "/api/v1/projects/{project_id}/files/{file_path}/custom-functions",
     "file_path",
   ],
-  ["/api/v1/projects/{project_id}/images/{s3_key}", "s3_key"],
-  ["/api/v1/projects/{project_id}/images/{s3_key}/refresh-url", "s3_key"],
   ["/api/v1/screenshots/{path}", "path"],
 ];
 

@@ -18,7 +18,7 @@ graph TB
     end
 
     subgraph "FastAPI Endpoints - qontinui-web/backend"
-        ImgAPI["/api/v1/images/upload<br/>Image Management Endpoints"]
+        ImgAPI["/api/v1/projects/{id}/images/upload<br/>Image Management Endpoints"]
         PatternAPI["/api/v1/pattern-optimization<br/>Pattern Analysis Endpoints"]
         StateAPI["/api/v1/state-discovery<br/>State Detection Endpoints"]
     end
@@ -169,7 +169,7 @@ graph TB
   - Image upload UI with drag-and-drop
   - Image gallery with thumbnail previews
   - Image selection and management
-  - Display presigned URLs with auto-refresh
+  - Display presigned URLs
 - **Location**: `qontinui-web/frontend/src/components/image-library/`
 
 #### **Pattern Optimization UI**
@@ -193,17 +193,18 @@ graph TB
 
 #### **Image Management Endpoints**
 - **Routes**:
-  - `POST /api/v1/{project_id}/images/upload` - Upload image
-  - `DELETE /api/v1/{project_id}/images/{s3_key}` - Delete image
-  - `POST /api/v1/{project_id}/images/{s3_key}/refresh-url` - Refresh presigned URL
+  - `POST /api/v1/projects/{project_id}/images/upload` - Upload image
+  - `GET /api/v1/projects/{project_id}/images` - List images
+  - `DELETE /api/v1/projects/{project_id}/images/{image_id}` - Delete image
 - **Responsibilities**:
   - MIME type validation (PNG, JPEG, GIF, WebP)
   - Magic bytes verification
+  - Full decode before anything is stored; then the original and a WebP thumbnail are stored
   - File size validation (max 10MB)
   - Storage quota checking
   - S3 upload coordination
   - Storage usage tracking
-- **Location**: `qontinui-web/backend/app/api/v1/endpoints/images.py`
+- **Location**: `qontinui-web/backend/app/api/v1/endpoints/project_images.py`
 
 #### **Pattern Analysis Endpoints**
 - **Routes**:
@@ -226,7 +227,7 @@ graph TB
   - Scalable object storage
   - Automatic redundancy and backup
   - CDN-ready content delivery
-- **Storage Structure**: `images/{user_id}/{project_id}/{uuid}.{ext}`
+- **Storage Structure**: `images/{user_id}/{project_id}/originals/{image_id}.{ext}` for uploads, without `originals/` for images cropped from a screenshot, and `thumbnails/{user_id}/{project_id}/{image_id}.webp`
 
 #### **Boto3 (AWS SDK)**
 - **Technology**: Python Boto3 library
@@ -409,7 +410,7 @@ User uploads screenshot.png (5MB)
     ↓
 1. Frontend validates file (client-side)
     ↓
-2. POST /api/v1/{project_id}/images/upload
+2. POST /api/v1/projects/{project_id}/images/upload
     ↓
 3. Validate MIME type (image/png)
     ↓
@@ -421,7 +422,7 @@ User uploads screenshot.png (5MB)
     ↓
 7. Generate UUID: 7f3c4a9e-b21d-4f8a-9c3e-5d6f7e8a9b0c
     ↓
-8. S3 key: images/123/456/7f3c4a9e-b21d-4f8a-9c3e-5d6f7e8a9b0c.png
+8. S3 key: images/123/456/originals/7f3c4a9e-b21d-4f8a-9c3e-5d6f7e8a9b0c.png
     ↓
 9. Upload to S3 via Boto3
     ↓
@@ -439,10 +440,12 @@ User uploads screenshot.png (5MB)
 13. Return to frontend:
     {
       "image_id": "7f3c4a9e-b21d-4f8a-9c3e-5d6f7e8a9b0c",
-      "s3_key": "images/123/456/7f3c4a9e-b21d-4f8a-9c3e-5d6f7e8a9b0c.png",
+      "s3_key": "images/123/456/originals/7f3c4a9e-b21d-4f8a-9c3e-5d6f7e8a9b0c.png",
       "presigned_url": "https://s3.amazonaws.com/...",
       "size": 5242880,
-      "content_type": "image/png"
+      "content_type": "image/png",
+      "created_at": "2026-12-30T12:00:00Z",
+      "status": "completed"
     }
 ```
 

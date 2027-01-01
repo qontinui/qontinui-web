@@ -224,25 +224,40 @@ class ProjectImageService:
             logger.error("thumbnail_generation_failed", error=str(e))
             raise
 
-    def get_image_dimensions(self, file_data: bytes) -> tuple[int, int, Image.Image]:
+    def decode_image(self, file_data: bytes, content_type: str) -> Image.Image:
         """
-        Get image dimensions from raw bytes and return PIL Image.
+        Fully decode an uploaded image.
+
+        ``open_upload`` reads only the header, so the pixels are loaded here:
+        a truncated file is refused before anything is stored.
 
         Args:
             file_data: Raw image bytes
+            content_type: Declared MIME type, for the message
 
         Returns:
-            Tuple of (width, height, PIL Image)
+            The loaded PIL Image
 
         Raises:
             HTTPException: If the image is unreadable or too large to decode
         """
         try:
-            img = open_upload(file_data)
+            image = open_upload(file_data)
         except ImageRefused as e:
+            logger.info("image_upload_refused", code=e.code)
             raise validation_error(e.message, "file") from e
-        width, height = img.size
-        return width, height, img
+        try:
+            image.load()
+        except (MemoryError, RecursionError):
+            raise
+        except Exception as e:
+            # Pillow's readers let many types out for a damaged file, an
+            # ``IndexError`` among them.
+            logger.info("image_upload_undecodable", error_type=type(e).__name__)
+            raise validation_error(
+                f"File content does not match {content_type} format", "file"
+            ) from e
+        return image
 
     def crop_image(
         self,
@@ -279,23 +294,6 @@ class ProjectImageService:
         img.close()
 
         return cropped_data, width, height, cropped
-
-    def get_extension_from_filename(
-        self, filename: str | None, content_type: str
-    ) -> str:
-        """
-        Get file extension from filename or fallback to content type.
-
-        Args:
-            filename: Original filename (may be None)
-            content_type: MIME type
-
-        Returns:
-            File extension (without dot)
-        """
-        if filename and "." in filename:
-            return filename.rsplit(".", 1)[1].lower()
-        return EXTENSION_MAP.get(content_type, "jpg")
 
     def upload_image(
         self,
@@ -351,7 +349,7 @@ class ProjectImageService:
             s3_key: Storage key
 
         Returns:
-            True if deleted successfully
+            True if the file is gone, including one that was already missing
         """
         try:
             return object_storage.delete_file(s3_key)
@@ -436,7 +434,9 @@ class ProjectImageService:
                 s3_key=s3_key,
                 error=str(e),
             )
-            # Don't fail the upload if tracking fails
+            # Don't fail the upload if tracking fails. A failed statement leaves
+            # the session unusable until it is rolled back.
+            await db.rollback()
 
     async def delete_storage_record(
         self,

@@ -109,11 +109,11 @@ async def read_users_me(
 _users_router = fastapi_users.get_users_router(UserRead, UserUpdate)
 # ``DELETE /api/v1/users/{user_id}`` is the one door that deletes a user: it
 # writes the audit row and answers 409 when the database refuses. The library's
-# own route does neither.
+# own route does neither. ``GET /users/me`` is ``read_users_me`` above.
 _users_router.routes = [
     route
     for route in _users_router.routes
-    if getattr(route, "name", None) != "users:delete_user"
+    if getattr(route, "name", None) not in ("users:delete_user", "users:current_user")
 ]
 router.include_router(
     _users_router,

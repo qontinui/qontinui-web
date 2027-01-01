@@ -1,11 +1,12 @@
 /**
  * The analytics figures nothing records are gone from the frontend.
  *
- * `auth.usage_metrics` has no writer, so the `/analytics` page showed API-call
- * and last-active figures that were always empty, beside a storage breakdown
- * and an activity timeline whose routes never existed and whose numbers were
- * mock data. This census fails if a source file names any of them again. Unit
- * tests are skipped, because they may name a needle to assert it is absent.
+ * `auth.usage_metrics` has no writer, so the since-removed `/analytics` page
+ * showed API-call and last-active figures that were always empty, beside a
+ * storage breakdown and an activity timeline whose routes never existed and
+ * whose numbers were mock data. This census fails if a source file names any
+ * of them again. Unit tests are skipped, because they may name a needle to
+ * assert it is absent.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";

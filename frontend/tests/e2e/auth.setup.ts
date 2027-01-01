@@ -70,6 +70,24 @@ async function settleHydration(page: Page): Promise<void> {
     );
 }
 
+/**
+ * Read the app's origin off `/`, then leave the app before any auth is seeded.
+ *
+ * `/` must not still be loaded when the `access_token` cookie is added. Its
+ * AuthProvider restores a session from the cookie alone (auth-context.tsx
+ * `checkAuth`, "Cookie-based session restore"), so a probe that goes out after
+ * the cookie lands signs `/` in. `SignedInRedirect` then soft-navigates it to
+ * HYDRATE_PATH and `MarketingAnalytics` reloads that document, which can
+ * interrupt our own `goto(HYDRATE_PATH)` ("interrupted by another navigation")
+ * and skip every project that depends on this setup.
+ */
+async function resolveOriginAndLeave(page: Page): Promise<string> {
+  await page.goto("/");
+  const origin = new URL(page.url()).origin;
+  await page.goto("about:blank");
+  return origin;
+}
+
 // Cognito CI app client — see `frontend/tests/spec-ci/run-spec-ci.ts`. The id
 // is a public app-client id (USER_PASSWORD_AUTH, no secret), not a secret.
 const COGNITO_CI_CLIENT_ID =
@@ -144,9 +162,7 @@ async function seedAndVerifyToken(
   idToken: string,
   lane: string,
 ): Promise<number | null> {
-  await page.goto("/");
-  await page.waitForLoadState("domcontentloaded");
-  const origin = new URL(page.url()).origin;
+  const origin = await resolveOriginAndLeave(page);
 
   await context.addCookies([
     { name: "access_token", value: idToken, url: origin },
@@ -295,9 +311,7 @@ setup("authenticate", async ({ page, context }) => {
   }
 
   console.log(`[Auth Setup] Cognito login as: ${username}`);
-  await page.goto("/");
-  await page.waitForLoadState("domcontentloaded");
-  const origin = new URL(page.url()).origin;
+  const origin = await resolveOriginAndLeave(page);
   // Seed the access_token cookie (backend routes it to the Cognito verifier by
   // `iss`) + the client-side `is_authenticated` flag the route guard reads,
   // then load HYDRATE_PATH so the app hydrates authenticated.
