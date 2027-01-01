@@ -70,6 +70,9 @@ class SplitSpec:
     targets: tuple[Target, ...]
     #: Replace the source with a package ``__init__`` re-exporting every name.
     whole: bool = False
+    #: With ``whole``: ``False`` writes an ``__init__`` that is only its docstring,
+    #: for a package whose callers import from its modules.
+    reexport: bool = True
     init_docstring: str = ""
     #: ``(old, new)`` edits to the source text before anything is cut: the seam a
     #: move needs (a function split in two, a rename). Each ``old`` must occur
@@ -342,7 +345,7 @@ def _render_body(statements: list[_Statement], code: Mapping[int, str]) -> str:
 def _refuse_damaged(spec: SplitSpec, target_paths: Mapping[str, Path]) -> None:
     """Refuse a finished split whose files lost names: a no-op must mean intact."""
     wanted = {target_paths[t.module]: set(t.names) for t in spec.targets}
-    if spec.whole:
+    if spec.whole and spec.reexport:
         wanted[module_path(spec.source, package=True)] = {
             n for t in spec.targets for n in t.names
         }
@@ -546,11 +549,12 @@ def plan_split(spec: SplitSpec) -> dict[Path, str | None]:
         if lost:
             raise SplitRefused(f"banners with no destination: {lost}")
         exports = sorted(home)
-        parts = [
-            _docstring(spec.init_docstring),
-            render_imports({(home[n], n, None) for n in exports}),
-            "__all__ = [\n" + "".join(f'    "{n}",\n' for n in exports) + "]",
-        ]
+        parts = [_docstring(spec.init_docstring)]
+        if spec.reexport:
+            parts += [
+                render_imports({(home[n], n, None) for n in exports}),
+                "__all__ = [\n" + "".join(f'    "{n}",\n' for n in exports) + "]",
+            ]
         writes[module_path(spec.source, package=True)] = "\n\n".join(parts) + "\n"
         writes[source_path] = None
     else:

@@ -253,7 +253,7 @@ def _splits(engine: Engine) -> dict[tuple[str, str], str | None]:
 
 
 def test_split_intake_backfills_unsplit_sites_and_reverses() -> None:
-    from app.services.design_refs import domain_bucket
+    from app.services.design_refs.sites import domain_bucket
 
     cwd = backend_root()
     held = next(

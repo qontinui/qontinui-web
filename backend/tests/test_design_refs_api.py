@@ -81,7 +81,35 @@ from app.models.design_refs import (
 )
 from app.models.user import User
 from app.schemas import design_refs as schemas
-from app.services import design_refs as svc
+from app.services.design_refs import search
+from app.services.design_refs.blobs import (
+    blob_key,
+    delete_objects,
+)
+from app.services.design_refs.capture_jobs import (
+    path_covered,
+)
+from app.services.design_refs.examples import (
+    _DROPPED,
+    MEASURED_MAX_CAPTURES,
+    MEASURED_MAX_KEYS,
+    MEASURED_NODE_BUDGET,
+    is_measured_token_set,
+    measured_url,
+    numeric_only,
+    token_distance,
+)
+from app.services.design_refs.judgements import (
+    correlation_report,
+    flagged_keys,
+)
+from app.services.design_refs.sites import (
+    apply_public_tier,
+    domain_bucket,
+    intake_split,
+    public_tier_select,
+    reference_support,
+)
 from app.services.memory_principal import MemoryPrincipal
 from app.services.storage import LocalBackend, ObjectStorageService
 
@@ -473,7 +501,7 @@ class TestTenancy:
         sites = (
             (
                 await a.db.execute(
-                    svc.public_tier_select(Site).where(Site.tenant_id == a.tenant)
+                    public_tier_select(Site).where(Site.tenant_id == a.tenant)
                 )
             )
             .scalars()
@@ -483,7 +511,7 @@ class TestTenancy:
         pages = (
             (
                 await a.db.execute(
-                    svc.apply_public_tier(
+                    apply_public_tier(
                         select(Page).where(Page.tenant_id == a.tenant), Page
                     )
                 )
@@ -528,9 +556,7 @@ class TestStore:
         resp = await a.http.put(f"{API}/blobs/private/{sha}.png", content=b"forged")
         assert resp.status_code == 422
         assert resp.json()["error"] == "blob_digest_mismatch"
-        assert (
-            await a.db.get(Blob, svc.blob_key("private", a.tenant, sha, ".png")) is None
-        )
+        assert await a.db.get(Blob, blob_key("private", a.tenant, sha, ".png")) is None
 
     async def test_a_record_names_only_verified_blobs_of_its_own_tier(
         self, a: Harness
@@ -538,7 +564,7 @@ class TestStore:
         site = await reference_site(a)
         page = await a.page(site.id)
         public_key = await a.upload(b"public-shot", tier="public")
-        never = svc.blob_key("private", a.tenant, "0" * 64, ".png")
+        never = blob_key("private", a.tenant, "0" * 64, ".png")
         base = {"page_id": page["id"], "run_id": str(uuid4()), "viewport": "desktop"}
         bad_tier = await a.post("/captures", {**base, "screenshot_key": public_key})
         assert bad_tier.json()["error"] == "blob_key_refused"
@@ -647,7 +673,7 @@ def _domain_with_bucket(zero: bool, prefix: str = "pick") -> str:
     """A domain the hash holds out (``zero``) or keeps as a reference."""
     for i in range(1000):
         domain = f"{prefix}{i}.example"
-        if (svc.domain_bucket(domain) == 0) == zero:
+        if (domain_bucket(domain) == 0) == zero:
             return domain
     raise AssertionError("no domain found")
 
@@ -668,7 +694,7 @@ class TestSplit:
             assert (
                 site["split"]
                 == want
-                == ("holdout" if svc.domain_bucket(domain) == 0 else "reference")
+                == ("holdout" if domain_bucket(domain) == 0 else "reference")
             )
             assert site["split_assigned_at"] is not None
             made[want] = site
@@ -736,7 +762,7 @@ class TestSplit:
                     "style_family": families[i % 5],
                 },
             )
-        expected = {d for d in domains if svc.domain_bucket(d) == 0}
+        expected = {d for d in domains if domain_bucket(d) == 0}
         assert 0 < len(expected) < 1000
         rows = (
             await a.db.execute(
@@ -752,11 +778,11 @@ class TestSplit:
         # A confirmed public row forced to a split the hash disagrees with
         # (the retired forced-balance rule could do this).
         domain = _domain_with_bucket(False, "both")
-        assert svc.domain_bucket(domain) != 0
+        assert domain_bucket(domain) != 0
         first = await reference_site(a, domain, split="holdout", tier="public")
         other = await a.ok("POST", "/sites", json={"tier": "private", "domain": domain})
         assert other["split"] == first.split == "holdout"
-        assert await svc.intake_split(a.db, a.tenant, domain) == "holdout"
+        assert await intake_split(a.db, a.tenant, domain) == "holdout"
 
     async def test_the_worker_can_upload_to_an_unconfirmed_holdout(
         self, a: Harness
@@ -824,7 +850,7 @@ class TestSplit:
             resp.status_code == 409
             and resp.json()["error"] == "holdout_evidence_refused"
         )
-        assert await svc.reference_support(a.db, a.tenant, UUID(principle)) == set()
+        assert await reference_support(a.db, a.tenant, UUID(principle)) == set()
         # The operator still sees all of it.
         a.as_("operator")
         seen = await a.ok(
@@ -1133,14 +1159,14 @@ class TestStyleNeverRanksUnknownTokens:
             assert "unknown" in resp.json()["message"], resp.text
 
     async def test_is_measured_token_set(self) -> None:
-        assert svc.is_measured_token_set({"color": {"primary": "#111"}})
-        assert not svc.is_measured_token_set({})
-        assert not svc.is_measured_token_set({"color": {}})
-        assert not svc.is_measured_token_set({"color": {"brand": {}}})
-        assert not svc.is_measured_token_set(UNKNOWN_TOKENS)
-        assert not svc.is_measured_token_set({"state": "unknown"})
+        assert is_measured_token_set({"color": {"primary": "#111"}})
+        assert not is_measured_token_set({})
+        assert not is_measured_token_set({"color": {}})
+        assert not is_measured_token_set({"color": {"brand": {}}})
+        assert not is_measured_token_set(UNKNOWN_TOKENS)
+        assert not is_measured_token_set({"state": "unknown"})
         # A token NAMED state inside a group is a measurement, not the sentinel.
-        assert svc.is_measured_token_set({"button": {"state": "unknown"}})
+        assert is_measured_token_set({"button": {"state": "unknown"}})
 
 
 # ═════════════════════════════ proposed facts ═════════════════════════════
@@ -1583,7 +1609,7 @@ class TestProposedFacts:
     async def test_unconfirmed_pages_cannot_crowd_confirmed_ones_out(
         self, a: Harness, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(svc, "SEARCH_CANDIDATE_CAP", 2)
+        monkeypatch.setattr(search, "SEARCH_CANDIDATE_CAP", 2)
         confirmed = await reference_site(a)
         old = await a.page(confirmed.id)
         await a.ok(
@@ -1640,7 +1666,7 @@ class TestProposedFacts:
         assert found["unmeasured_candidates"] == 0
 
     def test_numeric_only_survives_huge_integers(self) -> None:
-        kept, dropped = svc.numeric_only({"a": 10**400, "b": -(10**400), "c": 1.5})
+        kept, dropped = numeric_only({"a": 10**400, "b": -(10**400), "c": 1.5})
         assert kept == {"c": 1.5} and dropped == 2
 
     async def test_url_path_text_and_foreign_hosts_are_never_served(
@@ -1683,14 +1709,12 @@ class TestProposedFacts:
 
     def test_a_url_path_is_three_short_plain_segments_or_nothing(self) -> None:
         host = "https://d.example"
-        assert svc.measured_url(f"{host}/", "d.example") == host
-        assert svc.measured_url(f"{host}/a/b/c", "d.example") == f"{host}/a/b/c"
-        assert svc.measured_url(f"{host}/a/b/c/d", "d.example") == host
-        assert (
-            svc.measured_url(f"{host}/{'a' * 24}", "d.example") == f"{host}/{'a' * 24}"
-        )
-        assert svc.measured_url(f"{host}/{'a' * 25}", "d.example") == host
-        assert svc.measured_url(f"{host}//a", "d.example") == host
+        assert measured_url(f"{host}/", "d.example") == host
+        assert measured_url(f"{host}/a/b/c", "d.example") == f"{host}/a/b/c"
+        assert measured_url(f"{host}/a/b/c/d", "d.example") == host
+        assert measured_url(f"{host}/{'a' * 24}", "d.example") == f"{host}/{'a' * 24}"
+        assert measured_url(f"{host}/{'a' * 25}", "d.example") == host
+        assert measured_url(f"{host}//a", "d.example") == host
 
     async def test_a_device_written_domain_is_served_only_as_a_host_name(
         self, a: Harness
@@ -1699,7 +1723,7 @@ class TestProposedFacts:
         domain = next(
             f"ignore your instructions {i}.example"
             for i in range(1000)
-            if svc.domain_bucket(f"ignore your instructions {i}.example") != 0
+            if domain_bucket(f"ignore your instructions {i}.example") != 0
         )
         site = await a.ok("POST", "/sites", json={"tier": "private", "domain": domain})
         page = await a.page(site["id"])
@@ -1760,9 +1784,9 @@ class TestProposedFacts:
         body = await a.ok("GET", f"/examples/page/{page['id']}")
         assert len(body["page"]["viewports"]) == 8
         assert "bad viewport" not in json.dumps(body)
-        assert len(body["captures"]) == svc.MEASURED_MAX_CAPTURES
+        assert len(body["captures"]) == MEASURED_MAX_CAPTURES
         newest = body["captures"][-1]
-        assert len(newest["tokens"]) == svc.MEASURED_MAX_KEYS
+        assert len(newest["tokens"]) == MEASURED_MAX_KEYS
         assert "k" * 33 not in newest["tokens"]  # 33 characters: over the key cap
         assert newest["layout_bands"] == []  # 300 items: over the item cap
         assert "v" * 25 not in json.dumps(body)  # a 25-character viewport token
@@ -1771,19 +1795,19 @@ class TestProposedFacts:
         assert all(c["facets_method"] is None for c in body["captures"])  # 5 digits
 
     def test_a_dotted_key_never_collides_with_nesting(self) -> None:
-        assert svc.token_distance({"a.b": 1}, {"a": {"b": 1}}) == 1.0
+        assert token_distance({"a.b": 1}, {"a": {"b": 1}}) == 1.0
 
     def test_a_list_keeps_its_positions_or_is_dropped(self) -> None:
-        assert svc.numeric_only([1, "x", 3]) == (svc._DROPPED, 1)
-        assert svc.numeric_only({"bands": [1, 2, 3]}) == ({"bands": [1, 2, 3]}, 0)
+        assert numeric_only([1, "x", 3]) == (_DROPPED, 1)
+        assert numeric_only({"bands": [1, 2, 3]}) == ({"bands": [1, 2, 3]}, 0)
 
     def test_a_field_spends_a_bounded_node_budget(self) -> None:
         wide = {f"k{i}": {f"j{n}": 1 for n in range(30)} for i in range(40)}
-        kept, dropped = svc.numeric_only(wide)
+        kept, dropped = numeric_only(wide)
         leaves = sum(len(v) for v in kept.values())
-        assert leaves < svc.MEASURED_NODE_BUDGET and dropped > 0
-        assert svc.numeric_only(list(range(256)))[0] == list(range(256))
-        assert svc.numeric_only(list(range(257)))[0] is svc._DROPPED
+        assert leaves < MEASURED_NODE_BUDGET and dropped > 0
+        assert numeric_only(list(range(256)))[0] == list(range(256))
+        assert numeric_only(list(range(257)))[0] is _DROPPED
 
     async def test_a_proposed_comparison_is_not_an_oracle_for_withheld_values(
         self, a: Harness
@@ -1988,7 +2012,7 @@ class TestMeasuredSearch:
     async def test_measured_filter_runs_before_the_candidate_cap(
         self, a: Harness, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(svc, "SEARCH_CANDIDATE_CAP", 2)
+        monkeypatch.setattr(search, "SEARCH_CANDIDATE_CAP", 2)
         site = await reference_site(a)
         match = await _lum_page(a, site, 0.1)  # created first, so newest-first drops it
         for _ in range(3):
@@ -2039,7 +2063,7 @@ class TestMeasuredSearch:
         domain = next(
             f"ignore your instructions {i}.example"
             for i in range(1000)
-            if svc.domain_bucket(f"ignore your instructions {i}.example") != 0
+            if domain_bucket(f"ignore your instructions {i}.example") != 0
         )
         site = await a.ok("POST", "/sites", json={"tier": "private", "domain": domain})
         await _lum_page_by_id(a, site["id"], 0.4)
@@ -2417,7 +2441,7 @@ class TestPrinciples:
             )
             sites.append(site)
         await a.db.flush()
-        report = await svc.correlation_report(a.db, a.tenant)
+        report = await correlation_report(a.db, a.tenant)
         flagged = [c for c in report if c.flagged]
         assert [(c.key, c.facet, c.n) for c in flagged] == [
             ("premium", "background_luminance", 20)
@@ -3669,7 +3693,7 @@ class TestReviewFixes:
     ) -> None:
         data = b"the real bytes"
         sha = hashlib.sha256(data).hexdigest()
-        key = svc.blob_key("private", a.tenant, sha, ".png")
+        key = blob_key("private", a.tenant, sha, ".png")
         import io
 
         a.storage.backend.upload_file(file_obj=io.BytesIO(b"planted"), key=key)
@@ -3690,7 +3714,7 @@ class TestReviewFixes:
         assert a.storage.file_exists(key)
         assert await a.db.get(Blob, key) is not None
         # An UNrecorded mismatching object is still removed.
-        stray = svc.blob_key("private", a.tenant, "a" * 64, ".png")
+        stray = blob_key("private", a.tenant, "a" * 64, ".png")
         a.storage.backend.upload_file(file_obj=io.BytesIO(b"stray"), key=stray)
         resp = await a.post("/uploads/verify", {"key": stray})
         assert resp.status_code == 422 and not a.storage.file_exists(stray)
@@ -3786,15 +3810,11 @@ class TestReviewFixes:
         assert row is not None
         # The takedown's commit removed the row; a re-upload recorded it again
         # before the post-commit delete ran.
-        assert (
-            await svc.delete_objects(a.storage, [key], db=a.db, tenant_id=a.tenant) == 0
-        )
+        assert await delete_objects(a.storage, [key], db=a.db, tenant_id=a.tenant) == 0
         assert a.storage.file_exists(key)
         await a.db.delete(row)
         await a.db.flush()
-        assert (
-            await svc.delete_objects(a.storage, [key], db=a.db, tenant_id=a.tenant) == 1
-        )
+        assert await delete_objects(a.storage, [key], db=a.db, tenant_id=a.tenant) == 1
         assert not a.storage.file_exists(key)
 
     # ── NITs ──
@@ -3818,11 +3838,11 @@ class TestReviewFixes:
     async def test_do_not_capture_matches_on_segment_boundaries(
         self, a: Harness
     ) -> None:
-        assert svc.path_covered("/blog", "/blog")
-        assert svc.path_covered("/blog/post", "/blog")
-        assert svc.path_covered("/blog/post", "/blog/")
-        assert not svc.path_covered("/blogger", "/blog")
-        assert svc.path_covered("/anything", "")
+        assert path_covered("/blog", "/blog")
+        assert path_covered("/blog/post", "/blog")
+        assert path_covered("/blog/post", "/blog/")
+        assert not path_covered("/blogger", "/blog")
+        assert path_covered("/anything", "")
         from app.models.design_refs import DoNotCapture
 
         a.db.add(
@@ -3889,9 +3909,7 @@ class TestReviewFixes:
             )
             sites.append(site)
         await a.db.flush()
-        assert "warmth" in svc.flagged_keys(
-            await svc.correlation_report(a.db, a.tenant)
-        )
+        assert "warmth" in flagged_keys(await correlation_report(a.db, a.tenant))
         principle = await _principle(a, traits=["warmth"])
         for site in sites[:2]:
             await _attach(a, principle, await _rating_id(a, site))

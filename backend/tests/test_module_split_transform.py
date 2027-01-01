@@ -121,6 +121,26 @@ def test_a_second_run_is_a_no_op(root: Path) -> None:
     assert _tree(root) == before
 
 
+def test_a_split_without_reexports_writes_a_docstring_only_init(root: Path) -> None:
+    written = plan_split(replace(WHOLE, reexport=False))
+    with_reexports = plan_split(WHOLE)
+    init = root / "toysplit/mod/__init__.py"
+    assert written[init] == '"""Toy package."""\n'
+    # Only the package file differs; the code moves the same way.
+    assert {p: t for p, t in written.items() if p != init} == {
+        p: t for p, t in with_reexports.items() if p != init
+    }
+
+
+def test_a_second_run_without_reexports_still_checks_the_targets(root: Path) -> None:
+    spec = replace(WHOLE, reexport=False)
+    apply(plan_split(spec))
+    assert plan_split(spec) == {}
+    (root / "toysplit/mod/base.py").write_text("", encoding="utf-8")
+    with pytest.raises(SplitRefused, match="no longer defines"):
+        plan_split(spec)
+
+
 def test_a_finished_split_that_lost_code_is_refused_not_a_no_op(root: Path) -> None:
     apply(plan_split(WHOLE))
     base = root / "toysplit/mod/base.py"

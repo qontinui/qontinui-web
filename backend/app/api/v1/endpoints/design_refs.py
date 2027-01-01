@@ -4,7 +4,7 @@ Phase 1 of plan
 ``2026-11-13-design-reference-library-stores-described-web-examples-for-any-project-to-query``
 (with the Phase 1b store routes folded in). The tables are in
 ``app/models/design_refs.py``; the shared logic is in
-``app/services/design_refs.py``.
+the package ``app/services/design_refs``.
 
 Auth
 ====
@@ -40,7 +40,7 @@ posture). On top of that:
 Holdout
 =======
 The split is assigned when the site is created (``POST /sites``), by the
-domain hash alone (``services.design_refs.intake_split``), and never changes.
+domain hash alone (``services.design_refs.sites.intake_split``), and never changes.
 Agent-facing reads — ``POST /search``, ``GET /examples/{level}/{id}``,
 ``POST /similar-by-style``, ``POST /compare-to-references`` and
 ``GET /principles`` evidence — never return a holdout site, nor one whose
@@ -203,7 +203,56 @@ from app.schemas.design_refs import (
     UploadVerify,
     VocabOut,
 )
-from app.services import design_refs as svc
+from app.services.design_refs.blobs import (
+    ParsedKey,
+    blob_key,
+    delete_objects,
+    parse_blob_key,
+)
+from app.services.design_refs.capture_jobs import (
+    DO_NOT_CAPTURE_JOB_ERROR,
+    INVALID_URL_JOB_ERROR,
+    blocked_by_do_not_capture,
+    is_capturable_url,
+)
+from app.services.design_refs.examples import (
+    _DROPPED,
+    MEASURED_MAX_CAPTURES,
+    is_measured_token_set,
+    measured_capture,
+    measured_url,
+    measured_viewports,
+    numeric_only,
+    token_differences,
+    token_distance,
+)
+from app.services.design_refs.judgements import (
+    correlation_report,
+    flagged_keys,
+)
+from app.services.design_refs.search import (
+    SearchQuery,
+    candidate_entities,
+    measured_domain,
+    search,
+)
+from app.services.design_refs.sites import (
+    LEVEL_MODELS,
+    evidence_site_ids,
+    intake_split,
+    is_agent_reference,
+    is_agent_reference_state,
+    is_hidden_holdout,
+    normalise_domain,
+    reference_support,
+    site_labels,
+    site_splits,
+    target_sites,
+    url_domain_and_path,
+)
+from app.services.design_refs.takedown import (
+    takedown as run_takedown,
+)
 from app.services.memory_principal import MemoryPrincipal
 from app.services.storage import ObjectStorageService, S3Backend, object_storage
 
@@ -416,7 +465,7 @@ async def _site_or_404(
     """A site of the tenant a CRUD read may show this caller: a CONFIRMED
     holdout is hidden from every non-operator."""
     site = await _owned(db, Site, principal.tenant_id, site_id)
-    if site is None or (svc.is_hidden_holdout(site) and not is_operator(principal)):
+    if site is None or (is_hidden_holdout(site) and not is_operator(principal)):
         raise _not_found("site")
     return site
 
@@ -436,7 +485,7 @@ async def _require_blobs(
 ) -> None:
     """Every key is a verified blob of this tenant under ``tier``'s prefix."""
     for key in keys:
-        parsed = svc.parse_blob_key(key)
+        parsed = parse_blob_key(key)
         if parsed is None or parsed.tenant_id != tenant_id or parsed.tier != tier:
             raise _refusal(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -568,7 +617,7 @@ async def create_upload(
             "A replay bundle is a .zip.",
         )
     tier = _blob_tier(body.purpose, body.tier)
-    key = svc.blob_key(tier, principal.tenant_id, body.sha256, body.ext)
+    key = blob_key(tier, principal.tenant_id, body.sha256, body.ext)
     held = (
         await db.execute(
             select(Blob).where(Blob.tenant_id == principal.tenant_id, Blob.key == key)
@@ -632,7 +681,7 @@ async def _record_blob(
     db: AsyncSession,
     tenant_id: UUID,
     key: str,
-    parsed: svc.ParsedKey,
+    parsed: ParsedKey,
     size: int,
     content_type: str | None,
 ) -> Blob:
@@ -669,8 +718,8 @@ async def put_blob(
     (never held whole in memory), its SHA-256 and size are checked against the
     key it names, and only then is it stored and recorded."""
     sha256, ext = filename[:64], filename[64:]
-    key = svc.blob_key(tier, principal.tenant_id, sha256, ext)
-    parsed = svc.parse_blob_key(key)
+    key = blob_key(tier, principal.tenant_id, sha256, ext)
+    parsed = parse_blob_key(key)
     assert parsed is not None
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_BLOB_BYTES:
@@ -755,7 +804,7 @@ async def put_blob(
 async def verify_upload(
     body: UploadVerify, principal: Principal, db: Db, storage: Storage
 ) -> BlobOut:
-    parsed = svc.parse_blob_key(body.key)
+    parsed = parse_blob_key(body.key)
     if parsed is None or parsed.tenant_id != principal.tenant_id:
         raise _refusal(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -801,10 +850,8 @@ async def verify_upload(
 
 @router.post("/sites", response_model=SiteOut, status_code=status.HTTP_201_CREATED)
 async def create_site(body: SiteCreate, principal: Principal, db: Db) -> SiteOut:
-    domain = svc.normalise_domain(body.domain)
-    if await svc.blocked_by_do_not_capture(
-        db, principal.tenant_id, f"https://{domain}/"
-    ):
+    domain = normalise_domain(body.domain)
+    if await blocked_by_do_not_capture(db, principal.tenant_id, f"https://{domain}/"):
         raise _refusal(
             status.HTTP_409_CONFLICT,
             "do_not_capture",
@@ -840,7 +887,7 @@ async def create_site(body: SiteCreate, principal: Principal, db: Db) -> SiteOut
         tenant_id=principal.tenant_id,
         **body.model_dump(exclude={"domain"}),
         domain=domain,
-        split=await svc.intake_split(db, principal.tenant_id, domain),
+        split=await intake_split(db, principal.tenant_id, domain),
         split_assigned_at=datetime.now(UTC),
     )
     db.add(site)
@@ -862,7 +909,7 @@ async def list_sites(
     gate_include_holdout(principal, include_holdout)
     stmt = select(Site).where(Site.tenant_id == principal.tenant_id)
     if domain is not None:
-        stmt = stmt.where(Site.domain == svc.normalise_domain(domain))
+        stmt = stmt.where(Site.domain == normalise_domain(domain))
     if tier is not None:
         stmt = stmt.where(Site.tier == tier)
     if not is_operator(principal):
@@ -965,7 +1012,7 @@ async def create_page(
     body: DesignRefPageCreate, principal: Principal, db: Db
 ) -> PageOut:
     site = await _site_or_404(db, principal, body.site_id)
-    if await svc.blocked_by_do_not_capture(db, principal.tenant_id, body.url):
+    if await blocked_by_do_not_capture(db, principal.tenant_id, body.url):
         raise _refusal(
             status.HTTP_409_CONFLICT,
             "do_not_capture",
@@ -1537,7 +1584,7 @@ async def create_fingerprints(
 async def _level_target(
     db: AsyncSession, principal: MemoryPrincipal, level: str, target_id: UUID
 ) -> tuple[Any, Site]:
-    model = svc.LEVEL_MODELS[level]
+    model = LEVEL_MODELS[level]
     row = await _owned(db, model, principal.tenant_id, target_id)
     if row is None:
         raise _not_found(level)
@@ -1776,13 +1823,13 @@ async def _require_capturable(db: AsyncSession, tenant_id: UUID, url: str) -> No
     do-not-capture list covers (409). Every door that puts a job in the queue
     asks: a takedown can come after the job was made, and a stored job can
     predate the URL check."""
-    if not svc.is_capturable_url(url):
+    if not is_capturable_url(url):
         raise _refusal(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "invalid_url",
             "A capture URL starts with http:// or https:// and names a host.",
         )
-    blocked = await svc.blocked_by_do_not_capture(db, tenant_id, url)
+    blocked = await blocked_by_do_not_capture(db, tenant_id, url)
     if blocked is not None:
         raise _refusal(
             status.HTTP_409_CONFLICT,
@@ -1803,7 +1850,7 @@ async def _new_job(
     and add its job (no commit). The tier is NOT set here: the worker's
     pre-check derives it."""
     await _require_capturable(db, principal.tenant_id, url)
-    domain, _path = svc.url_domain_and_path(url)
+    domain, _path = url_domain_and_path(url)
     job = CaptureJob(
         tenant_id=principal.tenant_id,
         url=url,
@@ -1952,10 +1999,10 @@ async def claim_capture_job(
         if job is None:
             await db.commit()
             return None
-        if not svc.is_capturable_url(job.url):
-            error = svc.INVALID_URL_JOB_ERROR
-        elif await svc.blocked_by_do_not_capture(db, principal.tenant_id, job.url):
-            error = svc.DO_NOT_CAPTURE_JOB_ERROR
+        if not is_capturable_url(job.url):
+            error = INVALID_URL_JOB_ERROR
+        elif await blocked_by_do_not_capture(db, principal.tenant_id, job.url):
+            error = DO_NOT_CAPTURE_JOB_ERROR
         else:
             break
         job.state = "cancelled"
@@ -2216,10 +2263,10 @@ async def search_examples(
         facet: (bounds["min"], bounds["max"])
         for facet, bounds in (dumped.pop("measured") or {}).items()
     }
-    outcome = await svc.search(
+    outcome = await search(
         db,
         principal.tenant_id,
-        svc.SearchQuery(
+        SearchQuery(
             **{
                 **dumped,
                 "include_holdout": include_holdout,
@@ -2292,13 +2339,13 @@ async def _judgements(
     for c in comparisons:
         if c.rater_kind != "ai":
             involved |= {c.a_id, c.b_id}
-    sites = await svc.target_sites(db, principal.tenant_id, kind, list(involved))
-    splits = await svc.site_splits(db, principal.tenant_id, set(sites.values()))
+    sites = await target_sites(db, principal.tenant_id, kind, list(involved))
+    splits = await site_splits(db, principal.tenant_id, set(sites.values()))
 
     def reference(target: UUID) -> bool:
         site = sites.get(target)
         state = splits.get(site) if site is not None else None
-        return state is not None and svc.is_agent_reference_state(*state)
+        return state is not None and is_agent_reference_state(*state)
 
     ratings = [r for r in ratings if r.rater_kind == "ai" or reference(r.target_id)]
     comparisons = [
@@ -2335,7 +2382,7 @@ async def get_example(
     include_holdout: bool = False,
 ) -> ExampleOut | MeasuredExampleOut:
     include = gate_include_holdout(principal, include_holdout)
-    found = await svc.candidate_entities(
+    found = await candidate_entities(
         db,
         principal.tenant_id,
         level,
@@ -2411,7 +2458,7 @@ async def get_example(
             )
         ).scalars()
     )
-    labels = svc.site_labels(site)
+    labels = site_labels(site)
     if record.review_state == "pending":
         labels.append("unreviewed")
     return ExampleOut(
@@ -2437,24 +2484,24 @@ def _shown_domain(site: Site, raw: bool) -> str | None:
     return (
         site.domain
         if raw or site.context_state == "confirmed"
-        else (svc.measured_domain(site.domain))
+        else (measured_domain(site.domain))
     )
 
 
 async def _measured_example(
     db: AsyncSession, principal: MemoryPrincipal, page: Any, site: Site
 ) -> MeasuredExampleOut:
-    """A proposed page: identity plus :func:`svc.measured_capture` of each of
+    """A proposed page: identity plus :func:`measured_capture` of each of
     its captures. Nothing else of the page or its site is read."""
     captures = (
         await db.execute(
             select(Capture)
             .where(Capture.tenant_id == principal.tenant_id, Capture.page_id == page.id)
             .order_by(Capture.created_at.desc())
-            .limit(svc.MEASURED_MAX_CAPTURES)
+            .limit(MEASURED_MAX_CAPTURES)
         )
     ).scalars()
-    labels = svc.site_labels(site)
+    labels = site_labels(site)
     if page.review_state == "pending":
         labels.append("unreviewed")
     return MeasuredExampleOut(
@@ -2463,17 +2510,17 @@ async def _measured_example(
         level="page",
         site=SiteIdentityOut(
             id=site.id,
-            domain=svc.measured_domain(site.domain),
+            domain=measured_domain(site.domain),
             tier=site.tier,  # type: ignore[arg-type]
         ),
         page=PageIdentityOut(
             id=page.id,
             site_id=page.site_id,
-            url=svc.measured_url(page.url, site.domain),
+            url=measured_url(page.url, site.domain),
             captured_at=page.captured_at,
-            viewports=svc.measured_viewports(page.viewports),
+            viewports=measured_viewports(page.viewports),
         ),
-        captures=[svc.measured_capture(c) for c in reversed(list(captures))],
+        captures=[measured_capture(c) for c in reversed(list(captures))],
         labels=labels,
     )
 
@@ -2496,7 +2543,7 @@ async def _page_tokens(
         .order_by(Capture.created_at, Capture.id)
     )
     for page_id, value in rows.all():
-        if svc.is_measured_token_set(value or {}):
+        if is_measured_token_set(value or {}):
             measured[page_id] = value
     return measured
 
@@ -2505,7 +2552,7 @@ def _require_measured_query(tokens: dict[str, Any]) -> None:
     """A query token set that is not a measurement (empty, leafless, or the
     stated-unknown sentinel) has no distance to anything: refuse it rather
     than rank every candidate 1.0."""
-    if not svc.is_measured_token_set(tokens):
+    if not is_measured_token_set(tokens):
         raise _refusal(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "tokens_not_measured",
@@ -2522,7 +2569,7 @@ def _split_measured(
     """The candidates that can be ranked, and how many could not be: every
     candidate whose token set is not a measurement (no capture, empty or
     leafless tokens, or the stated-unknown sentinel)."""
-    measured = [c for c in candidates if svc.is_measured_token_set(c[2])]
+    measured = [c for c in candidates if is_measured_token_set(c[2])]
     return measured, len(candidates) - len(measured)
 
 
@@ -2538,7 +2585,7 @@ async def _style_candidates(
     can be ranked. Page level also serves unconfirmed reference sites, through
     the numeric-only filter: what is compared of them is measured numbers,
     never text."""
-    found = await svc.candidate_entities(
+    found = await candidate_entities(
         db,
         principal.tenant_id,
         level,
@@ -2559,10 +2606,10 @@ async def _style_candidates(
         if (
             site.context_state != "confirmed"
             and not include_holdout
-            and svc.is_measured_token_set(tokens_)
+            and is_measured_token_set(tokens_)
         ):
-            shown, _dropped = svc.numeric_only(tokens_)
-            if shown is svc._DROPPED or not isinstance(shown, dict):
+            shown, _dropped = numeric_only(tokens_)
+            if shown is _DROPPED or not isinstance(shown, dict):
                 shown = {}
         out.append((row, site, shown, tokens_))
     return out
@@ -2595,11 +2642,11 @@ async def similar_by_style(
     candidates, unmeasured = _split_measured(
         await _style_candidates(db, principal, body.level, body.role, include)
     )
-    ours_numeric = svc.numeric_only(body.tokens)[0]
+    ours_numeric = numeric_only(body.tokens)[0]
     ranked = sorted(
         (
             (
-                svc.token_distance(
+                token_distance(
                     _ours_for(site, include, body.tokens, ours_numeric), tokens
                 ),
                 row,
@@ -2620,7 +2667,7 @@ async def similar_by_style(
                 domain=_shown_domain(site, include),
                 role=getattr(row, "role", None),
                 token_distance=distance,
-                labels=svc.site_labels(site),
+                labels=site_labels(site),
                 confirmation=site.context_state,  # type: ignore[arg-type]
             )
             for distance, row, site in ranked
@@ -2647,11 +2694,11 @@ async def compare_to_references(
     candidates, unmeasured = _split_measured(
         await _style_candidates(db, principal, level, body.snapshot.role, include)
     )
-    ours_numeric = svc.numeric_only(body.snapshot.tokens)[0]
+    ours_numeric = numeric_only(body.snapshot.tokens)[0]
     ranked = sorted(
         (
             (
-                svc.token_distance(
+                token_distance(
                     _ours_for(site, include, body.snapshot.tokens, ours_numeric),
                     tokens,
                 ),
@@ -2677,13 +2724,13 @@ async def compare_to_references(
                 token_distance=distance,
                 differences=[
                     TokenDifference(token=name, ours=ours, reference=theirs)
-                    for name, ours, theirs in svc.token_differences(
+                    for name, ours, theirs in token_differences(
                         _ours_for(site, include, body.snapshot.tokens, ours_numeric),
                         tokens,
                         raw,
                     )
                 ],
-                labels=svc.site_labels(site),
+                labels=site_labels(site),
                 confirmation=site.context_state,  # type: ignore[arg-type]
             )
             for distance, row, site, tokens, raw in ranked
@@ -2697,7 +2744,7 @@ async def compare_to_references(
 async def _require_target(
     db: AsyncSession, tenant_id: UUID, kind: str, ids: list[UUID]
 ) -> dict[UUID, UUID]:
-    sites = await svc.target_sites(db, tenant_id, kind, ids)
+    sites = await target_sites(db, tenant_id, kind, ids)
     missing = [str(i) for i in ids if i not in sites]
     if missing:
         raise _refusal(
@@ -2941,7 +2988,7 @@ async def list_personality(
         SitePersonality.tenant_id == principal.tenant_id,
         SitePersonality.site_id == site.id,
     )
-    if not is_operator(principal) and not svc.is_agent_reference(site):
+    if not is_operator(principal) and not is_agent_reference(site):
         stmt = stmt.where(SitePersonality.rater_kind == "ai")
     rows = await db.execute(stmt.order_by(SitePersonality.created_at))
     return [PersonalityOut.model_validate(r) for r in rows.scalars()]
@@ -3055,16 +3102,16 @@ async def attach_evidence(
     principle = await _owned(db, DesignPrinciple, principal.tenant_id, principle_id)
     if principle is None:
         raise _not_found("principle")
-    site_ids = await svc.evidence_site_ids(
+    site_ids = await evidence_site_ids(
         db, principal.tenant_id, body.evidence_kind, body.evidence_id
     )
     if not site_ids:
         raise _not_found(body.evidence_kind)
-    splits = await svc.site_splits(db, principal.tenant_id, site_ids)
+    splits = await site_splits(db, principal.tenant_id, site_ids)
     not_reference = [
         str(s)
         for s in site_ids
-        if not (s in splits and svc.is_agent_reference_state(*splits[s]))
+        if not (s in splits and is_agent_reference_state(*splits[s]))
     ]
     if not_reference:
         raise _refusal(
@@ -3115,7 +3162,7 @@ async def approve_principle(
             "principle_not_proposed",
             f"Only a proposed principle is approved; this one is {principle.status}.",
         )
-    support = await svc.reference_support(db, approver.tenant_id, principle.id)
+    support = await reference_support(db, approver.tenant_id, principle.id)
     if len(support) < 2:
         raise _refusal(
             status.HTTP_409_CONFLICT,
@@ -3125,9 +3172,7 @@ async def approve_principle(
         )
     scope = principle.scope or {}
     scoped = set(scope.get("dimensions") or []) | set(scope.get("traits") or [])
-    flagged = scoped & svc.flagged_keys(
-        await svc.correlation_report(db, approver.tenant_id)
-    )
+    flagged = scoped & flagged_keys(await correlation_report(db, approver.tenant_id))
     if flagged:
         counter = (
             await db.execute(
@@ -3227,7 +3272,7 @@ async def corpus_balance(principal: Principal, db: Db) -> CorpusBalance:
             Site.context_state,
         )
     )
-    report = await svc.correlation_report(db, principal.tenant_id)
+    report = await correlation_report(db, principal.tenant_id)
     return CorpusBalance(
         cells=[
             BalanceCell(
@@ -3312,7 +3357,7 @@ async def takedown(
     do-not-capture list, and delete each blob no surviving record still
     references. Operator only."""
     require_operator(principal, "take down a record")
-    outcome = await svc.takedown(
+    outcome = await run_takedown(
         db,
         principal.tenant_id,
         actor_id=_actor_id(principal),
@@ -3322,7 +3367,7 @@ async def takedown(
         target_id=body.target_id,
     )
     await db.commit()
-    deleted = await svc.delete_objects(
+    deleted = await delete_objects(
         storage, outcome.object_keys, db=db, tenant_id=principal.tenant_id
     )
     logger.info(
