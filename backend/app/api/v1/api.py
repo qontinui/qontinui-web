@@ -100,7 +100,6 @@ from app.api.v1.endpoints import (
     project_sync,
     projects,
     prompt_injections,
-    prompt_versions,
     public,
     push_devices,
     rag_builder,
@@ -550,8 +549,6 @@ api_router.include_router(
 )
 # Feedback scores (Opik integration — quality metrics on runs and actions)
 api_router.include_router(feedback_scores.router, tags=["feedback-scores"])
-# Prompt versions (Opik integration — prompt template version history and diff)
-api_router.include_router(prompt_versions.router, tags=["prompt-versions"])
 # Evaluation datasets and experiments (Opik integration — dataset management and experiment tracking)
 api_router.include_router(evaluation.router, prefix="/evaluation", tags=["evaluation"])
 # Workflow events (runner-to-cloud event ingestion for push notifications)

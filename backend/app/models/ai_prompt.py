@@ -80,7 +80,11 @@ class AIPromptTemplate(Base):
     # Relationships
     project = relationship("Project", backref="ai_prompt_templates")
     creator = relationship("User", backref="created_prompt_templates")
-    versions = relationship("PromptTemplateVersion", back_populates="template")
+    # The foreign key is NOT NULL with ON DELETE CASCADE: the database removes the
+    # versions, and the ORM must not null their template_id first.
+    versions = relationship(
+        "PromptTemplateVersion", back_populates="template", passive_deletes="all"
+    )
 
     def to_dict(self):
         """Convert to dictionary for API responses."""

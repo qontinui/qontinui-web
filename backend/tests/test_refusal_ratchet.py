@@ -114,7 +114,10 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: 717 (from 721), plan 2027-01-01-prompt-template-version-routes-are-removed
+#: Phase 1: four left with ``endpoints/prompt_versions.py``. A deletion, not a
+#: conversion.
+BASELINE = 717
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
