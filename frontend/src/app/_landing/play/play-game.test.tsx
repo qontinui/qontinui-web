@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { NEW_FINISH_DAY } from "../film/project";
+import { pace } from "./clock-screen";
 import type { FirstAnswer } from "./first-screen";
 import { TYPICAL } from "./fixtures/typical";
-import { TEAM_IDS, stateAt, type Decisions } from "./game";
+import { LAST_DAY, TEAM_IDS, stateAt, type Decisions } from "./game";
 import { PlayGame } from "./play-game";
 import { costOf, inTens, outlookOf, ownDaysOf, start, sumsOf } from "./rules";
 import { answerText, firstHint, teamMonth, teamMonthShort } from "./words";
@@ -17,6 +19,9 @@ const ANSWERS: FirstAnswer[] = TEAM_IDS.map((id) => ({
 const HINT = firstHint();
 const open = () => render(<PlayGame answers={ANSWERS} hint={HINT} />);
 
+const later = (ms: number, step = 20) => {
+  for (let t = 0; t < ms; t += step) act(() => vi.advanceTimersByTime(step));
+};
 const button = (name: RegExp | string) => screen.getByRole("button", { name });
 const press = (name: RegExp | string) => {
   // As a browser does; `fireEvent` leaves the focus where it was.
@@ -30,9 +35,35 @@ const text = (selector: string) =>
 const begin = (team: RegExp) => {
   open();
   press(team);
+  press("Skip");
 };
+const withMotion = (isLess: boolean) =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: isLess && query.includes("reduced-motion"),
+  }));
 const usd = (amount: number) =>
   `$${(Math.round(amount / 10) * 10).toLocaleString("en-US")}`;
+
+let isHidden = false;
+const hide = (value: boolean) => {
+  isHidden = value;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+};
+
+beforeEach(() => {
+  isHidden = false;
+  withMotion(false);
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "performance"],
+  });
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => isHidden);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("a game", () => {
   it("shows at every stop the day, both numbers and the total that the rules give", () => {
@@ -42,6 +73,7 @@ describe("a game", () => {
     const decisions: Decisions = TYPICAL.first;
     for (const [i, [day, choices]] of decisions.entries()) {
       if (i === 0) continue;
+      press("Skip");
       expect(heading()).toBe(`Day ${day}`);
       const s = stateAt(decisions.slice(0, i), day);
       const { out } = inTens(sumsOf(s));
@@ -56,8 +88,31 @@ describe("a game", () => {
       if (!answer) throw new Error(`${choices[0]} is not offered`);
       fireEvent.click(answer);
     }
+    // The last answer says so, and the clock runs to the end.
+    expect(text(".qp-led")).toContain(
+      "That was your final decision: the clock now runs to the end."
+    );
   });
-  it("takes back the last decision at a stop", () => {
+  it("names where the first answer leads, with the whole amount", () => {
+    open();
+    press(/^Four people/);
+    expect(text(".qp-led")).toBe(
+      "With four people you finish on day 206, 70 days after Halvorn, for $273,030 in all: $11,450 to others (AI agent, training, servers), and the rest is 481 days of your people."
+    );
+  });
+  it("says at the next stop in short where the last decision led", () => {
+    begin(/^Four people/);
+    expect(document.querySelector(".qp-told")).toBeNull();
+    press(/^Take a developer/);
+    expect(text(".qp-led")).toMatch(
+      /^You finish 55 days earlier, on day 172, for \$278,180 in all: \$22,230 less\./
+    );
+    press("Skip");
+    expect(text(".qp-told")).toBe(
+      "Last decision: 55 days earlier, $22,230 less."
+    );
+  });
+  it("takes back the last decision at a stop and while the clock runs", () => {
     begin(/^Two people/);
     press("Leave it as it is");
     press("Undo the last decision");
@@ -65,16 +120,17 @@ describe("a game", () => {
     press("Undo the last decision");
     expect(heading()).toBe("Can your team keep up?");
     press(/^Two people/);
+    press("Skip");
     for (const day of [14, 42, 70, 98, 126]) {
       expect(heading()).toBe(`Day ${day}`);
       if (day === 126) {
         expect(text(".qp-day")).toContain("your final decision");
-        press("Undo the last decision");
-        expect(heading()).toBe("Day 98");
-        break;
       }
       press("Leave it as it is");
+      if (day < 126) press("Skip");
     }
+    press("Undo the last decision");
+    expect(heading()).toBe("Day 126");
   });
 });
 
@@ -111,6 +167,7 @@ describe("several decisions at one stop", () => {
     press(/^Plan: /);
     press(/^Take a product manager/);
     press("That is all: let the clock run");
+    press("Skip");
     expect(heading()).toBe("Day 42");
     expect(box()).not.toBeChecked();
   });
@@ -135,5 +192,92 @@ describe("a desk", () => {
     press(/^Test: /);
     press("Back to the suggestions");
     expect(button("Leave it as it is")).toBeInTheDocument();
+  });
+});
+
+describe("the clock", () => {
+  const day = () => Number(/^Day (\d+)/.exec(heading() ?? "")?.[1]);
+
+  it("shows a day every 280 ms and stops at the next question", () => {
+    open();
+    press(/^Four people/);
+    later(280 * 3 + 20);
+    expect(day()).toBe(3);
+    later(280 * 11);
+    expect(heading()).toBe("Day 14");
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+  });
+  it("moves neither Skip nor Undo out of the place above what changes", () => {
+    open();
+    press(/^Four people/);
+    const all = [...document.querySelectorAll(".qp-stop > *")];
+    const at = (selector: string) =>
+      all.findIndex(
+        (part) => part.matches(selector) || part.querySelector(selector)
+      );
+    expect(at(".qp-skip")).toBe(0);
+    expect(all[2]).toHaveTextContent("Undo the last decision");
+    expect(at(".qp-totals")).toBe(3);
+  });
+  it("waits while nobody looks at the tab", () => {
+    open();
+    press(/^Four people/);
+    later(600);
+    expect(day()).toBe(2);
+    hide(true);
+    later(5_000, 100);
+    expect(day()).toBe(2);
+    hide(false);
+    later(300);
+    expect(day()).toBe(3);
+  });
+  it("ends with Escape as with Skip", () => {
+    open();
+    press(/^Four people/);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(heading()).toBe("Day 14");
+  });
+  it("takes at most six seconds once Halvorn is done", () => {
+    for (const to of [150, 227, 306, LAST_DAY]) {
+      let ms = 0;
+      for (let on = NEW_FINISH_DAY; on < to; ) {
+        const step = pace(on, to);
+        expect(step.ms).toBeGreaterThanOrEqual(50);
+        ms += step.ms;
+        on += step.days;
+      }
+      expect(ms).toBeLessThanOrEqual(6_100);
+    }
+    expect(pace(0, 14)).toEqual({ ms: 280, days: 1 });
+  });
+  it("tells what happens in both companies, and says where nothing was worth a stop", () => {
+    open();
+    press(/^Four people/);
+    later(280 * 2 + 20);
+    const [halvorn, you] = [...document.querySelectorAll(".qp-event")];
+    expect(halvorn).toHaveTextContent(
+      "Halvorn, day 0: Its owner says what the program must do, and agrees to the plan."
+    );
+    expect(you).toHaveTextContent(
+      "You, day 1: Your four people start. Your other projects now have to do without them."
+    );
+    expect(text(".qp-y .qp-others")).toContain("four people missing");
+    expect(document.querySelectorAll(".qp-y .qp-empty i")).toHaveLength(4);
+  });
+  it("does not run for somebody who asked for less motion; the stop says where the answer led", () => {
+    withMotion(true);
+    open();
+    press(/^Four people/);
+    expect(heading()).toBe("Day 14");
+    expect(text(".qp-told")).toMatch(/^With four people you finish on day 206/);
+  });
+  it("keeps what moves out of the UI Bridge", () => {
+    open();
+    press(/^Four people/);
+    later(280 * 5);
+    for (const moving of document.querySelectorAll(".qp-moves")) {
+      expect(moving).toHaveAttribute("data-ui-bridge-inspector", "");
+    }
+    expect(document.querySelectorAll(".qp-moves i").length).toBeGreaterThan(0);
   });
 });
