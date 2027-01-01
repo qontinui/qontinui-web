@@ -26,7 +26,7 @@ Powerful visual state machine builder for complex automation scenarios with larg
 - **[Image Library](./image-library/README.md)** - Centralized image management (100+ images)
 - **[State Builder](./state-builder/README.md)** - Visual state machine builder (50+ states)
 - **[Transitions](./transitions/README.md)** - Transition management and validation (100+ transitions)
-- **[Project Management](./project-management/README.md)** - Project dashboard and optimization tools
+- **[Project Management](./project-management/README.md)** - Resource, health and optimization guidance
 - **[Best Practices](./best-practices/large-projects.md)** - Large project strategies and guidelines
 
 ## Image Library & Management
@@ -117,7 +117,7 @@ Manage state transitions and navigation logic.
 Tools for managing large automation projects.
 
 ### Project Tools
-- **[Project Dashboard](./project-management/README.md)** - Overview and health monitoring
+- **[Project Health](./project-management/README.md)** - Overview and health monitoring
   - Project health score (0-100)
   - Resource counts and tracking
   - Issue detection and recommendations
@@ -270,7 +270,7 @@ docs/
 │   └── validation.md             # Validation guide
 │
 ├── project-management/
-│   ├── README.md                 # Project dashboard
+│   ├── README.md                 # Project health
 │   ├── optimization.md           # Optimization guide
 │   └── global-search.md          # Search features
 │
@@ -316,7 +316,7 @@ docs/
 - [Comments & Reviews](./collaboration/comments-and-reviews.md) - Review workflow
 
 ### Project Managers
-- [Project Dashboard](./project-management/README.md) - Project overview
+- [Project Health](./project-management/README.md) - Project overview
 - [Optimization](./project-management/optimization.md) - Health monitoring
 - [Team Collaboration](./collaboration/README.md) - Multi-user features
 - [Best Practices](./best-practices/large-projects.md) - Project strategies
