@@ -406,6 +406,20 @@ async def test_a_member_below_edit_reads_and_does_not_write(
 
 
 @pytest.mark.asyncio
+async def test_a_viewer_is_told_that_an_update_needs_edit_access(
+    world: World,
+) -> None:
+    session_id = world.extraction_id
+    world.signed_in = await world.member(PermissionLevel.VIEW)
+    # The whole path: the arming check reads it from here.
+    refused = await world.http.patch(
+        f"/api/v1/extractions/{session_id}", json={"status": "failed"}
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["refusal"]["discriminator"] == "project_level_too_low"
+
+
+@pytest.mark.asyncio
 async def test_a_share_with_an_organization_reaches_its_members(world: World) -> None:
     editor = await world.org_member(PermissionLevel.EDIT, TeamRole.MEMBER)
     for route in [*LIST_ROUTES, *SESSION_READS, *SESSION_WRITES]:
@@ -438,7 +452,7 @@ async def test_a_stranger_with_an_invalid_body_still_reads_not_found(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "route",
-    [SESSION_READS[0], SESSION_WRITES[0], SESSION_WRITES[2], IMPORT_ROUTE],
+    [SESSION_READS[0], *SESSION_WRITES, IMPORT_ROUTE],
     ids=_route_id,
 )
 async def test_a_session_deleted_after_the_check_is_not_found(

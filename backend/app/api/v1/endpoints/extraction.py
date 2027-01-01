@@ -161,6 +161,11 @@ async def update_annotations(
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """Update annotations for a screenshot."""
+    # Hold the session row, so that it cannot be deleted before the insert.
+    held = select(ExtractionSession.id).where(ExtractionSession.id == extraction_id)
+    if await db.scalar(held.with_for_update(read=True, key_share=True)) is None:
+        raise session_not_accessible(extraction_id)
+
     # Find or create annotation
     query = select(ExtractionAnnotation).where(
         ExtractionAnnotation.session_id == extraction_id,

@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
 import {
+  newLocalSessionId,
   useExtractionAnnotationStore,
   type AnnotatedElement,
 } from "@/stores/extraction-annotation-store";
@@ -110,7 +111,7 @@ export function useVisionExtraction({
 
     const data = await response.json();
     if (data.success && data.data) {
-      const visionSessionId = `vision_${Date.now()}`;
+      const visionSessionId = newLocalSessionId();
 
       annotationStore.setSession(visionSessionId, undefined, screenshotSource);
 

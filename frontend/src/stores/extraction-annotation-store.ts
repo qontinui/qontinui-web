@@ -190,6 +190,7 @@ interface ExtractionAnnotationState {
   ) => void;
 
   // Actions - Elements
+  /** Show loaded elements. Loading is not an edit: nothing is left to save. */
   setElements: (elements: AnnotatedElement[], description?: string) => void;
   addElement: (element: Omit<AnnotatedElement, "id">) => string;
   addElements: (elements: Omit<AnnotatedElement, "id">[]) => string[];
@@ -374,6 +375,17 @@ function normalizeBox(
   };
 }
 
+const LOCAL_SESSION_PREFIX = "vision_";
+
+/** An id for results that exist only in this browser, with no backend session. */
+export function newLocalSessionId(): string {
+  return `${LOCAL_SESSION_PREFIX}${Date.now()}`;
+}
+
+export function isLocalSession(extractionId: string): boolean {
+  return extractionId.startsWith(LOCAL_SESSION_PREFIX);
+}
+
 export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
   persist(
     (set, get) => ({
@@ -445,6 +457,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
             historyIndex: -1,
             versions: [],
             currentVersionId: null,
+            isSaving: false,
             saveError: null,
             hasUnsavedChanges: false,
             conflict: { hasConflict: false },
@@ -471,8 +484,8 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
             },
             description || "Set elements"
           ),
+          hasUnsavedChanges: false,
         });
-        get().triggerAutoSave();
       },
 
       addElement: (elementData) => {
@@ -849,6 +862,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
       triggerAutoSave: () => {
         const state = get();
         if (!state.autoSave.enabled || !state.extractionId) return;
+        if (isLocalSession(state.extractionId)) return;
 
         // Cancel any pending auto-save
         if (state.autoSaveTimerId) {
@@ -1191,6 +1205,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
           screenshotHeight: 0,
           zoom: 1,
           pan: { x: 0, y: 0 },
+          isSaving: false,
           saveError: null,
           hasUnsavedChanges: false,
           lastSavedAt: null,
@@ -1209,6 +1224,15 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
         if (!state.extractionId) {
           return { success: false, error: "No extraction session set" };
         }
+        if (isLocalSession(state.extractionId)) {
+          return {
+            success: false,
+            error: "Vision extraction results cannot be saved to the cloud",
+          };
+        }
+        // An answer that arrives after the session changed is not about the
+        // session now shown.
+        const isCurrent = () => get().extractionId === state.extractionId;
 
         // Cancel any pending auto-save since we're saving now
         state.cancelAutoSave();
@@ -1227,6 +1251,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
             }
           );
 
+          if (!isCurrent()) return result;
           if (result.success) {
             const now = Date.now();
             set({
@@ -1247,13 +1272,18 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
         } catch (error) {
           const message =
             error instanceof Error ? error.message : "Unknown error";
-          set({ isSaving: false, saveError: message });
+          if (isCurrent()) set({ isSaving: false, saveError: message });
           return { success: false, error: message };
         }
       },
 
       loadFromBackend: async (extractionId: string) => {
-        set({ isLoading: true, extractionId, saveError: null });
+        set({
+          isLoading: true,
+          extractionId,
+          isSaving: false,
+          saveError: null,
+        });
 
         try {
           const result = await loadAnnotations(extractionId);

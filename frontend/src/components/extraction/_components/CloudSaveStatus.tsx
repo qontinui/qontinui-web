@@ -9,7 +9,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useExtractionAnnotationStore } from "@/stores/extraction-annotation-store";
+import {
+  isLocalSession,
+  useExtractionAnnotationStore,
+} from "@/stores/extraction-annotation-store";
 
 function formatLastSaved(lastSavedAt: number | null): string | null {
   if (!lastSavedAt) return null;
@@ -31,7 +34,8 @@ export function CloudSaveStatus() {
     conflict,
   } = useExtractionAnnotationStore();
 
-  if (!extractionId || conflict.hasConflict) return null;
+  if (!extractionId || isLocalSession(extractionId)) return null;
+  if (conflict.hasConflict) return null;
 
   const handleSave = async () => {
     const result = await saveToBackend();

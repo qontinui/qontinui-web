@@ -1,6 +1,6 @@
 /**
- * A refused read is shown: a refused status poll ends the run with the
- * backend's message, while a passing failure keeps polling; and a refused
+ * A refused read is shown: a status poll refused twice in a row ends the run
+ * with the backend's message, while a passing failure keeps polling; and a refused
  * history list is handed to the page as an error, not as an empty list.
  */
 import { act, renderHook } from "@testing-library/react";
@@ -98,11 +98,12 @@ describe("useWebExtraction when a read is refused", () => {
     historyError.current = null;
   });
 
-  it.each([403, 404])("ends the run on a %i poll, once", async (status) => {
+  it.each([403, 404])("ends the run on a repeated %i, once", async (status) => {
     fetchMock.mockImplementation(answer(status));
     const { state, result } = setup();
     await act(async () => {
       await Promise.all([
+        result.current.pollWebExtractionStatus(),
         result.current.pollWebExtractionStatus(),
         result.current.pollWebExtractionStatus(),
       ]);
@@ -128,6 +129,33 @@ describe("useWebExtraction when a read is refused", () => {
     await act(() => result.current.pollWebExtractionStatus());
 
     expect(state.pollingRef.current).not.toBeNull();
+    expect(state.setIsExtracting).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("keeps polling when refusals do not follow each other", async () => {
+    const { state, result } = setup();
+    const running = () =>
+      Promise.resolve(new Response(JSON.stringify({ status: "running" })));
+    for (const reply of [answer(404), running, answer(404)]) {
+      fetchMock.mockImplementationOnce(reply);
+      await act(() => result.current.pollWebExtractionStatus());
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(state.setIsExtracting).not.toHaveBeenCalled();
+  });
+
+  it("ignores answers about a run that is no longer the current one", async () => {
+    fetchMock.mockImplementation(answer(404));
+    const { state, result } = setup();
+    await act(async () => {
+      const polls = [
+        result.current.pollWebExtractionStatus(),
+        result.current.pollWebExtractionStatus(),
+      ];
+      state.webExtractionProgress.extractionId = "e-2";
+      await Promise.all(polls);
+    });
     expect(state.setIsExtracting).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });

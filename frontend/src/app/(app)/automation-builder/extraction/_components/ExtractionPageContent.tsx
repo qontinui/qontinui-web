@@ -87,6 +87,7 @@ import {
   useDomainKnowledge,
   useDiscoveryConfig,
 } from "../_hooks";
+import { ExtractionIdleNotice } from "./ExtractionIdleNotice";
 import { UIBridgeConfigSection } from "./UIBridgeConfigSection";
 import { UIBridgeResultsSection } from "./UIBridgeResultsSection";
 import { createLogger } from "@/lib/logger";
@@ -1417,40 +1418,25 @@ function ExtractionPageContentInner() {
                     </Card>
                   )}
 
-                {config.method === "web" && webExtraction.historyError && (
-                  <Alert variant="destructive">
-                    <AlertCircle className="h-4 w-4" />
-                    <AlertDescription>
-                      Could not load the extraction history:{" "}
-                      {webExtraction.historyError.message}
-                    </AlertDescription>
-                  </Alert>
-                )}
-
                 {/* Idle message for non-UI-Bridge methods */}
-                {config.method !== "ui-bridge" &&
-                  ((config.method === "web" &&
-                    state.webExtractionProgress.status === "idle" &&
-                    !webExtraction.historyError &&
-                    webExtraction.extractionHistory.length === 0) ||
-                    ((config.method === "uitars-web" ||
-                      config.method === "uitars-desktop") &&
-                      state.uitarsProgress.status === "idle") ||
-                    (config.method === "vision" &&
-                      state.visionExtractionProgress.status === "idle") ||
-                    config.method === "image") && (
-                    <Alert className="bg-surface-raised/60 border-border-subtle backdrop-blur-sm">
-                      <AlertCircle
-                        className="h-4 w-4"
-                        style={{ color: methodColor }}
-                      />
-                      <AlertDescription className="text-text-secondary font-mono">
-                        No extraction results yet. Configure your extraction
-                        settings and click &quot;Start Extraction&quot; to
-                        begin.
-                      </AlertDescription>
-                    </Alert>
-                  )}
+                <ExtractionIdleNotice
+                  historyError={
+                    config.method === "web" ? webExtraction.historyError : null
+                  }
+                  iconColor={methodColor}
+                  isIdle={
+                    config.method !== "ui-bridge" &&
+                    ((config.method === "web" &&
+                      state.webExtractionProgress.status === "idle" &&
+                      webExtraction.extractionHistory.length === 0) ||
+                      ((config.method === "uitars-web" ||
+                        config.method === "uitars-desktop") &&
+                        state.uitarsProgress.status === "idle") ||
+                      (config.method === "vision" &&
+                        state.visionExtractionProgress.status === "idle") ||
+                      config.method === "image")
+                  }
+                />
 
                 {/* Loading history */}
                 {config.method === "web" && webExtraction.isLoadingHistory && (

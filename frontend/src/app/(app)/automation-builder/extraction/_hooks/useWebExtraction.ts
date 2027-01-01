@@ -437,6 +437,10 @@ export function useWebExtraction({
     annotationStore,
   ]);
 
+  // Refused polls in a row. One can be a fault inside the backend's own access
+  // check, which it also answers with a refusal.
+  const refusedPollsRef = useRef(0);
+
   // Poll for web extraction status from backend
   const pollWebExtractionStatus = useCallback(async () => {
     const extractionId = stateRef.current.webExtractionProgress.extractionId;
@@ -459,8 +463,15 @@ export function useWebExtraction({
       }));
     };
 
+    // An answer can arrive after its run was stopped or another one started.
+    const isCurrent = () =>
+      stateRef.current.pollingRef.current !== null &&
+      stateRef.current.webExtractionProgress.extractionId === extractionId;
+
     try {
       const detail = await extractionService.getExtractionDetail(extractionId);
+      if (!isCurrent()) return;
+      refusedPollsRef.current = 0;
       logger.info(
         "[Extraction] Backend status:",
         detail.status,
@@ -516,13 +527,13 @@ export function useWebExtraction({
       }
     } catch (error) {
       logger.error("Error polling web extraction status:", error);
-      // A refusal repeats on every poll; any other failure may pass.
-      if (
+      if (!isCurrent()) return;
+      const refused =
         error instanceof ExtractionRequestError &&
-        (error.status === 403 || error.status === 404)
-      ) {
-        // An earlier poll's answer can arrive after the run was stopped.
-        if (!stateRef.current.pollingRef.current) return;
+        (error.status === 403 || error.status === 404);
+      refusedPollsRef.current = refused ? refusedPollsRef.current + 1 : 0;
+      if (refused && refusedPollsRef.current >= 2) {
+        refusedPollsRef.current = 0;
         const message = `Can no longer follow this extraction: ${error.message}`;
         stopAsFailed(message);
         toast.error(message);

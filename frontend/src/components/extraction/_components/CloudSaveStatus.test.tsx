@@ -13,7 +13,10 @@ vi.mock("@/services/annotation-persistence", () => ({
 }));
 
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useExtractionAnnotationStore } from "@/stores/extraction-annotation-store";
+import {
+  newLocalSessionId,
+  useExtractionAnnotationStore,
+} from "@/stores/extraction-annotation-store";
 import { CloudSaveStatus } from "./CloudSaveStatus";
 
 const MESSAGE = "You need edit access to this project";
@@ -29,6 +32,7 @@ async function autoSave() {
 describe("CloudSaveStatus", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    saveAnnotations.mockReset();
     useExtractionAnnotationStore.getState().reset();
     useExtractionAnnotationStore.setState({ extractionId: "e-1" });
     useExtractionAnnotationStore.getState().setAutoSaveEnabled(true);
@@ -50,5 +54,41 @@ describe("CloudSaveStatus", () => {
     await autoSave();
     expect(saveAnnotations).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
+
+  it("does not save, or complain, when results are only loaded", async () => {
+    render(<CloudSaveStatus />, { wrapper: TooltipProvider });
+    await act(async () => {
+      useExtractionAnnotationStore.getState().setElements([]);
+      await vi.runAllTimersAsync();
+    });
+    expect(saveAnnotations).not.toHaveBeenCalled();
+    expect(useExtractionAnnotationStore.getState().hasUnsavedChanges).toBe(
+      false
+    );
+  });
+
+  it("offers no cloud save for results that have no backend session", async () => {
+    useExtractionAnnotationStore.setState({
+      extractionId: newLocalSessionId(),
+    });
+    const { container } = render(<CloudSaveStatus />, {
+      wrapper: TooltipProvider,
+    });
+    await autoSave();
+    expect(saveAnnotations).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("keeps a late failure off the session opened since", async () => {
+    render(<CloudSaveStatus />, { wrapper: TooltipProvider });
+    saveAnnotations.mockImplementationOnce(async () => {
+      useExtractionAnnotationStore.getState().setSession("e-2");
+      return { success: false, error: MESSAGE };
+    });
+    await autoSave();
+    expect(saveAnnotations).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+    expect(useExtractionAnnotationStore.getState().isSaving).toBe(false);
   });
 });
