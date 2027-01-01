@@ -125,9 +125,11 @@ export function convertFrame<T extends { x: number; y: number }>(
  * not known where its first monitor is.
  */
 export function onDesktop<
-  T extends { x: number; y: number; monitors?: number[] },
+  T extends { x: number; y: number; monitors?: number[]; bounds?: Rect },
 >(place: T, known: MonitorRect[]): T {
-  return convertFrame(place, place.monitors, ALL_MONITORS, known) ?? place;
+  // Saved regions can have their numbers in `bounds` only
+  const area = { ...place.bounds, ...place };
+  return convertFrame(area, place.monitors, ALL_MONITORS, known) ?? area;
 }
 
 /**

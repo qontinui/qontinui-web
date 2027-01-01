@@ -25,7 +25,7 @@ export interface PlaceChanges {
   converted: ChangedPlace[];
   /** Kept their numbers, which belonged to no monitor before */
   first: (ChangedPlace & { display: number })[];
-  /** Converted, but not on any monitor of their list */
+  /** Not on any monitor of their list, as they were before or converted */
   elsewhere: ChangedPlace[];
   /** Not converted, because it is not known where the monitors are */
   unconverted: ChangedPlace[];
@@ -70,15 +70,23 @@ export function assignPlaceMonitors<T extends StatePlace>(
   // Saved regions can have their numbers in `bounds` only
   const bounds = "bounds" in place ? place.bounds : undefined;
   const assigned = { ...bounds, ...place, monitors };
-  const display = frameOf(monitors);
-  if (frameOf(place.monitors) === display || isLinkedPlace(place)) {
-    return assigned;
-  }
+  if (isLinkedPlace(place)) return assigned;
 
+  const display = frameOf(monitors);
   const changed: ChangedPlace = {
     kind: "width" in assigned ? "region" : "location",
     name: place.name || "Unnamed",
   };
+  if (frameOf(place.monitors) === display) {
+    // The display that the place is on can be taken from the end of the list
+    if (
+      isPlaceOnMonitors(place, known) &&
+      !isPlaceOnMonitors(assigned, known)
+    ) {
+      changes.elsewhere.push(changed);
+    }
+    return assigned;
+  }
   if (!place.monitors && display !== null) {
     changes.first.push({ ...changed, display });
     return assigned;
@@ -109,7 +117,7 @@ export function describePlaceFrame(
 ): string {
   if (!place.monitors) return "no display chosen yet";
   const display = frameOf(place.monitors);
-  if (display === null) return "from the desktop's top-left corner";
+  if (display === null) return "on the whole desktop";
   if (isPlaceOnMonitors(place, known)) return `from Display ${display}`;
   return place.monitors.length > 1
     ? `from Display ${display}, outside these displays`

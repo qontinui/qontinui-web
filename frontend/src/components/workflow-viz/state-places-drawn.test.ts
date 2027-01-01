@@ -108,6 +108,13 @@ it("shows a click on a converted location where it was", () => {
   expect(clicked(after)).toEqual({ x: 1930, y: 120 });
 });
 
+it("draws a saved region that has its numbers in its bounds only", () => {
+  const { x, y, width, height, ...saved } = after.regions[0]!;
+  const bounds = { x, y, width, height };
+  const regions = [{ ...saved, bounds }] as State["regions"];
+  expect(drawn({ ...after, regions }).region).toEqual(drawn(before).region);
+});
+
 it("draws a place without a display at its numbers", () => {
   const none = {
     ...before,

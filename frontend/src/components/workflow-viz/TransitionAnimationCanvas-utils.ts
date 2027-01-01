@@ -209,8 +209,8 @@ function drawState(
     const place = onDesktop(region, monitors);
     const x = (place.x || 0) - bounds.minX;
     const y = (place.y || 0) - bounds.minY;
-    const width = region.width || 100;
-    const height = region.height || 100;
+    const width = place.width || 100;
+    const height = place.height || 100;
 
     ctx.fillStyle = color.bg;
     ctx.fillRect(x, y, width, height);

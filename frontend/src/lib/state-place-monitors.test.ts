@@ -75,6 +75,21 @@ describe.each([
     expect(toast.warning).not.toHaveBeenCalled();
   });
 
+  it("warns if the display that it is on is removed after the first", () => {
+    const { after, changes } = assign(make({ monitors: [0, 1] }), [0]);
+    expect(after).toEqual(make({ monitors: [0] }));
+    expect(placesToCheck(changes)).toBe(1);
+    expect(toast.warning).toHaveBeenCalledWith(
+      `1 ${kind} was not on the new display`,
+      expect.anything()
+    );
+  });
+
+  it("does not warn again about a place that was on none before", () => {
+    const { changes } = assign(make({ x: -50, monitors: [0, 1] }), [0]);
+    expect(placesToCheck(changes)).toBe(0);
+  });
+
   it("keeps a linked place, which is wherever its image is found", () => {
     const linked = { referenceImageId: "image", fixed: false };
     const { after } = assign(make({ ...linked, monitors: [0] }), [1]);
@@ -152,8 +167,8 @@ describe.each([
     const describeIt = (monitors?: number[], x = 10) =>
       describePlaceFrame(make({ x, y: 20, monitors }), known);
     expect(describeIt([1])).toBe("from Display 1");
-    expect(describeIt([])).toBe("from the desktop's top-left corner");
-    expect(describeIt([-1])).toBe("from the desktop's top-left corner");
+    expect(describeIt([])).toBe("on the whole desktop");
+    expect(describeIt([-1])).toBe("on the whole desktop");
     expect(describeIt()).toBe("no display chosen yet");
     expect(describeIt([1], -500)).toBe("from Display 1, outside this display");
     expect(describeIt([1, 0], -5000)).toBe(

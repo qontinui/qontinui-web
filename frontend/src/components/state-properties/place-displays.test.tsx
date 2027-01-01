@@ -73,9 +73,7 @@ describe.each(["regions", "locations"] as const)("the %s tab", (kind) => {
 
   it("shows that the numbers of an empty list count from the desktop", () => {
     show({ monitors: [] });
-    expect(
-      screen.getByText("from the desktop's top-left corner")
-    ).toBeVisible();
+    expect(screen.getByText("on the whole desktop")).toBeVisible();
   });
 
   it("shows the display, and that a place is outside it", () => {
