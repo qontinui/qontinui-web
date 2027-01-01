@@ -179,7 +179,10 @@ def _finite(value: Any) -> float | None:
     """A served number, or ``None`` for anything that is not a finite one."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return value if math.isfinite(value) else None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:  # an integer beyond a float's range
+        return None
 
 
 def _served_age(value: Any) -> float | None:
@@ -207,8 +210,10 @@ def _fold_surfaces(verdict: dict[str, Any]) -> dict[str, Any] | None:
 
     ``unknown`` ranks lowest, so the worst class alone can never show a surface
     that did not settle: ``surfaces_unread`` counts those. Credibility and the
-    rest come from the worst surface, the least credible first, so the rating
-    never overstates. ``worst_surface`` is ``None`` when nothing is wrong.
+    rest come from the worst surface, the least credible of equals.
+    ``worst_surface`` is ``None`` when nothing is wrong, and ``oldest_surface``
+    when several share the largest age: coord gives every row of a stored
+    release answer one age, which says nothing of which place is oldest.
     """
     listed = verdict.get("surfaces")
     if not isinstance(listed, list) or verdict.get("drift_class") is not None:
@@ -229,12 +234,9 @@ def _fold_surfaces(verdict: dict[str, Any]) -> dict[str, Any] | None:
     worst = min(read, key=lambda s: (-rank(s), credibility(s)), default=None)
     worst_rank = rank(worst) if worst is not None else 0
     chosen = worst or (surfaces[0] if surfaces else {})
-    ages = [
-        (s, age)
-        for s in surfaces
-        if (age := _served_age(s.get("staleness_seconds"))) is not None
-    ]
-    oldest = max(ages, key=lambda pair: pair[1], default=None)
+    ages = [_served_age(s.get("staleness_seconds")) for s in surfaces]
+    largest = max((age for age in ages if age is not None), default=None)
+    oldest = [s for s, age in zip(surfaces, ages, strict=True) if age == largest]
     folded: dict[str, Any] = {
         "drift_class": worst["drift_class"] if worst and worst_rank else "unknown",
         "drift_subclass": chosen.get("drift_subclass"),
@@ -251,12 +253,25 @@ def _fold_surfaces(verdict: dict[str, Any]) -> dict[str, Any] | None:
         "worst_surface": (
             _surface_name(worst) if worst is not None and worst_rank > 1 else None
         ),
-        "oldest_surface": _surface_name(oldest[0]) if oldest else None,
+        "oldest_surface": (
+            _surface_name(oldest[0])
+            if largest is not None and len(oldest) == 1
+            else None
+        ),
         "unknown_reason": verdict.get("unknown_reason"),
     }
-    if oldest is not None:
-        folded["staleness_seconds"] = oldest[1]
+    if largest is not None:
+        folded["staleness_seconds"] = largest
     return folded
+
+
+def _dates_itself(surface: Any) -> bool:
+    """Whether one entry of ``surfaces`` says how old it is: with an age, or by
+    leaving it out, which is a live read."""
+    if not isinstance(surface, dict):
+        return False
+    age = surface.get("staleness_seconds")
+    return age is None or _served_age(age) is not None
 
 
 def _dated(verdict: dict[str, Any], folded: dict[str, Any] | None) -> dict[str, Any]:
@@ -267,7 +282,8 @@ def _dated(verdict: dict[str, Any], folded: dict[str, Any] | None) -> dict[str, 
     means that nothing said how old the reading is.
     """
     if folded is not None:
-        if not folded["surfaces_total"]:
+        listed = verdict["surfaces"]
+        if not listed or not all(_dates_itself(surface) for surface in listed):
             return {"age_basis": "unknown", "staleness_seconds": None}
         age = folded.get("staleness_seconds")
         return {
@@ -278,14 +294,15 @@ def _dated(verdict: dict[str, Any], folded: dict[str, Any] | None) -> dict[str, 
     if served is not None:
         return {"age_basis": "answer", "staleness_seconds": served}
     # coord's config answer dates its secrets and nothing else: its flags and
-    # environment keys are read live (``SecretStaleness``).
+    # environment keys carry no age. Two nulls mean a live read of the secrets.
     if "secret_staleness" in verdict:
         secrets = verdict["secret_staleness"]
         if isinstance(secrets, dict):
             age = _served_age(secrets.get("staleness_seconds"))
             if age is not None:
                 return {"age_basis": "secrets", "staleness_seconds": age}
-            if all(value is None for value in secrets.values()):
+            fields = ("live_read_unavailable", "staleness_seconds")
+            if all(field in secrets and secrets[field] is None for field in fields):
                 return {"age_basis": "answer", "staleness_seconds": None}
         return {"age_basis": "unknown", "staleness_seconds": None}
     known = verdict.get("drift_class") is not None

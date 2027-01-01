@@ -269,7 +269,7 @@ export const presentedWords: TwinWords = {
         tile: (ageWhenRead) => `its secrets were ${ageWhenRead}`,
         fact: (text) => `${text} (its secrets)`,
         title:
-          "Only the record of its secrets had an age. Everything else in it was read live.",
+          "Only the record of its secrets had an age. Nothing else in it carried one.",
       },
     },
     pastLimit: (value, unit) =>

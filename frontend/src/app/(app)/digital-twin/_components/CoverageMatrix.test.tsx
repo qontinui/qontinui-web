@@ -633,6 +633,19 @@ describe("CoverageMatrix joined to coord's catalog", () => {
           verdict: { observability_rate: 1, bound_secs: 3600 },
         },
       },
+      // The drawer's own read of a door whose answer dates itself.
+      schema: {
+        data: {
+          subspace: "schema",
+          tool: "t",
+          verdict: {
+            drift_class: "none",
+            coverage: 1,
+            credibility: 0.9,
+            staleness_seconds: 7200,
+          },
+        },
+      },
     };
     const metrics = {
       coverage: 0.24,
@@ -686,6 +699,12 @@ describe("CoverageMatrix joined to coord's catalog", () => {
     expect(
       screen.queryByTestId("digital-twin-cell-schema-surfaces")
     ).toBeNull();
+    // The drawer marks its own reading, not the one on the cell.
+    fireEvent.click(screen.getByTestId("digital-twin-cell-schema"));
+    expect(
+      within(screen.getByRole("dialog")).getByText("Freshness when read")
+        .parentElement
+    ).toHaveTextContent("2h stale, older than the self-check's limit of 1h");
     unmount();
     renderInPresentationMode(<CoverageMatrix />, {
       uiBridge: {

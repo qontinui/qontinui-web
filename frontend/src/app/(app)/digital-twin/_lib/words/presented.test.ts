@@ -251,8 +251,9 @@ describe("a reading that sums up several places", () => {
 
   it("says no reading was returned, never 0 of 0", () => {
     const { prose } = settings({
-      drift_class: null as unknown as string,
-      coverage: null,
+      // What the backend serves for an empty list of surfaces.
+      drift_class: "unknown",
+      coverage: 0,
       credibility: null,
       staleness_seconds: null,
       age_basis: "unknown",

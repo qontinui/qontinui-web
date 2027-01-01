@@ -240,7 +240,7 @@ export interface DrawerSummaryInput {
    */
   readonly presenting: boolean;
   /** The age past which a reading is marked as old (`ageLimitOf`). */
-  readonly ageLimit?: number | null;
+  readonly ageLimit: number | null;
   /** Whose words it is said in; the operator's by default. */
   readonly words?: TwinWords;
 }
@@ -475,7 +475,7 @@ export function drawerSummary({
   probe,
   own,
   presenting,
-  ageLimit = null,
+  ageLimit,
   words = operatorWords,
 }: DrawerSummaryInput): DrawerSummary | null {
   if (own.kind !== "none") {

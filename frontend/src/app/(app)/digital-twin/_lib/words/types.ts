@@ -415,8 +415,8 @@ export interface TwinWords {
     >;
     readonly retiredTitle: string;
     readonly deployHeading: string;
-    /** `reason` is coord's own text, or `null` when it gave none. */
-    deployUnread(reason: string | null): string;
+    /** `reason` is coord's own text. */
+    deployUnread(reason: string): string;
     /** Nothing was listed, which never proves that nothing is running. */
     readonly deployNoneListed: string;
     surface(raw: string | null): string;

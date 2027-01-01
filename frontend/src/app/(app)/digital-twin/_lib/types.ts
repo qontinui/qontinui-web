@@ -307,6 +307,7 @@ export interface DriftVerdict {
   surfaces_unread?: number;
   /** The place with the worst class, or `null` when nothing is wrong. */
   worst_surface?: SurfaceName | null;
+  /** The place with the largest age, or `null` when several share it. */
   oldest_surface?: SurfaceName | null;
   /** Why coord read none of the places live. */
   unknown_reason?: string | null;

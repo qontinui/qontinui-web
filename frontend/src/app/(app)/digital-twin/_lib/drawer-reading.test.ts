@@ -187,6 +187,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
     const summary = drawerSummary({
       row: schema,
       probe: PROBE,
+      ageLimit: null,
       own,
       presenting: false,
     });
@@ -225,6 +226,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       const summary = drawerSummary({
         row: schema,
         probe: PROBE,
+        ageLimit: null,
         own,
         presenting,
         words: presenting ? presentedWords : undefined,
@@ -249,6 +251,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       drawerSummary({
         row: schema,
         probe: PROBE,
+        ageLimit: null,
         own,
         presenting: true,
         words: presentedWords,
@@ -275,6 +278,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       drawerSummary({
         row: worktree,
         probe: PROBE,
+        ageLimit: null,
         own: failed,
         presenting: true,
         words: presentedWords,
@@ -287,6 +291,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       drawerSummary({
         row: worktree,
         probe: PROBE,
+        ageLimit: null,
         own: answered,
         presenting,
         words: presenting ? presentedWords : undefined,
@@ -299,6 +304,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       drawerSummary({
         row: worktree,
         probe: PROBE,
+        ageLimit: null,
         own: answered,
         presenting: false,
       })?.reading?.envelope
@@ -310,6 +316,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
       drawerSummary({
         row: schema,
         probe: PROBE,
+        ageLimit: null,
         own: ownReadOf(true, q, true, "verdict_wrapper"),
         presenting: true,
         words: presentedWords,
@@ -334,6 +341,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
     const reading = drawerSummary({
       row: schema,
       probe: PROBE,
+      ageLimit: null,
       own,
       presenting: false,
     })?.reading;
@@ -356,6 +364,7 @@ describe("drawerSummary — a row the drawer reads itself", () => {
     const summary = drawerSummary({
       row: schema,
       probe: PROBE,
+      ageLimit: null,
       own,
       presenting: false,
     });
@@ -377,6 +386,7 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
     const summary = drawerSummary({
       row: outbound,
       probe: PROBE,
+      ageLimit: null,
       own: { kind: "none" },
       presenting: false,
     });
@@ -459,6 +469,7 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
     const summary = drawerSummary({
       row: outbound,
       probe: PROBE_HELD,
+      ageLimit: null,
       own: { kind: "none" },
       presenting: true,
       words: presentedWords,
@@ -495,6 +506,7 @@ describe("drawerSummary — an envelope door, read by the probe", () => {
         drawerSummary({
           row: row("outbound", "envelope", { cellStatus }),
           probe: PROBE_HELD,
+          ageLimit: null,
           own: { kind: "none" },
           presenting: false,
         }),
@@ -606,6 +618,7 @@ describe("the backend's reading beside coord's answer", () => {
     const summary = drawerSummary({
       row: { ...row, doorShape: "verdict_wrapper" } as ResolvedSubspace,
       probe: { failed: false, refreshFailed: false, asOf: null } as never,
+      ageLimit: null,
       own,
       presenting: false,
     });

@@ -219,7 +219,7 @@ const CLEAN_CLASSES = new Set(["none", "ok", "in_sync"]);
 /**
  * What a verdict says of its part. A clean class over a coverage of 0, or
  * beside a place that did not settle its state (`surfaces_unread`), is
- * unknown, and the page calls the part blind. An observer of several parts
+ * unknown. An observer of several parts
  * reports the lowest coverage among them, so at least one was not read, and
  * coord's config answer starts from empty lists, so it finds nothing wrong
  * where it read nothing. An unhappy class stands at any coverage: it was found.

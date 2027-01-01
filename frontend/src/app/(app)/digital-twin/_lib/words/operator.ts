@@ -222,7 +222,7 @@ export const operatorWords: TwinWords = {
         tile: (ageWhenRead) => `secrets ${ageWhenRead}`,
         fact: (age) => `${age} (secrets only)`,
         title:
-          "staleness when read of the secrets; the flags and environment keys were read live",
+          "staleness when read of the secrets; nothing else in the answer carries an age",
       },
     },
     pastLimit: (value, unit) =>
@@ -676,7 +676,7 @@ export const operatorWords: TwinWords = {
       "Closed without landing — retired from the delivery predicate, so it does not block this plan.",
     deployHeading: "Deploy / serving",
     deployUnread: (reason) =>
-      `Where it is running could not be read${reason === null ? "" : ` (${reason})`}.`,
+      `Where it is running could not be read (${reason}).`,
     deployNoneListed:
       "coord listed no place this runs. That does not show whether it is running.",
     surface: (raw) => raw ?? "?",

@@ -1323,7 +1323,7 @@ def _raw_body(body: dict) -> dict:
 # settings date only their secrets. The releases, service health and
 # dependencies bodies are coord's own answers of 2027-01-01, shortened to the
 # fields read here. The settings body is written from coord's source
-# (`config_observer.rs`), whose tool this device could not call.
+# (`query_config_state_handler`), whose tool this device could not call.
 # ---------------------------------------------------------------------------
 
 _RELEASE_AGE = 18_222_854
@@ -1423,7 +1423,7 @@ _DEPENDENCIES = {
 
 def _settings(secret_staleness: Any) -> dict[str, Any]:
     return {
-        "surface": "web",
+        "surface": "coord-prod",
         "env_missing": [],
         "secret_staleness": secret_staleness,
         "drift_class": "ok",
@@ -1472,10 +1472,8 @@ class TestCompositeReadings:
         assert reading["credibility"] == 0.7
         # Nothing is wrong, so no place is named as the worst.
         assert reading["worst_surface"] is None
-        assert reading["oldest_surface"] == {
-            "surface": "ecs",
-            "target": "qontinui-coord",
-        }
+        # coord gives every stored row one age, so none is named as the oldest.
+        assert reading["oldest_surface"] is None
         assert reading["unknown_reason"] == _OBSERVER_OFF
 
     def test_service_health_takes_its_worst_surface_and_is_live(self):
@@ -1532,6 +1530,21 @@ class TestCompositeReadings:
         assert reading is not None
         assert reading["drift_class"] == "none"
         assert reading["surfaces_unread"] == 1
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            None,
+            _surface("b", "none", 1, 0.9, staleness_seconds="900"),
+            _surface("b", "none", 1, 0.9, staleness_seconds=-5),
+            _surface("b", "none", 1, 0.9, staleness_seconds=10**400),
+        ],
+    )
+    def test_one_age_that_cannot_be_read_leaves_the_age_unknown(self, other):
+        dated = _surface("a", "none", 1, 0.9, staleness_seconds=10)
+        reading = _reading({"surfaces": [dated, other]})
+        assert reading["age_basis"] == "unknown"
+        assert reading["staleness_seconds"] is None
 
     def test_the_oldest_surface_is_not_the_worst_one(self):
         reading = _reading(
@@ -1597,6 +1610,9 @@ class TestCompositeReadings:
                 None,
             ),
             (None, "unknown", None),
+            # Neither says that the secrets were read live.
+            ({}, "unknown", None),
+            ({"staleness_seconds": None}, "unknown", None),
         ],
     )
     def test_settings_date_their_secrets_only(self, secret_staleness, basis, age):
