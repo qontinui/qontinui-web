@@ -112,28 +112,31 @@ describe("SessionsPage › Saved tab lists", () => {
     const user = userEvent.setup();
     render(<SessionsPage />);
 
-    // The page's own hook is unchanged, and the panel sits above the console.
-    const page = document.querySelector('[data-ui-bridge-id="sessions.page"]');
-    expect(page).not.toBeNull();
+    expect(
+      document.querySelector('[data-ui-bridge-id="sessions.page"]')
+    ).not.toBeNull();
+    // The sessions come first: the panel is not there, and its list is not
+    // read, until its button in the header is pressed.
+    await screen.findByTestId("sessions-console-health");
+    expect(screen.queryByTestId("saved-tab-lists-panel")).toBeNull();
+    const reads = () =>
+      net.calls.filter((c) => c.path === "/api/v1/saved-session-lists").length;
+    expect(reads()).toBe(0);
+
+    // A "closed" remembered from an earlier visit does not undo the press.
+    window.localStorage.setItem("sessions.saved-tab-lists.open", "0");
+    const toggle = screen.getByTestId("sessions-saved-lists-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     const panel = await screen.findByTestId("saved-tab-lists-panel");
     expect(panel).toHaveAttribute(
       "data-ui-bridge-id",
       "sessions.saved-tab-lists"
     );
-    const consoleHealth = await screen.findByTestId("sessions-console-health");
-    expect(
-      panel.compareDocumentPosition(consoleHealth) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-
-    // Collapsed by default; its header counts the caller's lists.
     const countBadge = within(panel).getByTestId("saved-tab-lists-count");
     await waitFor(() => expect(countBadge).toHaveTextContent("0"));
-    expect(within(panel).queryByTestId("saved-tab-lists-save-form")).toBeNull();
-
-    await user.click(
-      within(panel).getByRole("button", { name: /^saved tab lists/i })
-    );
+    // Open at once: one press, not two.
     const picker = await within(panel).findByTestId(
       "saved-tab-lists-runner-picker"
     );

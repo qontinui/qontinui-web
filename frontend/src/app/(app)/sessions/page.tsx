@@ -1,43 +1,21 @@
 "use client";
 
 /**
- * /sessions — the consolidated sessions console.
+ * /sessions — the list of agent sessions, for the operator.
  *
- * Plan `2026-08-26-sessions-console-consolidation.md` Phase 1. Was Phase 5 of
- * `2026-05-22-coord-native-session-coordination.md`, which rendered a fat
- * `<Card>` per session grouped by machine.
- *
- * ## What changed and what deliberately did not
- *
- * The hero is now `SessionsConsole` — one line per session over
- * `@/components/console`, reading ONE consolidated list
- * (`GET /operations/sessions?shape=consolidated`) that joins `coord.sessions`
- * to `coord.agent_sessions` with an explicit `row_class` discriminant. Three
- * routes' worth of session surfaces answer the same question today
- * (`/sessions`, `/admin/agent-sessions`, `/environments/sessions`); this is
- * the one they collapse onto.
- *
- * **`sessions.page` is carried forward verbatim** — Spec-CI asserts on it
- * (trap 5), and a testid must not be renamed in the PR that moves what it
- * points at.
- *
- * **Phase 3 removed the old list.** Phase 1 mounted `SessionsList` and its
- * 394-line `SessionCard` behind a disclosure so the two shapes could be
- * compared against a live fleet for exactly one phase; both files are deleted
- * now, along with `/admin/agent-sessions` and `/environments/sessions`, which
- * 308 here. No compatibility shim survives beyond those redirects
- * (`operating-rules` delete-over-deprecate).
- *
- * `TenantSwitcher` stays and renders only for operators in more than one
- * tenant (trap 10). Tenant scoping itself is coord's, on the forwarded bearer
- * — nothing on this page filters by tenant.
+ * The list is `SessionsConsole`; this page adds the header, the computer names
+ * and what a link set (`?device=`, `?status=`). `sessions.page` is the id
+ * Spec-CI asserts on. `/admin/agent-sessions` and `/environments/sessions` 308
+ * here. Plans `2026-08-26-sessions-console-consolidation` and
+ * `2027-01-01-ux-operator-pages-batch-1` Phase 9.
  */
 
-import { useMemo } from "react";
-import { Activity } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/auth-context";
 import { useTenant } from "@/contexts/tenant-context";
+import { NAVIGATION_ONLY_PROPS } from "@/components/console/navigationOnly";
+import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   SessionsConsole,
@@ -71,6 +49,8 @@ export default function SessionsPage() {
     return (deviceId: string) => byId.get(deviceId);
   }, [deviceStatus.byHostname]);
 
+  const [savedListsOpen, setSavedListsOpen] = useState(false);
+
   if (!user) return null;
 
   return (
@@ -78,43 +58,44 @@ export default function SessionsPage() {
       className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden"
       data-ui-bridge-id="sessions.page"
     >
-      <header className="flex items-center justify-between px-6 py-3 border-b border-border shrink-0">
-        <div className="flex items-center gap-2">
-          <Activity className="h-5 w-5 text-muted-foreground" />
-          <div>
-            <h1 className="text-lg font-semibold">Sessions</h1>
-            <p className="text-xs text-muted-foreground">
-              Every coord session on the fleet — lifecycle rows, agent-session
-              lineage rows, and the ones that are both. Heartbeat cadence 15s;
-              stale at 45s, auto-close at 180s.
-            </p>
-          </div>
-        </div>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-6 py-2 border-b border-border shrink-0">
+        <h1 className="mr-auto text-lg font-semibold">Sessions</h1>
         {/*
          * Tenant switcher only renders when the operator belongs to
          * >1 tenant (plan §D12). Single-tenant operators see nothing
          * — the choice is structurally hidden.
          */}
-        <div className="flex items-center gap-3">
+        <div className="order-last flex flex-wrap items-center gap-2 sm:order-none">
           {tenant.error && (
             <span
               className="text-xs text-red-300"
               data-ui-bridge-id="sessions.tenant-error"
               title={tenant.error}
             >
-              tenant resolve failed
+              workspace not loaded
             </span>
           )}
           <TenantSwitcher />
         </div>
+        <Button
+          {...NAVIGATION_ONLY_PROPS}
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={savedListsOpen}
+          onClick={() => setSavedListsOpen((open) => !open)}
+          title="Which sessions were open in which tab of a runner, saved for 14 days"
+          data-testid="sessions-saved-lists-toggle"
+        >
+          Saved tab lists
+        </Button>
       </header>
 
       <ScrollArea className="flex-1 min-h-0" fitWidth>
-        <div className="px-6 py-4 space-y-4">
-          {/* Saved per-tab session lists, kept 14 days — collapsed by
-              default; its count stays in its header (plan
-              2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days). */}
-          <SavedSessionListsPanel hostnameFor={hostnameFor} />
+        <div className="px-4 sm:px-6 py-3 space-y-4">
+          {savedListsOpen && (
+            <SavedSessionListsPanel hostnameFor={hostnameFor} defaultOpen />
+          )}
           <SessionsConsole
             hostnameFor={hostnameFor}
             initialDevice={device}

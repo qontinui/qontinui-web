@@ -378,7 +378,7 @@ describe("an open row, refreshed over its own SSE stream", () => {
     });
 
     const after = screen.getByTestId("sessions-console-detail-claims");
-    expect(after).toHaveTextContent("no claims record");
+    expect(after).toHaveTextContent("No record of claims");
     expect(after).not.toHaveTextContent("frontend/src/**");
   });
 

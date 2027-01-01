@@ -24,7 +24,6 @@ import type { AccountCell } from "./sessionAccount";
 import {
   hasLifecycleHalf,
   lastHeartbeatAt,
-  lifecycleState,
   type ConsolidatedSessionRow,
 } from "./sessionConsoleStatus";
 
@@ -48,7 +47,7 @@ export function Dash({ title }: { title: string }) {
 
 /** The machine's title: the raw device id, so a short label hides nothing. */
 export function machineTitle(row: ConsolidatedSessionRow): string {
-  return row.device_id ? String(row.device_id) : "no device recorded";
+  return row.device_id ? String(row.device_id) : "no computer recorded";
 }
 
 export function MachineValue({
@@ -61,7 +60,7 @@ export function MachineValue({
   return (
     <>
       {machineLabel(row.device_id) ?? (
-        <Dash title="coord recorded no device for this row" />
+        <Dash title="no computer was recorded for this session" />
       )}
     </>
   );
@@ -92,12 +91,12 @@ export function AccountValue({ account }: { account: AccountCell }) {
 export function KindValue({ row }: { row: ConsolidatedSessionRow }) {
   return (
     <>
-      {row.session_kind ?? (
+      {row.session_kind?.replace(/_/g, " ") ?? (
         <Dash
           title={
             hasLifecycleHalf(row) === false
-              ? "no coord.sessions row, so no session kind — unknown, not absent"
-              : "coord served no session kind for this row"
+              ? "only the agent's record was found, so the kind is not known"
+              : "no kind was recorded for this session"
           }
         />
       )}
@@ -112,20 +111,9 @@ export function HeartbeatValue({
   row: ConsolidatedSessionRow;
   now?: number;
 }) {
-  if (lifecycleState(row) === null) {
-    return (
-      <Dash
-        title={
-          hasLifecycleHalf(row) === false
-            ? "no coord.sessions row — heartbeat and state are unknown for this row, NOT closed"
-            : "the join half for this row is unresolved — unknown, not closed"
-        }
-      />
-    );
-  }
   const beat = lastHeartbeatAt(row);
   if (beat === null) {
-    return <Dash title="active, but coord has recorded no heartbeat yet" />;
+    return <Dash title="no heartbeat was recorded for this session" />;
   }
   return <>{relativeTime(beat, { absent: "–", now })}</>;
 }

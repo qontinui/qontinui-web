@@ -62,7 +62,7 @@ beforeEach(() => {
 });
 
 describe("SessionsPage — the population's entry point", () => {
-  it("paints an amber, all-dash 'Reading sessions…' strip inside a container root before the first read", () => {
+  it("says it is reading, with every count a dash, before the first read", () => {
     listConsolidatedSessions.mockImplementation(() => new Promise(() => {}));
     render(<SessionsPage />);
 
@@ -73,29 +73,12 @@ describe("SessionsPage — the population's entry point", () => {
     expect(root!.className).toMatch(/(^|\s)@container(\s|$)/);
 
     const health = screen.getByTestId("sessions-console-health");
-    expect(health).toHaveAttribute("data-health-level", "amber");
     expect(health).toHaveTextContent(/Reading sessions/);
-    expect(screen.queryByText(/No sessions match/i)).toBeNull();
-
-    // ALL-dash means every count, not one: each status tab, every stat, the
-    // strip's badges and the work facet's two counts.
-    const tabs = { all: "All", live: "Live", stale: "Stale", closed: "Closed" };
-    for (const [id, label] of Object.entries(tabs)) {
-      expect(
-        screen.getByTestId(`sessions-console-status-${id}`)
-      ).toHaveTextContent(new RegExp(`^${label}–$`));
-    }
-    expect(
-      screen.getByTestId("sessions-console-stats").textContent
-    ).not.toMatch(/\d/);
-    expect(health.textContent).not.toMatch(/\b0\b/);
-    expect(health).toHaveTextContent("needs a person –");
-    expect(health).toHaveTextContent("active –");
-    for (const value of ["finished", "unfinished"]) {
-      expect(
-        screen.getByTestId(`sessions-console-work-${value}`)
-      ).toHaveTextContent("–");
-    }
+    expect(health).not.toHaveAttribute("data-health-level", "green");
+    expect(health.textContent).not.toMatch(/\d|No session/);
+    const tabs = screen.getAllByTestId(/^sessions-console-status-/);
+    expect(tabs.length).toBeGreaterThan(3);
+    for (const tab of tabs) expect(tab).toHaveTextContent(/–$/);
   });
 
   it("mounts the console inside a fitWidth page ScrollArea", () => {
@@ -119,11 +102,9 @@ describe("SessionsPage — the population's entry point", () => {
     render(<SessionsPage />);
 
     const note = await screen.findByTestId("sessions-console-truncated");
-    expect(note).toHaveTextContent(
-      /500 most recently started lifecycle sessions/
-    );
-    expect(note).toHaveTextContent(/fleet totals may be higher/);
+    expect(note).toHaveTextContent(/the 500 sessions started last/);
+    expect(note).toHaveTextContent(/Older ones may be missing/);
     // Only the capped half is named.
-    expect(note).not.toHaveTextContent(/agent sessions/);
+    expect(note).not.toHaveTextContent(/agents/);
   });
 });

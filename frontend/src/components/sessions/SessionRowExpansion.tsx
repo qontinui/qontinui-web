@@ -10,9 +10,9 @@
  *
  * | slot | what this surface puts in it |
  * |---|---|
- * | `why` | the row class, in the operator's words — which halves of the join exist — and the row's identity: machine, Claude account, kind, heartbeat |
+ * | `why` | the link to the full view, the row's identity (computer, account, kind, last heartbeat), and what could not be found, if anything |
  * | `problems` | the coordination answer: claims held, agent status, what is blocked |
- * | `actions` | Open full view ↗, and the two transcript stores |
+ * | `actions` | the two transcript stores |
  * | `history` | the coord lineage timeline (worktree / claim / build / merge) |
  * | `raw` | the ids, mono, last |
  *
@@ -61,6 +61,7 @@ import {
 import type { AccountCell } from "./sessionAccount";
 import {
   agentSessionId,
+  deriveSessionStatus,
   hasAgentHalf,
   hasLifecycleHalf,
   rowClassExplanation,
@@ -267,15 +268,54 @@ export function SessionRowExpansion({
   subproject,
 }: SessionRowExpansionProps) {
   const agentId = agentSessionId(row);
+  const status = deriveSessionStatus(row, { now });
+  const explanation = rowClassExplanation(row, { lifecycle: lifecycleHalf });
 
   return (
     <RecordDetail
       data-testid="sessions-console-detail"
       why={
         <div className="space-y-2">
-          <p className="text-muted-foreground">
-            {rowClassExplanation(row, { lifecycle: lifecycleHalf })}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href={`/sessions/${encodeURIComponent(row.id)}`}
+              className="text-xs underline underline-offset-2"
+              data-testid="sessions-console-open-full"
+            >
+              Open full view ↗
+            </Link>
+            {subproject !== undefined && (
+              <span className="text-xs text-muted-foreground">
+                Subproject:{" "}
+                <SubprojectChipCell
+                  chip={subproject}
+                  data-testid="sessions-console-detail-subproject"
+                />
+              </span>
+            )}
+          </div>
+          {/* The row drops the reason where it is narrow; here it is whole. */}
+          {status.reason && (
+            <p className="text-sm" data-testid="sessions-console-detail-reason">
+              <span className="font-medium">{status.label}</span>:{" "}
+              {status.reason}
+              {row.session_status === "waiting_human" &&
+                status.kind === "needs-you" && (
+                  <>
+                    .{" "}
+                    <Link
+                      href="/admin/coord/questions"
+                      className="underline underline-offset-2"
+                    >
+                      Answer it under Questions
+                    </Link>
+                  </>
+                )}
+            </p>
+          )}
+          {explanation && (
+            <p className="text-xs text-muted-foreground">{explanation}</p>
+          )}
           <IdentityList
             row={row}
             account={account}
@@ -290,14 +330,14 @@ export function SessionRowExpansion({
           data-testid="sessions-console-detail-coordination"
         >
           <p className="text-xs font-medium text-muted-foreground">
-            Coordination — claims and agent status
+            Claims and reported status
           </p>
           <HalfBlock
             half={coordination.claims}
             testId="sessions-console-detail-claims"
-            unknownWhy="the claims read did not land, so what this session holds is unknown — not none."
-            absentWhy="coord has no claims record for this session id."
-            empty="coord answered: this session holds no claims."
+            unknownWhy="Its claims could not be read. It may hold some."
+            absentWhy="No record of claims for this session."
+            empty="It holds no claims."
             render={(claims) => (
               <ul className="space-y-1">
                 {claims.map((claim) => (
@@ -326,9 +366,9 @@ export function SessionRowExpansion({
           <HalfBlock
             half={coordination.agents}
             testId="sessions-console-detail-agent-status"
-            unknownWhy="the agent-status read did not land — unknown, not idle."
-            absentWhy="coord has no agent-status record for this session id."
-            empty="coord answered: no agent has published a status for this session."
+            unknownWhy="Its reported status could not be read."
+            absentWhy="No record of a status for this session."
+            empty="It has reported no status."
             render={(agents) => (
               <ul className="space-y-1">
                 {agents.map((agent) => (
@@ -353,31 +393,10 @@ export function SessionRowExpansion({
       }
       actions={
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            {/* The full-height route (D3). The tall panes — Transcript, Live
-                tail, PTY output — need viewport height, so they live there
-                and this expansion links to them rather than cramming them in. */}
-            <Link
-              href={`/sessions/${encodeURIComponent(row.id)}`}
-              className="text-xs underline underline-offset-2"
-              data-testid="sessions-console-open-full"
-            >
-              Open full view ↗
-            </Link>
-            {subproject !== undefined && (
-              <span className="text-xs text-muted-foreground">
-                Subproject:{" "}
-                <SubprojectChipCell
-                  chip={subproject}
-                  data-testid="sessions-console-detail-subproject"
-                />
-              </span>
-            )}
-          </div>
           <TranscriptStoresPanel
             live={stores.live}
             archived={stores.archived}
-            heading="Transcripts — two stores, two lifetimes"
+            heading="Transcripts"
           />
         </div>
       }
@@ -387,23 +406,22 @@ export function SessionRowExpansion({
           data-testid="sessions-console-detail-lineage"
         >
           <p className="text-xs font-medium text-muted-foreground">
-            Lineage — worktrees, claims, builds, merges
+            History: worktrees, claims, builds, merges
           </p>
           {hasAgentHalf(row) === false ? (
             <p
               className="text-xs text-muted-foreground"
               data-testid="sessions-console-detail-lineage-na"
             >
-              – This session has no Claude Code session id, so no agent-session
-              lineage row can exist. Not applicable — not empty.
+              No agent ran in this session, so it has no history.
             </p>
           ) : (
             <HalfBlock
               half={coordination.lineage}
               testId="sessions-console-detail-lineage-actions"
-              unknownWhy="the lineage read did not land — unknown, not empty."
-              absentWhy="coord has no lineage record for this session id."
-              empty="coord answered: no worktree, claim, build or merge is attributed to this session."
+              unknownWhy="Its history could not be read."
+              absentWhy="No history is recorded for this session."
+              empty="No worktree, claim, build or merge yet."
               render={(actions) => <LineageTimeline actions={actions} />}
             />
           )}
@@ -464,7 +482,7 @@ function IdentityList({
       className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 text-xs"
       data-testid="sessions-console-expansion-identity"
     >
-      <dt className="text-muted-foreground">machine</dt>
+      <dt className="text-muted-foreground">computer</dt>
       <dd
         className="min-w-0 break-words"
         title={machineTitle(row)}
@@ -472,7 +490,7 @@ function IdentityList({
       >
         <MachineValue row={row} machineLabel={machineLabel} />
       </dd>
-      <dt className="text-muted-foreground">Claude account</dt>
+      <dt className="text-muted-foreground">account</dt>
       <dd
         className="min-w-0 break-words"
         title={account.title}
@@ -535,14 +553,14 @@ function HalfBlock<T>({
   if (half.state === "unknown") {
     return (
       <p className="text-xs text-muted-foreground" data-testid={testId}>
-        <span title={unknownWhy}>–</span> {unknownWhy}
+        {unknownWhy}
       </p>
     );
   }
   if (half.state === "absent") {
     return (
       <p className="text-xs text-muted-foreground" data-testid={testId}>
-        <span title={absentWhy}>–</span> {absentWhy}
+        {absentWhy}
       </p>
     );
   }

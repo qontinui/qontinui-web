@@ -37,10 +37,7 @@
  */
 
 import type { BoundedReadMeta } from "@/components/admin/coord/cursorPager";
-import {
-  escalateAttention,
-  type Attention,
-} from "@/components/console/attention";
+import { type Attention } from "@/components/console/attention";
 import {
   AUTHOR_RED,
   INERT,
@@ -309,10 +306,9 @@ export function countBasis(ceiling: SessionsCeiling): CountBasis {
 }
 
 /**
- * The words under the stats that say what this read could not count — or
+ * The sentence under the list that says what this read could not hold — or
  * `null` when no half is full or of unknown size. A FAILED agent half is the
- * strip's to name ("Lifecycle half only — the agent half did not answer"),
- * directly above; its counts' own titles say the rest.
+ * strip's to name.
  *
  * A FULL half is named by its own ordering and by the rows it SERVED, because
  * that is what decides which rows fell off: the lifecycle half keeps the most
@@ -321,35 +317,21 @@ export function countBasis(ceiling: SessionsCeiling): CountBasis {
  */
 export function ceilingDisclosure(ceiling: SessionsCeiling): string | null {
   const { lifecycle, agent } = ceiling;
+  const sentences: string[] = [];
   const full = [
     lifecycle.kind === "capped"
-      ? `the ${lifecycle.shown} most recently started lifecycle sessions`
+      ? `the ${lifecycle.shown} sessions started last`
       : null,
-    agent.kind === "capped"
-      ? `the ${agent.shown} most recently seen agent sessions`
-      : null,
+    agent.kind === "capped" ? `the ${agent.shown} agents seen last` : null,
   ].filter((h): h is string => h !== null);
-  const unsized = (["lifecycle", "agent"] as const).filter(
-    (half) => ceiling[half].kind === "unknown"
-  );
-
-  const sentences: string[] = [];
   if (full.length > 0) {
-    // With a half of unknown size beside it there are no totals to be higher
-    // than — every fleet count is a dash.
     sentences.push(
-      `Showing ${full.join(" and ")}${
-        unsized.length > 0 ? "." : "; fleet totals may be higher."
-      }`
+      `This list holds ${full.join(" and ")}. Older ones may be missing; a search finds some of them.`
     );
   }
-  if (unsized.length === 1) {
+  if (lifecycle.kind === "unknown" || agent.kind === "unknown") {
     sentences.push(
-      `The ${unsized[0]} half's size is unknown: coord's answer for it carried nothing countable, so the fleet counts above are dashes, not zeros.`
-    );
-  } else if (unsized.length === 2) {
-    sentences.push(
-      "The lifecycle and agent halves' sizes are unknown: coord's answers for them carried nothing countable, so the fleet counts above are dashes, not zeros."
+      "How many sessions there are is not known: part of the answer could not be counted."
     );
   }
   return sentences.length > 0 ? sentences.join(" ") : null;
@@ -409,13 +391,8 @@ const FLOOR_ZERO_TITLE =
 export const AGENT_HALF_DID_NOT_ANSWER =
   "the agent half did not answer — unknown, not zero";
 
-/** …and of the status counts, which no row's class could establish. */
-export const STATUSES_UNESTABLISHED =
-  "the agent half did not answer, so no row's status is established — unknown, not zero";
-
 /**
- * A fleet count — rows, machines, a join class, a strip badge, the answered
- * tab — as one count slot renders it. ONE spelling per {@link CountBasis}:
+ * A fleet count — rows, a join class, a tab — as one count slot renders it. ONE spelling per {@link CountBasis}:
  *
  * - `exact`   → `n`
  * - `floor`   → `≥n`. A floor of ZERO is never `≥0` (true of every count, it
@@ -425,9 +402,7 @@ export const STATUSES_UNESTABLISHED =
  *
  * Every floor carries its sentence in `title` — a bare `0` above all, whose
  * title is the only place left to say it counts only the rows read. `title`
- * is the slot's own sentence, kept, with the floor's added after it. "at
- * least" is the PROSE spelling of the same floor, kept to the strip's
- * sentences. `agent-only` is not a fleet count (see {@link agentOnlyStat}).
+ * is the slot's own sentence, kept, with the floor's added after it. `agent-only` is not a fleet count (see {@link agentOnlyStat}).
  */
 export function fleetCount(
   n: number,
@@ -481,35 +456,6 @@ export function linkedCount(
       ? "floor"
       : "exact";
   return fleetCount(n, basis, { title: meaning });
-}
-
-/**
- * How a STATUS count — the strip's "needs a person" and "active" — may be
- * stated. A row whose join is unresolved has its status masked as unknown,
- * so ANY unresolved row may hide either status. Beyond that:
- *
- * - needs a person comes only from a LIFECYCLE state, so only a full
- *   lifecycle half can hide one — a full agent half cannot;
- * - active can also be an agent-only session past a full (or failed) agent
- *   half.
- *
- * A half of unknown size establishes nothing. On a failed agent read both
- * counts are `–` anyway (`deriveSessionsHealth` returns them null).
- */
-export function statusCountBasis(
-  ceiling: SessionsCeiling,
-  unresolved: number,
-  which: "attention" | "active"
-): CountBasis {
-  if (isSizeUnknown(ceiling)) return "unknown";
-  if (ceiling.lifecycle.kind === "capped" || unresolved > 0) return "floor";
-  if (
-    which === "active" &&
-    (ceiling.agent.kind === "capped" || isAgentHalfFailed(ceiling))
-  ) {
-    return "floor";
-  }
-  return "exact";
 }
 
 /**
@@ -614,59 +560,49 @@ export function agentOnlyStat(
 // ---------------------------------------------------------------------------
 
 /**
- * The kind union this surface paints.
+ * The one state a row shows, in the operator's words.
  *
- * Deliberately ONE vocabulary across all three row classes rather than a
- * parallel `agent-*` set: both halves are answering the same question — *is
- * this session alive?* — and a second spelling of "stale" would be a second
- * chance for the two to disagree. Which half ANSWERED is the `row_class`
- * column's job, and it is rendered separately.
+ * It folds coord's two axes — `state` (is it alive?) and `session_status` (is
+ * its work done, or stuck?) — into the single question an operator has about
+ * a session: does it need me, is it getting on, or has it stopped?
+ * {@link deriveSessionStatus} holds the precedence.
  */
 export type SessionStatusKind =
-  | "active"
-  | "starting"
-  | "heartbeat-late"
-  | "pending-resolution"
-  | "stale"
-  | "closed"
+  | "needs-you"
+  | "stuck"
+  | "working"
+  | "not-started"
+  | "quiet"
+  | "finished"
+  | "ended"
   | "unknown";
 
 /**
- * The audited kind → attention table (R3). TOTAL over
- * {@link SessionStatusKind}; `console/attention.test.ts` audits
- * {@link SESSION_STATUS_CLASS} against it.
- *
- * The only `author` kind is `pending-resolution`, and the discipline is worth
- * stating because the tempting answer is wrong: a session whose heartbeat has
- * gone quiet looks alarming, but coord's staleness watcher auto-closes it at
- * 180s — it *will* clear itself, which is precisely R3's definition of amber.
- * `pending_resolution` is the one state coord enters BECAUSE it has stopped
- * and needs a human decision, so it is the one state that earns red.
- *
- * `unknown` is amber, never calm: painting ignorance green is the
- * `silent-empty-is-unknown` mistake with a badge attached, and it is the same
- * floor `attentionOf` applies to a kind it does not recognise.
+ * The audited kind → attention table (R3). Red only where a person must act;
+ * amber for a session that stopped getting on, and for ignorance.
  */
 export const SESSION_ATTENTION_BY_KIND: Record<SessionStatusKind, Attention> = {
-  "pending-resolution": "author",
-  "heartbeat-late": "waiting",
-  stale: "waiting",
+  "needs-you": "author",
+  stuck: "waiting",
+  quiet: "waiting",
   unknown: "waiting",
-  active: "none",
-  starting: "none",
-  closed: "none",
+  working: "none",
+  "not-started": "none",
+  finished: "none",
+  ended: "none",
 };
 
 /** Kind → badge classes, built only from the shared console colour families. */
 export const SESSION_STATUS_CLASS: Record<SessionStatusKind, string> = {
-  "pending-resolution": AUTHOR_RED,
-  "heartbeat-late": WAITING_AMBER,
-  stale: WAITING_AMBER,
+  "needs-you": AUTHOR_RED,
+  stuck: WAITING_AMBER,
+  quiet: WAITING_AMBER,
   // R3's ignorance floor — amber's lighter sibling. Still amber, never calm.
   unknown: UNKNOWN_AMBER,
-  active: "bg-green-500/15 text-green-200 border-green-500/30",
-  starting: "bg-blue-500/15 text-blue-200 border-blue-500/30",
-  closed: INERT,
+  working: "bg-green-500/15 text-green-200 border-green-500/30",
+  "not-started": "bg-blue-500/15 text-blue-200 border-blue-500/30",
+  finished: INERT,
+  ended: INERT,
 };
 
 /** Red ⇔ ✕: exactly the kinds whose declared attention is `author`. */
@@ -680,6 +616,7 @@ export const SESSION_AUTHOR_GLYPH_KINDS: ReadonlySet<SessionStatusKind> =
 export const SESSION_STATUS_PALETTE: StatusPalette<SessionStatusKind> = {
   badgeClass: SESSION_STATUS_CLASS,
   authorGlyphKinds: SESSION_AUTHOR_GLYPH_KINDS,
+  doneGlyphKinds: new Set<SessionStatusKind>(["finished"]),
 };
 
 // ---------------------------------------------------------------------------
@@ -713,43 +650,11 @@ export function hasAgentHalf(row: ConsolidatedSessionRow): boolean | null {
 }
 
 /**
- * The row's `coord.sessions.state`, or `null` when we cannot say.
- *
- * **Never `"closed"` for a missing half.** An `agent_only` row has no
- * lifecycle row, so it has no state — reporting one would be the exact
- * fabrication D2 forbids.
- */
-export function lifecycleState(row: ConsolidatedSessionRow): string | null {
-  if (hasLifecycleHalf(row) !== true) return null;
-  return row.state ?? null;
-}
-
-/**
- * The row's last heartbeat, or `null` when we cannot say.
- *
- * Two different `null`s collapse here on purpose, and both are honest: no
- * lifecycle half (nothing writes a heartbeat), and a lifecycle half that has
- * not recorded one yet. Neither is "the heartbeat stopped".
+ * The row's last heartbeat, or `null` when coord served none. Read off the row
+ * itself: an unresolved join says nothing against a heartbeat that is there.
  */
 export function lastHeartbeatAt(row: ConsolidatedSessionRow): string | null {
-  if (hasLifecycleHalf(row) !== true) return null;
   return row.last_heartbeat_at ?? null;
-}
-
-/**
- * Whether a transcript/lineage read is even ADDRESSABLE for this row, or
- * `null` when we cannot say.
- *
- * Deliberately not "does a transcript exist" — nothing on the list read
- * answers that, and Phase 2 is what probes it. This answers the weaker,
- * true thing: is there an agent-session id to address one by? A
- * `lifecycle_only` row has none (`false`); an unknown join axis is `null`.
- * Both render `–`, and the tooltip says which.
- */
-export function lineageAddressable(
-  row: ConsolidatedSessionRow
-): boolean | null {
-  return hasAgentHalf(row);
 }
 
 /** The agent-session id this row's lineage/transcript hangs off, if known. */
@@ -759,35 +664,25 @@ export function agentSessionId(row: ConsolidatedSessionRow): string | null {
   return null;
 }
 
-/**
- * Plain-language explanation of the row's join class, for a title/why slot.
- *
- * `lifecycle` is the lifecycle half's {@link HalfExtent}. While that half is
- * full or of unknown size an `agent_only` row is qualified
- * ({@link agentOnlyQualifier}) rather than reclassified: `row_class: null`
- * would be false here, because the account cell and the status read null as
- * "the agent half did not answer", and it did.
- */
+/** What an open row cannot show and why, or `null` when nothing is missing. */
 export function rowClassExplanation(
   row: ConsolidatedSessionRow,
   opts: { lifecycle?: HalfExtent } = {}
-): string {
+): string | null {
   switch (row.row_class) {
     case "linked":
-      return "Both halves: a coord.sessions lifecycle row bridged to its coord.agent_sessions lineage row.";
+      return null;
     case "lifecycle_only":
-      return "Lifecycle only: this session has no Claude Code session id, so no agent-session lineage row can exist. Transcript and lineage are not applicable — not empty.";
+      return "No agent ran in this session, so it has no account, transcript or history.";
     case "agent_only": {
-      const narrowed = opts.lifecycle
-        ? agentOnlyQualifier(opts.lifecycle)
-        : null;
-      if (narrowed) {
-        return `Agent only: coord has an agent-session lineage row with ${narrowed}. Heartbeat and lifecycle state are unknown — not closed.`;
-      }
-      return "Agent only: coord has an agent-session lineage row that no coord.sessions row bridges (POST /agents/allocate writes one and never the other). Heartbeat and lifecycle state are unknown — not closed.";
+      const narrowed =
+        opts.lifecycle && agentOnlyQualifier(opts.lifecycle) !== null;
+      return narrowed
+        ? "Only the agent's record of this session was found in the sessions read, so its last heartbeat is not known."
+        : "Only the agent's record of this session exists, so its last heartbeat is not known.";
     }
     default:
-      return "Unknown: the read landed but the agent half did not answer for this row, so which halves exist has not been established. Every dash below is unknown, not zero.";
+      return "The agent's record of this session was not found in the sessions read, so its account is not known.";
   }
 }
 
@@ -795,9 +690,12 @@ export function rowClassExplanation(
 // Heartbeat + status derivation
 // ---------------------------------------------------------------------------
 
-/** Heartbeat cadence is 15s; coord marks stale at 45s and auto-closes at 180s. */
-const HEARTBEAT_STALE_MS = 45_000;
-const HEARTBEAT_DEAD_MS = 180_000;
+/**
+ * When a silent session counts as quiet: coord's own default
+ * (`COORD_SESSION_STALENESS_THRESHOLD_SECS`, 600 s). The runner sends a
+ * heartbeat every 60 s, so a shorter limit here called healthy sessions late.
+ */
+const QUIET_AFTER_MS = 600_000;
 
 /** Options carried so a test can render deterministically without stubbing time. */
 export interface DeriveOptions {
@@ -806,183 +704,199 @@ export interface DeriveOptions {
 }
 
 /**
- * The row status the console renders.
+ * The row's own lifecycle word, whichever half served it.
  *
- * Reads the lifecycle half when there is one and the agent half's own
- * `status` word when there is not — and reports `unknown` when the join axis
- * has not answered, rather than guessing from whichever half happens to be
- * present.
+ * `row.state` is read whenever it is there, also on an unresolved row
+ * (`row_class: null`): the join could not find the OTHER half, which says
+ * nothing against the state coord served on THIS one. Nothing is inferred
+ * from the missing half.
+ */
+function liveness(
+  row: ConsolidatedSessionRow
+): "active" | "stale" | "closed" | "expected" | "pending" | null {
+  switch (row.state ?? row.agent_session?.status ?? null) {
+    case "active":
+    case "live":
+      return "active";
+    case "stale":
+      return "stale";
+    case "closed":
+      return "closed";
+    case "expected":
+      return "expected";
+    case "pending_resolution":
+      return "pending";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The state a row shows. The first arm that fits wins:
+ * ended → needs you → finished → not started → quiet → stuck → working.
+ *
+ * A session that waits for a person still does so when it is silent, and a
+ * finished one is not "quiet"; but a silent one is never "working".
  */
 export function deriveSessionStatus(
   row: ConsolidatedSessionRow,
   options: DeriveOptions = {}
 ): RowStatus<SessionStatusKind> {
+  const as = (
+    kind: SessionStatusKind,
+    label: string,
+    reason?: string
+  ): RowStatus<SessionStatusKind> => ({
+    kind,
+    label,
+    reason,
+    attention: SESSION_ATTENTION_BY_KIND[kind],
+  });
   const now = options.now ?? Date.now();
-  const lifecycle = hasLifecycleHalf(row);
+  const alive = liveness(row);
 
-  if (lifecycle === null) {
-    return {
-      kind: "unknown",
-      label: "unknown",
-      reason: "the agent half of the join did not answer for this row",
-      attention: SESSION_ATTENTION_BY_KIND.unknown,
-    };
+  if (alive === "closed") {
+    return as(
+      "ended",
+      "ended",
+      endedUnfinished(row)
+        ? "did not say it was finished"
+        : row.state == null
+          ? "not known whether it finished"
+          : undefined
+    );
   }
-
-  if (lifecycle === false) {
-    // `agent_only`: coord's own `live` | `stale` | `closed` word is all there
-    // is, and an absent one is unknown rather than closed.
-    const word = row.agent_session?.status ?? null;
-    if (word === "live") {
-      return {
-        kind: "active",
-        label: "live",
-        reason: "agent session seen within the fleet staleness window",
-        attention: SESSION_ATTENTION_BY_KIND.active,
-      };
+  if (alive === "pending") {
+    return as(
+      "needs-you",
+      "needs you",
+      "stopped on a conflict you must settle"
+    );
+  }
+  if (row.session_status === "waiting_human") {
+    return as("needs-you", "needs you", "asked you a question");
+  }
+  if (isSessionFinished(row)) {
+    return as("finished", "finished", "said its work is done; still open");
+  }
+  if (alive === "expected") {
+    return as(
+      "not-started",
+      "not started",
+      "waiting for a computer to start it"
+    );
+  }
+  if (alive === null) {
+    return as(
+      "unknown",
+      "unknown",
+      row.state
+        ? `state “${row.state}” is not known to this page`
+        : "no state was reported for this session"
+    );
+  }
+  if (alive === "stale") {
+    return as("quiet", "quiet", "has stopped reporting");
+  }
+  const heard = rowTimestamp(row);
+  if (heard !== null) {
+    const age = now - new Date(heard).getTime();
+    if (Number.isNaN(age)) {
+      return as("unknown", "unknown", "its last report has no readable time");
     }
-    if (word === "stale") {
-      return {
-        kind: "stale",
-        label: "stale",
-        reason: "agent session not seen inside the staleness window",
-        attention: SESSION_ATTENTION_BY_KIND.stale,
-      };
+    if (age >= QUIET_AFTER_MS) {
+      return as("quiet", "quiet", "not heard from for 10 minutes or more");
     }
-    if (word === "closed") {
-      return {
-        kind: "closed",
-        label: "closed",
-        reason: "agent session recorded a close",
-        attention: SESSION_ATTENTION_BY_KIND.closed,
-      };
-    }
-    return {
-      kind: "unknown",
-      label: "unknown",
-      reason: "coord served no lifecycle word for this agent session",
-      attention: SESSION_ATTENTION_BY_KIND.unknown,
-    };
   }
+  if (row.session_status === "blocked") {
+    return as("stuck", "blocked", "reported that it is blocked");
+  }
+  if (row.session_status === "stalled") {
+    return as("stuck", "stuck", "reported that it is stuck");
+  }
+  return as("working", "working");
+}
 
-  const state = row.state ?? null;
-  if (state === "closed") {
-    return {
-      kind: "closed",
-      label: "closed",
-      reason: "session closed",
-      attention: SESSION_ATTENTION_BY_KIND.closed,
-    };
-  }
-  if (state === "pending_resolution") {
-    return {
-      kind: "pending-resolution",
-      label: "needs resolution",
-      reason: "coord stopped on a conflict and is waiting on a person",
-      attention: SESSION_ATTENTION_BY_KIND["pending-resolution"],
-    };
-  }
-  if (state === "stale") {
-    return {
-      kind: "stale",
-      label: "stale",
-      reason: "coord marked this stale; the staleness sweep will close it",
-      attention: SESSION_ATTENTION_BY_KIND.stale,
-    };
-  }
-  if (state !== "active") {
-    return {
-      kind: "unknown",
-      label: state ? `state ${state}` : "unknown",
-      reason: state
-        ? "coord served a session state this console does not know"
-        : "coord served no session state for this row",
-      attention: SESSION_ATTENTION_BY_KIND.unknown,
-    };
-  }
+/**
+ * Did this ended session stop without ever saying it was finished?
+ *
+ * `false` where that cannot be told: an agent-only row (no `state` of its own)
+ * carries no work report at all. Also `false` for a plain terminal, which has
+ * no work to report.
+ */
+function endedUnfinished(row: ConsolidatedSessionRow): boolean {
+  return row.state != null && !isPlainTerminal(row) && !isSessionFinished(row);
+}
 
-  // Active. The heartbeat is EVIDENCE the state cannot see, so it may only
-  // escalate (`escalateAttention`'s contract), never calm the row down.
-  const beat = row.last_heartbeat_at ?? null;
-  if (!beat) {
-    return {
-      kind: "starting",
-      label: "starting",
-      reason: "active, no heartbeat recorded yet",
-      attention: SESSION_ATTENTION_BY_KIND.starting,
-    };
-  }
-  const age = now - new Date(beat).getTime();
-  if (Number.isNaN(age)) {
-    return {
-      kind: "unknown",
-      label: "unknown",
-      reason: "coord served an unparseable heartbeat timestamp",
-      attention: SESSION_ATTENTION_BY_KIND.unknown,
-    };
-  }
-  if (age >= HEARTBEAT_DEAD_MS) {
-    return {
-      kind: "heartbeat-late",
-      label: "no heartbeat",
-      reason: "silent for 3m+ — coord's staleness sweep will close it",
-      attention: escalateAttention(
-        SESSION_ATTENTION_BY_KIND.active,
-        SESSION_ATTENTION_BY_KIND["heartbeat-late"]
-      ),
-    };
-  }
-  if (age >= HEARTBEAT_STALE_MS) {
-    return {
-      kind: "heartbeat-late",
-      label: "heartbeat late",
-      reason: "missed heartbeats — 15s cadence, stale at 45s",
-      attention: escalateAttention(
-        SESSION_ATTENTION_BY_KIND.active,
-        SESSION_ATTENTION_BY_KIND["heartbeat-late"]
-      ),
-    };
-  }
-  return {
-    kind: "active",
-    label: "active",
-    reason: "heartbeat fresh",
-    attention: SESSION_ATTENTION_BY_KIND.active,
-  };
+/**
+ * A terminal no agent session ever ran in: it has no work to finish.
+ *
+ * Read off the row's own bridge column rather than `row_class`, which the
+ * backend withholds from every row when the agent read failed.
+ */
+export function isPlainTerminal(row: ConsolidatedSessionRow): boolean {
+  return (
+    row.session_kind === "terminal_shell" &&
+    !row.claude_code_session_id &&
+    !row.agent_session &&
+    row.state !== "expected" &&
+    row.session_status == null
+  );
 }
 
 // ---------------------------------------------------------------------------
-// The WORK axis — `coord.sessions.session_status`, whose terminal word is
-// `finished`. Deliberately a SECOND vocabulary beside `SessionStatusKind`
-// rather than a member of it.
+// The groups: the tabs, and the order of the list
+// ---------------------------------------------------------------------------
+
+/** One tab. Every row belongs to exactly one. */
+export type SessionGroup =
+  | "needs-you"
+  | "stuck"
+  | "working"
+  | "not-started"
+  | "stopped"
+  | "unknown"
+  | "finished"
+  | "ended"
+  | "terminals";
+
+/** In the order of the list: what needs a person first, what is over last. */
+export const SESSION_GROUPS: readonly SessionGroup[] = [
+  "needs-you",
+  "stuck",
+  "working",
+  "not-started",
+  "stopped",
+  "unknown",
+  "finished",
+  "ended",
+  "terminals",
+];
+
+export function sessionGroup(
+  row: ConsolidatedSessionRow,
+  options: DeriveOptions = {}
+): SessionGroup {
+  const { kind } = deriveSessionStatus(row, options);
+  if (kind === "needs-you") return kind;
+  if (isPlainTerminal(row)) return "terminals";
+  if (kind === "quiet") return "stopped";
+  if (kind === "ended") return endedUnfinished(row) ? "stopped" : "ended";
+  return kind;
+}
+
+// ---------------------------------------------------------------------------
+// The finished badge of a SAVED TAB LIST
 // ---------------------------------------------------------------------------
 //
-// Plan `2026-09-01-session-finished-marker-and-unfinished-resume.md` Phase 4.
-//
-// **Why not just add `finished` to {@link SessionStatusKind}.** That union
-// answers *is this session alive?* — one badge, one answer. The work axis
-// answers a different question, and the two cross: a session can be
-// `state=active` and `session_status=finished` (it declared its work done and
-// has not exited yet), or `state=closed` and never finished (it died
-// mid-task — the whole reason the resume half of this plan exists). Adding
-// `finished` to the liveness union would force one badge to answer two
-// questions, and the row would have to pick which of the two truths to hide.
-// So it is its own one-kind vocabulary, its own palette, and its own badge
-// rendered BESIDE the liveness one.
+// The list above folds `finished` into its one state. A saved tab list is a
+// snapshot that recorded only whether each session had finished, so its badge
+// keeps this small vocabulary (`savedSessionListStatus.ts`).
 
-/** The work axis's rendered vocabulary. One kind — the terminal one. */
+/** The one kind: the session said its work is done. */
 export type SessionWorkKind = "finished";
 
-/**
- * The work axis's attention table, audited by `console/attention.test.ts`
- * exactly like {@link SESSION_ATTENTION_BY_KIND}.
- *
- * `none`, and it is the calm family's textbook case rather than a shrug: a
- * finished session is terminal on this axis, nothing is blocked on it, and
- * nothing decays while it sits there. Amber would promise something clears it
- * (nothing does — it is already done) and red would claim an operator must act
- * (they need not). Style guide §4.1, "everything else … terminal".
- */
+/** Nothing to do about a finished session. Audited by `console/attention.test.ts`. */
 export const SESSION_WORK_ATTENTION_BY_KIND: Record<
   SessionWorkKind,
   Attention
@@ -990,19 +904,7 @@ export const SESSION_WORK_ATTENTION_BY_KIND: Record<
   finished: "none",
 };
 
-/**
- * Kind → badge classes for the work axis.
- *
- * Green — the calm family's "done" hue (style guide R3: *green = done*), the
- * same literal {@link SESSION_STATUS_CLASS} already spells for `active`.
- *
- * **It MUST NOT be {@link INERT}, which is what `closed` wears.** `closed` and
- * `finished` are the terminal words of two DIFFERENT axes and an operator has
- * to be able to tell "this session stopped" from "this session's work is
- * done" at a glance — a closed-but-unfinished session is exactly the row the
- * resume half of this plan goes looking for. Painting them the same grey is
- * the conflation the whole feature exists to prevent.
- */
+/** Green: done (style guide R3). */
 export const SESSION_WORK_CLASS: Record<SessionWorkKind, string> = {
   finished: "bg-green-500/15 text-green-200 border-green-500/30",
 };
@@ -1038,28 +940,11 @@ export const SESSION_FINISHED_WORDS: ReadonlySet<string> = new Set([
 /**
  * Has this session declared its work complete?
  *
- * **`false` for an ABSENT or `null` `session_status`, and that is UNKNOWN
- * being rendered safely — not a measured negative. Do not "optimise" this into
- * treating unknown as a real answer.**
- *
- * coord serializes the column with `skip_serializing_if = "Option::is_none"`,
- * so a missing key means *this session has never reported a work status* (or
- * coord predates the migration). That is ignorance, and the fleet rule for
- * ignorance is `verification-and-evidence` `silent-empty-is-unknown`: an
- * absence is never a zero.
- *
- * The `false` this returns is therefore a statement about what the CALLER may
- * do with the row, not a claim about the session: every caller here uses it to
- * decide whether to HIDE the row or paint a "finished" marker on it, and the
- * safe answer to "we do not know" is to show the row and paint nothing. A
- * predicate that reported unknown as finished would silently hide sessions
- * nobody has heard from — precisely the rows an operator most needs to see.
- *
- * If a caller ever needs to distinguish *unfinished* from *never reported*,
- * read {@link ConsolidatedSessionRow.session_status} directly and branch on
- * `== null`. Do not widen this predicate's return to `boolean | null`: its two
- * consumers both need a total answer, and a `null` arm would be re-collapsed
- * to `false` at each of them anyway, one copy at a time.
+ * `false` for an absent or `null` `session_status`, which is UNKNOWN, not a
+ * measured no: coord omits the key for a session that never reported on its
+ * work. So a `false` may say "it never said it was finished" and nothing
+ * stronger. To tell *unfinished* from *never reported*, read
+ * {@link ConsolidatedSessionRow.session_status} itself.
  */
 export function isSessionFinished(row: ConsolidatedSessionRow): boolean {
   const word = row.session_status;
@@ -1067,28 +952,6 @@ export function isSessionFinished(row: ConsolidatedSessionRow): boolean {
   // evidence of anything.
   if (word == null) return false;
   return SESSION_FINISHED_WORDS.has(word);
-}
-
-/**
- * The work-axis badge for a row, or `null` when there is nothing to say.
- *
- * `null` rather than an "unfinished" badge on purpose: a row we have heard
- * nothing from and a row actively working would both have to wear it, and the
- * badge would be asserting the one thing {@link isSessionFinished} refuses to.
- * The absence of a green marker is not a claim; a grey "unfinished" one would
- * be.
- */
-export function deriveSessionWorkStatus(
-  row: ConsolidatedSessionRow
-): RowStatus<SessionWorkKind> | null {
-  if (!isSessionFinished(row)) return null;
-  return {
-    kind: "finished",
-    label: "finished",
-    reason:
-      "the agent declared its work complete — the WORK axis, not liveness; this row may still be live",
-    attention: SESSION_WORK_ATTENTION_BY_KIND.finished,
-  };
 }
 
 /** The timestamp a row's time slot reports — the most recent thing it said. */
@@ -1103,143 +966,65 @@ export function rowTimestamp(row: ConsolidatedSessionRow): string | null {
 }
 
 /**
- * Sort: attention first, recency second (§4.1's density target).
+ * Sort: by group ({@link SESSION_GROUPS}), then newest first — except among
+ * sessions that need a person, where the one that has waited longest leads.
  *
  * A stable total order, so a poll that returns the same rows re-renders them
- * in the same places. Rows with no timestamp sort last within their band
- * rather than jumping to the top — an unknown time is not a recent one.
+ * in the same places. A row with no timestamp sorts last in its group: an
+ * unknown time is not a recent one.
  */
 export function compareSessionRows(
   a: ConsolidatedSessionRow,
   b: ConsolidatedSessionRow,
   options: DeriveOptions = {}
 ): number {
-  const rank = (r: ConsolidatedSessionRow) =>
-    ATTENTION_ORDER[deriveSessionStatus(r, options).attention];
-  const byAttention = rank(b) - rank(a);
-  if (byAttention !== 0) return byAttention;
+  const group = sessionGroup(a, options);
+  const byGroup =
+    SESSION_GROUPS.indexOf(group) -
+    SESSION_GROUPS.indexOf(sessionGroup(b, options));
+  if (byGroup !== 0) return byGroup;
   const at = (r: ConsolidatedSessionRow) => {
     const iso = rowTimestamp(r);
-    if (!iso) return Number.NEGATIVE_INFINITY;
-    const t = new Date(iso).getTime();
-    return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+    const time = iso ? new Date(iso).getTime() : Number.NaN;
+    return Number.isNaN(time) ? null : time;
   };
-  const byTime = at(b) - at(a);
-  if (byTime !== 0 && Number.isFinite(byTime)) return byTime;
-  if (at(a) !== at(b)) return at(a) === Number.NEGATIVE_INFINITY ? 1 : -1;
+  const [ta, tb] = [at(a), at(b)];
+  if (ta !== tb) {
+    if (ta === null) return 1;
+    if (tb === null) return -1;
+    return group === "needs-you" ? ta - tb : tb - ta;
+  }
   return a.id.localeCompare(b.id);
 }
-
-/**
- * Local rank map. Imported from `console/attention`'s `ATTENTION_RANK` would
- * be identical; it is aliased here so the comparator reads in one place.
- */
-const ATTENTION_ORDER: Record<Attention, number> = {
-  none: 0,
-  waiting: 1,
-  author: 2,
-};
 
 // ---------------------------------------------------------------------------
 // The opening verdict (R1)
 // ---------------------------------------------------------------------------
 
 export interface SessionsHealth {
-  level: "green" | "amber" | "red";
+  /**
+   * `neutral` is "nothing here needs you", over a list that is usually not
+   * the whole fleet. Never green: an all-clear over rows nobody read would be
+   * a claim the page did not observe.
+   */
+  level: "neutral" | "amber" | "red";
   headline: string;
   detail: string;
-  /**
-   * Rows needing a person now. `null` while nothing is known — and over a
-   * FAILED agent read, which establishes no row's status (so `active` too).
-   */
-  attention: number | null;
-  active: number | null;
-  waiting: number | null;
-  unknownJoin: number | null;
-  machines: number | null;
 }
 
 /**
- * The status filter a tab sends as `?status=` — a SERVER filter on `state`,
- * so it narrows what coord answered and the strip must say so.
- */
-export type SessionStatusFilter = "live" | "stale" | "closed";
-
-/**
- * What coord was asked for: the referent every number on the strip counts.
- *
- * Every member is a SERVER filter (`?status=`, `?q=`, `?device=`), so the rows
- * the strip is derived from are coord's answer to exactly this question —
- * never the whole fleet once any is set. The client facets (kind, provider,
- * machine, work, account) are NOT part of it: they narrow the list below the
- * strip, never the strip, which is why the console derives the strip from
- * `rows` and not from what the facets left visible.
+ * What coord was asked for. Both members are SERVER filters, so the rows the
+ * strip counts are the answer to exactly this. The filters on the page narrow
+ * only the list, never the strip.
  */
 export interface SessionsReferent {
-  /** The status tab, or `null` / absent for the `All` tab. */
-  status?: SessionStatusFilter | null;
   /** The applied search, or `""` / absent for none. */
   query?: string;
-  /**
-   * The machine a `?device=` deep link narrowed coord's answer to, as the
-   * console labels it — or `null` / absent for the whole fleet.
-   */
+  /** The computer a `?device=` link narrowed the answer to, as labelled. */
   machine?: string | null;
 }
 
-/**
- * The page's opening verdict, derived from the rows ALREADY FETCHED (R1) —
- * never a second request.
- *
- * `readUnknown` is the READ axis (`console/readFailure.ts`); every count is
- * then `null`, which `HealthStrip`'s badges and `StatCluster` render as `–`.
- * `loaded: false` is the same ignorance BEFORE the first answer — the window
- * in which the console used to paint a green "No sessions match this filter"
- * over a list nobody had read yet (plan
- * `2026-11-08-sessions-console-hides-its-columns-and-paints-a-green-empty-fleet-before-the-first-read`
- * U2). It is amber — `HealthStrip` has no neutral level, and amber is the
- * ignorance floor — with every count `null`, the arm the sibling derivers
- * already have (`plansHealth.tsx`, `findingStatus.ts`).
- *
- * The JOIN axis rides along as `unknownJoin`, a count of rows whose class the
- * agent half could not establish — and it is surfaced rather than folded into
- * the healthy path, because a page that quietly reports a partially-unknown
- * fleet as green is the failure this plan exists to prevent.
- *
- * ## The words name the referent (U3)
- *
- * `rows` is coord's answer for the {@link SessionsReferent}, so "on the fleet"
- * is said only while nothing narrowed the question: a status tab names its
- * sessions ("No live sessions on the fleet"), a `?device=` deep link names
- * its machine instead of the fleet, and a search becomes the referent itself
- * ("1 of the sessions matching “outgoing” is waiting") and never says "on the
- * fleet" — the page holds no unsearched read to say it of, and a second fetch
- * for the strip is what R1 forbids.
- *
- * ## A read that stopped short of the fleet says how (U4)
- *
- * While a half came back FULL ({@link HalfExtent} `capped`) the fleet numbers
- * read "at least" — never "at least 0", which says nothing — and an empty or
- * none-running answer holds "among those read". While a half's size is
- * UNKNOWN not even a floor is stated: the headline counts the rows READ and
- * says the total is unknown. Either way the strip cannot be GREEN: rows past a
- * ceiling were never read, and an all-clear over them is a claim the page did
- * not observe — the same rule `derivePlansHealth`'s `incomplete` holds. A red
- * row still outranks both; one found in part of the fleet is still red.
- *
- * A FAILED agent read ({@link HalfExtent} `failed`, or `agentHalfFailed`) is
- * not a complete one: the route withholds every row's class, so no row's
- * status is established and `attention` / `active` are `null` — unknown, not
- * zero — under the "Lifecycle half only" headline.
- *
- * ## Matches the filter hid are never a green empty tab
- *
- * `withheld` counts sessions the status / machine SERVER filter hid although
- * coord's agent half matched it — their two halves disagree. The tab's answer
- * is then not the whole story, so the strip is amber and names them: in the
- * headline when the answer is otherwise empty ("No live sessions on the fleet
- * — 2 matches hidden: …"), in the detail otherwise.
- */
+/** The page's opening verdict, derived from the rows already read (R1). */
 export function deriveSessionsHealth(
   rows: ConsolidatedSessionRow[],
   opts: {
@@ -1247,17 +1032,8 @@ export function deriveSessionsHealth(
     readUnknown: boolean;
     /** Has coord answered at least once? Before it has, nothing is counted. */
     loaded: boolean;
-    /** The JOIN axis's own read: coord answered the list but not the agent half. */
-    agentHalfFailed?: boolean;
-    /** What coord was asked for. Absent: the whole fleet. */
     referent?: SessionsReferent;
-    /** Each half's extent — complete, full, of unknown size, or unreported. */
     ceiling?: SessionsCeiling;
-    /**
-     * `withheld_by_filter`: sessions the server filter hid although their
-     * agent half matched it. Absent or `0`: none reported.
-     */
-    withheld?: number;
     options?: DeriveOptions;
   }
 ): SessionsHealth {
@@ -1265,218 +1041,72 @@ export function deriveSessionsHealth(
     return {
       level: "amber",
       headline: "Sessions could not be read",
-      detail:
-        "coord did not answer; these counts are a dash, not a zero — nothing here is a claim that the fleet is idle",
-      attention: null,
-      active: null,
-      waiting: null,
-      unknownJoin: null,
-      machines: null,
+      detail: "This does not mean there are none.",
     };
   }
-
   if (!opts.loaded) {
-    return {
-      level: "amber",
-      headline: "Reading sessions…",
-      detail:
-        "Nothing has answered yet, so every count is a dash rather than a zero.",
-      attention: null,
-      active: null,
-      waiting: null,
-      unknownJoin: null,
-      machines: null,
-    };
+    return { level: "neutral", headline: "Reading sessions…", detail: "" };
   }
 
-  let attention = 0;
-  let active = 0;
-  let waiting = 0;
-  let unknownJoin = 0;
-  const machines = new Set<string>();
+  const count: Partial<Record<SessionGroup, number>> = {};
+  const computers = new Set<string>();
   for (const row of rows) {
+    const group = sessionGroup(row, opts.options);
+    count[group] = (count[group] ?? 0) + 1;
     const device = row.device_id ?? row.agent_session?.device_id;
-    if (device) machines.add(String(device));
-    if (row.row_class == null) unknownJoin += 1;
-    const status = deriveSessionStatus(row, opts.options);
-    if (status.attention === "author") attention += 1;
-    else if (status.attention === "waiting") waiting += 1;
-    if (status.kind === "active" || status.kind === "starting") active += 1;
+    if (group === "working" && device) computers.add(String(device));
+  }
+  const needs = count["needs-you"] ?? 0;
+  const stuck = count.stuck ?? 0;
+  const working = count.working ?? 0;
+  const ceiling = opts.ceiling ?? NO_CEILING;
+  const halfFailed = isAgentHalfFailed(ceiling);
+  const sizeUnknown = isSizeUnknown(ceiling);
+
+  const query = opts.referent?.query?.trim();
+  const where = `${query ? ` matching “${query}”` : ""}${
+    opts.referent?.machine ? ` on ${opts.referent.machine}` : ""
+  }`;
+  const some = (n: number, verb: string) =>
+    `${n} session${n === 1 ? "" : "s"}${where} ${verb}`;
+
+  // Past a limit, or with half the list missing, there may be more than these.
+  const read = countBasis(ceiling) === "exact" ? "" : " among those read";
+
+  let headline: string;
+  if (needs > 0) {
+    headline = some(needs, needs === 1 ? "needs you" : "need you");
+  } else if (rows.length === 0) {
+    headline = `No sessions${where}${read}`;
+  } else {
+    headline = where
+      ? `No session${where} needs you${read}`
+      : "No session in this list needs you";
   }
 
-  const ceiling = opts.ceiling ?? NO_CEILING;
-  const basis = countBasis(ceiling);
-  const withheld = opts.withheld ?? 0;
-  // The flag and the ceiling's `failed` extent are the same fact, read off
-  // the same answer; either is enough.
-  const agentFailed = opts.agentHalfFailed || isAgentHalfFailed(ceiling);
-  const level: "green" | "amber" | "red" =
-    attention > 0
-      ? "red"
-      : waiting > 0 ||
-          unknownJoin > 0 ||
-          agentFailed ||
-          basis !== "exact" ||
-          withheld > 0
-        ? "amber"
-        : "green";
-
-  const say = referentPhrasing(
-    opts.referent,
-    basis,
-    statusCountBasis(ceiling, unknownJoin, "attention")
-  );
-  // Whether the headline already names the hidden matches — then the detail
-  // does not repeat them.
-  let hiddenNamed = false;
-  let headline: string;
-  if (attention > 0) headline = say.attention(attention);
-  else if (basis === "unknown") headline = say.sizeUnknown(rows.length);
-  else if (agentFailed)
-    headline = "Lifecycle half only — the agent half did not answer";
-  else if (unknownJoin > 0) headline = say.unresolved(unknownJoin);
-  else if (waiting > 0) headline = say.waiting(waiting);
-  else if (rows.length === 0) {
-    headline = say.none(withheld);
-    hiddenNamed = withheld > 0;
-  } else if (active > 0) headline = say.clean(active);
-  else headline = say.noneRunning(rows.length);
-
-  const base = agentFailed
-    ? "Transcript and lineage columns read – for every row: unknown, not absent."
-    : say.detail({
-        rows: rows.length,
-        machines: machines.size,
-        active,
-        waiting,
-        unknownJoin,
-      });
-  const detail =
-    withheld > 0 && !hiddenNamed
-      ? `${base.replace(/\.$/, "")}; ${say.hidden(withheld)}`
-      : base;
+  const parts: string[] = [];
+  if (stuck > 0) parts.push(`${stuck} stuck`);
+  if (rows.length > 0) {
+    parts.push(
+      working === 0
+        ? "none working"
+        : `${working} working on ${computers.size} computer${computers.size === 1 ? "" : "s"}`
+    );
+  }
+  if (halfFailed || sizeUnknown) {
+    parts.push(
+      "part of the list could not be read, so sessions may be missing"
+    );
+  }
 
   return {
-    level,
+    level:
+      needs > 0
+        ? "red"
+        : stuck > 0 || halfFailed || sizeUnknown
+          ? "amber"
+          : "neutral",
     headline,
-    detail,
-    // A failed agent read withholds every row's class, so no row's status is
-    // established (D2): "0 need a person" and "0 active" would be counts of
-    // nothing. Unknown, not zero.
-    attention: agentFailed ? null : attention,
-    active: agentFailed ? null : active,
-    waiting,
-    unknownJoin,
-    machines: machines.size,
+    detail: parts.join(" · "),
   };
-}
-
-/**
- * The strip's sentences for one referent — every count named against what
- * coord was asked for, read as a floor ("at least") over a full half, and as
- * a count of the rows READ over a half of unknown size.
- *
- * `unknownJoin` is the one count never floored: it is a property of THIS read
- * (rows whose other half did not answer), not a fleet total a larger read
- * could only add to.
- */
-function referentPhrasing(
-  referent: SessionsReferent | undefined,
-  basis: CountBasis,
-  attentionBasis: CountBasis = basis
-) {
-  const query = referent?.query?.trim() || null;
-  const adj = referent?.status ? `${referent.status} ` : "";
-  // A `?device=` deep link narrows coord's answer to one machine, and then
-  // that machine is where the sessions are — never "the fleet".
-  const onMachine = referent?.machine ? ` on ${referent.machine}` : "";
-  // The prose floor. Never "at least 0": true of every count, it says nothing.
-  const qty = (n: number) =>
-    basis === "floor" && n > 0 ? `at least ${n}` : `${n}`;
-  const Qty = (n: number) => capitalize(qty(n));
-  // Needs-a-person has its own basis ({@link statusCountBasis}): only a full
-  // lifecycle half or an unresolved row can hide one.
-  const QtyA = (n: number) =>
-    capitalize(attentionBasis === "floor" && n > 0 ? `at least ${n}` : `${n}`);
-  const sessions = (n: number) => `${adj}session${n === 1 ? "" : "s"}`;
-  const plural = (n: number, one: string, many: string) =>
-    n === 1 ? one : many;
-  // The search, as the referent: "the live sessions matching “q”".
-  const matching = query
-    ? `the ${adj}sessions matching “${query}”${onMachine}`
-    : "";
-  const matchingQuery = query ? ` matching “${query}”` : "";
-  // Over a read that stopped short of the fleet — at a ceiling, or at a size
-  // nobody knows — an EMPTY or none-running answer holds only of the rows read.
-  const among = basis === "exact" ? "" : " among those read";
-  // Over a half of UNKNOWN size not even a floor is stated: a count is of the
-  // rows read, and says so.
-  const ofRead = basis === "unknown" ? " among those read" : "";
-  // The matches a server filter hid because the session's halves disagree.
-  const hidden = (n: number) =>
-    `${n} ${plural(n, "match", "matches")} hidden: ${plural(n, "its", "their")} two halves disagree`;
-
-  return {
-    attention: (n: number) =>
-      query
-        ? `${QtyA(n)} of ${matching} ${plural(n, "waits", "wait")} on a person${ofRead}`
-        : `${QtyA(n)} ${sessions(n)}${onMachine} waiting on a person${ofRead}`,
-    unresolved: (n: number) =>
-      query
-        ? `${n} of ${matching} ${plural(n, "has", "have")} an unresolved join half`
-        : `${n} ${sessions(n)}${onMachine} with an unresolved join half`,
-    waiting: (n: number) =>
-      query
-        ? `${Qty(n)} of ${matching} ${plural(n, "is", "are")} waiting`
-        : `${Qty(n)} ${sessions(n)} waiting${onMachine || " on the fleet"}`,
-    none: (withheld = 0) => {
-      const empty = query
-        ? `0 ${adj}sessions match “${query}”${onMachine}${among}`
-        : onMachine || basis === "exact"
-          ? `No ${adj}sessions${onMachine || " on the fleet"}${among}`
-          : `No ${adj}sessions${among}`;
-      // The empty answer is not the whole story while the filter hid matches.
-      return withheld > 0 ? `${empty} — ${hidden(withheld)}` : empty;
-    },
-    clean: (n: number) =>
-      query
-        ? `${Qty(n)} of ${matching} ${plural(n, "is", "are")} running cleanly`
-        : `${Qty(n)} ${sessions(n)}${onMachine} running cleanly`,
-    // Rows, none of them waiting and none running: every one has ended — of
-    // the rows read, when the read stopped short of the fleet.
-    noneRunning: (n: number) =>
-      query
-        ? `${Qty(n)} ${sessions(n)} match “${query}”${onMachine}, none running${among}`
-        : `${Qty(n)} ${sessions(n)}${onMachine}, none running${among}`,
-    // A half of unknown size: the rows read are all that can be counted.
-    sizeUnknown: (n: number) =>
-      `${n === 0 ? "No" : n} ${sessions(n)}${matchingQuery}${onMachine} read — the total is unknown`,
-    hidden,
-    detail: (c: {
-      rows: number;
-      machines: number;
-      active: number;
-      waiting: number;
-      unknownJoin: number;
-    }) => {
-      const rowsWord = `${adj}row${c.rows === 1 ? "" : "s"}${matchingQuery}`;
-      const machinesWord = `machine${c.machines === 1 ? "" : "s"}`;
-      const classes = `${c.active} active, ${c.waiting} waiting, ${c.unknownJoin} unresolved`;
-      // Short of the fleet with nothing read, there is nothing to break down —
-      // and a floor of zero would say nothing.
-      if (basis !== "exact" && c.rows === 0) {
-        return `0 ${rowsWord} among those read`;
-      }
-      if (basis === "unknown") {
-        return `${c.rows} ${rowsWord} read across ${c.machines} ${machinesWord} — ${classes}`;
-      }
-      return `${qty(c.rows)} ${rowsWord} across ${qty(c.machines)} ${machinesWord} — ${
-        basis === "floor" ? `of those read, ${classes}` : classes
-      }`;
-    },
-  };
-}
-
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }

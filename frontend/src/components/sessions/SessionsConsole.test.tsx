@@ -12,6 +12,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -68,6 +69,23 @@ const AGENT_ONLY: ConsolidatedSessionRow = {
     name: "brave-otter",
     last_seen: ago(20_000),
   },
+};
+
+/** Said its work is done, and is still open. */
+const FINISHED_LIVE: ConsolidatedSessionRow = {
+  ...LINKED,
+  id: "eeeeeeee-0000-0000-0000-000000000005",
+  intent: { purpose: "shipped the console" },
+  session_status: "finished",
+};
+
+/** Closed without ever finishing. */
+const CLOSED_UNFINISHED: ConsolidatedSessionRow = {
+  ...LINKED,
+  id: "ffffffff-0000-0000-0000-000000000006",
+  intent: { purpose: "died mid-task" },
+  state: "closed",
+  session_status: "working",
 };
 
 function envelope(
@@ -183,65 +201,59 @@ describe("D1 — the three row classes", () => {
 // D2 — absence is not zero
 // ---------------------------------------------------------------------------
 
-describe("D2 — a missing half renders a dash, never 0 / false / closed", () => {
-  it("a lifecycle_only row renders – for transcript/lineage, not 'none'", async () => {
-    mount(envelope([LIFECYCLE_ONLY]));
-    const row = await rowFor(LIFECYCLE_ONLY.id);
-    const cell = within(row).getByTestId("sessions-console-row-lineage");
-    expect(cell).toHaveTextContent("–");
-    expect(cell.textContent).not.toMatch(/none|no transcript|0/i);
-    // And the dash says WHICH unknown it is: not applicable, not missing.
+describe("D2 — a missing half is said, never filled in", () => {
+  async function open(row: ConsolidatedSessionRow) {
+    mount(envelope([row]));
+    const el = await rowFor(row.id);
+    await userEvent.click(within(el).getByRole("button"));
+    await screen.findByTestId("sessions-console-detail");
+    return el;
+  }
+
+  it("a terminal without an agent says it has no history — not that history is empty", async () => {
+    await open(LIFECYCLE_ONLY);
     expect(
-      within(cell).getByTestId("sessions-console-unknown")
-    ).toHaveAttribute("title", expect.stringContaining("not applicable"));
+      screen.getByTestId("sessions-console-detail-lineage-na")
+    ).toHaveTextContent("No agent ran in this session, so it has no history.");
   });
 
-  it("an agent_only row renders – for heartbeat/state, not false / 0 / closed", async () => {
-    mount(envelope([AGENT_ONLY]));
-    const row = await rowFor(AGENT_ONLY.id);
-    const cell = within(row).getByTestId("sessions-console-row-heartbeat");
-    expect(cell).toHaveTextContent("–");
-    expect(cell.textContent).not.toMatch(/closed|false|^0$/i);
-    expect(
-      within(cell).getByTestId("sessions-console-unknown")
-    ).toHaveAttribute("title", expect.stringContaining("NOT closed"));
-    // The status badge must not read "closed" either.
-    expect(row.textContent).not.toMatch(/\bclosed\b/);
+  it("an agent_only row dashes its heartbeat and kind, and is not called ended", async () => {
+    const row = await open(AGENT_ONLY);
+    for (const name of ["heartbeat", "kind"]) {
+      const cell = screen.getByTestId(
+        `sessions-console-expansion-identity-${name}`
+      );
+      expect(cell).toHaveTextContent("–");
+      expect(
+        within(cell).getByTestId("sessions-console-unknown")
+      ).toHaveAttribute("title");
+    }
+    expect(row.querySelector("[data-status-kind]")).toHaveAttribute(
+      "data-status-kind",
+      "working"
+    );
+    expect(screen.getByTestId("sessions-console-detail")).toHaveTextContent(
+      /its last heartbeat is not known/
+    );
   });
 
-  it("an agent_only row renders – for its session kind, not an empty cell", async () => {
-    mount(envelope([AGENT_ONLY]));
-    const row = await rowFor(AGENT_ONLY.id);
-    expect(
-      within(row).getByTestId("sessions-console-row-kind")
-    ).toHaveTextContent("–");
-  });
-
-  it("an unresolved row (row_class null) dashes BOTH halves", async () => {
+  it("an unresolved row shows the state coord served on it, and says what is missing", async () => {
     const unresolved: ConsolidatedSessionRow = {
       ...LINKED,
       id: "dddddddd-0000-0000-0000-000000000004",
       row_class: null,
       agent_session: null,
     };
-    mount(envelope([unresolved]));
-    const row = await rowFor(unresolved.id);
+    const row = await open(unresolved);
+    expect(row.querySelector("[data-status-kind]")).toHaveAttribute(
+      "data-status-kind",
+      "working"
+    );
     expect(
-      within(row).getByTestId("sessions-console-row-lineage")
-    ).toHaveTextContent("–");
-    expect(
-      within(row).getByTestId("sessions-console-row-heartbeat")
-    ).toHaveTextContent("–");
-  });
-
-  it("the detail's raw slot dashes the id the row does not have", async () => {
-    mount(envelope([AGENT_ONLY]));
-    const row = await rowFor(AGENT_ONLY.id);
-    await userEvent.click(within(row).getByRole("button"));
-    const detail = await screen.findByTestId("sessions-console-detail");
-    expect(detail).toHaveTextContent("agent_only");
-    expect(detail).toHaveTextContent(
-      /heartbeat and lifecycle state are unknown/i
+      screen.getByTestId("sessions-console-expansion-identity-heartbeat")
+    ).toHaveTextContent("5s ago");
+    expect(screen.getByTestId("sessions-console-detail")).toHaveTextContent(
+      /its account is not known/
     );
   });
 });
@@ -255,24 +267,19 @@ describe("the read axis vs the join axis", () => {
     mount(new Error("GET /sessions failed: 502 - coord is not reachable"));
     const state = await screen.findByTestId("sessions-console-unknown-state");
     expect(state).toHaveTextContent(/could not be read/i);
-    expect(state).toHaveTextContent(/not a claim that there are no sessions/i);
+    expect(state).toHaveTextContent(/There may still be sessions/i);
   });
 
-  it("a landed read over an empty list says so — 'we looked, nothing matched'", async () => {
+  it("a landed read over an empty list says so — and how a session gets here", async () => {
     mount(envelope([]));
     const empty = await screen.findByTestId("sessions-console-empty");
-    // The strip says what coord's answer held — once. The list below it says
-    // only how a session gets here, rather than restating the strip (plan
-    // `2026-11-08-sessions-console-hides-its-columns-and-paints-a-green-empty-fleet-before-the-first-read`
-    // Phase 2).
     expect(screen.getByTestId("sessions-console-health")).toHaveTextContent(
-      /No sessions on the fleet/i
+      "No sessions"
     );
-    expect(empty).toHaveTextContent(/Start a session from any runner/i);
-    expect(empty).not.toHaveTextContent(/No sessions on the fleet/i);
+    expect(empty).toHaveTextContent(/Start one from any runner/);
   });
 
-  it("a failed AGENT half keeps the rows and says the columns are unknown", async () => {
+  it("a failed AGENT half keeps the rows and says sessions may be missing", async () => {
     // The read landed. `readIsUnknown(loaded=true, readFailed=false)` is false
     // for exactly this case, which is why the join axis needs its own spelling.
     mount(
@@ -284,7 +291,7 @@ describe("the read axis vs the join axis", () => {
       1
     );
     const health = screen.getByTestId("sessions-console-health");
-    expect(health).toHaveTextContent(/agent half did not answer/i);
+    expect(health).toHaveTextContent(/part of the list could not be read/);
     expect(health).toHaveAttribute("data-health-level", "amber");
   });
 });
@@ -294,28 +301,39 @@ describe("the read axis vs the join axis", () => {
 // ---------------------------------------------------------------------------
 
 describe("R6 — an unfetched count is a dash, a measured zero is a zero", () => {
-  it("the inactive status tabs render – (never fetched), the active one a number", async () => {
-    mount(envelope([LINKED]));
-    await screen.findAllByTestId("sessions-console-row");
-    // `all` is the active tab, so its count is measured.
-    expect(screen.getByTestId("sessions-console-status-all")).toHaveTextContent(
-      "1"
+  const tabText = (id: string) =>
+    screen.getByTestId(`sessions-console-status-${id}`).textContent;
+
+  it("counts every tab from the one answer — no tab waits to be opened", async () => {
+    mount(
+      envelope([
+        LINKED,
+        LIFECYCLE_ONLY,
+        FINISHED_LIVE,
+        CLOSED_UNFINISHED,
+        { ...LINKED, id: "asked", session_status: "waiting_human" },
+      ])
     );
-    for (const tab of ["live", "stale", "closed"]) {
-      expect(
-        screen.getByTestId(`sessions-console-status-${tab}`)
-      ).toHaveTextContent("–");
-    }
+    await screen.findAllByTestId("sessions-console-row");
+    expect(tabText("all")).toBe("All5");
+    expect(tabText("needs-you")).toBe("Needs you1");
+    expect(tabText("stuck")).toBe("Stuck0");
+    expect(tabText("working")).toBe("Working1");
+    expect(tabText("stopped")).toBe("Stopped unfinished1");
+    expect(tabText("finished")).toBe("Finished1");
+    expect(tabText("ended")).toBe("Ended0");
+    expect(tabText("terminals")).toBe("Terminals1");
+    // A tab for a rare state is there only while something is in it.
+    expect(screen.queryByTestId("sessions-console-status-unknown")).toBeNull();
   });
 
-  it("an unknown read dashes every stat, including the active tab's", async () => {
+  it("an unknown read dashes every tab", async () => {
     mount(new Error("GET /sessions failed: 502 - down"));
     await screen.findByTestId("sessions-console-unknown-state");
-    expect(screen.getByTestId("sessions-console-status-all")).toHaveTextContent(
-      "–"
-    );
-    const stats = screen.getByTestId("sessions-console-stats");
-    expect(stats.textContent).not.toMatch(/\d/);
+    for (const tab of screen.getAllByTestId(/^sessions-console-status-/)) {
+      expect(tab).toHaveTextContent(/–$/);
+    }
+    expect(screen.queryByTestId("sessions-console-stats")).toBeNull();
   });
 });
 
@@ -353,142 +371,245 @@ describe("the facets", () => {
 });
 
 // ---------------------------------------------------------------------------
-// The WORK axis facet — `coord.sessions.session_status`.
-//
-// Plan `2026-09-01-session-finished-marker-and-unfinished-resume` Phase 4. A
-// CLIENT facet, not a `?status=` tab: those filter `state` (liveness) and this
-// one filters work, and the two cross.
+// The tabs: one state per session (plan
+// 2027-01-01-ux-operator-pages-batch-1 Phase 9). They replace the three
+// `?status=` tabs and the finished/unfinished filter.
 // ---------------------------------------------------------------------------
 
-/** Declared its work complete, and still live. Both axes at once. */
-const FINISHED_LIVE: ConsolidatedSessionRow = {
-  ...LINKED,
-  id: "eeeeeeee-0000-0000-0000-000000000005",
-  intent: { purpose: "shipped the console" },
-  session_status: "finished",
-};
+describe("the tabs", () => {
+  const keys = () =>
+    screen
+      .queryAllByTestId("sessions-console-row")
+      .map((r) => r.getAttribute("data-row-key"));
+  const openTab = (id: string) =>
+    userEvent.click(screen.getByTestId(`sessions-console-status-${id}`));
 
-/** Closed WITHOUT ever finishing — the row the resume half goes looking for. */
-const CLOSED_UNFINISHED: ConsolidatedSessionRow = {
-  ...LINKED,
-  id: "ffffffff-0000-0000-0000-000000000006",
-  intent: { purpose: "died mid-task" },
-  state: "closed",
-  session_status: "working",
-};
-
-describe("the work facet (session_status)", () => {
-  it("starts with an empty selection, which is NO filter", async () => {
+  it("narrow the list to one state, and All widens it back", async () => {
     mount(envelope([FINISHED_LIVE, CLOSED_UNFINISHED, LINKED]));
     await screen.findAllByTestId("sessions-console-row");
-    const work = screen.getByTestId("sessions-console-work");
-    expect(work).toHaveAttribute("data-selected", "");
-    expect(screen.getByTestId("sessions-console-work-all")).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(3);
+    // What is getting on first, what is over last.
+    expect(keys()).toEqual([LINKED.id, CLOSED_UNFINISHED.id, FINISHED_LIVE.id]);
+    await openTab("stopped");
+    expect(keys()).toEqual([CLOSED_UNFINISHED.id]);
+    // Who continues it is not in this list, so the tab says where it is.
+    expect(
+      screen.getByTestId("sessions-console-unfinished-link")
+    ).toHaveAttribute("href", "/admin/coord/unfinished");
+    await openTab("finished");
+    expect(keys()).toEqual([FINISHED_LIVE.id]);
+    await openTab("all");
+    expect(keys()).toHaveLength(3);
   });
 
-  it("counts both chips from the rows on the page — a measured 0, never a dash", async () => {
-    // Only `LINKED` here, and it has never reported a work status. R6: we
-    // LOOKED, so `0` is the honest number for `finished`.
+  it("a session that never reported on its work is not called finished or unfinished", async () => {
+    mount(envelope([LINKED]));
+    const row = await rowFor(LINKED.id);
+    expect(row.textContent).not.toMatch(/finished/i);
+  });
+
+  it("an emptied tab says it is the tab, not the fleet, that is empty", async () => {
     mount(envelope([LINKED]));
     await screen.findAllByTestId("sessions-console-row");
+    await openTab("stuck");
+    expect(screen.getByTestId("sessions-console-empty")).toHaveTextContent(
+      /Try another tab/
+    );
+  });
+
+  it("Ended also asks coord for closed sessions, and counts them", async () => {
+    const older = (n: number): ConsolidatedSessionRow => ({
+      ...LINKED,
+      id: `older-${n}`,
+      state: "closed",
+      session_status: "finished",
+    });
+    const fetcher = vi.fn(async ({ status }: { status?: string }) =>
+      status === "closed"
+        ? envelope([older(1), older(2)])
+        : envelope([LINKED, older(1)])
+    );
+    mount(envelope([]), { fetcher: fetcher as never });
+    await screen.findAllByTestId("sessions-console-row");
+    expect(fetcher.mock.calls.every(([a]) => a.status === undefined)).toBe(
+      true
+    );
+    await openTab("ended");
+    await waitFor(() => expect(keys()).toEqual(["older-1", "older-2"]));
     expect(
-      screen.getByTestId("sessions-console-work-finished")
-    ).toHaveTextContent("0");
-    expect(
-      screen.getByTestId("sessions-console-work-unfinished")
-    ).toHaveTextContent("1");
-  });
-
-  it("selecting `unfinished` HIDES finished sessions, and deselecting widens back", async () => {
-    mount(envelope([FINISHED_LIVE, CLOSED_UNFINISHED, LINKED]));
-    await screen.findAllByTestId("sessions-console-row");
-    const chip = screen.getByTestId("sessions-console-work-unfinished");
-    await userEvent.click(chip);
-    await waitFor(() =>
-      expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(2)
+      screen.getByTestId("sessions-console-status-ended")
+    ).toHaveTextContent(/^Ended2$/);
+    // The strip and the other tabs still answer for the whole list.
+    expect(screen.getByTestId("sessions-console-status-all")).toHaveTextContent(
+      /^All2$/
     );
-    expect(screen.queryByText("shipped the console")).toBeNull();
-    await userEvent.click(chip);
-    await waitFor(() =>
-      expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(3)
+    expect(screen.getByTestId("sessions-console-health")).toHaveTextContent(
+      "1 working on 1 computer"
     );
-  });
-
-  it("selecting `finished` narrows to exactly the finished rows", async () => {
-    mount(envelope([FINISHED_LIVE, CLOSED_UNFINISHED, LINKED]));
-    await screen.findAllByTestId("sessions-console-row");
-    await userEvent.click(screen.getByTestId("sessions-console-work-finished"));
-    await waitFor(() =>
-      expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(1)
-    );
-    expect(screen.getByText("shipped the console")).toBeInTheDocument();
-  });
-
-  // The absent-key case, at the surface rather than only in the pure module.
-  it("a row that never reported a work status stays VISIBLE while finished are hidden", async () => {
-    mount(envelope([FINISHED_LIVE, LINKED]));
-    await screen.findAllByTestId("sessions-console-row");
-    expect("session_status" in LINKED).toBe(false);
-    await userEvent.click(
-      screen.getByTestId("sessions-console-work-unfinished")
-    );
-    await waitFor(() =>
-      expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(1)
-    );
-    // Unknown is SHOWN — hiding it would be treating an absence as a measured
-    // "finished", which is the one thing this facet must never do.
-    expect(await rowFor(LINKED.id)).toBeTruthy();
-  });
-
-  it("a list emptied by the work facet says a FILTER emptied it", async () => {
-    mount(envelope([LINKED]));
-    await screen.findAllByTestId("sessions-console-row");
-    await userEvent.click(screen.getByTestId("sessions-console-work-finished"));
-    const empty = await screen.findByTestId("sessions-console-empty");
-    expect(empty).toHaveTextContent(/No sessions match this filter/i);
-    expect(empty.textContent).not.toMatch(/No sessions on the fleet/i);
   });
 });
 
-describe("the finished marker on a row", () => {
-  it("renders BESIDE the liveness badge, not instead of it", async () => {
-    mount(envelope([FINISHED_LIVE]));
-    const row = await rowFor(FINISHED_LIVE.id);
-    // Liveness still says `active` — the session has not exited.
-    expect(row.querySelector('[data-status-kind="active"]')).toBeTruthy();
-    // ...and the work axis says it is done, with the colourblind-safe glyph.
-    const work = within(row).getByTestId("sessions-console-row-work");
-    expect(work).toHaveTextContent("finished");
-    expect(work).toHaveTextContent("✓");
+describe("answers that arrive late or not at all", () => {
+  const text = (id: string) => screen.getByTestId(id).textContent;
+
+  it("a slow older answer never replaces a newer one", async () => {
+    const pending: Array<(r: ConsolidatedSessionsResponse) => void> = [];
+    mount(envelope([]), {
+      fetcher: (() => new Promise((resolve) => pending.push(resolve))) as never,
+    });
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByTestId("sessions-console-refresh"));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    pending[1]!(envelope([LINKED, FINISHED_LIVE]));
+    await waitFor(() =>
+      expect(text("sessions-console-status-all")).toBe("All2")
+    );
+    await act(async () => pending[0]!(envelope([LINKED])));
+    expect(text("sessions-console-status-all")).toBe("All2");
   });
 
-  it("is VISUALLY DISTINCT from `closed` — orthogonal axes, different hues", async () => {
-    const finishedAndClosed: ConsolidatedSessionRow = {
-      ...FINISHED_LIVE,
-      id: "99999999-0000-0000-0000-000000000009",
-      state: "closed",
+  it("a failed read of older ended sessions is said there, and does not age the strip", async () => {
+    const fetcher = async ({ status }: { status?: string }) => {
+      if (status === "closed") throw new Error("502");
+      return envelope([LINKED]);
     };
-    mount(envelope([finishedAndClosed]));
-    const row = await rowFor(finishedAndClosed.id);
-    const closed = row.querySelector('[data-status-kind="closed"]');
-    const finished = row.querySelector('[data-status-kind="finished"]');
-    expect(closed).toBeTruthy();
-    expect(finished).toBeTruthy();
-    // The whole point: an operator must be able to tell "this stopped" from
-    // "this is done". Same class on both would collapse the two axes.
-    expect(finished!.className).not.toBe(closed!.className);
+    mount(envelope([]), { fetcher: fetcher as never });
+    await screen.findAllByTestId("sessions-console-row");
+    await userEvent.click(screen.getByTestId("sessions-console-status-ended"));
+    expect(
+      await screen.findByTestId("sessions-console-closed-failed")
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("sessions-console-stale")).toBeNull();
   });
 
-  it("paints NO marker on a row that never reported a work status", async () => {
-    mount(envelope([LINKED]));
+  it("the Ended count goes back to the refreshed list when the tab is left", async () => {
+    const ended = { ...LINKED, state: "closed", session_status: "finished" };
+    const fetcher = async ({ status }: { status?: string }) =>
+      envelope(
+        status === "closed"
+          ? [ended, { ...ended, id: "e-2" }]
+          : [LINKED, { ...ended, id: "e-2" }]
+      );
+    mount(envelope([]), { fetcher: fetcher as never });
+    await screen.findAllByTestId("sessions-console-row");
+    await userEvent.click(screen.getByTestId("sessions-console-status-ended"));
+    await waitFor(() =>
+      expect(text("sessions-console-status-ended")).toBe("Ended2")
+    );
+    await userEvent.click(screen.getByTestId("sessions-console-status-all"));
+    expect(text("sessions-console-status-ended")).toBe("Ended1");
+  });
+});
+
+describe("a `?device=` link", () => {
+  it("says the list is one computer's, and how to see the rest", async () => {
+    mount(envelope([]), { initialDevice: "dev-a" });
+    expect(
+      await screen.findByTestId("sessions-console-empty")
+    ).not.toHaveTextContent(/No sessions yet/);
+    const note = screen.getByTestId("sessions-console-device");
+    expect(note).toHaveTextContent("Only sessions on alpha.");
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "/sessions");
+  });
+
+  it("keeps one computer's answer under that computer until every computer's is in", async () => {
+    let answer: (r: ConsolidatedSessionsResponse) => void = () => {};
+    const fetcher = ({ device }: { device?: string }) =>
+      device
+        ? Promise.resolve(envelope([]))
+        : new Promise<ConsolidatedSessionsResponse>((resolve) => {
+            answer = resolve;
+          });
+    const at = (initialDevice?: string) => (
+      <SessionsConsole
+        pollEnabled={false}
+        now={NOW}
+        fetcher={fetcher as never}
+        hostnameFor={() => "alpha"}
+        initialDevice={initialDevice}
+        {...(stubs as never)}
+      />
+    );
+    const stubs = stubReaders();
+    const { rerender } = render(at("dev-a"));
+    await screen.findByTestId("sessions-console-empty");
+    rerender(at(undefined));
+    const health = screen.getByTestId("sessions-console-health");
+    expect(health).toHaveTextContent("No sessions on alpha");
+    expect(screen.getByTestId("sessions-console-empty")).not.toHaveTextContent(
+      /No sessions yet/
+    );
+    await act(async () => answer(envelope([LINKED])));
+    expect(health).not.toHaveTextContent(/alpha/);
+    expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(1);
+  });
+});
+
+describe("the row", () => {
+  it("shows one state, and a reason only where it adds something", async () => {
+    mount(envelope([FINISHED_LIVE, CLOSED_UNFINISHED]));
+    const done = await rowFor(FINISHED_LIVE.id);
+    expect(done.querySelectorAll("[data-status-kind]")).toHaveLength(1);
+    expect(done).toHaveTextContent("✓ finished");
+    expect(done).not.toHaveTextContent(/still open/);
+    expect(await rowFor(CLOSED_UNFINISHED.id)).toHaveTextContent(
+      "did not say it was finished"
+    );
+  });
+
+  it("says in the open row what is wanted, and where to answer", async () => {
+    // A narrow row has no room for the reason, and a phone has no tooltip.
+    mount(envelope([{ ...LINKED, session_status: "waiting_human" }]));
     const row = await rowFor(LINKED.id);
-    expect(within(row).queryByTestId("sessions-console-row-work")).toBeNull();
-    // And nothing fabricates the opposite claim either.
-    expect(row.textContent).not.toMatch(/unfinished/i);
+    await userEvent.click(within(row).getByRole("button"));
+    const reason = await screen.findByTestId("sessions-console-detail-reason");
+    expect(reason).toHaveTextContent("needs you: asked you a question");
+    expect(within(reason).getByRole("link")).toHaveAttribute(
+      "href",
+      "/admin/coord/questions"
+    );
+  });
+
+  it("keeps the id in the name's tooltip, and names a session by more than a placeholder", async () => {
+    mount(
+      envelope([
+        {
+          ...LINKED,
+          intent: { purpose: "Claude Code session (transcript bind)" },
+          agent_session: { ...LINKED.agent_session!, name: "brave-otter" },
+        },
+      ])
+    );
+    const name = within(await rowFor(LINKED.id)).getByTestId(
+      "sessions-console-row-purpose"
+    );
+    expect(name).toHaveTextContent("brave-otter");
+    expect(name.getAttribute("title")).toContain(LINKED.id);
+  });
+});
+
+describe("a long list", () => {
+  it("draws 100 rows, says how many there are, and adds more on request", async () => {
+    const many = Array.from({ length: 130 }, (_, i) => ({
+      ...LINKED,
+      id: `many-${String(i).padStart(3, "0")}`,
+    }));
+    mount(envelope(many));
+    expect(await screen.findAllByTestId("sessions-console-row")).toHaveLength(
+      100
+    );
+    expect(screen.getByTestId("sessions-console-page")).toHaveTextContent(
+      "100 of 130 shown"
+    );
+    const more = screen.getByTestId("sessions-console-more");
+    expect(more).toHaveTextContent("Show 30 more");
+    fireEvent.click(more);
+    expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(130);
+    expect(screen.queryByTestId("sessions-console-more")).toBeNull();
+    // A refresh is the same question: what was shown stays shown.
+    fireEvent.click(screen.getByTestId("sessions-console-refresh"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("sessions-console-row")).toHaveLength(130)
+    );
   });
 });
 
@@ -512,25 +633,34 @@ describe("the request", () => {
   // Phase 3: `/admin/agent-sessions?live=true` 308s to `/sessions?status=live`.
   // Without `initialStatus` the mapped param would land on a page that ignores
   // it — a redirect that LOOKS like it carried the filter over and did not.
-  it("opens on the status tab the redirect asked for", async () => {
-    const fetcher = mount(envelope([]), { initialStatus: "live" });
-    await waitFor(() => expect(fetcher).toHaveBeenCalled());
-    expect(fetcher.mock.calls[0][0]).toMatchObject({ status: "live" });
+  it("opens on the tab the redirect asked for", async () => {
+    mount(envelope([LINKED, FINISHED_LIVE]), {
+      initialStatus: parseStatusTab("live") ?? undefined,
+    });
+    expect(await screen.findAllByTestId("sessions-console-row")).toHaveLength(
+      1
+    );
+    expect(screen.getByTestId("sessions-console-row")).toHaveAttribute(
+      "data-row-key",
+      LINKED.id
+    );
   });
 });
 
 describe("parseStatusTab", () => {
-  it("accepts the four tab ids", () => {
+  it("accepts the tab ids, and the words older links use", () => {
     expect(parseStatusTab("all")).toBe("all");
-    expect(parseStatusTab("live")).toBe("live");
-    expect(parseStatusTab("stale")).toBe("stale");
-    expect(parseStatusTab("closed")).toBe("closed");
+    expect(parseStatusTab("needs-you")).toBe("needs-you");
+    expect(parseStatusTab("live")).toBe("working");
+    expect(parseStatusTab("stale")).toBe("stopped");
+    expect(parseStatusTab("closed")).toBe("ended");
   });
 
   it("returns null for anything else rather than widening to `all`", () => {
     // Widening would make a typo'd deep link render as a working one.
     expect(parseStatusTab("LIVE")).toBeNull();
     expect(parseStatusTab("running")).toBeNull();
+    expect(parseStatusTab("toString")).toBeNull();
     expect(parseStatusTab("")).toBeNull();
     expect(parseStatusTab(null)).toBeNull();
     expect(parseStatusTab(undefined)).toBeNull();
@@ -558,13 +688,18 @@ describe("D3 — the expansion", () => {
     await userEvent.click(within(row).getByRole("button"));
     const detail = await screen.findByTestId("sessions-console-detail");
 
-    expect(detail).toHaveTextContent(/Both halves/i); // why
+    expect(
+      within(detail).getByTestId("sessions-console-expansion-identity")
+    ).toBeInTheDocument(); // why
     expect(
       within(detail).getByTestId("sessions-console-detail-coordination")
     ).toBeInTheDocument(); // problems
     expect(
       within(detail).getByTestId("sessions-console-open-full")
-    ).toHaveAttribute("href", `/sessions/${LINKED.id}`); // actions
+    ).toHaveAttribute("href", `/sessions/${LINKED.id}`);
+    expect(
+      within(detail).getByTestId("session-transcript-stores")
+    ).toBeInTheDocument(); // actions
     expect(
       within(detail).getByTestId("sessions-console-detail-lineage")
     ).toBeInTheDocument(); // history
@@ -606,24 +741,14 @@ describe("D3 — the expansion", () => {
     // The claims read ANSWERED with an empty list — that is data.
     const claims = await screen.findByTestId("sessions-console-detail-claims");
     await waitFor(() =>
-      expect(claims).toHaveTextContent(
-        /coord answered: this session holds no claims/i
-      )
+      expect(claims).toHaveTextContent("It holds no claims.")
     );
-    // The agent-status read did NOT land — that is a dash and a sentence.
+    // The status read did NOT land, and says so.
     const agents = screen.getByTestId("sessions-console-detail-agent-status");
-    await waitFor(() => expect(agents).toHaveTextContent("–"));
-    expect(agents).toHaveTextContent(/unknown, not idle/i);
+    await waitFor(() =>
+      expect(agents).toHaveTextContent("Its reported status could not be read.")
+    );
     expect(agents.textContent).not.toMatch(/^0$|\bfalse\b/i);
-  });
-
-  it("a lifecycle_only row's lineage slot says NOT APPLICABLE, never empty", async () => {
-    mount(envelope([LIFECYCLE_ONLY]));
-    const row = await rowFor(LIFECYCLE_ONLY.id);
-    await userEvent.click(within(row).getByRole("button"));
-    const na = await screen.findByTestId("sessions-console-detail-lineage-na");
-    expect(na).toHaveTextContent(/Not applicable/i);
-    expect(na.textContent).not.toMatch(/\bnone\b|^0$/i);
   });
 });
 
@@ -632,38 +757,19 @@ describe("D3 — the expansion", () => {
 // ---------------------------------------------------------------------------
 
 describe("the two transcript stores", () => {
-  it("the per-row indicator is – until probed — unknown, not 'no transcript'", async () => {
-    mount(envelope([LINKED]));
-    const row = await rowFor(LINKED.id);
-    const cell = within(row).getByTestId("sessions-console-row-transcript");
-    expect(cell).toHaveTextContent("–");
-    expect(cell.textContent).not.toMatch(/closed|false|^0$/i);
-    expect(
-      within(cell).getByTestId("sessions-console-unknown")
-    ).toHaveAttribute("title", expect.stringContaining("not probed"));
-  });
-
   it("reports the coord tier once the row is opened", async () => {
-    const stubs = stubReaders();
-    stubs.readOutput = vi.fn(async () => ({
+    const readOutput = vi.fn(async () => ({
       session_id: "s",
       tier: "warm",
       chunks: [{ chunk_offset: 0, payload_b64: "aGk=" }],
       count: 1,
-    })) as never;
-    render(
-      <SessionsConsole
-        pollEnabled={false}
-        now={NOW}
-        fetcher={(async () => envelope([LINKED])) as never}
-        {...(stubs as never)}
-      />
-    );
+    }));
+    mount(envelope([LINKED]), { readOutput: readOutput as never });
     const row = await rowFor(LINKED.id);
     await userEvent.click(within(row).getByRole("button"));
     await waitFor(() =>
       expect(
-        within(row).getByTestId("sessions-console-row-transcript")
+        within(row).getByTestId("session-transcript-live")
       ).toHaveTextContent("warm")
     );
   });
@@ -790,18 +896,17 @@ describe("the Account column — never blank, three UNKNOWNs kept apart", () => 
     );
   });
 
-  it("agent half read, account null → UNKNOWN — not yet reported by <device>", async () => {
+  it("agent half read, account null → not known: not yet reported by <device>", async () => {
     const row = withAgent(LINKED, "acc-3", { account: null });
     mount(envelope([row]));
     const cell = await accountCellFor("acc-3");
     // dev-a is `alpha` through the console's own machine label.
-    expect(cell).toHaveTextContent(
-      "UNKNOWN — account not yet reported by alpha"
-    );
+    expect(cell).toHaveTextContent(/^– account not known$/);
+    expect(cell.title).toMatch(/not yet reported by alpha/);
     expect(cell).toHaveAttribute("data-account-state", "unknown");
   });
 
-  it("row_class null → UNKNOWN — agent half unread (<detail>)", async () => {
+  it("row_class null → not known: agent half unread (<detail>)", async () => {
     const row: ConsolidatedSessionRow = {
       ...LINKED,
       id: "acc-4",
@@ -813,18 +918,17 @@ describe("the Account column — never blank, three UNKNOWNs kept apart", () => 
         agent_half: { read: "failed", detail: "502: coord is not reachable" },
       })
     );
-    expect(await accountCellFor("acc-4")).toHaveTextContent(
-      "UNKNOWN — agent half unread (502: coord is not reachable)"
-    );
+    const cell = await accountCellFor("acc-4");
+    expect(cell).toHaveAttribute("data-account-state", "unknown");
+    expect(cell.title).toContain("502: coord is not reachable");
   });
 
-  it("the field ABSENT from coord's row → UNKNOWN — coord does not report the account yet", async () => {
+  it("the field ABSENT from coord's row → not known: coord does not report the account yet", async () => {
     // LINKED's agent half carries no `account` key: the deployed coord's shape.
     mount(envelope([LINKED]));
     const cell = await accountCellFor(LINKED.id);
-    expect(cell).toHaveTextContent(
-      "UNKNOWN — coord does not report the account yet"
-    );
+    expect(cell).toHaveAttribute("data-account-state", "unknown");
+    expect(cell.title).toMatch(/does not report/);
     expect(cell.textContent).not.toMatch(/not yet reported by|none/i);
   });
 
@@ -863,7 +967,7 @@ describe("the account facet", () => {
     mount(envelope([q, g, LINKED, LIFECYCLE_ONLY]));
     await screen.findAllByTestId("sessions-console-row");
     const unknownChip = screen.getByTestId("sessions-console-account-unknown");
-    expect(unknownChip).toHaveTextContent("UNKNOWN");
+    expect(unknownChip).toHaveTextContent("not known");
     expect(unknownChip).toHaveTextContent("1");
 
     await userEvent.click(
@@ -894,7 +998,7 @@ describe("the account facet", () => {
     );
     expect(
       await screen.findByTestId("sessions-console-empty")
-    ).toHaveTextContent(/No sessions match this filter/i);
+    ).toHaveTextContent(/clear the search or a filter/);
   });
 });
 
@@ -912,7 +1016,7 @@ describe("search by name, session id, or a pasted trailer line", () => {
     ).toBe(false);
     expect(
       screen.getByTestId("sessions-console-query-trailer")
-    ).toHaveTextContent(`Searching the Session-Id value ${SID}`);
+    ).toHaveTextContent(`Searching for ${SID} from the Session-Id line.`);
   });
 
   it("a pasted `Session-Name:` line goes on the wire as the name", async () => {
@@ -968,22 +1072,12 @@ describe("search by name, session id, or a pasted trailer line", () => {
 });
 
 describe("matches hidden by a server filter are counted, never silent", () => {
-  it("an emptied tab says how many matches the filter hid", async () => {
-    mount(envelope([], { withheld_by_filter: 2 }), { initialStatus: "stale" });
-    const empty = await screen.findByTestId("sessions-console-empty");
-    expect(empty).toHaveTextContent(/No sessions match this filter/i);
-    expect(
-      screen.getByTestId("sessions-console-empty-withheld")
-    ).toHaveTextContent("2 matches hidden by this filter");
-  });
-
-  it("a non-empty tab says it too, above the list", async () => {
-    mount(envelope([LINKED], { withheld_by_filter: 1 }), {
-      initialStatus: "live",
-    });
-    await screen.findAllByTestId("sessions-console-row");
+  // Only a SERVER filter can hide one: a `?device=` link, or Ended's own read.
+  it("says how many, above the list, empty or not", async () => {
+    mount(envelope([], { withheld_by_filter: 2 }), { initialDevice: "dev-a" });
+    await screen.findByTestId("sessions-console-empty");
     expect(screen.getByTestId("sessions-console-withheld")).toHaveTextContent(
-      "1 match hidden by this filter"
+      "2 more sessions are not shown here"
     );
   });
 

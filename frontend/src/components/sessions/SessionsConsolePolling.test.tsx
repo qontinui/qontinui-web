@@ -265,8 +265,8 @@ describe("SessionsConsole — the one list poll (Phase 4)", () => {
     await settleDebounce();
 
     expect(screen.getByText("ship the console")).toBeInTheDocument();
-    const stats = screen.getByTestId("sessions-console-stats");
-    expect(stats).toHaveTextContent("rows 1");
+    const all = screen.getByTestId("sessions-console-status-all");
+    expect(all).toHaveTextContent(/^All1$/);
 
     fail = true;
     await act(async () => {
@@ -277,13 +277,11 @@ describe("SessionsConsole — the one list poll (Phase 4)", () => {
     // D2: the read failed, so the counts are OLD — they are not 0 and the row
     // has not vanished. The health strip says which of the two it is.
     expect(screen.getByText("ship the console")).toBeInTheDocument();
-    expect(screen.getByTestId("sessions-console-stats")).toHaveTextContent(
-      "rows 1"
-    );
+    expect(all).toHaveTextContent(/^All1$/);
     expect(screen.queryByTestId("sessions-console-unknown-state")).toBeNull();
     expect(screen.queryByTestId("sessions-console-empty")).toBeNull();
     expect(screen.getByTestId("sessions-console-health")).toHaveTextContent(
-      /stale/i
+      /the last refresh failed/
     );
 
     // A later poll that lands clears the staleness rather than latching it.
@@ -292,7 +290,7 @@ describe("SessionsConsole — the one list poll (Phase 4)", () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(screen.getByTestId("sessions-console-health")).not.toHaveTextContent(
-      /could not be refreshed/i
+      /the last refresh failed/
     );
   });
 
@@ -309,8 +307,8 @@ describe("SessionsConsole — the one list poll (Phase 4)", () => {
       screen.getByTestId("sessions-console-unknown-state")
     ).toBeInTheDocument();
     expect(screen.queryByTestId("sessions-console-empty")).toBeNull();
-    expect(screen.getByTestId("sessions-console-stats")).not.toHaveTextContent(
-      "rows 0"
+    expect(screen.getByTestId("sessions-console-status-all")).toHaveTextContent(
+      /^All–$/
     );
   });
 });

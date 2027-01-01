@@ -14,12 +14,11 @@ import { describe, expect, it } from "vitest";
 import type { BoundedReadMeta } from "@/components/admin/coord/cursorPager";
 import {
   SESSION_ATTENTION_BY_KIND,
-  SESSION_WORK_ATTENTION_BY_KIND,
+  SESSION_GROUPS,
   agentOnlyStat,
   agentSessionId,
   ceilingDisclosure,
   countBasis,
-  deriveSessionWorkStatus,
   isSessionFinished,
   compareSessionRows,
   deriveSessionStatus,
@@ -31,12 +30,12 @@ import {
   hasLifecycleHalf,
   isCapped,
   linkedCount,
-  statusCountBasis,
   lifecycleOnlyCount,
   lastHeartbeatAt,
-  lifecycleState,
   rowClassExplanation,
   rowTimestamp,
+  sessionGroup,
+  isPlainTerminal,
   sessionsCeiling,
   type ConsolidatedSessionRow,
 } from "./sessionConsoleStatus";
@@ -113,11 +112,9 @@ function unresolved(
 // ---------------------------------------------------------------------------
 
 describe("D2 — a missing join half is UNKNOWN, never a value", () => {
-  it("an agent_only row reports NO lifecycle state — not 'closed'", () => {
-    const row = agentOnly();
-    expect(lifecycleState(row)).toBeNull();
-    expect(lifecycleState(row)).not.toBe("closed");
-    expect(hasLifecycleHalf(row)).toBe(false);
+  it("an agent_only row has no lifecycle half, and is not called ended for it", () => {
+    expect(hasLifecycleHalf(agentOnly())).toBe(false);
+    expect(deriveSessionStatus(agentOnly(), { now: NOW }).kind).toBe("working");
   });
 
   it("an agent_only row reports NO heartbeat — not 0, not false", () => {
@@ -140,15 +137,24 @@ describe("D2 — a missing join half is UNKNOWN, never a value", () => {
     const row = unresolved();
     expect(hasLifecycleHalf(row)).toBeNull();
     expect(hasAgentHalf(row)).toBeNull();
-    expect(lifecycleState(row)).toBeNull();
-    expect(lastHeartbeatAt(row)).toBeNull();
   });
 
-  it("an unresolved row's status is `unknown`, not derived from the half it has", () => {
-    // The row carries `state: "active"` and a fresh heartbeat. Reading those
-    // and calling it active would be exactly the join-miss fabrication
-    // `session_liveness_id_space.rs` exists to pin.
-    const status = deriveSessionStatus(unresolved(), { now: NOW });
+  // Was pinned the other way round: 188 production rows read "unknown" while
+  // coord served the state and a heartbeat of seconds ago on each of them. The
+  // missing half is the AGENT's; the row's own state is not in doubt.
+  it("an unresolved row still has the state and heartbeat coord served on it", () => {
+    const row = unresolved();
+    expect(lastHeartbeatAt(row)).toBe(ago(5_000));
+    expect(deriveSessionStatus(row, { now: NOW }).kind).toBe("working");
+    expect(
+      deriveSessionStatus(unresolved({ state: "closed" }), { now: NOW }).kind
+    ).toBe("ended");
+  });
+
+  it("an unresolved row coord served NO state on is unknown", () => {
+    const status = deriveSessionStatus(unresolved({ state: undefined }), {
+      now: NOW,
+    });
     expect(status.kind).toBe("unknown");
     expect(status.attention).toBe("waiting");
   });
@@ -159,7 +165,7 @@ describe("D2 — a missing join half is UNKNOWN, never a value", () => {
       { now: NOW }
     );
     expect(status.kind).toBe("unknown");
-    expect(status.label).not.toBe("closed");
+    expect(status.label).not.toBe("ended");
   });
 });
 
@@ -168,46 +174,83 @@ describe("D2 — a missing join half is UNKNOWN, never a value", () => {
 // ---------------------------------------------------------------------------
 
 describe("deriveSessionStatus", () => {
-  it("a fresh heartbeat on an active session is calm", () => {
+  const kindOf = (over: Partial<ConsolidatedSessionRow>) =>
+    deriveSessionStatus(linked(over), { now: NOW }).kind;
+
+  it("an active session heard from recently is working", () => {
     const s = deriveSessionStatus(linked(), { now: NOW });
-    expect(s.kind).toBe("active");
+    expect(s.kind).toBe("working");
     expect(s.attention).toBe("none");
   });
 
-  it("an active session with no heartbeat yet is `starting`, not stale", () => {
-    const s = deriveSessionStatus(linked({ last_heartbeat_at: null }), {
-      now: NOW,
-    });
-    expect(s.kind).toBe("starting");
-    expect(s.attention).toBe("none");
+  it("a session with no heartbeat yet is judged by when it started", () => {
+    const silent = { last_heartbeat_at: null, agent_session: null };
+    expect(kindOf({ ...silent, started_at: ago(30_000) })).toBe("working");
+    expect(kindOf({ ...silent, started_at: ago(600_000) })).toBe("quiet");
   });
 
-  it("a heartbeat past 45s is amber — it will clear itself", () => {
-    const s = deriveSessionStatus(linked({ last_heartbeat_at: ago(60_000) }), {
-      now: NOW,
-    });
-    expect(s.kind).toBe("heartbeat-late");
-    expect(s.attention).toBe("waiting");
+  // The runner reports every 60 s and coord calls a session stale at 600 s.
+  // The old limits (45 s, 180 s) called healthy sessions late.
+  it("is quiet from coord's own 10 minutes on, and not before", () => {
+    expect(kindOf({ last_heartbeat_at: ago(60_000) })).toBe("working");
+    expect(kindOf({ last_heartbeat_at: ago(599_000) })).toBe("working");
+    expect(kindOf({ last_heartbeat_at: ago(600_000) })).toBe("quiet");
+    expect(kindOf({ state: "stale" })).toBe("quiet");
+    expect(SESSION_ATTENTION_BY_KIND.quiet).toBe("waiting");
   });
 
-  it("a heartbeat past 180s is still amber, because coord auto-closes it", () => {
-    // The tempting answer is red. It is wrong: R3's amber is "waiting on
-    // something else, it will clear itself", and coord's staleness sweep is
-    // exactly that something else.
-    const s = deriveSessionStatus(linked({ last_heartbeat_at: ago(600_000) }), {
-      now: NOW,
-    });
-    expect(s.attention).toBe("waiting");
-    expect(s.label).toBe("no heartbeat");
+  it("is red exactly where a person must act: a conflict to settle, or a question", () => {
+    for (const over of [
+      { state: "pending_resolution" },
+      { session_status: "waiting_human" },
+    ]) {
+      const s = deriveSessionStatus(linked(over), { now: NOW });
+      expect(s.kind).toBe("needs-you");
+      expect(s.attention).toBe("author");
+      expect(s.reason).toBeTruthy();
+    }
+    expect(
+      Object.entries(SESSION_ATTENTION_BY_KIND)
+        .filter(([, attention]) => attention === "author")
+        .map(([kind]) => kind)
+    ).toEqual(["needs-you"]);
   });
 
-  it("pending_resolution is the ONE red state — coord stopped for a person", () => {
-    const s = deriveSessionStatus(linked({ state: "pending_resolution" }), {
-      now: NOW,
+  it("a question still waits when its session went silent, but not once it ended", () => {
+    const asked = { session_status: "waiting_human" };
+    expect(kindOf({ ...asked, state: "stale" })).toBe("needs-you");
+    expect(kindOf({ ...asked, last_heartbeat_at: ago(3_600_000) })).toBe(
+      "needs-you"
+    );
+    expect(kindOf({ ...asked, state: "closed" })).toBe("ended");
+  });
+
+  it("blocked and stuck are the session's own report, and a silent one is quiet", () => {
+    expect(kindOf({ session_status: "blocked" })).toBe("stuck");
+    expect(kindOf({ session_status: "stalled" })).toBe("stuck");
+    expect(kindOf({ session_status: "blocked", state: "stale" })).toBe("quiet");
+  });
+
+  it("a session coord expects is not started — not unknown", () => {
+    expect(kindOf({ state: "expected", last_heartbeat_at: null })).toBe(
+      "not-started"
+    );
+  });
+
+  it("an ended session says so when it never said it was finished", () => {
+    const ended = (over: Partial<ConsolidatedSessionRow> = {}) =>
+      deriveSessionStatus(linked({ state: "closed", ...over }), { now: NOW });
+    expect(ended().reason).toBe("did not say it was finished");
+    expect(ended({ session_status: "finished" }).reason).toBeUndefined();
+    // An agent-only row carries no work report at all: not known, and not
+    // counted among those that stopped unfinished.
+    const agentEnded = agentOnly({
+      agent_session: { id: "agent-2", status: "closed" },
     });
-    expect(s.kind).toBe("pending-resolution");
-    expect(s.attention).toBe("author");
-    expect(SESSION_ATTENTION_BY_KIND[s.kind]).toBe("author");
+    expect(deriveSessionStatus(agentEnded, { now: NOW }).reason).toBe(
+      "not known whether it finished"
+    );
+    expect(sessionGroup(agentEnded, { now: NOW })).toBe("ended");
   });
 
   it("a session state this console does not know floors at unknown, never calm", () => {
@@ -261,16 +304,13 @@ describe("isSessionFinished", () => {
     // that has never reported.
     expect("session_status" in row).toBe(false);
     expect(isSessionFinished(row)).toBe(false);
-    // And the consequence that matters: no marker is painted on a row we have
-    // heard nothing from, so nothing on screen claims it is unfinished either.
-    expect(deriveSessionWorkStatus(row)).toBeNull();
+    // Nothing on screen claims it is finished, and nothing claims a live one
+    // is unfinished.
+    expect(deriveSessionStatus(row, { now: NOW }).kind).toBe("working");
   });
 
   it("an explicit null reads IDENTICALLY to an absent key", () => {
     expect(isSessionFinished(linked({ session_status: null }))).toBe(false);
-    expect(
-      deriveSessionWorkStatus(linked({ session_status: null }))
-    ).toBeNull();
   });
 
   it("a work word this build has never seen is not finished", () => {
@@ -282,46 +322,83 @@ describe("isSessionFinished", () => {
     );
   });
 
-  it("reads the work axis independently of liveness — both directions", () => {
-    // A LIVE session that declared itself finished...
-    const liveDone = linked({ state: "active", session_status: "finished" });
-    expect(isSessionFinished(liveDone)).toBe(true);
-    expect(deriveSessionStatus(liveDone, { now: NOW }).kind).toBe("active");
-    // ...and a CLOSED session that never did. Conflating the two is the
-    // mistake this plan exists to prevent.
-    const closedUnfinished = linked({ state: "closed" });
-    expect(isSessionFinished(closedUnfinished)).toBe(false);
-    expect(deriveSessionStatus(closedUnfinished, { now: NOW }).kind).toBe(
-      "closed"
-    );
-  });
-});
-
-describe("deriveSessionWorkStatus", () => {
-  it("paints a calm, terminal badge — never red, never amber", () => {
-    const work = deriveSessionWorkStatus(
-      linked({ session_status: "finished" })
-    );
-    expect(work?.kind).toBe("finished");
-    expect(work?.label).toBe("finished");
-    expect(work?.attention).toBe("none");
-    expect(SESSION_WORK_ATTENTION_BY_KIND.finished).toBe("none");
-  });
-
-  it("says in words that it is the work axis, not liveness", () => {
-    const work = deriveSessionWorkStatus(
-      linked({ session_status: "finished" })
-    );
-    expect(work?.reason).toMatch(/work axis/i);
+  it("a finished session is finished whether it is heard from or not, until it ends", () => {
+    const done = { session_status: "finished" };
+    const kind = (over: Partial<ConsolidatedSessionRow>) =>
+      deriveSessionStatus(linked({ ...done, ...over }), { now: NOW }).kind;
+    expect(kind({ state: "active" })).toBe("finished");
+    expect(kind({ state: "stale" })).toBe("finished");
+    expect(kind({ state: "closed" })).toBe("ended");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Ordering (§4.1 — attention then recency)
+// The groups: one tab per row
+// ---------------------------------------------------------------------------
+
+describe("sessionGroup", () => {
+  const group = (row: ConsolidatedSessionRow) =>
+    sessionGroup(row, { now: NOW });
+
+  it("puts quiet and ended-unfinished sessions together as stopped", () => {
+    expect(group(linked({ state: "stale" }))).toBe("stopped");
+    expect(group(linked({ state: "closed" }))).toBe("stopped");
+    expect(group(linked({ state: "closed", session_status: "finished" }))).toBe(
+      "ended"
+    );
+  });
+
+  it("keeps plain terminals out of working and stopped", () => {
+    expect(isPlainTerminal(lifecycleOnly())).toBe(true);
+    for (const state of ["active", "stale", "closed"]) {
+      expect(group(lifecycleOnly({ state }))).toBe("terminals");
+    }
+  });
+
+  it("a terminal is not plain when an agent may be in it", () => {
+    // It names an agent session, whether or not that record was found.
+    expect(
+      isPlainTerminal(
+        unresolved({
+          session_kind: "terminal_shell",
+          claude_code_session_id: "agent-9",
+        })
+      )
+    ).toBe(false);
+    // It reported work, so there is some.
+    expect(isPlainTerminal(lifecycleOnly({ session_status: "blocked" }))).toBe(
+      false
+    );
+    // A dispatched session that no computer has started yet.
+    expect(group(lifecycleOnly({ state: "expected" }))).toBe("not-started");
+  });
+
+  it("a terminal stays plain when the agent read failed and no row has a class", () => {
+    for (const state of ["active", "closed"]) {
+      expect(group(lifecycleOnly({ row_class: null, state }))).toBe(
+        "terminals"
+      );
+    }
+  });
+
+  it("a terminal that stopped on a conflict still needs you", () => {
+    expect(group(lifecycleOnly({ state: "pending_resolution" }))).toBe(
+      "needs-you"
+    );
+  });
+
+  it("every group is a place in the list's order", () => {
+    expect(new Set(SESSION_GROUPS).size).toBe(SESSION_GROUPS.length);
+    expect(SESSION_GROUPS).toContain(group(unresolved({ state: undefined })));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ordering (by group, then recency)
 // ---------------------------------------------------------------------------
 
 describe("compareSessionRows", () => {
-  it("sorts attention first, recency second", () => {
+  it("sorts by group first, recency second", () => {
     const rows = [
       linked({ id: "calm-old", last_heartbeat_at: ago(10_000) }),
       linked({ id: "calm-new", last_heartbeat_at: ago(1_000) }),
@@ -331,6 +408,33 @@ describe("compareSessionRows", () => {
       compareSessionRows(a, b, { now: NOW })
     );
     expect(sorted.map((r) => r.id)).toEqual(["loud", "calm-new", "calm-old"]);
+  });
+
+  it("a working session comes before one that stopped, and the longest wait leads", () => {
+    const rows = [
+      linked({ id: "ended", state: "closed", session_status: "finished" }),
+      linked({ id: "stopped", state: "stale" }),
+      linked({ id: "working" }),
+      linked({ id: "stuck", session_status: "blocked" }),
+      linked({ id: "asked-now", session_status: "waiting_human" }),
+      linked({
+        id: "asked-long-ago",
+        session_status: "waiting_human",
+        last_heartbeat_at: ago(3_600_000),
+      }),
+    ];
+    expect(
+      rows
+        .sort((a, b) => compareSessionRows(a, b, { now: NOW }))
+        .map((r) => r.id)
+    ).toEqual([
+      "asked-long-ago",
+      "asked-now",
+      "stuck",
+      "working",
+      "stopped",
+      "ended",
+    ]);
   });
 
   it("a row with no timestamp sorts LAST in its band, not first", () => {
@@ -352,283 +456,108 @@ describe("compareSessionRows", () => {
 // ---------------------------------------------------------------------------
 
 describe("deriveSessionsHealth", () => {
-  it("an unknown READ makes every count null — a dash, never a zero", () => {
-    const h = deriveSessionsHealth([], { readUnknown: true, loaded: false });
-    expect(h.attention).toBeNull();
-    expect(h.active).toBeNull();
-    expect(h.machines).toBeNull();
+  const over = (
+    rows: ConsolidatedSessionRow[],
+    opts: Partial<Parameters<typeof deriveSessionsHealth>[1]> = {}
+  ) =>
+    deriveSessionsHealth(rows, {
+      readUnknown: false,
+      loaded: true,
+      options: { now: NOW },
+      ...opts,
+    });
+
+  it("a read that failed is unknown, never an empty list", () => {
+    const h = over([], { readUnknown: true, loaded: false });
     expect(h.level).toBe("amber");
+    expect(h.headline).toBe("Sessions could not be read");
+    expect(h.detail).toBe("This does not mean there are none.");
   });
 
-  // Plan `2026-11-08-sessions-console-hides-its-columns-and-paints-a-green-empty-fleet-before-the-first-read`
-  // U2: before the first answer the console painted a GREEN "No sessions match
-  // this filter" with zero counts over a list nobody had read yet.
-  it("before the first read lands it is amber, says it is reading, and counts nothing", () => {
-    const h = deriveSessionsHealth([], { readUnknown: false, loaded: false });
-    expect(h.level).toBe("amber");
+  it("before the first answer it says it is reading, and counts nothing", () => {
+    const h = over([], { loaded: false });
     expect(h.headline).toBe("Reading sessions…");
-    expect(h.detail).toBe(
-      "Nothing has answered yet, so every count is a dash rather than a zero."
-    );
-    expect(h.attention).toBeNull();
-    expect(h.active).toBeNull();
-    expect(h.waiting).toBeNull();
-    expect(h.unknownJoin).toBeNull();
-    expect(h.machines).toBeNull();
-    expect(h.headline).not.toMatch(/No sessions/);
+    expect(`${h.headline}${h.detail}`).not.toMatch(/\d|No session/);
   });
 
-  it("a landed read over an empty fleet gives real zeroes — we looked", () => {
-    const h = deriveSessionsHealth([], { readUnknown: false, loaded: true });
-    expect(h.attention).toBe(0);
-    expect(h.machines).toBe(0);
-    expect(h.level).toBe("green");
-    // The fleet's referent, never the list's narrowing sentence: that one is
-    // the empty state's, directly below the strip.
-    expect(h.headline).toBe("No sessions on the fleet");
-    expect(h.headline).not.toMatch(/No sessions match/);
-  });
-
-  it("an empty answer to a status tab names the tab's sessions", () => {
-    const h = deriveSessionsHealth([], {
-      readUnknown: false,
-      loaded: true,
-      referent: { status: "live" },
-    });
-    expect(h.headline).toBe("No live sessions on the fleet");
-  });
-
-  it("a `?device=` deep link names its machine, never the fleet", () => {
-    const waiting = linked({ last_heartbeat_at: ago(60_000) });
-    const h = deriveSessionsHealth([waiting], {
-      readUnknown: false,
-      loaded: true,
-      referent: { machine: "alpha" },
-      options: { now: NOW },
-    });
-    expect(h.headline).toBe("1 session waiting on alpha");
-    const none = deriveSessionsHealth([], {
-      readUnknown: false,
-      loaded: true,
-      referent: { status: "stale", machine: "alpha" },
-    });
-    expect(none.headline).toBe("No stale sessions on alpha");
-    expect(`${h.headline} ${none.headline}`).not.toMatch(/on the fleet/);
-  });
-
-  it("a search is the referent — the strip names it and never says 'on the fleet'", () => {
-    const waiting = linked({
-      id: "s-outgoing",
-      last_heartbeat_at: ago(60_000),
-    });
-    const h = deriveSessionsHealth([waiting], {
-      readUnknown: false,
-      loaded: true,
-      referent: { query: "outgoing" },
-      options: { now: NOW },
-    });
-    expect(h.headline).toBe("1 of the sessions matching “outgoing” is waiting");
-    expect(h.detail).toMatch(/^1 row matching “outgoing” across 1 machine — /);
-    expect(`${h.headline} ${h.detail}`).not.toMatch(/on the fleet/);
-  });
-
-  it("an empty answer to a search names the search, not the list's narrowing", () => {
-    const h = deriveSessionsHealth([], {
-      readUnknown: false,
-      loaded: true,
-      referent: { query: "zzz-no-match" },
-    });
-    expect(h.headline).toBe("0 sessions match “zzz-no-match”");
-    expect(`${h.headline} ${h.detail}`).not.toMatch(
-      /No sessions match|on the fleet/
-    );
-  });
-
-  it("unresolved join halves make the page amber, never green", () => {
-    // A page that quietly reports a partially-unknown fleet as healthy is the
-    // failure this plan exists to prevent.
-    const h = deriveSessionsHealth([linked(), unresolved()], {
-      readUnknown: false,
-      loaded: true,
-      options: { now: NOW },
-    });
-    expect(h.unknownJoin).toBe(1);
-    expect(h.level).toBe("amber");
-  });
-
-  it("a failed agent half says so in the headline rather than reading green", () => {
-    const h = deriveSessionsHealth([linked()], {
-      readUnknown: false,
-      loaded: true,
-      agentHalfFailed: true,
-      options: { now: NOW },
-    });
-    expect(h.level).toBe("amber");
-    expect(h.headline).toContain("agent half did not answer");
-    expect(h.detail).toContain("unknown, not absent");
-  });
-
-  it("a row needing a person turns the strip red", () => {
-    const h = deriveSessionsHealth([linked({ state: "pending_resolution" })], {
-      readUnknown: false,
-      loaded: true,
-      options: { now: NOW },
-    });
+  it("counts who needs a person, in red", () => {
+    const h = over([
+      linked({ state: "pending_resolution" }),
+      linked({ id: "s-2", session_status: "waiting_human" }),
+      linked({ id: "s-3" }),
+    ]);
     expect(h.level).toBe("red");
-    expect(h.attention).toBe(1);
+    expect(h.headline).toBe("2 sessions need you");
+    expect(h.detail).toBe("1 working on 1 computer");
+    expect(over([linked({ state: "pending_resolution" })]).headline).toBe(
+      "1 session needs you"
+    );
   });
 
-  // U4: each half stops at 500 rows. Over a capped read every fleet number is
-  // a floor, and the all-clear is not observed — the unread rows may hold the
-  // session that needs someone.
-  it("over a read that stopped at a ceiling the numbers are floors and the strip is never green", () => {
-    const h = deriveSessionsHealth([linked(), linked({ id: "s-2" })], {
-      readUnknown: false,
-      loaded: true,
-      ceiling: ceilingOf({ lifecycle: bound(500, "unknown") }),
-      options: { now: NOW },
-    });
+  it("names the stuck ones, in amber", () => {
+    const h = over([
+      linked({ session_status: "blocked" }),
+      linked({ id: "b" }),
+    ]);
     expect(h.level).toBe("amber");
-    expect(h.headline).toBe("At least 2 sessions running cleanly");
-    expect(h.detail).toBe(
-      "at least 2 rows across at least 1 machine — of those read, 2 active, 0 waiting, 0 unresolved"
-    );
-    // The counts themselves stay numbers — the floor is in the words.
-    expect(h.active).toBe(2);
+    expect(h.headline).toBe("No session in this list needs you");
+    expect(h.detail).toBe("1 stuck · 1 working on 1 computer");
   });
 
-  it("a red row found in part of the fleet is still red", () => {
-    const h = deriveSessionsHealth([linked({ state: "pending_resolution" })], {
-      readUnknown: false,
-      loaded: true,
-      ceiling: ceilingOf({
-        lifecycle: bound(500, "unknown"),
-        agent: bound(500, "unknown"),
-      }),
-      options: { now: NOW },
-    });
-    expect(h.level).toBe("red");
-    expect(h.headline).toBe("At least 1 session waiting on a person");
+  it("is neutral with nothing to act on — never a green all-clear", () => {
+    const h = over([linked(), agentOnly(), lifecycleOnly()]);
+    expect(h.level).toBe("neutral");
+    // "in this list": the rows nobody read are not vouched for.
+    expect(h.headline).toBe("No session in this list needs you");
+    // The plain terminal is not counted as working.
+    expect(h.detail).toBe("2 working on 2 computers");
+    expect(over([linked({ state: "stale" })]).detail).toBe("none working");
   });
 
-  it("over a capped read, 'none running' is said of the rows read — never of the fleet", () => {
-    const closed = [
-      linked({ state: "closed" }),
-      linked({ id: "s-2", state: "closed" }),
-    ];
-    const capped = deriveSessionsHealth(closed, {
-      readUnknown: false,
-      loaded: true,
-      ceiling: ceilingOf({ lifecycle: bound(500, "unknown") }),
-      options: { now: NOW },
-    });
-    expect(capped.headline).toBe(
-      "At least 2 sessions, none running among those read"
+  it("names the search or the computer it answers for", () => {
+    expect(over([], { referent: { query: "zzz" } }).headline).toBe(
+      "No sessions matching “zzz”"
     );
-    // Over a complete read the universal claim is the measured one.
-    const complete = deriveSessionsHealth(closed, {
-      readUnknown: false,
-      loaded: true,
-      options: { now: NOW },
-    });
-    expect(complete.headline).toBe("2 sessions, none running");
-  });
-
-  it("over a capped read an empty answer counts nothing it did not read — no 'at least 0'", () => {
-    const h = deriveSessionsHealth([], {
-      readUnknown: false,
-      loaded: true,
-      ceiling: ceilingOf({ lifecycle: bound(500, "unknown") }),
-    });
-    expect(h.headline).toBe("No sessions among those read");
-    expect(h.detail).toBe("0 rows among those read");
-    expect(`${h.headline} ${h.detail}`).not.toMatch(/at least 0/);
-  });
-
-  // A half whose bound is neither complete nor FULL answered with nothing
-  // countable: its size is unknown, so nothing is a total OR a floor.
-  it("over a half of UNKNOWN size it states the rows read, never a total or a floor", () => {
-    const h = deriveSessionsHealth([agentOnly()], {
-      readUnknown: false,
-      loaded: true,
-      ceiling: ceilingOf({
-        lifecycle: bound(0, "unknown"),
-        agent: bound(1, "complete"),
-      }),
-      options: { now: NOW },
-    });
-    expect(h.level).toBe("amber");
-    expect(h.headline).toBe("1 session read — the total is unknown");
-    expect(h.detail).toBe(
-      "1 row read across 1 machine — 1 active, 0 waiting, 0 unresolved"
+    expect(over([linked()], { referent: { machine: "alpha" } }).headline).toBe(
+      "No session on alpha needs you"
     );
-    expect(`${h.headline} ${h.detail}`).not.toMatch(/at least|on the fleet/);
-
-    // A row needing a person is red wherever it was found — said of the
-    // rows read, not as a fleet total.
-    const red = deriveSessionsHealth(
-      [lifecycleOnly({ state: "pending_resolution" })],
-      {
-        readUnknown: false,
-        loaded: true,
-        ceiling: ceilingOf({
-          lifecycle: bound(1, "complete"),
-          agent: bound(0, "unknown"),
-        }),
-        options: { now: NOW },
-      }
-    );
-    expect(red.level).toBe("red");
-    expect(red.headline).toBe("1 session waiting on a person among those read");
-  });
-
-  // `withheld_by_filter`: sessions the status/machine SERVER filter hid
-  // although coord's agent half matched it. The tab's answer is then not the
-  // whole story, so it is never the green all-clear.
-  it("an empty answer with matches hidden because their halves disagree is amber and names them", () => {
-    const h = deriveSessionsHealth([], {
-      readUnknown: false,
-      loaded: true,
-      referent: { status: "live" },
-      withheld: 2,
-    });
-    expect(h.level).toBe("amber");
-    expect(h.headline).toBe(
-      "No live sessions on the fleet — 2 matches hidden: their two halves disagree"
-    );
-    const one = deriveSessionsHealth([], {
-      readUnknown: false,
-      loaded: true,
-      referent: { status: "stale", machine: "alpha" },
-      withheld: 1,
-    });
-    expect(one.headline).toBe(
-      "No stale sessions on alpha — 1 match hidden: its two halves disagree"
-    );
-  });
-
-  it("a non-empty answer with hidden matches names them in the detail, amber rather than green", () => {
-    const h = deriveSessionsHealth([linked()], {
-      readUnknown: false,
-      loaded: true,
-      referent: { status: "live" },
-      withheld: 2,
-      options: { now: NOW },
-    });
-    expect(h.level).toBe("amber");
-    expect(h.headline).toBe("1 live session running cleanly");
-    expect(h.detail).toBe(
-      "1 live row across 1 machine — 1 active, 0 waiting, 0 unresolved; 2 matches hidden: their two halves disagree"
-    );
-    // Nothing hidden (or not reported): the clean read stays green.
     expect(
-      deriveSessionsHealth([linked()], {
-        readUnknown: false,
-        loaded: true,
-        withheld: 0,
-        options: { now: NOW },
+      over([linked({ state: "pending_resolution" })], {
+        referent: { query: "out", machine: "alpha" },
+      }).headline
+    ).toBe("1 session matching “out” on alpha needs you");
+    expect(over([]).headline).toBe("No sessions");
+  });
+
+  it("over a capped read an empty answer claims no more than the rows read", () => {
+    const capped = ceilingOf({ lifecycle: bound(500, "unknown") });
+    expect(
+      over([], { ceiling: capped, referent: { query: "old" } }).headline
+    ).toBe("No sessions matching “old” among those read");
+    expect(
+      over([linked()], { ceiling: capped, referent: { query: "old" } }).headline
+    ).toBe("No session matching “old” needs you among those read");
+    expect(over([], { ceiling: capped }).headline).toBe(
+      "No sessions among those read"
+    );
+  });
+
+  it("says when part of the list could not be read", () => {
+    for (const ceiling of [
+      sessionsCeiling({ agent_half: { read: "failed", detail: "502" } }),
+      ceilingOf({ lifecycle: bound(0, "unknown") }),
+    ]) {
+      const h = over([linked()], { ceiling });
+      expect(h.level).toBe("amber");
+      expect(h.detail).toContain("part of the list could not be read");
+    }
+    // A list that is merely at its limit says so under the rows instead: that
+    // is every day on a large fleet, and an everyday amber means nothing.
+    expect(
+      over([linked()], {
+        ceiling: ceilingOf({ lifecycle: bound(500, "unknown") }),
       }).level
-    ).toBe("green");
+    ).toBe("neutral");
   });
 });
 
@@ -701,7 +630,7 @@ describe("the 500-row ceilings", () => {
       agent_half: { read: "ok", bound: bound(500, "unknown") },
     });
     expect(ceilingDisclosure(both)).toBe(
-      "Showing the 500 most recently started lifecycle sessions and the 500 most recently seen agent sessions; fleet totals may be higher."
+      "This list holds the 500 sessions started last and the 500 agents seen last. Older ones may be missing; a search finds some of them."
     );
     const agentOnlyCapped = sessionsCeiling({
       lifecycle_half: { read: "ok", bound: bound(31, "complete") },
@@ -709,7 +638,7 @@ describe("the 500-row ceilings", () => {
     });
     expect(isCapped(agentOnlyCapped)).toBe(true);
     expect(ceilingDisclosure(agentOnlyCapped)).toBe(
-      "Showing the 500 most recently seen agent sessions; fleet totals may be higher."
+      "This list holds the 500 agents seen last. Older ones may be missing; a search finds some of them."
     );
   });
 
@@ -717,11 +646,13 @@ describe("the 500-row ceilings", () => {
     expect(
       ceilingDisclosure(ceilingOf({ lifecycle: bound(600, "unknown") }))
     ).toBe(
-      "Showing the 600 most recently started lifecycle sessions; fleet totals may be higher."
+      "This list holds the 600 sessions started last. Older ones may be missing; a search finds some of them."
     );
   });
 
-  it("a half that answered with nothing countable is of unknown size — never 'the 500 most recently …'", () => {
+  it("a half that answered with nothing countable is of unknown size — never 'the 500 …'", () => {
+    const unsized =
+      "How many sessions there are is not known: part of the answer could not be counted.";
     expect(
       ceilingDisclosure(
         ceilingOf({
@@ -729,19 +660,7 @@ describe("the 500-row ceilings", () => {
           agent: bound(3, "complete"),
         })
       )
-    ).toBe(
-      "The lifecycle half's size is unknown: coord's answer for it carried nothing countable, so the fleet counts above are dashes, not zeros."
-    );
-    expect(
-      ceilingDisclosure(
-        ceilingOf({
-          lifecycle: bound(0, "unknown"),
-          agent: bound(0, "unknown"),
-        })
-      )
-    ).toBe(
-      "The lifecycle and agent halves' sizes are unknown: coord's answers for them carried nothing countable, so the fleet counts above are dashes, not zeros."
-    );
+    ).toBe(unsized);
     expect(
       ceilingDisclosure(
         ceilingOf({
@@ -750,7 +669,7 @@ describe("the 500-row ceilings", () => {
         })
       )
     ).toBe(
-      "Showing the 500 most recently started lifecycle sessions. The agent half's size is unknown: coord's answer for it carried nothing countable, so the fleet counts above are dashes, not zeros."
+      `This list holds the 500 sessions started last. Older ones may be missing; a search finds some of them. ${unsized}`
     );
   });
 
@@ -776,36 +695,29 @@ describe("the 500-row ceilings", () => {
     ).toBeNull();
   });
 
-  it("narrows an agent_only explanation to the rows coord served while the lifecycle half is capped", () => {
-    const qualified = rowClassExplanation(agentOnly(), {
-      lifecycle: halfExtent(bound(500, "unknown")),
-    });
-    expect(qualified).toContain(
-      "no coord.sessions row among the 500 most recently started that coord served — one may exist beyond its ceiling"
-    );
-    // The class is kept, never demoted to the unresolved reading.
-    expect(qualified).toMatch(/^Agent only:/);
-    // A lifecycle half of unknown size names no ceiling it never reached.
-    const unsized = rowClassExplanation(agentOnly(), {
-      lifecycle: halfExtent(bound(0, "unknown")),
-    });
-    expect(unsized).toContain(
-      "no coord.sessions row among the lifecycle rows coord served — that half's size is unknown, so one may exist that it did not serve"
-    );
-    expect(unsized).not.toMatch(/500/);
-    // Below the ceiling — or from a backend that reports none — the claim is
-    // the established one.
+  it("claims no more than was read about a missing half, and is silent when none is", () => {
+    const only = "Only the agent's record of this session";
+    // Past a limit, or over a half of unknown size, its twin may be unread.
+    for (const lifecycle of [
+      halfExtent(bound(500, "unknown")),
+      halfExtent(bound(0, "unknown")),
+    ]) {
+      expect(rowClassExplanation(agentOnly(), { lifecycle })).toContain(
+        `${only} was found in the sessions read`
+      );
+    }
     for (const lifecycle of [
       halfExtent(bound(31, "complete")),
       halfExtent(undefined),
+      undefined,
     ]) {
       expect(rowClassExplanation(agentOnly(), { lifecycle })).toContain(
-        "that no coord.sessions row bridges"
+        `${only} exists`
       );
     }
-    expect(rowClassExplanation(agentOnly())).toContain(
-      "that no coord.sessions row bridges"
-    );
+    expect(rowClassExplanation(unresolved())).toContain("account is not known");
+    expect(rowClassExplanation(lifecycleOnly())).toContain("No agent ran");
+    expect(rowClassExplanation(linked())).toBeNull();
   });
 });
 
@@ -1017,38 +929,6 @@ describe("a FAILED agent read", () => {
     ).toBeNull();
   });
 
-  it("floors a status count only where an unread or unresolved row could raise it", () => {
-    const complete = bound(31, "complete");
-    const full = bound(500, "unknown");
-    const agentFull = ceilingOf({ lifecycle: complete, agent: full });
-    expect(statusCountBasis(agentFull, 0, "attention")).toBe("exact");
-    expect(statusCountBasis(agentFull, 0, "active")).toBe("floor");
-    const bothComplete = ceilingOf({
-      lifecycle: complete,
-      agent: bound(3, "complete"),
-    });
-    expect(statusCountBasis(bothComplete, 1, "attention")).toBe("floor");
-    expect(statusCountBasis(bothComplete, 1, "active")).toBe("floor");
-    expect(statusCountBasis(bothComplete, 0, "attention")).toBe("exact");
-    expect(
-      statusCountBasis(
-        ceilingOf({ lifecycle: full, agent: bound(3, "complete") }),
-        0,
-        "attention"
-      )
-    ).toBe("floor");
-    expect(
-      statusCountBasis(
-        ceilingOf({
-          lifecycle: bound(0, "unknown"),
-          agent: bound(3, "complete"),
-        }),
-        0,
-        "active"
-      )
-    ).toBe("unknown");
-  });
-
   it("floors linked on any unresolved row — its twin may have been filtered out, not only cut off", () => {
     const bothComplete = ceilingOf({
       lifecycle: bound(31, "complete"),
@@ -1101,27 +981,5 @@ describe("a FAILED agent read", () => {
     expect(
       lifecycleOnlyCount(0, withFailedAgent(bound(31, "complete")), meaning)
     ).toEqual({ value: null, title: DID_NOT_ANSWER });
-  });
-
-  it("establishes no row's status, so the strip counts no one as needing a person or active", () => {
-    const h = deriveSessionsHealth(
-      [linked({ row_class: null, agent_session: null })],
-      {
-        readUnknown: false,
-        loaded: true,
-        agentHalfFailed: true,
-        ceiling: withFailedAgent(bound(1, "complete")),
-        options: { now: NOW },
-      }
-    );
-    expect(h.level).toBe("amber");
-    expect(h.headline).toBe(
-      "Lifecycle half only — the agent half did not answer"
-    );
-    expect(h.attention).toBeNull();
-    expect(h.active).toBeNull();
-    // Exact: rows of THIS read whose class was withheld.
-    expect(h.unknownJoin).toBe(1);
-    expect(h.machines).toBe(1);
   });
 });

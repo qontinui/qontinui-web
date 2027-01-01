@@ -166,12 +166,15 @@ function useSavedListsRead(): SavedListsRead {
 export interface SavedSessionListsPanelProps {
   /** device_id → hostname, from the page's live device-status stream. */
   hostnameFor?: (deviceId: string) => string | undefined;
+  /** Opened by a control elsewhere on the page, so it starts open. */
+  defaultOpen?: boolean;
   /** The clock (epoch ms) for the deletion countdowns. Defaults to now. */
   now?: number;
 }
 
 export function SavedSessionListsPanel({
   hostnameFor,
+  defaultOpen = false,
   now,
 }: SavedSessionListsPanelProps) {
   const read = useSavedListsRead();
@@ -196,8 +199,9 @@ export function SavedSessionListsPanel({
           data-testid="saved-tab-lists-refresh"
         />
       }
-      defaultOpen={false}
-      storageKey="sessions.saved-tab-lists.open"
+      defaultOpen={defaultOpen}
+      // A remembered "closed" must not undo the press that just opened it.
+      storageKey={defaultOpen ? undefined : "sessions.saved-tab-lists.open"}
       data-testid="saved-tab-lists-panel"
       data-ui-bridge-id="sessions.saved-tab-lists"
     >
