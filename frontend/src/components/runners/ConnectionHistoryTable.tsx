@@ -35,27 +35,19 @@ import { formatDuration } from "@/utils/formatDuration";
 import { exportRunnerSessionsCSV } from "@/utils/exportCSV";
 import type { DeviceConnection } from "@/types/runner";
 import {
-  ACTIVITY_LIMIT,
-  connectionActivity,
+  AWAY_ROW_LIMIT,
+  isAwayRecently,
   newestOpenRows,
-} from "./connectionActivity";
+  timeAway,
+  type RunnerAway,
+} from "./timeAway";
+import { TimeAwaySummary, clockTime, longestAwayMs } from "./TimeAwaySummary";
 
 const ALL = "all";
 /** Buttons shown before the rest of the runners move into the list. */
 const MAX_BUTTONS = 8;
-
-/** Day and clock time: neighbouring rows stay apart where "1h ago" would not. */
-function clockTime(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? "time unknown"
-    : d.toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-}
+/** The times away are read again this often, so a drop does not go unseen. */
+const AWAY_REFETCH_MS = 60_000;
 
 function Moment({ iso }: { iso: string }) {
   return (
@@ -87,11 +79,16 @@ export function ConnectionHistoryTable() {
       offset,
     });
   // The newest rows of every runner, whatever the table is filtered to.
-  const recent = useRunnerSessions({ limit: ACTIVITY_LIMIT, offset: 0 });
-  const activity =
-    recent.data && connectionActivity(recent.data, recent.dataUpdatedAt);
-
-  const { data: devices, refetch: refetchDevices } = useRegisteredDevices();
+  const recent = useRunnerSessions(
+    { limit: AWAY_ROW_LIMIT, offset: 0 },
+    { refetchMs: AWAY_REFETCH_MS }
+  );
+  const {
+    data: devices,
+    error: devicesError,
+    refetch: refetchDevices,
+    dataUpdatedAt: devicesUpdatedAt,
+  } = useRegisteredDevices();
   const deviceOf = (id: string) => devices?.find((d) => d.id === id);
   const nameOf = (id: string) => deviceOf(id)?.name;
   /** The name, with the start of the id where the name alone is not enough. */
@@ -111,18 +108,55 @@ export function ConnectionHistoryTable() {
 
   /** Null while the device list has not been read. */
   const isOnline = (id: string): boolean | null => {
-    if (!devices) return null;
+    if (!devices || devicesError) return null;
     const device = deviceOf(id);
-    return device !== undefined && isReachable(device);
+    // The list may serve a status it could not read.
+    if (!device || (device.derivedStatus as string) === "unknown") return null;
+    return isReachable(device);
   };
   const offlineMark = (id: string) =>
     isOnline(id) === false ? `${labelOf(id)} (offline)` : labelOf(id);
 
-  const buttons = activity?.runners.slice(0, MAX_BUTTONS) ?? [];
-  const onButton = new Set(buttons.map((b) => b.deviceId));
+  const now = Math.max(recent.dataUpdatedAt, devicesUpdatedAt);
+  // Without the device list nothing says whether an open row is still live.
+  const away =
+    recent.data &&
+    (devices || devicesError) &&
+    timeAway(
+      recent.data,
+      (devices ?? []).map((d) => ({
+        id: d.id,
+        online: isOnline(d.id),
+        lastHeartbeat: d.lastHeartbeat ?? null,
+      })),
+      now
+    );
+  // The runners of the last day: away now first, then the longest time away.
+  const recentRunners = (away?.runners ?? []).filter(
+    (r) => r.active || isAwayRecently(r, away!.dayAgo)
+  );
+  const buttons = [...recentRunners]
+    .sort(
+      (a, b) =>
+        Number(b.now !== null) - Number(a.now !== null) ||
+        longestAwayMs(b, now) - longestAwayMs(a, now) ||
+        labelOf(a.deviceId).localeCompare(labelOf(b.deviceId))
+    )
+    .slice(0, MAX_BUTTONS);
+  /** The longest time away of these runners; null is unknown, "+" a minimum. */
+  const longest = (runners: RunnerAway[]) => {
+    const ms = Math.max(0, ...runners.map((r) => longestAwayMs(r, now)));
+    const isUnsure = runners.some((r) => r.incomplete || r.now?.since === null);
+    return {
+      count: ms > 0 ? formatDuration(ms / 1000) : isUnsure ? null : "0s",
+      countIsFloor: isUnsure,
+      title: longestTitle,
+    };
+  };
+  const onButton = new Set(buttons.map((r) => r.deviceId));
   const others = [
     ...new Set([
-      ...(activity?.runners ?? []).map((r) => r.deviceId),
+      ...(away?.runners ?? []).map((r) => r.deviceId),
       ...(devices ?? []).map((d) => d.id),
     ]),
   ]
@@ -133,36 +167,9 @@ export function ConnectionHistoryTable() {
         labelOf(a).localeCompare(labelOf(b))
     );
 
-  const cut = activity?.since != null;
-  const countTitle = activity?.since
-    ? `Connections started since ${clockTime(activity.since)}`
-    : "Connections started in the last 24 hours";
-
-  /** The runner the sentence is about: the chosen one, else the busiest. */
-  const focusId = runner === ALL ? activity?.runners[0]?.deviceId : runner;
-  const summary = (() => {
-    if (!activity)
-      return recent.error
-        ? "How often each runner connected could not be read."
-        : null;
-    const when = activity.since
-      ? `since ${clockTime(activity.since)}`
-      : "in the last 24 hours";
-    if (!focusId) return `No runner connected ${when}.`;
-    const online = isOnline(focusId);
-    const state =
-      online === null ? "state not read" : online ? "online now" : "offline";
-    const focus = activity.runners.find((r) => r.deviceId === focusId);
-    const name = `${labelOf(focusId)} (${state})`;
-    if (!focus) return `${name} started no connection ${when}.`;
-    return [
-      `${runner === ALL ? "Most often: " : ""}${name} connected ${focus.count} ${focus.count === 1 ? "time" : "times"} ${when}.`,
-      focus.short > 0 && `${focus.short} ended within a minute.`,
-      focus.lastEnded && `Last ended ${clockTime(focus.lastEnded)}.`,
-    ]
-      .filter(Boolean)
-      .join(" ");
-  })();
+  const longestTitle = away
+    ? `Longest time away, of the runners seen ${away.fullDay ? "in the last 24 hours" : `since ${clockTime(away.from)}`}`
+    : undefined;
 
   if (error && !data) {
     return (
@@ -225,12 +232,32 @@ export function ConnectionHistoryTable() {
     <div className="space-y-3">
       <div className="space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <p
-            className="min-w-0 flex-1 basis-64 text-[14px] text-foreground"
-            data-testid="connection-activity-summary"
+          <div
+            className="min-w-0 flex-1 basis-64 space-y-1"
+            data-testid="time-away-summary"
           >
-            {summary}
-          </p>
+            {away ? (
+              <TimeAwaySummary
+                away={away}
+                runner={runner === ALL ? null : runner}
+                labelOf={labelOf}
+                now={now}
+                devicesFailed={devicesError !== null}
+              />
+            ) : (
+              recent.error && (
+                <p className="text-[14px] text-foreground">
+                  How long each runner was away could not be read.
+                </p>
+              )
+            )}
+            {recent.data && recent.error && (
+              <p className="text-xs text-amber-200">
+                The times away could not be read again. They are from{" "}
+                {clockTime(recent.dataUpdatedAt)}.
+              </p>
+            )}
+          </div>
           <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
             {dataUpdatedAt > 0 && (
               <span className={error ? "text-amber-200" : undefined}>
@@ -244,26 +271,25 @@ export function ConnectionHistoryTable() {
             <RefreshButton
               onRefresh={refresh}
               label="Refresh connection history"
-              title="Reads the history and the counts again"
+              title="Reads the history and the times away again"
             />
           </div>
         </div>
+        {longestTitle && (
+          <p className="text-xs text-muted-foreground">{longestTitle}:</p>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           <FilterTabs
             tabs={[
               {
                 id: ALL,
                 label: "All runners",
-                count: activity?.total,
-                countIsFloor: cut,
-                title: countTitle,
+                ...(away && longest(recentRunners)),
               },
-              ...buttons.map(({ deviceId, count }) => ({
-                id: deviceId,
-                label: offlineMark(deviceId),
-                count,
-                countIsFloor: cut,
-                title: countTitle,
+              ...buttons.map((r) => ({
+                id: r.deviceId,
+                label: offlineMark(r.deviceId),
+                ...longest([r]),
               })),
             ]}
             active={runner}

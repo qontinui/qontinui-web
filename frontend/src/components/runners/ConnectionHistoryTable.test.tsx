@@ -16,15 +16,24 @@ const ONLINE = "cccccccc-3333-4333-8333-cccccccccccc";
 let historyBody: unknown;
 /** Served instead of `historyBody` for any page after the first. */
 let laterBody: unknown;
+let devicesOk = true;
+let historyOk = true;
+/** One clock reading per test, so that gaps between rows are exact. */
+let testStart = 0;
+/** Whether box-a is offline, as in most tests. */
+let boxA = "offline";
 const fetchMock = vi.fn(async (url: string) => ({
-  ok: true,
+  ok: url.includes("/devices/connections") ? historyOk : devicesOk,
+  status: 500,
+  statusText: "down",
+  text: async () => "down",
   json: async () =>
     url.includes("/devices/connections")
       ? laterBody && !url.includes("&offset=0")
         ? laterBody
         : historyBody
       : [
-          { id: DEVICE, name: "box-a", derivedStatus: "offline" },
+          { id: DEVICE, name: "box-a", derivedStatus: boxA },
           { id: ONLINE, name: "box-c", derivedStatus: "healthy" },
         ],
 }));
@@ -65,6 +74,10 @@ describe("ConnectionHistoryTable", () => {
   beforeEach(() => {
     fetchMock.mockClear();
     laterBody = undefined;
+    devicesOk = true;
+    historyOk = true;
+    testStart = Date.now();
+    boxA = "offline";
   });
 
   it("renders one named row per connection, and the id of an unpaired device", async () => {
@@ -110,7 +123,7 @@ describe("ConnectionHistoryTable", () => {
     minutes: number,
     seconds: number | null
   ) {
-    const start = Date.now() - minutes * 60_000;
+    const start = testStart - minutes * 60_000;
     return {
       ...connection(id, device_id),
       connected_at: new Date(start).toISOString(),
@@ -122,34 +135,91 @@ describe("ConnectionHistoryTable", () => {
     };
   }
 
-  it("names the runner that connects most, and asks the server for one runner", async () => {
+  const summary = () => screen.getByTestId("time-away-summary");
+  const buttonIds = () =>
+    screen
+      .getAllByTestId(/^connection-runner-/)
+      .map((b) => b.dataset.testid!.replace("connection-runner-", ""));
+
+  it("calls a day of many short reconnects normal, and names the longest gap", async () => {
+    boxA = "healthy";
     historyBody = {
       connections: [
-        recent(4, ONLINE, 1, null),
-        recent(3, DEVICE, 5, 5),
-        recent(2, DEVICE, 30, 600),
-        recent(1, DEVICE, 3000, 60),
+        recent(5, DEVICE, 10, null),
+        recent(4, ONLINE, 12, null),
+        recent(3, DEVICE, 60, 47 * 60), // away 3 minutes
+        recent(2, ONLINE, 120, 107 * 60), // away 1 minute
+        recent(1, DEVICE, 180, 119 * 60), // away 1 minute
       ],
-      total: 4,
+      total: 5,
     };
     renderTable();
 
-    // The state needs the device list, which is read separately.
-    expect(
-      await screen.findByText(
-        /^Most often: box-a \(offline\) connected 2 times in the last 24 hours\. 1 ended within a minute\. Last ended /
-      )
-    ).toBeInTheDocument();
+    await screen.findAllByText("still connected");
+    expect(summary()).toHaveTextContent(
+      /^No runner was away longer than 10 minutes in the last 24 hours\. Longest: box-a, 3m at .+\. ?Reconnecting every few hours and after each server update is normal\.$/
+    );
+    expect(screen.queryByTestId("time-away-now")).not.toBeInTheDocument();
+    expect(buttonIds()).toEqual(["all", DEVICE, ONLINE]);
+    expect(screen.getByTestId(`connection-runner-${DEVICE}`)).toHaveTextContent(
+      "3m"
+    );
 
     fireEvent.click(screen.getByTestId(`connection-runner-${ONLINE}`));
-    expect(
-      await screen.findByText(
-        "box-c (online now) connected 1 time in the last 24 hours."
-      )
-    ).toBeInTheDocument();
+    expect(summary()).toHaveTextContent(
+      /^box-c is connected now\. ?box-c was not away longer than 10 minutes in the last 24 hours\. Longest: 1m at /
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/v1/devices/connections?limit=25&offset=0&device_id=${ONLINE}`
     );
+  });
+
+  it("puts a runner that is away now first, and marks it once that is long", async () => {
+    historyBody = {
+      connections: [
+        recent(3, ONLINE, 30, null),
+        recent(2, DEVICE, 60, 20 * 60), // ended 40 minutes ago
+        recent(1, ONLINE, 180, 60 * 60), // away 90 minutes
+      ],
+      total: 3,
+    };
+    renderTable();
+
+    const now = await screen.findByTestId("time-away-now");
+    expect(now).toHaveTextContent(/^Away now: box-a, for 40m.*, since .+\.$/);
+    expect(now).toHaveAttribute("data-long");
+    expect(summary()).toHaveTextContent(
+      /Earlier, away longer than 10 minutes in the last 24 hours: box-c, 1h 30m at /
+    );
+    expect(buttonIds()).toEqual(["all", DEVICE, ONLINE]);
+  });
+
+  it("does not mark a runner that only just went away", async () => {
+    historyBody = {
+      connections: [recent(1, DEVICE, 60, 58 * 60)],
+      total: 1,
+    };
+    renderTable();
+    const now = await screen.findByTestId("time-away-now");
+    expect(now).toHaveTextContent(/^Away now: box-a, for 2m/);
+    expect(now).not.toHaveAttribute("data-long");
+  });
+
+  it("only counts a runner that has been offline for days", async () => {
+    historyBody = {
+      connections: [recent(2, ONLINE, 30, null), recent(1, DEVICE, 9000, 60)],
+      total: 2,
+    };
+    renderTable();
+    expect(
+      await screen.findByText(
+        /1 runner has been offline for more than 24 hours, or never connected: see Devices\./
+      )
+    ).toBeInTheDocument();
+    expect(summary()).toHaveTextContent(
+      /^Of the runners connected in the last 24 hours, none was away longer than 10 minutes\./
+    );
+    expect(screen.queryByTestId("time-away-now")).not.toBeInTheDocument();
   });
 
   it("calls a row with no end live only on an online runner's newest open row", async () => {
@@ -192,15 +262,96 @@ describe("ConnectionHistoryTable", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("marks the counts as a floor when the rows do not reach back a day", async () => {
+  it("says how far back it looked when the rows do not reach back a day", async () => {
     historyBody = {
       connections: [recent(2, DEVICE, 1, 5), recent(1, DEVICE, 90, 5)],
       total: 24048,
     };
     renderTable();
+    await screen.findByTestId("time-away-now");
+    expect(summary()).toHaveTextContent(
+      /longer than 10 minutes since .+: box-a, 1h 28m at .+do not reach back 24 hours/
+    );
+    expect(summary()).not.toHaveTextContent("in the last 24 hours");
+  });
+
+  it("does not claim everyone is connected when the device list fails", async () => {
+    devicesOk = false;
+    historyBody = { connections: [recent(1, DEVICE, 60, 60)], total: 1 };
+    renderTable();
     expect(
-      await screen.findByText(/box-a \(offline\) connected 2 times since /)
+      await screen.findByText(
+        "Which runners are away now could not be read.",
+        {},
+        { timeout: 10_000 }
+      )
     ).toBeInTheDocument();
-    expect(screen.getByTestId("connection-runner-all")).toHaveTextContent("2+");
+    expect(summary()).toHaveTextContent(
+      /No runner is known to have been away longer .+A gap may be missing for /
+    );
+  }, 15_000);
+
+  it("lists a runner whose last end is missing as away, for an unknown time", async () => {
+    historyBody = {
+      connections: [recent(2, ONLINE, 30, null), recent(1, DEVICE, 60, null)],
+      total: 2,
+    };
+    renderTable();
+    expect(await screen.findByTestId("time-away-now")).toHaveTextContent(
+      "Away now: box-a, since an unknown time."
+    );
+    expect(screen.getByTestId(`connection-runner-${DEVICE}`)).toHaveTextContent(
+      "–"
+    );
+  });
+
+  it("marks a time away as a minimum when a longer one may be missing", async () => {
+    boxA = "healthy";
+    historyBody = {
+      connections: [
+        recent(3, DEVICE, 30, null),
+        recent(2, DEVICE, 90, 57 * 60), // away 3 minutes
+        recent(1, ONLINE, 2000, 60),
+      ],
+      total: 999,
+    };
+    renderTable();
+    await screen.findByText(/A gap may be missing for 2 runners/);
+    expect(screen.getByTestId(`connection-runner-${DEVICE}`)).toHaveTextContent(
+      "3m+"
+    );
+    expect(summary()).toHaveTextContent(
+      /^No runner is known to have been away longer than 10 minutes/
+    );
+  });
+
+  it("reads the times away again every minute, and says when that fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      boxA = "healthy";
+      const first = recent(1, DEVICE, 60, null);
+      historyBody = { connections: [first], total: 1 };
+      renderTable();
+      await screen.findByText(/^No runner was away/);
+
+      historyBody = {
+        connections: [recent(2, DEVICE, 5, null), recent(1, DEVICE, 60, 600)],
+        total: 2,
+      };
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(
+        await screen.findByText(
+          /^Away longer than 10 minutes .+ box-a, 45m at /
+        )
+      ).toBeInTheDocument();
+
+      historyOk = false;
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(
+        await screen.findByText(/^The times away could not be read again\./)
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

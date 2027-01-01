@@ -41,10 +41,16 @@ export function useRegisteredDevices() {
 /**
  * Fetch runner-session audit log with pagination.
  */
-export function useRunnerSessions(filters: DeviceConnectionFilters = {}) {
+export function useRunnerSessions(
+  filters: DeviceConnectionFilters = {},
+  { refetchMs }: { refetchMs?: number } = {}
+) {
   return useQuery<DeviceConnectionHistory, Error>({
     queryKey: runnerKeys.sessions(filters),
     queryFn: () => runnerService.getSessionHistory(filters),
+    refetchInterval: (query) =>
+      refetchMs === undefined || query.state.error ? false : refetchMs,
+    refetchIntervalInBackground: false,
     retry: 1,
     retryDelay: 1000,
   });
