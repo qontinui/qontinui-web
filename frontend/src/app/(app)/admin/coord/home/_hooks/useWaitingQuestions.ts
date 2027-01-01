@@ -4,7 +4,9 @@
  * The agent questions waiting on the operator, read beside coord's project
  * state. Coord's `needs_me` lists the 20 OLDEST decisions, so once more than
  * 20 approvals are old no question is ever on the page; this read brings them
- * back. It runs only while coord leaves decisions out of its list (`enabled`).
+ * back, and tells questions from policy gaps and automatic reports, which
+ * coord's figure counts together. It runs only while questions wait
+ * (`enabled`).
  *
  * The whole queue is asked for (coord's own maximum), so automatic reports
  * are counted over all of it. That is a large body, so it polls every five
@@ -20,9 +22,8 @@ import {
   parseWaitingQuestions,
   type WaitingQuestions,
 } from "../_lib/homeTriage";
+import { PENDING_INBOX_LIMIT } from "../_lib/pendingInbox";
 
-/** Coord's largest page of pending questions. */
-export const WAITING_QUESTIONS_LIMIT = 500;
 export const WAITING_QUESTIONS_POLL_MS = 5 * 60_000;
 
 export interface WaitingQuestionsRead {
@@ -32,7 +33,10 @@ export interface WaitingQuestionsRead {
   refresh: () => Promise<void>;
 }
 
-export function useWaitingQuestions(enabled: boolean): WaitingQuestionsRead {
+export function useWaitingQuestions(
+  enabled: boolean,
+  counted: number | null
+): WaitingQuestionsRead {
   const axis = useRetainedValue<WaitingQuestions | null>(null);
   const { issue, settle } = axis;
   const [failed, setFailed] = useState(false);
@@ -45,7 +49,7 @@ export function useWaitingQuestions(enabled: boolean): WaitingQuestionsRead {
     if (inFlight.current) return inFlight.current;
     const seq = issue();
     const pending = fetchPendingAgentQuestions(
-      { limit: WAITING_QUESTIONS_LIMIT, audience: "operator" },
+      { limit: PENDING_INBOX_LIMIT, audience: "operator" },
       COORD_DASHBOARD_POLL_OPTIONS
     )
       .then(parseWaitingQuestions, () => null)
@@ -72,7 +76,8 @@ export function useWaitingQuestions(enabled: boolean): WaitingQuestionsRead {
   useEffect(() => {
     wanted.current = enabled;
     if (enabled) void read();
-  }, [enabled, read]);
+    // `counted` is coord's own figure: when it moves, this read is out of date.
+  }, [enabled, counted, read]);
 
   useVisiblePoll(read, WAITING_QUESTIONS_POLL_MS, { runOnMount: false });
 

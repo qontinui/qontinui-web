@@ -56,7 +56,16 @@ const owed = (n: number) => ({
   question_id: `r${n}`,
   question: `finished session ${id(n)} still owes gate ${id(n + 99)} (unit:${n})`,
   created_at: `2027-01-01T0${n}:00:00Z`,
+  context: JSON.stringify({
+    source: "coord.alerts",
+    kind: "session_obligation_unresolved",
+  }),
 });
+const gap = {
+  question_id: "gap",
+  question: "POLICY_GAP: no clause covers this",
+  context: 'POLICY_GAP {"policy_gap":{"category":"testing"}}',
+};
 
 describe("parseWaitingQuestions", () => {
   it("keeps written questions newest first and counts repeated reports", () => {
@@ -68,12 +77,13 @@ describe("parseWaitingQuestions", () => {
         owed(2),
         { question_id: "b", question: "Newer?", created_at: "2026-12-31" },
         owed(3),
-        { question_id: "g", question: "mirror", effect_kind: "gate" },
+        gap,
       ],
     });
     expect(q?.single.map((x) => x.id)).toEqual(["b", "a"]);
+    expect(q?.gaps).toBe(1);
     expect(q?.repeated).toEqual([
-      { sample: "finished session … still owes gate …", count: 3 },
+      { title: "Work that finished sessions left behind", count: 3 },
     ]);
     expect(q && repeatedCount(q)).toBe(3);
     expect(q?.total).toBe(6);
@@ -96,12 +106,20 @@ describe("parseWaitingQuestions", () => {
       return q && noQuestionSentence(q, counted);
     };
     const none = "No agent question is waiting.";
-    const mirror = { question_id: "g", question: "m", effect_kind: "gate" };
     expect(say({ questions: [], total: 0 })).toBe(none);
     expect(say({ questions: [] })).toBe(none);
-    expect(say({ questions: [mirror], total: 1 })).toBe(none);
+    expect(say({ questions: [gap], total: 1 }, 1)).toBe(
+      "Only policy gaps are waiting."
+    );
+    expect(say({ questions: [gap, owed(1)], total: 2 }, 2)).toBe(
+      "Only policy gaps and automatic reports are waiting."
+    );
     expect(say({ questions: [owed(1)], total: 1 })).toBe(
       "Only automatic reports are waiting."
+    );
+    const empty = parseWaitingQuestions({ questions: [], total: 0 });
+    expect(empty && noQuestionSentence(empty, 0, true)).toMatch(
+      /^No question could/
     );
     // Four came after an empty read.
     expect(say({ questions: [], total: 0 }, 4)).toMatch(/^No question could/);
@@ -342,14 +360,29 @@ describe("the operator's strip", () => {
     expect(operatorHeadline(strip, split, three, false)).toBe(
       "6 waiting on you — 1 agent question, 2 approvals, 3 automatic reports"
     );
+    expect(
+      operatorHeadline(
+        strip,
+        { approvals: 1, questions: 1 },
+        parseWaitingQuestions({ questions: [gap], total: 1 }),
+        false
+      )
+    ).toBe("2 waiting on you — 0 agent questions, 1 policy gap, 1 approval");
     for (const headline of [
       operatorHeadline(strip, split, three, true),
       operatorHeadline(strip, null, three, false),
       operatorHeadline(strip, split, null, false),
-      operatorHeadline(strip, split, three && { ...three, total: 9 }, false),
+      operatorHeadline(
+        strip,
+        split,
+        three && { ...three, whole: false },
+        false
+      ),
       operatorHeadline(strip, { approvals: 2, questions: 1 }, three, false),
     ]) {
-      expect(headline).toBe(strip.headline);
+      expect(headline).toBe(
+        "7 decisions need you — 2 approvals, 5 questions, policy gaps and reports"
+      );
     }
   });
 });

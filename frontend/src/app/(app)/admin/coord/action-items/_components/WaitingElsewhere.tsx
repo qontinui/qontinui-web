@@ -14,13 +14,16 @@ import { ChevronRight } from "lucide-react";
 import { RowTime } from "@/components/console";
 import { useVisiblePoll } from "@/components/admin/coord/useVisiblePoll";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
-import { fetchPendingAgentQuestions } from "@/lib/api/operations/agentQuestions";
+import {
+  fetchPendingAgentQuestions,
+  fetchPendingPolicyGapQuestions,
+} from "@/lib/api/operations/agentQuestions";
 import { adminDevService } from "@/services/admin-dev-service";
 import {
   GATES_PAGE_SIZE,
   OPERATOR_APPROVAL_FILTERS,
-  QUESTIONS_PAGE_SIZE,
 } from "../../home/_lib/homeSupplements";
+import { PENDING_INBOX_LIMIT } from "../../home/_lib/pendingInbox";
 import {
   WAITING_NOT_READ,
   afterFailure,
@@ -34,6 +37,8 @@ import {
 
 /** Home reads the same two queues on the same cadence. */
 const WAITING_POLL_MS = 60_000;
+/** The Questions page asks for as many. */
+const PENDING_GAPS_LIMIT = 200;
 
 export interface WaitingElsewhereData {
   approvals: WaitingCount;
@@ -75,10 +80,16 @@ export function useWaitingElsewhere(): WaitingElsewhereData {
       ),
       settle(
         setQuestions,
-        fetchPendingAgentQuestions(
-          { limit: QUESTIONS_PAGE_SIZE, audience: "operator" },
-          COORD_DASHBOARD_POLL_OPTIONS
-        ).then(readQuestions)
+        Promise.all([
+          fetchPendingAgentQuestions(
+            { limit: PENDING_INBOX_LIMIT, audience: "operator" },
+            COORD_DASHBOARD_POLL_OPTIONS
+          ),
+          fetchPendingPolicyGapQuestions(
+            PENDING_GAPS_LIMIT,
+            COORD_DASHBOARD_POLL_OPTIONS
+          ).catch(() => null),
+        ]).then(([body, gapBody]) => readQuestions(body, gapBody))
       ),
     ]);
   }, []);

@@ -968,7 +968,7 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
         expect(gates).toHaveTextContent("Approvals waiting on you: 2 · Gates")
       );
       expect(questions).toHaveTextContent(
-        "Questions waiting on you: 7 · Questions"
+        "Questions, policy gaps and automatic reports waiting on you: 7 · Questions"
       );
       expect(within(gates).getByRole("link")).toHaveAttribute(
         "href",
@@ -1010,7 +1010,7 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
         "Approvals waiting on you: UNKNOWN — the gates list could not be read"
       );
       expect(questions).toHaveTextContent(
-        "Questions waiting on you: UNKNOWN — the questions list could not be read"
+        "Questions, policy gaps and automatic reports waiting on you: UNKNOWN — the questions list could not be read"
       );
       for (const el of [gates, questions]) {
         expect(el).not.toHaveTextContent(/: 0\b/);
@@ -1034,7 +1034,9 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
       // An empty questions page at offset 0 IS an empty queue.
       expect(
         screen.getByTestId("coord-home.needs-you.count.questions")
-      ).toHaveTextContent("Questions waiting on you: 0");
+      ).toHaveTextContent(
+        "Questions, policy gaps and automatic reports waiting on you: 0"
+      );
     });
 
     it("marks a kept (reconnecting) gates list as its last good read", async () => {
@@ -1162,7 +1164,9 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
       );
       expect(
         screen.getByTestId("coord-home.needs-you.count.questions")
-      ).toHaveTextContent("Questions waiting on you: at least 2");
+      ).toHaveTextContent(
+        "Questions, policy gaps and automatic reports waiting on you: at least 2"
+      );
     });
 
     it("asks the gates read to bypass the proxy cache on an explicit refresh, and only then", async () => {
@@ -1225,7 +1229,9 @@ describe("/admin/coord/home — the 2026-10-31 UX pass", () => {
       );
       expect(
         screen.getByTestId("coord-home.needs-you.count.questions")
-      ).toHaveTextContent("Questions waiting on you: 4");
+      ).toHaveTextContent(
+        "Questions, policy gaps and automatic reports waiting on you: 4"
+      );
     });
 
     it("stops asking the two lists once coord serves its needs block", async () => {

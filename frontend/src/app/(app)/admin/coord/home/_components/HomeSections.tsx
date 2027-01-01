@@ -724,7 +724,7 @@ function QueueCounts({
           label={
             presenting
               ? "Agent questions waiting on the operator"
-              : "Questions waiting on you"
+              : "Questions, policy gaps and automatic reports waiting on you"
           }
           what="the questions list"
           q={questions}

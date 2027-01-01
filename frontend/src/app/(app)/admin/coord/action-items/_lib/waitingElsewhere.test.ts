@@ -17,6 +17,9 @@ const read = (over: Partial<WaitingCount> = {}): WaitingCount => ({
   count: 0,
   exact: true,
   stale: false,
+  gaps: 0,
+  gapsExact: true,
+  reports: 0,
   cleanup: null,
   oldest: null,
   ...over,
@@ -60,16 +63,25 @@ const ROWS = [
   { prompt: "Run it with sudo", created_at: "not a time" },
 ];
 
+/** Approvals say nothing about gaps and reports. */
+const APPROVALS = { gaps: null, gapsExact: false, reports: null };
+const NO_GAPS = { questions: [], total: 0 };
+
 describe("readApprovals", () => {
   it("counts, splits out branch clean-up and dates the oldest", () => {
     expect(readApprovals(overview(ROWS))).toEqual(
-      read({ count: 3, cleanup: 1, oldest: "2026-06-05T00:00:00Z" })
+      read({
+        ...APPROVALS,
+        count: 3,
+        cleanup: 1,
+        oldest: "2026-06-05T00:00:00Z",
+      })
     );
   });
 
   it("states no split and no oldest when the page is not the whole set", () => {
     const cut = readApprovals(overview(ROWS, { matching_total: 700 }));
-    expect(cut).toEqual(read({ count: 700 }));
+    expect(cut).toEqual(read({ ...APPROVALS, count: 700 }));
   });
 
   it("a cold-start answer is not a reading; a kept one is stale", () => {
@@ -84,9 +96,43 @@ describe("readApprovals", () => {
 });
 
 describe("readQuestions", () => {
-  it("reads the server total; a body without a list is not a reading", () => {
-    expect(readQuestions({ questions: [{}], total: 276 })?.count).toBe(276);
-    expect(readQuestions({ error: "x" })).toBeNull();
+  it("counts the questions apart from gaps and reports", () => {
+    const report = { context: '{"source":"coord.alerts"}' };
+    const gap = { question_id: "g", context: "POLICY_GAP {}" };
+    const q = readQuestions(
+      { questions: [{}, gap, report, report], total: 4 },
+      { questions: [gap], total: 1 }
+    );
+    expect(q).toEqual(read({ count: 1, gaps: 1, reports: 2 }));
+    expect(q && questionsLine(q)).toBe(
+      "From agents, addressed to you. Not counted: 1 policy gap and 2 automatic reports."
+    );
+  });
+
+  it("is a minimum when more wait than were read; a body without a list is not a reading", () => {
+    const cut = readQuestions({ questions: [{}], total: 276 }, NO_GAPS);
+    expect(cut).toEqual(read({ count: 1, exact: false, gapsExact: false }));
+    expect(readQuestions({ error: "x" }, NO_GAPS)).toBeNull();
+  });
+
+  it("counts a gap put to an agent once, and an unread gap list is not none", () => {
+    const empty = { questions: [], total: 0 };
+    const other = { question_id: "x", context: "POLICY_GAP {}" };
+    const q = readQuestions(empty, { questions: [other], total: 1 });
+    expect(q?.gaps).toBe(1);
+    expect(q && nothingElsewhere(read(), q)).toBe(false);
+    // A cut gap list leaves the questions' own count exact.
+    const cut = readQuestions(empty, { questions: [other], total: 201 });
+    expect(cut && waitingFigure(cut)).toBe("0");
+    expect(cut && questionsLine(cut)).toContain("at least 1 policy gap");
+    const none = readQuestions(empty, { questions: [], total: 201 });
+    expect(none && nothingElsewhere(read(), none)).toBe(false);
+    const unread = readQuestions(empty, null);
+    expect(unread?.gaps).toBeNull();
+    expect(unread && questionsLine(unread)).toContain(
+      "Policy gaps could not be read."
+    );
+    expect(unread && nothingElsewhere(read(), unread)).toBe(false);
   });
 });
 
@@ -103,6 +149,8 @@ describe("words", () => {
   it("keeps and marks the last count after a failure", () => {
     const kept = afterFailure(read({ count: 5 }));
     expect(waitingFigure(kept)).toBe("5");
+    // A zero is a claim about now.
+    expect(waitingFigure(afterFailure(read()))).toBe("–");
     expect(questionsLine(kept)).toContain("Last known count");
   });
 
@@ -132,6 +180,8 @@ describe("nothingElsewhere", () => {
   it("holds only for two current, exact zeros", () => {
     expect(nothingElsewhere(read(), read())).toBe(true);
     expect(nothingElsewhere(read({ count: 1 }), read())).toBe(false);
+    expect(nothingElsewhere(read(), read({ reports: 1 }))).toBe(false);
+    expect(nothingElsewhere(read(), read({ gaps: 1 }))).toBe(false);
     expect(nothingElsewhere(read(), WAITING_NOT_READ)).toBe(false);
     expect(nothingElsewhere(read({ stale: true }), read())).toBe(false);
     expect(nothingElsewhere(read({ exact: false }), read())).toBe(false);

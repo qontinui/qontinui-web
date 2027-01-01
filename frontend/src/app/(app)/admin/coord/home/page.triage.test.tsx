@@ -119,6 +119,8 @@ beforeEach(() => {
         question_id: `auto-${n}`,
         question: `finished session ${uuid(n)} still owes gate ${uuid(n + 9)}`,
         created_at: NOW,
+        context:
+          '{"source":"coord.alerts","kind":"session_obligation_unresolved"}',
       })),
       {
         question_id: "q/1",

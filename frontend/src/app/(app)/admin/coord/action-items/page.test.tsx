@@ -152,7 +152,7 @@ describe("CoordActionItemsPage", () => {
       overviewGet.mockResolvedValue(
         approvals(["Reap branch o/r:x?", "Run it with sudo"])
       );
-      questionsGet.mockResolvedValue({ questions: [{}], total: 276 });
+      questionsGet.mockResolvedValue({ questions: [{}, {}], total: 2 });
       const { container } = render(<CoordActionItemsPage />);
 
       await unavailable();
@@ -177,7 +177,7 @@ describe("CoordActionItemsPage", () => {
         "1 is about deleting old branches, 1 is not. Oldest:"
       );
       const q = screen.getByTestId("action-items-elsewhere-questions");
-      await waitFor(() => expect(q).toHaveTextContent("Questions276"));
+      await waitFor(() => expect(q).toHaveTextContent("Questions2"));
       expect(q).toHaveAttribute("href", "/admin/coord/questions");
     });
 

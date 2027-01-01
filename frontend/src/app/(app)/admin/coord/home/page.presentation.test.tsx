@@ -1279,7 +1279,7 @@ describe("/admin/coord/home for the operator — the console is unchanged", () =
       expect(pendingAt).toHaveTextContent("Approvals waiting on you: 0 · Gates")
     );
     expect(pendingAt).toHaveTextContent(
-      "Questions waiting on you: 0 · Questions"
+      "Questions, policy gaps and automatic reports waiting on you: 0 · Questions"
     );
     expect(
       within(pendingAt).getByRole("link", { name: "Questions" })

@@ -13,6 +13,7 @@ import { HOME_ATTENTION_BY_KIND } from "@/components/admin/coord/coordHomeStatus
 import {
   HOME_FOLD,
   noQuestionSentence,
+  questionCount,
   repeatedCount,
   type WaitingQuestions as Questions,
 } from "../_lib/homeTriage";
@@ -37,6 +38,7 @@ export function WaitingQuestions({
     questions === null || questions.total === null
       ? 0
       : Math.max(0, questions.total - questions.read);
+  const floor = questions?.whole ? "" : "at least ";
   return (
     <div
       className="space-y-1.5"
@@ -52,8 +54,8 @@ export function WaitingQuestions({
           className="text-sm underline underline-offset-2"
           data-testid="coord-home.needs-you.questions.all"
         >
-          {questions?.total != null
-            ? `All ${questions.total} questions`
+          {questions?.whole && !failed
+            ? `All ${questionCount(questions)} questions`
             : "All questions"}
         </Link>
       </div>
@@ -75,7 +77,7 @@ export function WaitingQuestions({
             itemKey={(q) => `question:${q.id}`}
             empty={
               <p className="m-0 text-sm text-muted-foreground">
-                {noQuestionSentence(questions, counted)}
+                {noQuestionSentence(questions, counted, failed)}
               </p>
             }
             renderRow={(q, ctx) => (
@@ -120,20 +122,31 @@ export function WaitingQuestions({
               className="m-0 text-xs text-muted-foreground"
               data-testid="coord-home.needs-you.questions.repeated"
             >
-              Not listed: {repeated} automatic report{repeated === 1 ? "" : "s"}{" "}
-              (
+              Not listed: {floor}
+              {repeated} automatic report{repeated === 1 ? "" : "s"} (
               {questions.repeated
-                .map((r) => `${r.count} × “${r.sample}”`)
+                .map((r) => `${r.title}: ${r.count}`)
                 .join("; ")}
               ).
             </p>
           )}
-          {unread > 0 && (
-            <p className="m-0 text-xs text-muted-foreground">
-              {unread} older questions were not read here.
+          {questions.gaps > 0 && (
+            <p
+              className="m-0 text-xs text-muted-foreground"
+              data-testid="coord-home.needs-you.questions.gaps"
+            >
+              Not listed: {floor}
+              {questions.gaps} policy gap
+              {questions.gaps === 1 ? "" : "s"}, under Policy gaps on the
+              Questions page.
             </p>
           )}
-          {questions.total === null && questions.read > 0 && (
+          {unread > 0 && (
+            <p className="m-0 text-xs text-muted-foreground">
+              {unread} older entries were not read here.
+            </p>
+          )}
+          {questions.total === null && !questions.whole && (
             <p className="m-0 text-xs text-muted-foreground">
               Coord did not say how many wait in all; there may be more.
             </p>

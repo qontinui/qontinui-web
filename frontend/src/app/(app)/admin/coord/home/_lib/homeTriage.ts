@@ -9,6 +9,7 @@
  * becomes a zero. Operator mode only: the presented page is unchanged.
  */
 
+import { groupReports } from "@/components/admin/coord/questionInbox";
 import {
   needsDisplayCount,
   remediationClass,
@@ -21,6 +22,7 @@ import {
   type RemediationClass,
   type RepoGroup,
 } from "@/components/admin/coord/coordHomeStatus";
+import { readPendingInbox } from "./pendingInbox";
 
 /** How much of a list shows before "Show N more". */
 export const HOME_FOLD = {
@@ -87,32 +89,26 @@ export interface WaitingQuestion {
 
 /** One kind of automatic report, and how many of it wait. */
 export interface RepeatedReport {
-  /** Its text, with "…" for the ids. */
-  sample: string;
+  /** The kind's name on the Questions page. */
+  title: string;
   count: number;
 }
 
+/** The division is the Questions page's own (`readPendingInbox`). */
 export interface WaitingQuestions {
-  /** Questions a person wrote for the operator, newest first. */
+  /** Questions written for the operator, newest first. */
   single: WaitingQuestion[];
-  repeated: RepeatedReport[];
-  /** Rows with no id or no text: something waits that cannot be shown. */
+  /** Questions with no id or no text: they wait and cannot be shown. */
   unreadable: number;
+  /** Policy gaps, which the Questions page counts apart from questions. */
+  gaps: number;
+  repeated: RepeatedReport[];
   /** Rows looked at, and how many coord says wait in all (null: not said). */
   read: number;
   total: number | null;
+  /** False: every count here is a minimum. */
+  whole: boolean;
 }
-
-/**
- * The texts coord writes by itself. Only these are counted instead of listed:
- * likeness is no proof, since three agents can open with the same words.
- */
-const AUTOMATIC_REPORTS = [
-  {
-    pattern: /^finished session \S+ still owes gate \S+/i,
-    sample: "finished session … still owes gate …",
-  },
-];
 
 const text = (v: unknown): string | null =>
   typeof v === "string" && v.trim() !== "" ? v : null;
@@ -120,29 +116,14 @@ const text = (v: unknown): string | null =>
 /**
  * The pending questions read (`/agent-questions/pending`, newest first) as
  * the page shows it. Null for a body with no question list: not a reading.
- * A row that mirrors an approval gate is left out, since coord counts and
- * lists it as the approval.
  */
 export function parseWaitingQuestions(body: unknown): WaitingQuestions | null {
-  const env =
-    body !== null && typeof body === "object"
-      ? (body as Record<string, unknown>)
-      : {};
-  const rows = Array.isArray(body) ? body : env.questions;
-  if (!Array.isArray(rows)) return null;
-  let unreadable = 0;
-  const all = rows.flatMap((raw): WaitingQuestion[] => {
-    const r = (raw !== null && typeof raw === "object" ? raw : {}) as Record<
-      string,
-      unknown
-    >;
-    if (r.effect_kind === "gate") return [];
+  const inbox = readPendingInbox(body);
+  if (inbox === null) return null;
+  const single = inbox.questions.flatMap((r): WaitingQuestion[] => {
     const id = text(r.question_id);
     const question = text(r.question);
-    if (id === null || question === null) {
-      unreadable += 1;
-      return [];
-    }
+    if (id === null || question === null) return [];
     return [
       {
         id,
@@ -153,24 +134,24 @@ export function parseWaitingQuestions(body: unknown): WaitingQuestions | null {
       },
     ];
   });
-  all.sort((a, b) => (b.askedAt ?? "").localeCompare(a.askedAt ?? ""));
-  const single = all.filter(
-    (q) => !AUTOMATIC_REPORTS.some((r) => r.pattern.test(q.text))
-  );
-  const repeated = AUTOMATIC_REPORTS.map((r) => ({
-    sample: r.sample,
-    count: all.filter((q) => r.pattern.test(q.text)).length,
-  })).filter((r) => r.count > 0);
+  single.sort((a, b) => (b.askedAt ?? "").localeCompare(a.askedAt ?? ""));
   return {
     single,
-    repeated,
-    unreadable,
-    read: rows.length,
-    total:
-      typeof env.total === "number" && Number.isFinite(env.total)
-        ? env.total
-        : null,
+    unreadable: inbox.questions.length - single.length,
+    gaps: inbox.gaps.length,
+    repeated: groupReports(inbox.reports).map((g) => ({
+      title: g.title,
+      count: g.rows.length,
+    })),
+    read: inbox.read,
+    total: inbox.total,
+    whole: inbox.whole,
   };
+}
+
+/** How many questions wait: the number the Questions page opens with. */
+export function questionCount(q: WaitingQuestions): number {
+  return q.single.length + q.unreadable;
 }
 
 /**
@@ -182,21 +163,25 @@ export function parseWaitingQuestions(body: unknown): WaitingQuestions | null {
  */
 export function noQuestionSentence(
   q: WaitingQuestions,
-  counted: number | null
+  counted: number | null,
+  failed = false
 ): string {
+  const reports = repeatedCount(q);
   const more =
-    (q.total === null ? q.read > 0 : q.total > q.read) ||
-    counted === null ||
-    counted > repeatedCount(q);
+    failed || !q.whole || counted === null || counted > reports + q.gaps;
   if (q.unreadable > 0 || more) {
     return "No question could be listed here. Open All questions to see what waits.";
   }
-  return repeatedCount(q) > 0
-    ? "Only automatic reports are waiting."
+  const apart = [
+    q.gaps > 0 ? "policy gaps" : null,
+    reports > 0 ? "automatic reports" : null,
+  ].filter((p) => p !== null);
+  return apart.length > 0
+    ? `Only ${apart.join(" and ")} are waiting.`
     : "No agent question is waiting.";
 }
 
-/** How many of the questions read are automatic repeats. */
+/** How many of the rows read are automatic reports. */
 export function repeatedCount(q: WaitingQuestions): number {
   return q.repeated.reduce((sum, r) => sum + r.count, 0);
 }
@@ -347,7 +332,7 @@ const SHORT_DETAIL_CHARS = 160;
 
 /**
  * The headline's count split the way the operator has to treat it: approvals,
- * questions a person wrote, and automatic reports. Coord's own headline when
+ * agent questions, policy gaps and automatic reports. Coord's own headline when
  * the whole queue was not read or the figures do not add up, so no figure is
  * ever a guess. `split` is coord's own (`needsKindSplit`).
  */
@@ -357,19 +342,32 @@ export function operatorHeadline(
   questions: WaitingQuestions | null,
   stale: boolean
 ): string {
-  if (stale || split === null || questions === null) return strip.headline;
+  // Coord's split counts policy gaps and its own reports as agent questions.
+  // Until they are told apart, its figure is not called one.
+  const undivided = strip.headline.replace(
+    /\bagent question(s?)\b/,
+    (_, many: string) =>
+      many
+        ? "questions, policy gaps and reports"
+        : "question, policy gap or report"
+  );
+  if (stale || split === null || questions === null) return undivided;
   const repeated = repeatedCount(questions);
-  if (
-    repeated === 0 ||
-    questions.total === null ||
-    questions.read < questions.total ||
-    questions.single.length + repeated !== split.questions
-  ) {
-    return strip.headline;
+  const { gaps } = questions;
+  const asked = questionCount(questions);
+  if (!questions.whole || asked + gaps + repeated !== split.questions) {
+    return undivided;
   }
+  if (repeated + gaps === 0) return strip.headline;
   const n = (count: number, noun: string) =>
     `${count} ${noun}${count === 1 ? "" : "s"}`;
-  return `${split.approvals + split.questions} waiting on you — ${n(questions.single.length, "agent question")}, ${n(split.approvals, "approval")}, ${n(repeated, "automatic report")}`;
+  const parts = [
+    n(asked, "agent question"),
+    gaps > 0 ? n(gaps, "policy gap") : null,
+    n(split.approvals, "approval"),
+    repeated > 0 ? n(repeated, "automatic report") : null,
+  ].filter((p) => p !== null);
+  return `${split.approvals + split.questions} waiting on you — ${parts.join(", ")}`;
 }
 
 /**

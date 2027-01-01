@@ -113,7 +113,11 @@ export default function CoordHomePage() {
   // questions are read beside it (`useWaitingQuestions`). Operator mode only.
   const leavesOut =
     shown.needsMe.state === "read" && shown.needsMe.omitted !== 0;
-  const waiting = useWaitingQuestions(leavesOut && !presenting);
+  const coordQuestions = needsKindSplit(shown.needsMe)?.questions ?? null;
+  const waiting = useWaitingQuestions(
+    !presenting && (leavesOut || (coordQuestions ?? 0) > 0),
+    coordQuestions
+  );
   const stripMachines = useMemo(
     () =>
       machines.state === "read" && machines.counts !== null
