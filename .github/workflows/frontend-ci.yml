@@ -159,8 +159,8 @@ jobs:
 
       # Docs must not teach imports, methods, components or anchors that do
       # not exist. The checker parses frontend/src with `typescript`, so it
-      # needs `npm ci`; it is cheap, so it is the first check after it. Scans
-      # docs/ and frontend/docs/ against frontend/src.
+      # needs `npm ci` and runs directly after it. Scans docs/ and
+      # frontend/docs/ against frontend/src.
       - name: Docs code references resolve
         working-directory: ./frontend
         run: npm run check:doc-refs
