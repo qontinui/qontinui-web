@@ -8,7 +8,9 @@
 
 import { useCallback, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
+import { Button } from "@/components/ui/button";
 import { createLogger } from "@/lib/logger";
+import { cn } from "@/lib/utils";
 import { WorkflowCanvas, type EdgeInfo } from "@/components/workflow-canvas";
 import { NodePalette } from "@/components/workflow-canvas/NodePalette";
 import type {
@@ -30,6 +32,7 @@ function GraphEditorInner({
 }: GraphEditorProps) {
   // Track selected edge for property editing
   const [selectedEdge, setSelectedEdge] = useState<EdgeInfo | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   /**
    * Handle workflow changes from canvas
@@ -117,60 +120,81 @@ function GraphEditorInner({
     (nodeType: ActionType) => {
       log.debug("handleNodeAdd called with:", nodeType);
       onAddNode(nodeType);
+      setPaletteOpen(false);
     },
     [onAddNode]
   );
 
   return (
-    <div className="flex h-full w-full">
-      {/* Node Palette */}
-      <div className="w-64 border-r border-border-subtle bg-surface-canvas">
-        <NodePalette
-          position="left"
-          collapsible={false}
-          showSearch={true}
-          showRecent={true}
-          showFavorites={true}
-          onNodeAdd={handleNodeAdd}
-        />
+    <div className="flex h-full w-full flex-col">
+      {/* Below `lg` the palette and the edge panel lie over the canvas */}
+      <div className="border-b border-border-subtle p-2 lg:hidden">
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={paletteOpen}
+          onClick={() => setPaletteOpen((open) => !open)}
+        >
+          {paletteOpen ? "Close actions" : "Add action"}
+        </Button>
       </div>
 
-      {/* Canvas */}
-      <div className="flex-1 relative">
-        <WorkflowCanvas
-          workflow={workflow}
-          onWorkflowChange={handleWorkflowChange}
-          onNodeClick={handleNodeClick}
-          onEdgeClick={handleEdgeClick}
-          readonly={false}
-          skipProvider={true}
-          settings={{
-            showGrid: true,
-            showMinimap: true,
-            showControls: true,
-            snapToGrid: true,
-            gridSize: 20,
-            minZoom: 0.1,
-            maxZoom: 2,
-            defaultZoom: 1,
-            panOnScroll: false,
-            keyboardShortcuts: true,
-            nodesSelectable: true,
-            edgesSelectable: true,
-          }}
-        />
-      </div>
-
-      {/* Edge Properties Panel - slides in from right when edge is selected */}
-      {selectedEdge && (
-        <div className="w-80 flex-shrink-0 border-l border-border-subtle">
-          <EdgePropertiesPanel
-            edge={selectedEdge}
-            onUpdate={handleEdgeUpdate}
-            onClose={handleCloseEdgePanel}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Node Palette */}
+        <div
+          className={cn(
+            "absolute inset-y-0 left-0 z-20 w-64 border-r border-border-subtle bg-surface-canvas lg:static lg:block",
+            !paletteOpen && "hidden"
+          )}
+          data-testid="graph-node-palette"
+        >
+          <NodePalette
+            position="left"
+            collapsible={false}
+            showSearch={true}
+            showRecent={true}
+            showFavorites={true}
+            onNodeAdd={handleNodeAdd}
           />
         </div>
-      )}
+
+        {/* Canvas */}
+        <div className="flex-1 relative">
+          <WorkflowCanvas
+            workflow={workflow}
+            onWorkflowChange={handleWorkflowChange}
+            onNodeClick={handleNodeClick}
+            onEdgeClick={handleEdgeClick}
+            readonly={false}
+            skipProvider={true}
+            settings={{
+              showGrid: true,
+              showMinimap: true,
+              showControls: true,
+              snapToGrid: true,
+              gridSize: 20,
+              minZoom: 0.1,
+              maxZoom: 2,
+              defaultZoom: 1,
+              panOnScroll: false,
+              keyboardShortcuts: true,
+              nodesSelectable: true,
+              edgesSelectable: true,
+            }}
+          />
+        </div>
+
+        {/* Edge Properties Panel - slides in from right when edge is selected */}
+        {selectedEdge && (
+          <div className="absolute inset-y-0 right-0 z-30 w-80 max-w-full flex-shrink-0 border-l border-border-subtle bg-surface-canvas lg:static">
+            <EdgePropertiesPanel
+              edge={selectedEdge}
+              onUpdate={handleEdgeUpdate}
+              onClose={handleCloseEdgePanel}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -77,12 +77,12 @@ export function EditorToolbar({
   return (
     <div
       className={cn(
-        "flex items-center justify-between px-4 py-2 border-b border-border-subtle bg-surface-canvas",
+        "flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-border-subtle bg-surface-canvas",
         className
       )}
     >
       {/* Left side - Primary action */}
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         {/* Run Button - Primary action */}
         {item && onRun && (
           <Button
@@ -104,7 +104,7 @@ export function EditorToolbar({
         )}
         {item && onRun && runRefusal && (
           <span
-            className="max-w-[16rem] truncate text-xs text-text-muted"
+            className="min-w-0 max-w-[16rem] truncate text-xs text-text-muted"
             title={runRefusal}
             data-testid="builder-run-refusal"
           >
@@ -120,7 +120,7 @@ export function EditorToolbar({
       </div>
 
       {/* Right side - Secondary actions in dropdown */}
-      <div className="flex items-center gap-2">
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
         {/* Project-level actions (always available) */}
         {onVerifyProject && (
           <Button
