@@ -14,16 +14,26 @@ const DEFAULT_CATEGORIES: Category[] = [
   { name: "Outgoing Transitions", automationEnabled: false },
 ];
 
+// Null when nothing is stored, or when the browser refuses its storage: with
+// site data blocked, naming `localStorage` throws, and this runs on every page.
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 // Helper to get initial project ID from localStorage (browser only)
 function getInitialProjectId(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("qontinui-selected-project-id");
+  return readStored("qontinui-selected-project-id");
 }
 
 // Helper to get initial project name from localStorage (browser only)
 function getInitialProjectName(): string {
   if (typeof window === "undefined") return "Untitled Project";
-  return localStorage.getItem("qontinui-project-name") || "Untitled Project";
+  return readStored("qontinui-project-name") || "Untitled Project";
 }
 
 export const createProjectSlice: StateCreator<

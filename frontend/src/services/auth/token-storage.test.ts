@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 
 // purgeStaleSession only fires in remote-backend mode (a missing sessionStorage
 // Bearer is unambiguously stale only there — see the method's SCOPE doc). Mock
 // ApiConfig so individual tests can toggle the mode; default is remote (true).
-const { apiConfigMock } = vi.hoisted(() => ({ apiConfigMock: { remote: true } }));
+const { apiConfigMock } = vi.hoisted(() => ({
+  apiConfigMock: { remote: true },
+}));
 vi.mock("../api-config", () => ({
   ApiConfig: {
     get IS_REMOTE_BACKEND() {
@@ -152,5 +154,34 @@ describe("TokenStorage.purgeStaleSession", () => {
     expect(purged).toBe(false);
     expect(localStorage.getItem(AUTHENTICATED_KEY)).toBe("true");
     expect(hasMarkerCookie()).toBe(true);
+  });
+});
+
+describe("TokenStorage when the browser refuses its storage", () => {
+  const areas = ["sessionStorage", "localStorage"] as const;
+
+  beforeEach(() => {
+    for (const area of areas) {
+      // With site data blocked the name itself throws, not only the call.
+      vi.spyOn(window, area, "get").mockImplementation(() => {
+        throw new DOMException("Site data is blocked", "SecurityError");
+      });
+    }
+    apiConfigMock.remote = true;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("can be built, and reads as signed out", () => {
+    expect(() => window.sessionStorage).toThrow();
+    const storage = new TokenStorage();
+
+    expect(storage.isAuthenticated()).toBe(false);
+    expect(storage.getAccessToken()).toBeNull();
+    expect(storage.getRefreshToken()).toBeNull();
+    expect(storage.getTokenExpiry()).toBeNull();
+    expect(storage.getRefreshTokenExpiry()).toBeNull();
+    expect(storage.purgeStaleSession()).toBe(false);
   });
 });

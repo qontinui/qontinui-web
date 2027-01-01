@@ -46,6 +46,25 @@ function parseStoredTimestamp(raw: string | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/**
+ * Read one stored value; null when the browser refuses its storage.
+ *
+ * With site data blocked, merely naming `sessionStorage` or `localStorage` throws
+ * a SecurityError. Every page builds a TokenStorage, so an unguarded read took the
+ * public pages down too. Nothing can have been stored there, so this reads as
+ * signed out.
+ */
+function readStored(
+  area: "sessionStorage" | "localStorage",
+  key: string
+): string | null {
+  try {
+    return window[area].getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 export class TokenStorage {
   private readonly TOKEN_EXPIRY_KEY = "token_expiry";
   private readonly REFRESH_TOKEN_EXPIRY_KEY = "refresh_token_expiry";
@@ -81,8 +100,12 @@ export class TokenStorage {
     // then triggers a cookie-only refresh that also fails and tears down the
     // session. Unconditional in every mode (not just remote-backend).
     if (typeof window !== "undefined") {
-      this.accessToken = sessionStorage.getItem(this.SESSION_ACCESS_TOKEN_KEY);
-      this.refreshTokenValue = sessionStorage.getItem(
+      this.accessToken = readStored(
+        "sessionStorage",
+        this.SESSION_ACCESS_TOKEN_KEY
+      );
+      this.refreshTokenValue = readStored(
+        "sessionStorage",
         this.SESSION_REFRESH_TOKEN_KEY
       );
     }
@@ -229,7 +252,9 @@ export class TokenStorage {
    */
   getTokenExpiry(): number | null {
     if (typeof window === "undefined") return null;
-    return parseStoredTimestamp(localStorage.getItem(this.TOKEN_EXPIRY_KEY));
+    return parseStoredTimestamp(
+      readStored("localStorage", this.TOKEN_EXPIRY_KEY)
+    );
   }
 
   /**
@@ -246,7 +271,7 @@ export class TokenStorage {
   getRefreshTokenExpiry(): number | null {
     if (typeof window === "undefined") return null;
     return parseStoredTimestamp(
-      localStorage.getItem(this.REFRESH_TOKEN_EXPIRY_KEY)
+      readStored("localStorage", this.REFRESH_TOKEN_EXPIRY_KEY)
     );
   }
 
@@ -255,7 +280,7 @@ export class TokenStorage {
    */
   isAuthenticated(): boolean {
     if (typeof window === "undefined") return false;
-    return localStorage.getItem(this.AUTHENTICATED_KEY) === "true";
+    return readStored("localStorage", this.AUTHENTICATED_KEY) === "true";
   }
 
   /**
@@ -295,7 +320,7 @@ export class TokenStorage {
     try {
       const markerPresent =
         this.isAuthenticated() ||
-        localStorage.getItem(this.REFRESH_TOKEN_EXPIRY_KEY) !== null;
+        readStored("localStorage", this.REFRESH_TOKEN_EXPIRY_KEY) !== null;
 
       if (!markerPresent) return false;
 
