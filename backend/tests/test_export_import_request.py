@@ -5,8 +5,9 @@ project queries, so they need no database.
 """
 
 from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -166,13 +167,37 @@ async def test_merge_into_content_without_a_version_has_the_imported_one(
     assert door.project.configuration["version"] == "2.12.0"
 
 
-def test_merge_has_the_first_version_when_none_is_stated() -> None:
+def test_merge_has_the_current_format_when_no_version_is_stated() -> None:
     stored, imported = _configuration("old"), _configuration("new")
     del stored["version"], imported["version"]
 
     merged = ExportImportService()._merge_configurations(stored, imported)
 
-    assert merged["version"] == "1.0.0"
+    assert merged["version"] == "2.0.0"
+
+
+def test_export_of_content_without_a_version_has_the_current_format() -> None:
+    stored = _configuration("old")
+    del stored["version"]
+    now = datetime.now(UTC)
+    project = SimpleNamespace(
+        name="Mine", description="", configuration=stored, created_at=now
+    )
+
+    exported = ExportImportService().export_project(
+        cast(Any, project), cast(Any, SimpleNamespace(username="ann"))
+    )
+
+    assert exported["version"] == "2.0.0"
+
+
+def test_a_new_configuration_has_the_current_format() -> None:
+    service = ExportImportService()
+
+    configuration = service._get_default_configuration()
+
+    assert configuration["version"] == "2.0.0"
+    assert service.validator.validate_configuration(configuration).errors == []
 
 
 @pytest.mark.asyncio
