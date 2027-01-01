@@ -112,7 +112,7 @@ import {
 } from "lucide-react";
 import { SummaryCards } from "./_components/SummaryCards";
 import { GatesTable } from "./_components/GatesTable";
-import { BackendErrorMessage, GlossaryTerm } from "@/components/console";
+import { BackendErrorMessage } from "@/components/console";
 import {
   LABEL_TICK_MS,
   ROWS_TICK_MS,
@@ -127,24 +127,28 @@ import { useGateChipCounts } from "./_hooks/useGateChipCounts";
 import { useGatesFilters } from "./_hooks/useGatesFilters";
 import { useGatesList } from "./_hooks/useGatesList";
 import { useLinkedGate } from "./_hooks/useLinkedGate";
+import {
+  GatesEmptyState,
+  GatesNotices,
+  countNote,
+  emptyAnswer,
+  emptyAnswerText,
+  emptyRowMessage,
+  readClaims,
+} from "./_components/GatesReadClaims";
+import { LiveRegion } from "./_components/LiveRegion";
 import { RolloutPanel } from "./_components/RolloutPanel";
 import { ShadowReapGroups } from "./_components/ShadowReap";
 import { RunSweepDialog } from "./_components/RunSweepDialog";
 import { RegisterDecisionGateDialog } from "./_components/RegisterDecisionGateDialog";
 import {
   RECONNECT_REFRESH_MS,
-  clientNarrow,
-  filtersKey,
-  hasPagingKeys,
   idStartsWith,
-  isCoordDown,
-  matchingTotalOf,
-  qApplied,
-  unappliedFilters,
   type ChipCount,
   type GatesView,
   type LinkedReading,
   type VerdictChoice,
+  shortId,
 } from "./gatesList";
 
 // Auto-refresh cadence. Slightly above the backend's ~30s cache TTL so a
@@ -178,77 +182,12 @@ function KeptAge({ iso }: { iso: string | null | undefined }) {
   return <>{age ? `from ${age}` : "of unknown age"}</>;
 }
 
-function shortId(id: string): string {
-  return id.slice(0, 8);
-}
-
-/**
- * The "shown of matching" line of a paged answer. `shown` is what the table
- * renders after its own Kind / Continuation (and, in the chip views, search)
- * narrowing, so the line never claims rows are on screen that are not. A
- * `null` total is coord's failed count: UNKNOWN, said as such.
- */
-function shownOfMatching(
-  shown: number,
-  loaded: number,
-  matching: number | null
-): string {
-  if (matching === null)
-    return shown === loaded
-      ? `${loaded} shown; the server could not count how many match`
-      : `${shown} shown of ${loaded} loaded; the server could not count how many match`;
-  return shown === loaded
-    ? `${loaded} shown of ${matching} matching`
-    : `${shown} shown of ${loaded} loaded (${matching} matching)`;
-}
-
-/**
- * What to do about matches a read that does not page left unloaded. Coord's
- * `enumerate_via` names the pageable read (`verdict=<v>` for the All-verdicts
- * read); an absent hint is said as such rather than guessed.
- */
-function unpageableHint(enumerateVia: string | null | undefined): string {
-  if (!enumerateVia) return "this read does not page, so they are not loaded.";
-  if (enumerateVia.startsWith("verdict="))
-    return "this read does not page: pick a Verdict to page through them.";
-  return `this read does not page: the server pages them by ${enumerateVia}.`;
-}
-
 export default function CoordGatesPage() {
   // `useSearchParams` needs a Suspense boundary in Next 15.
   return (
     <Suspense fallback={null}>
       <CoordGatesPageInner />
     </Suspense>
-  );
-}
-
-/**
- * A persistent `role="status"` region. Notices render inside it, so the region
- * exists before its text changes. `aria-atomic="false"`: only what changed is
- * announced, not every notice the region holds. `className` spaces the
- * notices; pass `empty:mb-0` so an empty region drops the `space-y`
- * margin-block-end Tailwind v4 gives every non-last child, leaving one gap
- * between its neighbours (a negative margin would remove that gap too).
- */
-function LiveRegion({
-  testId,
-  className,
-  children,
-}: {
-  testId: string;
-  className: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      role="status"
-      aria-atomic="false"
-      data-testid={testId}
-      className={className}
-    >
-      {children}
-    </div>
   );
 }
 
@@ -416,386 +355,21 @@ function CoordGatesPageInner() {
   }, [autoRefresh, reconnecting, pollPaused]);
 
   // ---- What the page may claim about the read ------------------------------
-  const coordDown = isCoordDown(overview);
-  // The rows on screen were read under filters other than the controls show
-  // (a filter read is in flight): "Load more" would continue the old query.
-  const listIsForOtherFilters = filtersKey(list.filters) !== fKey;
-  const unapplied = overview ? unappliedFilters(list.filters, overview) : [];
-  const skew =
-    !!overview &&
-    !coordDown &&
-    (unapplied.length > 0 || !hasPagingKeys(overview));
-  // Whether coord confirmed it applied the search text. Skew can come from
-  // another filter alone; coord's `q` answer then still stands, so neither the
-  // table nor the scope notice treats it as unsearched (plan Phase 2 item 4:
-  // no client narrowing on top of a server-applied `q`). Under skew that holds
-  // only for rows read with the search now typed: while that search waits out
-  // its debounce or its read is in flight, the rows on screen were not
-  // searched by coord for it, so the table searches them itself and the
-  // notice claims nothing. (Outside skew the table waits for coord's answer.)
-  const qOnServer =
-    !skew ||
-    (searchText.trim() === debouncedQ &&
-      list.filters.q === filters.q &&
-      qApplied(list.filters, overview));
-  // In the skew fallback the page narrows the rows it holds itself, and says so.
-  const tableRows = skew ? clientNarrow(list.rows, list.filters) : list.rows;
-  // `null`: coord served the page but could not count it (UNKNOWN).
-  const matching = !skew && overview ? matchingTotalOf(overview) : undefined;
-  // The decision view's oldest-first order is the oldest WAITING only when the
-  // whole set is loaded: not in the skew fallback (the newest page only), and
-  // not when the walk stopped or hit its cap.
-  const oldestFirstComplete =
-    decisionView &&
-    !skew &&
-    // A last page coord marks truncated with no cursor to continue left
-    // matching rows unread.
-    overview?.truncated !== true &&
-    !list.pagingStopped &&
-    !list.walkCapped &&
-    list.walkInterrupted === null;
-  const moreOnServer =
-    !skew &&
-    (list.nextCursor !== null ||
-      (overview?.truncated === true && list.pagesLoaded === 1));
-  const isDefaultFilters =
-    view === "all" &&
-    verdict === "open" &&
-    !debouncedQ &&
-    !includeArchived &&
-    !wouldReap;
+  const claims = readClaims({
+    list,
+    view,
+    verdict,
+    searchText,
+    debouncedQ,
+    includeArchived,
+    wouldReap,
+    filters,
+  });
+  const { coordDown } = claims;
+  const empty = emptyAnswer(claims, list, view, verdictUnsupported, idHits);
   const loadedNote = `in the ${list.rows.length} loaded`;
-
-  // The skew arm is a function of the table's own row count: there the table
-  // still narrows by the search text and the verdict itself, so only it knows
-  // how many rows survive.
-  const countNote = coordDown ? (
-    <span data-testid="gates-shown-of-matching">
-      Nothing loaded for these filters: coord is unavailable
-    </span>
-  ) : list.readFailed ? (
-    <span data-testid="gates-shown-of-matching">
-      Nothing loaded for these filters: the read failed
-    </span>
-  ) : matching !== undefined ? (
-    (shown: number) => (
-      <span data-testid="gates-shown-of-matching">
-        {shownOfMatching(shown, list.rows.length, matching)}
-      </span>
-    )
-  ) : (
-    (shown: number) => (
-      <span data-testid="gates-shown-of-matching">
-        {shown} of {list.rows.length} gates loaded
-      </span>
-    )
-  );
-
-  let emptyState: ReactNode = null;
-  let emptyText: string | null = null;
-  if (overview && !coordDown && list.rows.length === 0 && !verdictUnsupported) {
-    // A chip view read to its end, under the view now selected, is empty
-    // because nothing waits on an operator: no filter of the operator's did
-    // it (a chip view sends no search to the server, so a typed search
-    // cannot empty it).
-    const chipEmpty = oldestFirstComplete && !listIsForOtherFilters;
-    const text = listIsForOtherFilters
-      ? // The rows on hand answer other filters: claim nothing about these.
-        "Loading gates for these filters…"
-      : decisionView && !skew && !oldestFirstComplete
-        ? // A chip view (no operator filters) whose walk did not finish.
-          "No approvals loaded: the set did not finish loading"
-        : chipEmpty
-          ? view === "muted-approvals"
-            ? "No muted approvals are waiting on an operator"
-            : "No approvals are waiting on an operator"
-          : skew
-            ? "No gates returned"
-            : isDefaultFilters &&
-                // A failed count (`null`) with nothing more on the server is still
-                // an empty answer: the page holds every row there is.
-                (matching === 0 || (matching === null && !moreOnServer))
-              ? "No open gates in this tenant"
-              : "No gates match these filters";
-    // The by-id lookup ignores the filters, so a hit sits outside them only
-    // when the rows on hand are this view's whole answer: not while they
-    // answer other filters, and not while a chip view's walk is unfinished.
-    const answerKnown =
-      !listIsForOtherFilters &&
-      !(decisionView && !skew && !oldestFirstComplete);
-    const hitCount =
-      answerKnown && idHits?.kind === "found" ? idHits.rows.length : 0;
-    const outsideNote =
-      hitCount === 1
-        ? "1 gate with this id exists outside these filters."
-        : `${hitCount} gates with this id exist outside these filters.`;
-    // What the status region says: the answer, and the hint beside it.
-    emptyText = hitCount > 0 ? `${text}. ${outsideNote}` : text;
-    emptyState = (
-      <div
-        className="rounded-md border border-border px-3 py-8 text-center text-sm text-muted-foreground italic"
-        data-testid="gates-empty"
-        data-content-id="gates-empty-state"
-      >
-        {listIsForOtherFilters ||
-        (decisionView && text !== "No gates returned") ? (
-          text
-        ) : text === "No gates returned" ? (
-          <>
-            No <GlossaryTerm id="gate">gates</GlossaryTerm> returned
-          </>
-        ) : text === "No open gates in this tenant" ? (
-          <>
-            No open <GlossaryTerm id="gate">gates</GlossaryTerm> in this tenant
-          </>
-        ) : (
-          <>
-            No <GlossaryTerm id="gate">gates</GlossaryTerm> match these filters
-          </>
-        )}
-        {hitCount > 0 && (
-          <div
-            className="mt-2 not-italic"
-            data-testid="gates-id-outside-filters"
-          >
-            {outsideNote}{" "}
-            <Button
-              variant="link"
-              size="sm"
-              className="h-auto p-0"
-              onClick={showEverything}
-              data-testid="gates-clear-filters"
-            >
-              Clear filters
-            </Button>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  const idText = debouncedQ;
-  const idHitsNote: string | null =
-    idHits === null
-      ? null
-      : idHits.kind === "not-found"
-        ? `No gate id starts with ${idText} in this tenant.`
-        : idHits.kind === "unsupported"
-          ? `This server cannot look up a gate by id yet, so ${idText} was searched as text only.`
-          : idHits.kind === "coord-unavailable"
-            ? `Coord is unavailable, so gate id ${idText} could not be looked up.`
-            : idHits.kind === "timeout"
-              ? `The lookup of gate id ${idText} timed out; Refresh to retry.`
-              : idHits.kind === "failed"
-                ? `The lookup of gate id ${idText} failed; Refresh to retry.`
-                : null;
-
-  // One live region, mounted whether or not a notice shows, so a screen
-  // reader announces a notice when it appears (a region mounted together with
-  // its text is often not announced).
-  const notices = (
-    <LiveRegion
-      testId="gates-notices"
-      className="flex flex-col gap-3 empty:mb-0"
-    >
-      {skew && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-skew-notice"
-        >
-          {/* "Not confirmed", never "not applied": an older coord applies
-              `verdict` without echoing it, so the page cannot tell the two
-              apart and claims only what it observed. */}
-          {unapplied.length > 0
-            ? `The server did not confirm it applied: ${unapplied.join(", ")}. `
-            : "The server did not say which filters it applied. "}
-          These are the newest {list.rows.length} gates it returned and may
-          include gates outside these filters; the filters below narrow this
-          page only.
-          {decisionView &&
-            " The oldest gates may not be loaded, so the first row is the oldest loaded, not the oldest waiting."}
-        </div>
-      )}
-      {verdictUnsupported && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-verdict-unsupported"
-        >
-          This server cannot filter by {verdictUnsupported} yet.
-        </div>
-      )}
-      {list.pagingStopped && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-cursor-stopped"
-        >
-          The server did not return every matching gate; showing what is loaded.
-          {decisionView &&
-            " The oldest gates may not be loaded, so the first row is the oldest loaded, not the oldest waiting."}
-        </div>
-      )}
-      {restarted && (
-        <div
-          className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground"
-          data-testid="gates-cursor-restarted"
-        >
-          The list restarted from the newest gates: the server no longer accepts
-          the old position.
-        </div>
-      )}
-      {list.walkInterrupted !== null && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-walk-interrupted"
-        >
-          Coord became unavailable while this set was loading (
-          {list.walkInterrupted}); showing the {list.rows.length} loaded. The
-          oldest gates may not be loaded, so the first row is the oldest loaded,
-          not the oldest waiting. Refresh to retry.
-        </div>
-      )}
-      {moreUnavailable !== null && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-load-more-unavailable"
-        >
-          Coord is unavailable ({moreUnavailable}); the next page was not
-          loaded. Load more again to retry.
-        </div>
-      )}
-      {list.walkCapped && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-          data-testid="gates-walk-capped"
-        >
-          Showing the newest {list.rows.length} of {matching ?? "?"}; the oldest
-          are not loaded.
-        </div>
-      )}
-      {autoRefresh && pollPaused && (
-        <div
-          className="flex items-center gap-2 text-xs text-muted-foreground"
-          data-testid="gates-poll-paused"
-        >
-          Auto-refresh paused while {list.pagesLoaded} pages are loaded ·
-          <Button
-            variant="link"
-            size="sm"
-            className="h-auto p-0 text-xs"
-            onClick={refreshAll}
-            data-testid="gates-refresh-from-newest"
-          >
-            Refresh from the newest
-          </Button>
-        </div>
-      )}
-      {/* Also with an empty table: the "exist outside these filters" line
-          below then has a link to open each hit as the Linked gate. */}
-      {idHits?.kind === "found" && (
-        <div
-          className="flex flex-wrap gap-2 text-xs"
-          data-testid="gates-id-hits"
-        >
-          {idHits.rows.map((g) => (
-            <Button
-              key={g.gate_id}
-              variant="outline"
-              size="sm"
-              className="h-6 px-2 text-xs"
-              onClick={() => setLinkedId(g.gate_id)}
-              data-testid="gates-id-hit"
-            >
-              Gate {shortId(g.gate_id)}: {g.verdict}
-            </Button>
-          ))}
-        </div>
-      )}
-      {/* The id lookup that could not be made is said, so a table with no
-          row for the id never reads as "no such gate". */}
-      {idHitsNote && (
-        <div
-          className="text-xs text-muted-foreground"
-          data-testid="gates-id-lookup"
-          data-kind={idHits?.kind}
-        >
-          {idHitsNote}
-        </div>
-      )}
-      {/* The All view's search is coord's `q`: the id, the title's parts
-          (plan, phase, claim kind, resource key), the work unit, an
-          approval's question (`predicate.prompt`) and the continuation text.
-          It does not match the `measures` line of any other predicate kind,
-          which the table's own search used to: say so. */}
-      {/* Not when coord did not confirm it applied `q`: the table then
-          searches the loaded rows itself, measures included. */}
-      {view === "all" && debouncedQ && !coordDown && qOnServer && (
-        <div
-          className="text-xs text-muted-foreground"
-          data-testid="gates-search-scope"
-        >
-          This view searches gate id, plan, phase, resource key, claim kind,
-          work unit, an approval&apos;s question and continuation text on the
-          server, not the measures line of other gate kinds.
-        </div>
-      )}
-    </LiveRegion>
-  );
-
-  const footer =
-    !skew && list.nextCursor && !list.pagingStopped ? (
-      <div className="flex justify-center">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void loadMore()}
-          disabled={loadingMore || refreshing || listIsForOtherFilters}
-          data-testid="gates-load-more"
-        >
-          {loadingMore || refreshing || listIsForOtherFilters
-            ? "Loading…"
-            : "Load more"}
-        </Button>
-      </div>
-    ) : null;
-
-  // Point at "Load more" only when that control is on screen. Without it the
-  // read either does not page (verdict All: no cursor, `enumerate_via` names
-  // the pageable read) or the server stopped continuing it.
-  // A chip view searches only the approvals it loaded. When its walk did not
-  // load the whole set (capped, stopped, interrupted), an empty search is not
-  // an answer about the server: say how much was searched, and that an id is
-  // looked up on the server whatever its age.
-  const decisionIncomplete =
-    decisionView && !skew && !oldestFirstComplete && list.rows.length > 0;
-  const emptyRowMessage =
-    skew && list.rows.length > 0 ? (
-      <>
-        None of the {list.rows.length} gates the server returned match these
-        filters. It did not confirm it applied them, so matching gates may exist
-        beyond these rows.
-      </>
-    ) : decisionIncomplete ? (
-      <span data-testid="gates-empty-incomplete-walk">
-        None of the {list.rows.length} loaded approvals match.{" "}
-        {list.walkCapped
-          ? `Only the newest ${list.rows.length} of ${matching ?? "an unknown number of"} approvals are loaded`
-          : list.walkInterrupted !== null
-            ? "Coord became unavailable before every approval was loaded"
-            : "The server did not continue the read, so not every approval is loaded"}
-        , so an older approval may match on the server. A gate id typed in the
-        search is looked up on the server whatever its age.
-      </span>
-    ) : moreOnServer && list.rows.length > 0 ? (
-      <>
-        None of the {list.rows.length} loaded gates match the Kind or
-        Continuation filters; more gates match on the server —{" "}
-        {footer
-          ? "load more to look further."
-          : list.pagingStopped
-            ? "the server did not continue the read, so they are not loaded."
-            : unpageableHint(overview?.enumerate_via)}
-      </>
-    ) : undefined;
+  const loadMoreWaits =
+    loadingMore || refreshing || claims.listIsForOtherFilters;
 
   return (
     <div className="p-3 sm:p-6 space-y-4" data-testid="coord-gates-page">
@@ -967,7 +541,7 @@ function CoordGatesPageInner() {
       {/* The empty-state answer (e.g. that nothing waits on an operator),
           said from a region that exists before the first read ends. */}
       <LiveRegion testId="gates-empty-status" className="sr-only">
-        {emptyText}
+        {empty && emptyAnswerText(empty)}
       </LiveRegion>
       <LiveRegion testId="gates-linked-status" className="sr-only">
         {linkedId && linked ? linkedStatusText(linked, linkedId) : null}
@@ -1075,7 +649,7 @@ function CoordGatesPageInner() {
               select are how the operator gets back to filters the backend
               holds a last-known-good copy of (it keeps one per filter set). */}
           <GatesTable
-            gates={coordDown ? [] : tableRows}
+            gates={coordDown ? [] : claims.tableRows}
             onActed={(id) => void onActed(id)}
             rowActionsDisabledReason={rowActionsDisabledReason}
             clearanceRules={clearanceRules}
@@ -1083,19 +657,49 @@ function CoordGatesPageInner() {
             onSearchChange={setSearchText}
             verdict={decisionView ? "open" : verdict}
             onVerdictChange={(v) => setVerdict(v as VerdictChoice)}
-            serverFiltered={!skew}
-            serverSearched={qOnServer}
+            serverFiltered={!claims.skew}
+            serverSearched={claims.qOnServer}
             clientSearch={decisionView}
-            oldestFirstComplete={oldestFirstComplete}
+            oldestFirstComplete={claims.oldestFirstComplete}
             view={view}
-            countNote={countNote}
-            notices={notices}
-            emptyMessage={emptyRowMessage}
+            countNote={countNote(claims, list)}
+            notices={
+              <GatesNotices
+                claims={claims}
+                list={list}
+                view={view}
+                debouncedQ={debouncedQ}
+                verdictUnsupported={verdictUnsupported}
+                restarted={restarted}
+                moreUnavailable={moreUnavailable}
+                pollPaused={autoRefresh && pollPaused}
+                idHits={idHits}
+                onRefresh={refreshAll}
+                onOpenGate={setLinkedId}
+              />
+            }
+            emptyMessage={emptyRowMessage(claims, list)}
             hideTableWhenEmpty={coordDown || list.rows.length === 0}
-            footer={coordDown ? null : footer}
+            footer={
+              claims.canLoadMore && !coordDown ? (
+                <div className="flex justify-center">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadMore()}
+                    disabled={loadMoreWaits}
+                    data-testid="gates-load-more"
+                  >
+                    {loadMoreWaits ? "Loading…" : "Load more"}
+                  </Button>
+                </div>
+              ) : null
+            }
             loadedLabel={loadedNote}
           />
-          {emptyState}
+          {empty && (
+            <GatesEmptyState answer={empty} onShowEverything={showEverything} />
+          )}
 
           {overview && <SummaryCards overview={overview} />}
 

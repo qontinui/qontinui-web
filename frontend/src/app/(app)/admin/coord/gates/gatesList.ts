@@ -438,6 +438,11 @@ export function isIdShaped(text: string): boolean {
   return digits >= 8 && digits <= 32;
 }
 
+/** The first eight characters of a gate id, as the page names a gate. */
+export function shortId(id: string): string {
+  return id.slice(0, 8);
+}
+
 /** Whether `gateId` starts with `value` (case and hyphens ignored). */
 export function idStartsWith(gateId: string, value: string): boolean {
   return normalizeId(gateId).startsWith(normalizeId(value));
