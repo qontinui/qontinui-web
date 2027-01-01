@@ -106,13 +106,12 @@ def _backfill_github_ids() -> None:
 
         from app.services import cognito_admin
     except Exception:  # pragma: no cover - import guard
-        # The migrator image has the app code but not every package the app
-        # uses: `cognito_admin` imports `boto3`, which the image does not
-        # install. So the backfill is skipped there and the schema change
-        # commits. An applied migration is never re-run, so the backfill for
-        # existing users is `scripts/backfill_github_identities.py`.
-        # (Previously `import structlog` ran unguarded and aborted the whole
-        # migration in the migrator container.)
+        # The migrator container ships only alembic + sqlalchemy, NOT the app
+        # (no structlog / app.services). The backfill needs both, so a missing
+        # import means there is nothing to back-fill here — skip cleanly and
+        # let the schema change commit. Backfill runs when the full app applies
+        # migrations. (Previously `import structlog` ran unguarded and aborted
+        # the whole migration in the migrator container.)
         return
 
     logger = structlog.get_logger(__name__)
