@@ -9,6 +9,15 @@ describe("toLibraryFields", () => {
     ["SCROLL", { amount: 7, clicks: 2 }, { clicks: 2 }],
     ["SCROLL", { smooth_scroll: true, scroll_duration: 5 }, { smooth: true }],
     ["CLICK", { hold_duration: 250 }, { pressDuration: 250 }],
+    ["CLICK", { hold_duration: 250.5 }, { pressDuration: 251 }],
+    ["MOUSE_MOVE", { moveDuration: 90.4 }, { moveDuration: 90 }],
+    ["SCROLL", { amount: "2.6" }, { clicks: 3 }],
+    ["CLICK", { numberOfClicks: 1.5 }, { numberOfClicks: 2 }],
+    [
+      "VANISH",
+      { maxWaitTime: 2500.5, pollInterval: 99.6 },
+      { maxWaitTime: 2501, pollInterval: 100 },
+    ],
     ["RUN_WORKFLOW", { process: "w" }, { workflowId: "w" }],
     [
       "TYPE",

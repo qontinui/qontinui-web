@@ -7,6 +7,8 @@
  * the exporter read every config through `toLibraryFields`.
  */
 
+import { wholeNumber } from "./number-fields";
+
 type Config = Record<string, unknown>;
 
 const CLICK_NAMES = { hold_duration: "pressDuration" };
@@ -29,6 +31,18 @@ const RENAMED: Record<string, Record<string, string>> = {
   },
   RUN_WORKFLOW: { process: "workflowId" },
 };
+
+/** Library fields that refuse a fraction, and with it the whole action. */
+const WHOLE_NUMBERS = [
+  "pressDuration",
+  "moveDuration",
+  "dragDuration",
+  "typeDelay",
+  "clicks",
+  "numberOfClicks",
+  "maxWaitTime",
+  "pollInterval",
+];
 
 /** Stored settings that the library has no counterpart for. */
 const WITHOUT_COUNTERPART: Record<string, string[]> = {
@@ -197,6 +211,9 @@ export function toLibraryFields(type: string, stored: Config): Config {
     delete config[name];
   }
   for (const name of WITHOUT_COUNTERPART[type] ?? []) delete config[name];
+  for (const name of WHOLE_NUMBERS) {
+    if (name in config) config[name] = wholeNumber(config[name]);
+  }
 
   if (typeof config.mouseButton === "string") {
     config.mouseButton = config.mouseButton.toUpperCase();
