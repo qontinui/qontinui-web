@@ -127,7 +127,8 @@ import base64
 import hashlib
 import os
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -198,9 +199,15 @@ PROMOTION_BUDGET = 250
 #: have no transcript does not use it up; :data:`FALLBACK_SECONDS` bounds those.
 FALLBACK_BUDGET = 25
 
-#: How long one cycle may keep starting body fallbacks, shared by its tenants.
-#: Well inside the scheduler's 600 s limit on the whole job.
+#: How long one cycle may keep starting body fallbacks. Together with the last
+#: one's :data:`BODY_TIMEOUT_S`, well inside the scheduler's 600 s for the job.
 FALLBACK_SECONDS = 240.0
+
+#: The longest one body may take, from its first read to its commit.
+BODY_TIMEOUT_S = 90.0
+
+#: The longest the restore record may hold up a body that is already uploaded.
+RESTORE_RECORD_TIMEOUT_S = 10.0
 
 #: While one tier cannot be read, nothing is stored until this close to the GC
 #: horizon: a stored body is never replaced, so storing what the other tier
@@ -311,10 +318,25 @@ class ProxyCoordReader:
     ``HTTPException`` (its way of reporting a 4xx/5xx/transport failure to a
     REQUEST handler) into :class:`CoordUnavailable` — the right shape for a
     background job, which has no response to raise into.
+
+    The bearer is set for the duration of each read and no longer, so one
+    tenant's credential cannot reach another tenant's read or a request handler
+    sharing the loop.
     """
 
-    def __init__(self, tenant_id: UUID) -> None:
+    def __init__(self, tenant_id: UUID, bearer: str) -> None:
         self._tenant_id = tenant_id
+        self._bearer = bearer
+
+    @contextmanager
+    def _credential(self) -> Iterator[None]:
+        from app.api.v1.endpoints.operations import _caller_bearer
+
+        token = _caller_bearer.set(self._bearer)
+        try:
+            yield
+        finally:
+            _caller_bearer.reset(token)
 
     async def _get(
         self,
@@ -329,9 +351,10 @@ class ProxyCoordReader:
         from app.api.v1.endpoints.operations import _proxy_coord_get
 
         try:
-            return await _proxy_coord_get(
-                path, params=params, tenant_id=self._tenant_id, timeout=timeout
-            )
+            with self._credential():
+                return await _proxy_coord_get(
+                    path, params=params, tenant_id=self._tenant_id, timeout=timeout
+                )
         except HTTPException as exc:
             raise CoordUnavailable(f"{path}: HTTP {exc.status_code}") from exc
         except Exception as exc:  # noqa: BLE001 - any transport fault is UNKNOWN
@@ -393,9 +416,10 @@ class ProxyCoordReader:
         from app.api.v1.endpoints.operations import get_coord_session_restore_record
 
         try:
-            payload = await get_coord_session_restore_record(
-                session_id=UUID(claude_session_id), tenant_id=self._tenant_id
-            )
+            with self._credential():
+                payload = await get_coord_session_restore_record(
+                    session_id=UUID(claude_session_id), tenant_id=self._tenant_id
+                )
         except HTTPException:
             # The restore record is enrichment on a last-chance save. Losing it
             # must never lose the save, so this arm degrades to None rather
@@ -1141,7 +1165,7 @@ async def materialize_body(
 
     store = storage if storage is not None else object_storage
     key = body_object_key(tenant_id, claude_session_id)
-    digest = hashlib.sha256(data).hexdigest()
+    digest = await asyncio.to_thread(lambda: hashlib.sha256(data).hexdigest())
     await asyncio.to_thread(
         store.upload_bytes,
         data,
@@ -1197,12 +1221,14 @@ class ArtifactStore(Protocol):
     async def apply(self, promotion: Promotion) -> str:
         """Write one promotion. Returns ``inserted`` or ``updated``."""
 
-    async def commit(self) -> None:
-        """Make everything applied so far durable."""
+    async def commit(self) -> dict[str, UUID]:
+        """Make everything applied so far durable. Returns the row id per
+        Claude session id."""
 
     async def add_body(self, promotion: Promotion) -> bool:
-        """Add the body to the row :meth:`apply` wrote for this session, and
-        commit. ``False``: the row got a body meanwhile, or is gone."""
+        """Add the body, and the promotion's ``fields``, to the row
+        ``target_id`` names, and commit. ``False``: the row got a body
+        meanwhile, or is gone."""
 
 
 class SqlArtifactStore:
@@ -1315,22 +1341,28 @@ class SqlArtifactStore:
         self._applied[promotion.claude_session_id] = row
         return "inserted"
 
-    async def commit(self) -> None:
+    async def commit(self) -> dict[str, UUID]:
         await self._session.commit()
+        return {claude_id: row.id for claude_id, row in self._applied.items()}
 
     async def add_body(self, promotion: Promotion) -> bool:
         # Re-read under a lock: the runner may have posted the verbatim body
         # while this job was fetching, and that one must win.
-        row = await self._session.get(
-            SessionArtifact,
-            self._applied[promotion.claude_session_id].id,
-            with_for_update=True,
-            populate_existing=True,
-        )
-        added = row is not None and not row.body_object_key
-        if row is not None and added:
-            _apply_fields(row, promotion)
-        await self._session.commit()
+        try:
+            row = await self._session.get(
+                SessionArtifact,
+                promotion.target_id,
+                with_for_update=True,
+                populate_existing=True,
+            )
+            added = row is not None and not row.body_object_key
+            if row is not None and added:
+                _apply_fields(row, promotion)
+            await self._session.commit()
+        except BaseException:
+            # The session serves the next body too.
+            await self._session.rollback()
+            raise
         return added
 
 
@@ -1376,7 +1408,17 @@ def _apply_fields(row: SessionArtifact, promotion: Promotion) -> None:
 # ---------------------------------------------------------------------------
 
 
-async def archive_tenant_once(
+@dataclass(frozen=True)
+class BodyJob:
+    """One last-chance body still to fetch, for a row that is already durable."""
+
+    promotion: Promotion
+    reader: CoordReader
+    #: Inside the last :data:`FALLBACK_LAST_HOURS` before coord's prune.
+    last_chance: bool
+
+
+async def promote_tenant_once(
     *,
     tenant_id: UUID,
     reader: CoordReader,
@@ -1384,16 +1426,13 @@ async def archive_tenant_once(
     consented: frozenset[UUID],
     now: datetime | None = None,
     days: int | None = None,
-    storage: Any | None = None,
     budget: int = PROMOTION_BUDGET,
-    fallback_budget: int = FALLBACK_BUDGET,
-    fallback_seconds: float = FALLBACK_SECONDS,
-) -> dict[str, Any]:
-    """One tenant's archive pass. Directly testable — every seam is injected.
+) -> tuple[dict[str, Any], list[BodyJob]]:
+    """One tenant's metadata pass. Directly testable — every seam is injected.
 
-    The metadata of every session is committed before the first body is fetched,
-    and each body on its own, so a slow archive can cost bodies (retried next
-    cycle) and never the rows.
+    Commits every row it promotes and returns the bodies still to be stored,
+    which :func:`store_bodies` fetches once every tenant has had this pass. So a
+    slow archive can cost bodies (retried next cycle) and never the rows.
 
     The returned dict is the cycle's honest report. ``coord_reachable`` is the
     field that keeps it honest: when it is ``False`` every count below it is
@@ -1409,9 +1448,6 @@ async def archive_tenant_once(
         "candidates": 0,
         "inserted": 0,
         "updated": 0,
-        "bodies_wanted": 0,
-        "bodies_written": 0,
-        "body_reads_failed": 0,
         "at_risk_unarchived": 0,
         "oldest_at_risk": None,
     }
@@ -1433,7 +1469,7 @@ async def archive_tenant_once(
             error=str(exc),
             note="counts are UNKNOWN for this cycle, not zero",
         )
-        return stats
+        return stats, []
 
     by_coord_id = {
         cid: row for row in coord_rows if (cid := _as_uuid(row.get("id"))) is not None
@@ -1488,31 +1524,26 @@ async def archive_tenant_once(
         outcome = await store.apply(promotion)
         stats[outcome] = int(stats[outcome]) + 1
         promoted_ids.add(promotion.claude_session_id)
-    await store.commit()
+    row_ids = await store.commit()
 
-    wanted = [p for p in promotions if p.wants_body_fallback]
-    stats["bodies_wanted"] = len(wanted)
-    # Each hour starts at another session, so that ones whose reads keep timing
-    # out cannot use up every cycle's time before the rest are reached.
-    first = int(now.timestamp() // 3600) % len(wanted) if wanted else 0
-    started = time.monotonic()
-    for promotion in wanted[first:] + wanted[:first]:
-        if (
-            stats["bodies_written"] >= fallback_budget
-            or time.monotonic() - started >= fallback_seconds
-        ):
-            break
+    jobs: list[BodyJob] = []
+    for promotion in promotions:
+        if not promotion.wants_body_fallback:
+            continue
         horizon = gc_deadline(_as_dt(promotion.fields.get("ended_at")), days)
-        promotion, reads_failed = await _attach_fallback_body(
-            promotion,
-            reader=reader,
-            storage=storage,
-            last_chance=horizon is None
-            or now >= horizon - timedelta(hours=FALLBACK_LAST_HOURS),
+        jobs.append(
+            BodyJob(
+                # The metadata is written; what the body adds is set with it.
+                promotion=replace(
+                    promotion,
+                    target_id=row_ids[promotion.claude_session_id],
+                    fields={},
+                ),
+                reader=reader,
+                last_chance=horizon is None
+                or now >= horizon - timedelta(hours=FALLBACK_LAST_HOURS),
+            )
         )
-        stats["body_reads_failed"] += reads_failed
-        if promotion.body is not None and await store.add_body(promotion):
-            stats["bodies_written"] += 1
 
     # The race, made countable. Everything coord showed us inside the danger
     # window that we did NOT archive this cycle.
@@ -1543,20 +1574,75 @@ async def archive_tenant_once(
         )
 
     logger.info("session_archive_tenant_completed", **_loggable(stats))
-    return stats
+    return stats, jobs
 
 
-async def _attach_fallback_body(
-    promotion: Promotion,
+async def store_bodies(
+    jobs: Sequence[BodyJob],
     *,
-    reader: CoordReader,
-    storage: Any | None,
-    last_chance: bool,
-) -> tuple[Promotion, int]:
-    """Fetch, upload and stamp the last-chance body for one promotion.
+    store: ArtifactStore,
+    now: datetime,
+    storage: Any | None = None,
+    budget: int = FALLBACK_BUDGET,
+    seconds: float = FALLBACK_SECONDS,
+) -> dict[str, int]:
+    """Fetch and store the last-chance bodies of every tenant, one at a time.
 
-    Returns the promotion, with a body if one was stored, and how many of its
-    reads failed.
+    Sessions on their last chance go first. Within each group every hour starts
+    at another session, so that ones whose reads keep timing out cannot use up
+    each cycle's time before the rest are reached.
+
+    Every job is counted under exactly one outcome: ``written``, ``empty``
+    (coord has no transcript), ``superseded`` (the row got a body meanwhile),
+    ``put_off`` (a tier was unreadable and there is time to retry), ``failed``
+    or ``not_attempted`` (out of time or budget).
+    """
+    counts = dict.fromkeys(
+        ("written", "empty", "superseded", "put_off", "failed", "not_attempted"), 0
+    )
+    hour = int(now.timestamp() // 3600)
+    ordered: list[BodyJob] = []
+    for last_chance in (True, False):
+        group = [job for job in jobs if job.last_chance is last_chance]
+        first = hour % len(group) if group else 0
+        ordered += group[first:] + group[:first]
+
+    missed: list[str] = []
+    started = time.monotonic()
+    for job in ordered:
+        if counts["written"] >= budget or time.monotonic() - started >= seconds:
+            outcome = "not_attempted"
+        else:
+            try:
+                async with asyncio.timeout(BODY_TIMEOUT_S):
+                    outcome = await _store_body(job, store=store, storage=storage)
+            except Exception as exc:  # noqa: BLE001 - one body must not cost the rest
+                outcome = "failed"
+                logger.warning(
+                    "session_archive_body_failed",
+                    claude_session_id=job.promotion.claude_session_id,
+                    error=repr(exc),
+                )
+        counts[outcome] += 1
+        if job.last_chance and outcome in ("failed", "not_attempted"):
+            missed.append(job.promotion.claude_session_id)
+    if missed:
+        logger.warning(
+            "session_archive_last_chance_body_missing",
+            count=len(missed),
+            claude_session_id=missed[0],
+            note=(
+                f"coord prunes these sessions within {FALLBACK_LAST_HOURS} h and "
+                "this cycle stored no transcript for them"
+            ),
+        )
+    return counts
+
+
+async def _store_body(
+    job: BodyJob, *, store: ArtifactStore, storage: Any | None
+) -> str:
+    """Fetch, upload and record one body. Returns its :func:`store_bodies` outcome.
 
     Both tiers are read and the LONGER body is kept. Coord archives a closed
     session's output to cold and then deletes the warm rows, so warm can hold
@@ -1564,60 +1650,63 @@ async def _attach_fallback_body(
     at close failed. The body is stored once and never replaced, so stopping at
     the first tier that answers would make such a remnant permanent. For the
     same reason a tier that cannot be read puts the session off to a later
-    cycle, unless this is its ``last_chance`` (a coord without an archive
-    answers 503 and so always waits for that). Either way the bytes came through coord's stream and are therefore REDACTED, which is
-    why :func:`materialize_body` can only ever stamp :data:`BODY_SOURCE_COORD`.
+    cycle, unless this is its last chance (a coord without an archive answers
+    503 and so always waits for that). Either way the bytes came through coord's
+    stream and are therefore REDACTED, which is why :func:`materialize_body` can
+    only ever stamp :data:`BODY_SOURCE_COORD`.
 
-    On the same last-chance pass the restore record is folded in — the only
-    place this job reads it, because it is the only place the runner will never
-    write it.
+    The restore record is folded in on the same pass — the only place this job
+    reads it, because it is the only place the runner will never write it.
     """
+    claude_id = job.promotion.claude_session_id
     data = b""
-    reads_failed = 0
+    unreadable = False
     for tier in ("cold", "warm"):
         try:
-            envelope = await reader.resolve_output(
-                promotion.claude_session_id, tier=tier, limit=65536
+            envelope = await job.reader.resolve_output(
+                claude_id, tier=tier, limit=65536
             )
         except CoordUnavailable as exc:
-            logger.debug(
+            logger.info(
                 "session_archive_fallback_read_failed",
-                claude_session_id=promotion.claude_session_id,
+                claude_session_id=claude_id,
                 tier=tier,
                 error=str(exc),
             )
-            reads_failed += 1
+            unreadable = True
             continue
         candidate = await asyncio.to_thread(transcript_bytes, envelope)
         if len(candidate) > len(data):
             data = candidate
-    if not data or (reads_failed and not last_chance):
-        return promotion, reads_failed
-
+    if unreadable and not job.last_chance:
+        return "put_off"
     body = await materialize_body(
         data,
-        tenant_id=promotion.tenant_id,
-        claude_session_id=promotion.claude_session_id,
+        tenant_id=job.promotion.tenant_id,
+        claude_session_id=claude_id,
         storage=storage,
     )
     if body is None:
-        return promotion, reads_failed
+        return "failed" if unreadable else "empty"
 
-    fields = dict(promotion.fields)
     try:
-        record = await reader.read_restore_record(promotion.claude_session_id)
-    except CoordUnavailable:
+        async with asyncio.timeout(RESTORE_RECORD_TIMEOUT_S):
+            record = await job.reader.read_restore_record(claude_id)
+    except (CoordUnavailable, TimeoutError):
         record = None
-    fields.update(restore_record_fields(record))
+    if not await store.add_body(
+        replace(job.promotion, fields=restore_record_fields(record), body=body)
+    ):
+        return "superseded"
     logger.info(
         "session_archive_fallback_body_written",
-        claude_session_id=promotion.claude_session_id,
+        claude_session_id=claude_id,
         byte_count=body.byte_count,
         body_source=body.body_source,
         note="digest is over REDACTED coord bytes and is not verifiable "
         "against the original transcript file",
     )
-    return replace(promotion, fields=fields, body=body), reads_failed
+    return "written"
 
 
 # ---------------------------------------------------------------------------
@@ -1720,7 +1809,8 @@ async def archive_all(
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Run one archive cycle across every CONSENTED tenant (each commits its own).
+    """Run one archive cycle across every CONSENTED tenant (metadata first,
+    then bodies).
 
     With no tenant consented this returns immediately having made no coord
     call and no database write — plan §3.7's "with it off the archiver is
@@ -1737,16 +1827,13 @@ async def archive_all(
         )
         return {"tenants": 0, "inert": True}
 
-    from app.api.v1.endpoints.operations import _caller_bearer
-
+    now = now or datetime.now(UTC)
+    jobs: list[BodyJob] = []
     totals: dict[str, Any] = {
         "tenants": 0,
         "inert": False,
         "inserted": 0,
         "updated": 0,
-        "bodies_wanted": 0,
-        "bodies_written": 0,
-        "body_reads_failed": 0,
         "at_risk_unarchived": 0,
         "unreachable_tenants": 0,
         "uncredentialed_tenants": 0,
@@ -1764,36 +1851,25 @@ async def archive_all(
                 ),
             )
             continue
-        # ContextVar, so the shipped proxy forwards this bearer for the
-        # duration of this tenant's reads and nothing else — reset in the
-        # `finally` so one tenant's credential can never leak into the next
-        # iteration or into a request handler sharing the loop.
-        token = _caller_bearer.set(bearer)
-        try:
-            async with session_maker() as session:
-                stats = await archive_tenant_once(
-                    tenant_id=tenant_id,
-                    reader=ProxyCoordReader(tenant_id),
-                    store=SqlArtifactStore(session),
-                    consented=consented,
-                    now=now,
-                    fallback_seconds=FALLBACK_SECONDS / len(consented),
-                )
-        finally:
-            _caller_bearer.reset(token)
+        async with session_maker() as session:
+            stats, tenant_jobs = await promote_tenant_once(
+                tenant_id=tenant_id,
+                reader=ProxyCoordReader(tenant_id, bearer),
+                store=SqlArtifactStore(session),
+                consented=consented,
+                now=now,
+            )
+        jobs += tenant_jobs
         totals["tenants"] += 1
         if not stats.get("coord_reachable", False):
             totals["unreachable_tenants"] += 1
             continue
-        for key in (
-            "inserted",
-            "updated",
-            "bodies_wanted",
-            "bodies_written",
-            "body_reads_failed",
-            "at_risk_unarchived",
-        ):
+        for key in ("inserted", "updated", "at_risk_unarchived"):
             totals[key] = int(totals[key]) + int(stats.get(key, 0))
+
+    async with session_maker() as session:
+        bodies = await store_bodies(jobs, store=SqlArtifactStore(session), now=now)
+    totals.update({f"bodies_{outcome}": n for outcome, n in bodies.items()})
 
     logger.info("session_archive_run_completed", **totals)
     return totals

@@ -34,11 +34,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from structlog.testing import capture_logs
 
 from app.jobs import session_archiver as archiver
 from app.jobs.session_archiver import (
@@ -117,13 +119,18 @@ class FakeStore:
         self.applied.append(promotion)
         return "updated" if promotion.target_id is not None else "inserted"
 
-    async def commit(self) -> None:
+    async def commit(self) -> dict[str, UUID]:
         self.committed = len(self.applied)
+        self.row_ids = {p.claude_session_id: uuid4() for p in self.applied}
+        return self.row_ids
 
     async def add_body(self, promotion: Promotion) -> bool:
         assert self.committed == len(self.applied), "metadata must be durable first"
+        assert promotion.target_id == self.row_ids[promotion.claude_session_id]
         ids = [p.claude_session_id for p in self.applied]
-        self.applied[ids.index(promotion.claude_session_id)] = promotion
+        index = ids.index(promotion.claude_session_id)
+        fields = self.applied[index].fields | promotion.fields
+        self.applied[index] = replace(promotion, fields=fields)
         return True
 
 
@@ -279,15 +286,32 @@ async def _run(
     days: int = 7,
     **kwargs: Any,
 ) -> dict[str, Any]:
-    return await archiver.archive_tenant_once(
+    """One tenant's cycle; ``kwargs`` go to the body half."""
+    stats, jobs = await archiver.promote_tenant_once(
         tenant_id=TENANT,
         reader=reader,
         store=store,
         consented=consented,
         now=now,
         days=days,
-        storage=storage or FakeStorage(),
-        **kwargs,
+    )
+    bodies = await archiver.store_bodies(
+        jobs, store=store, now=now, storage=storage or FakeStorage(), **kwargs
+    )
+    return stats | {f"bodies_{outcome}": n for outcome, n in bodies.items()}
+
+
+def _reader_for(
+    rows: list[tuple[dict[str, Any], dict[str, Any]]],
+    transcripts: dict[str, bytes] | None = None,
+) -> FakeReader:
+    """A reader over these sessions, each with a transcript unless given."""
+    return FakeReader(
+        agent_rows=[agent_row for agent_row, _ in rows],
+        coord_rows=[coord_row for _, coord_row in rows],
+        transcripts=transcripts
+        if transcripts is not None
+        else {agent_row["id"]: b"x" for agent_row, _ in rows},
     )
 
 
@@ -468,9 +492,8 @@ class TestMetadataOnlyBoundary:
             now=NOW - timedelta(hours=hours_left),
         )
         assert stats["inserted"] == 1
-        assert stats["bodies_wanted"] == 1
         assert stats["bodies_written"] == int(stored)
-        assert stats["body_reads_failed"] == 1
+        assert stats["bodies_put_off"] == int(not stored)
         assert (store.applied[0].body is not None) is stored
 
     @pytest.mark.asyncio
@@ -479,15 +502,52 @@ class TestMetadataOnlyBoundary:
             _session(f"{n}bcf1111-2222-4333-8444-555555555555", closed_days_ago=6)
             for n in range(3)
         ]
-        reader = FakeReader(
-            agent_rows=[agent_row for agent_row, _ in rows],
-            coord_rows=[coord_row for _, coord_row in rows],
-            transcripts={agent_row["id"]: b"x" for agent_row, _ in rows},
-        )
         store = FakeStore()
-        stats = await _run(reader, store, fallback_seconds=0.0)
+        stats = await _run(_reader_for(rows), store, seconds=0.0)
         assert (stats["inserted"], store.committed) == (3, 3)
-        assert (stats["bodies_wanted"], stats["bodies_written"]) == (3, 0)
+        assert (stats["bodies_not_attempted"], stats["bodies_written"]) == (3, 0)
+
+    @pytest.mark.asyncio
+    async def test_a_session_on_its_last_chance_goes_first(self) -> None:
+        # The soonest deadline is listed first, and this hour starts elsewhere.
+        ages = (6.9, 6.0, 5.9, 5.8, 5.7)
+        rows = [
+            _session(f"{n}bcb1111-2222-4333-8444-555555555555", closed_days_ago=age)
+            for n, age in enumerate(ages)
+        ]
+        now = NOW + timedelta(hours=1)
+        assert int(now.timestamp() // 3600) % len(rows) != 0
+        store = FakeStore()
+        await _run(_reader_for(rows), store, now=now, budget=1)
+        with_body = [p.claude_session_id for p in store.applied if p.body is not None]
+        assert with_body == [rows[0][0]["id"]]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_upload_costs_one_body(self) -> None:
+        rows = [
+            _session(f"{n}bce1111-2222-4333-8444-555555555555", closed_days_ago=6.9)
+            for n in range(3)
+        ]
+
+        class FailsOnce(FakeStorage):
+            failed = False
+
+            def upload_bytes(self, *args: Any, **kwargs: Any) -> Any:
+                if not self.failed:
+                    self.failed = True
+                    raise RuntimeError("the object store refused")
+                return super().upload_bytes(*args, **kwargs)
+
+        store = FakeStore()
+        with capture_logs() as logs:
+            stats = await _run(_reader_for(rows), store, storage=FailsOnce())
+        assert (stats["bodies_failed"], stats["bodies_written"]) == (1, 2)
+        missing = [
+            entry
+            for entry in logs
+            if entry["event"] == "session_archive_last_chance_body_missing"
+        ]
+        assert [entry["count"] for entry in missing] == [1]
 
     @pytest.mark.asyncio
     async def test_each_hour_starts_at_another_session(self) -> None:
@@ -497,14 +557,9 @@ class TestMetadataOnlyBoundary:
         ]
         reached = set()
         for hour in range(3):
-            reader = FakeReader(
-                agent_rows=[agent_row for agent_row, _ in rows],
-                coord_rows=[coord_row for _, coord_row in rows],
-                transcripts={agent_row["id"]: b"x" for agent_row, _ in rows},
-            )
             store = FakeStore()
             await _run(
-                reader, store, now=NOW + timedelta(hours=hour), fallback_budget=1
+                _reader_for(rows), store, now=NOW + timedelta(hours=hour), budget=1
             )
             reached |= {p.claude_session_id for p in store.applied if p.body}
         assert len(reached) == 3
@@ -517,13 +572,9 @@ class TestMetadataOnlyBoundary:
             _session(f"{n}bcd1111-2222-4333-8444-555555555555", closed_days_ago=6)
             for n in range(3)
         ]
-        reader = FakeReader(
-            agent_rows=[agent_row for agent_row, _ in rows],
-            coord_rows=[coord_row for _, coord_row in rows],
-            transcripts={rows[-1][0]["id"]: b'{"turn":1}\n'},
-        )
+        reader = _reader_for(rows, {rows[-1][0]["id"]: b'{"turn":1}\n'})
         store = FakeStore()
-        stats = await _run(reader, store, fallback_budget=1)
+        stats = await _run(reader, store, budget=1)
         assert stats["bodies_written"] == 1
         with_body = [p.claude_session_id for p in store.applied if p.body is not None]
         assert with_body == [rows[-1][0]["id"]]
@@ -1004,6 +1055,71 @@ class TestConsent:
         monkeypatch.setattr(archiver, "ProxyCoordReader", _boom)
         result = await archiver.archive_all(_boom)  # type: ignore[arg-type]
         assert result == {"tenants": 0, "inert": True}
+
+    @pytest.mark.asyncio
+    async def test_every_tenants_rows_come_before_any_body(self, monkeypatch) -> None:
+        sessions = {
+            tenant: _session(
+                f"{n}ddd2222-2222-4333-8444-555555555555",
+                tenant=tenant,
+                closed_days_ago=6,
+            )
+            for n, tenant in enumerate((TENANT, OTHER_TENANT))
+        }
+        bearers: dict[UUID, str] = {}
+
+        def make_reader(tenant_id: UUID, bearer: str) -> FakeReader:
+            bearers[tenant_id] = bearer
+            return _reader_for([sessions[tenant_id]])
+
+        store = FakeStore()
+        fetched_after: list[int] = []
+
+        async def store_body(job: archiver.BodyJob, **_: Any) -> str:
+            fetched_after.append(len(store.applied))
+            return "written"
+
+        async def bearer_for(tenant_id: UUID) -> str:
+            return f"bearer-{tenant_id}"
+
+        class Session:
+            async def __aenter__(self) -> None:
+                return None
+
+            async def __aexit__(self, *_: object) -> None:
+                return None
+
+        monkeypatch.setenv(archiver.ENV_CONSENTED_TENANTS, f"{TENANT},{OTHER_TENANT}")
+        monkeypatch.setattr(archiver, "_resolve_bearer", bearer_for)
+        monkeypatch.setattr(archiver, "ProxyCoordReader", make_reader)
+        monkeypatch.setattr(archiver, "SqlArtifactStore", lambda _session: store)
+        monkeypatch.setattr(archiver, "_store_body", store_body)
+        totals = await archiver.archive_all(Session, now=NOW)  # type: ignore[arg-type]
+        assert fetched_after == [2, 2]
+        assert (totals["inserted"], totals["bodies_written"]) == (2, 2)
+        assert bearers == {t: f"bearer-{t}" for t in sessions}
+
+    @pytest.mark.asyncio
+    async def test_the_reader_sends_its_own_bearer_and_waits_for_the_archive(
+        self, monkeypatch
+    ) -> None:
+        from app.api.v1.endpoints import operations
+
+        calls: list[tuple[str | None, float | None]] = []
+
+        async def proxy(path: str, *, timeout: Any = None, **_: Any) -> dict[str, Any]:
+            calls.append(
+                (operations._caller_bearer.get(), timeout.read if timeout else None)
+            )
+            return {}
+
+        monkeypatch.setattr(operations, "_proxy_coord_get", proxy)
+        before = operations._caller_bearer.get()
+        reader = archiver.ProxyCoordReader(TENANT, "mine")
+        for tier in ("cold", "warm"):
+            await reader.resolve_output("x", tier=tier, limit=1)
+        assert calls == [("mine", archiver.COLD_READ_TIMEOUT_S), ("mine", None)]
+        assert operations._caller_bearer.get() == before
 
     @pytest.mark.asyncio
     async def test_a_non_consented_tenants_session_is_skipped(self) -> None:

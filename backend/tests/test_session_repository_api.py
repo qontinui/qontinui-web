@@ -1465,7 +1465,7 @@ class TestTheTwoWritersConvergeOnOneRow:
             claude_session_id=sid, tenant_id=uuid4(), fields={"state": "closed"}
         )
         await archiver_store.apply(promotion)
-        await archiver_store.commit()
+        row_ids = await archiver_store.commit()
         if runner_was_first:
             # Plain SQL: the archiver's own loaded row does not see this write.
             await async_db_session.execute(
@@ -1479,7 +1479,9 @@ class TestTheTwoWritersConvergeOnOneRow:
             await async_db_session.commit()
 
         body = ArchivedBody(object_key="coord", content_sha256="b" * 64, byte_count=2)
-        added = await archiver_store.add_body(replace(promotion, body=body))
+        added = await archiver_store.add_body(
+            replace(promotion, target_id=row_ids[sid], fields={}, body=body)
+        )
 
         assert added is not runner_was_first
         stored = await async_db_session.execute(
