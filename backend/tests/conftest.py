@@ -217,7 +217,7 @@ def booted_app() -> Generator[TestClient, None, None]:
 def test_client(booted_app: TestClient) -> TestClient:
     """The session's HTTP client against the booted app.
 
-    Kept as a name for the tests that request one (`test_file_execution_e2e.py`),
+    Kept as a name for the tests that request one (`test_download_counter_removed.py`),
     but it no longer OWNS the lifespan — `booted_app` does, unconditionally. So
     requesting this fixture can no longer move when the app boots.
     """

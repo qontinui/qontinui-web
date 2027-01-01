@@ -63,7 +63,7 @@ function MyComponent() {
 
 ### useCodeExecutionFiles
 
-A hook for fetching and validating Python files from the backend.
+A hook for fetching a project's Python files from the backend.
 
 **Usage:**
 
@@ -71,29 +71,11 @@ A hook for fetching and validating Python files from the backend.
 import { useCodeExecutionFiles } from "@/hooks/useCodeExecutionFiles";
 
 function MyComponent() {
-  const {
-    files,
-    isLoading,
-    error,
-    projectRoot,
-    fetchFiles,
-    validateFile,
-    refresh,
-  } = useCodeExecutionFiles({
-    projectId: 123,
+  const { files, isLoading, error, refresh } = useCodeExecutionFiles({
+    projectId: currentProject.id,
     autoLoad: true,
     autoRefresh: 30000, // Refresh every 30 seconds
   });
-
-  // Validate a file path
-  const handleValidate = async () => {
-    const result = await validateFile("scripts/my_script.py");
-    if (result.valid) {
-      console.log("File is valid");
-    } else {
-      console.error("File is invalid:", result.errors);
-    }
-  };
 
   return <div>{/* Use files, isLoading, error, etc. */}</div>;
 }
@@ -103,21 +85,19 @@ function MyComponent() {
 
 | Option        | Type      | Default | Description                |
 | ------------- | --------- | ------- | -------------------------- |
-| `projectId`   | `number`  | -       | Project ID                 |
+| `projectId`   | `string`  | -       | Project ID (a UUID)        |
 | `autoLoad`    | `boolean` | `true`  | Auto-load files on mount   |
 | `autoRefresh` | `number`  | -       | Auto-refresh interval (ms) |
 
 **Returns:**
 
-| Property       | Type                                              | Description              |
-| -------------- | ------------------------------------------------- | ------------------------ |
-| `files`        | `PythonFile[]`                                    | List of Python files     |
-| `isLoading`    | `boolean`                                         | Loading state            |
-| `error`        | `string \| null`                                  | Error message            |
-| `projectRoot`  | `string`                                          | Project root directory   |
-| `fetchFiles`   | `() => Promise<void>`                             | Fetch files from backend |
-| `validateFile` | `(path: string) => Promise<ValidateFileResponse>` | Validate file path       |
-| `refresh`      | `() => void`                                      | Refresh file list        |
+| Property     | Type                  | Description              |
+| ------------ | --------------------- | ------------------------ |
+| `files`      | `PythonFile[]`        | List of Python files     |
+| `isLoading`  | `boolean`             | Loading state            |
+| `error`      | `string \| null`      | Error message            |
+| `fetchFiles` | `() => Promise<void>` | Fetch files from backend |
+| `refresh`    | `() => void`          | Refresh file list        |
 
 ## Action Properties
 
@@ -148,13 +128,15 @@ The component is automatically registered in the action properties registry and 
 
 ## Backend API Endpoints
 
-The components integrate with the following backend endpoints:
-
-### List Python Files
+### List Project Files
 
 ```
-GET /api/v1/code-execution/files/list?project_id=123
+GET /api/v1/projects/{project_id}/files
 ```
+
+The caller needs at least view access to the project; any other signed-in user
+gets a 404.
+The hook keeps the `.py` files and sorts them by path.
 
 **Response:**
 
@@ -164,34 +146,15 @@ GET /api/v1/code-execution/files/list?project_id=123
     {
       "path": "scripts/detector.py",
       "name": "detector.py",
-      "size": 1024,
-      "last_modified": "2025-11-22T10:30:00Z"
+      "size_bytes": 1024,
+      "extension": ".py",
+      "is_directory": false,
+      "created_at": "2025-11-22T10:30:00Z",
+      "modified_at": "2025-11-22T10:30:00Z"
     }
   ],
-  "project_root": "/path/to/project"
-}
-```
-
-### Validate File Path
-
-```
-POST /api/v1/code-execution/files/validate
-Content-Type: application/json
-
-{
-  "project_id": 123,
-  "file_path": "scripts/detector.py"
-}
-```
-
-**Response:**
-
-```json
-{
-  "valid": true,
-  "path": "scripts/detector.py",
-  "exists": true,
-  "is_python_file": true
+  "total_count": 1,
+  "total_size_bytes": 1024
 }
 ```
 
@@ -204,7 +167,7 @@ interface PythonFile {
   path: string; // Relative path from project root
   name: string; // File name
   size: number; // File size in bytes
-  lastModified: string; // ISO date string
+  lastModified: string | null; // ISO date string
   isValid: boolean; // Validation status
 }
 ```
@@ -252,7 +215,6 @@ CodeBlockActionProperties
 4. Files are displayed in tree view via `PythonFileBrowser`
 5. User selects a file
 6. Selected file path is stored in action config
-7. (Optional) File path is validated via backend API
 
 ## Design System
 
@@ -329,17 +291,6 @@ Potential improvements for future iterations:
 - Verify backend API is running (port 8000)
 - Check browser console for API errors
 - Verify project ID is correct
-
-### File Validation Fails
-
-**Problem:** Selected file shows invalid status
-
-**Solutions:**
-
-- Ensure file exists in project directory
-- Check file has .py extension
-- Verify file path doesn't use `../` (path traversal blocked)
-- Check file permissions
 
 ### Monaco Editor Not Loading
 

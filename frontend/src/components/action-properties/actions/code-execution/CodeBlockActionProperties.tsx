@@ -58,7 +58,7 @@ export function CodeBlockActionProperties({
 
   // Fetch Python files for file browser
   const { files, isLoading, error, refresh } = useCodeExecutionFiles({
-    projectId: projectId ? parseInt(projectId, 10) : undefined,
+    projectId: projectId ?? undefined,
     autoLoad: config.codeSource === "file",
   });
 

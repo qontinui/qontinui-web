@@ -1,16 +1,15 @@
 /**
  * useCodeExecutionFiles Hook
  *
- * Manages Python file listing and validation for code execution actions.
- * Integrates with backend endpoints:
- * - GET /api/v1/code-execution/files/list - List available Python files
- * - POST /api/v1/code-execution/files/validate - Validate file path
+ * Lists a project's Python files for code execution actions, from
+ * GET /api/v1/projects/{project_id}/files.
  */
 
 import { useState, useCallback, useEffect } from "react";
 import { PythonFile } from "@/components/code-execution/PythonFileBrowser";
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
+import { backendError } from "@/lib/errors/backend-error-message";
 
 // Use empty string for relative URLs through Next.js proxy for proper cookie forwarding
 const API_BASE_URL = ApiConfig.API_BASE_URL;
@@ -19,23 +18,15 @@ interface ListFilesResponse {
   files: Array<{
     path: string;
     name: string;
-    size: number;
-    last_modified: string;
+    size_bytes: number;
+    extension: string;
+    modified_at: string | null;
   }>;
-  project_root: string;
-}
-
-interface ValidateFileResponse {
-  valid: boolean;
-  path: string;
-  exists: boolean;
-  is_python_file: boolean;
-  errors?: string[];
 }
 
 export interface UseCodeExecutionFilesOptions {
   /** Project ID */
-  projectId?: number;
+  projectId?: string;
   /** Auto-load files on mount */
   autoLoad?: boolean;
   /** Enable auto-refresh (interval in ms) */
@@ -50,7 +41,6 @@ export function useCodeExecutionFiles(
   const [files, setFiles] = useState<PythonFile[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [projectRoot, setProjectRoot] = useState<string>("");
 
   /**
    * Fetch list of Python files from backend
@@ -66,30 +56,28 @@ export function useCodeExecutionFiles(
 
     try {
       const response = await httpClient.fetch(
-        `${API_BASE_URL}/api/v1/code-execution/files/list?project_id=${projectId}`
+        `${API_BASE_URL}/api/v1/projects/${projectId}/files`
       );
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(
-          errorData.detail ||
-            `Failed to fetch files: ${response.status} ${response.statusText}`
-        );
+        throw await backendError(response);
       }
 
       const data: ListFilesResponse = await response.json();
 
       // Transform to PythonFile format
-      const pythonFiles: PythonFile[] = data.files.map((file) => ({
-        path: file.path,
-        name: file.name,
-        size: file.size,
-        lastModified: file.last_modified,
-        isValid: true, // Assume valid from server response
-      }));
+      const pythonFiles: PythonFile[] = data.files
+        .filter((file) => file.extension === ".py")
+        .map((file) => ({
+          path: file.path,
+          name: file.name,
+          size: file.size_bytes,
+          lastModified: file.modified_at,
+          isValid: true, // Assume valid from server response
+        }))
+        .sort((a, b) => a.path.localeCompare(b.path));
 
       setFiles(pythonFiles);
-      setProjectRoot(data.project_root);
       setError(null);
     } catch (err: unknown) {
       console.error("[useCodeExecutionFiles] Error fetching files:", err);
@@ -101,65 +89,6 @@ export function useCodeExecutionFiles(
       setIsLoading(false);
     }
   }, [projectId]);
-
-  /**
-   * Validate a file path
-   */
-  const validateFile = useCallback(
-    async (filePath: string): Promise<ValidateFileResponse> => {
-      if (!projectId) {
-        return {
-          valid: false,
-          path: filePath,
-          exists: false,
-          is_python_file: false,
-          errors: ["No project ID provided"],
-        };
-      }
-
-      try {
-        const response = await httpClient.fetch(
-          `${API_BASE_URL}/api/v1/code-execution/files/validate`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              project_id: projectId,
-              file_path: filePath,
-            }),
-            // Safe to re-issue: `validate_file_path` only runs path-traversal /
-            // exists / .py checks and returns a dict; no writes.
-            idempotent: true,
-          }
-        );
-
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          return {
-            valid: false,
-            path: filePath,
-            exists: false,
-            is_python_file: false,
-            errors: [errorData.detail || "Validation failed"],
-          };
-        }
-
-        const data: ValidateFileResponse = await response.json();
-        return data;
-      } catch (err: unknown) {
-        console.error("[useCodeExecutionFiles] Error validating file:", err);
-        const errorMessage =
-          err instanceof Error ? err.message : "Validation error";
-        return {
-          valid: false,
-          path: filePath,
-          exists: false,
-          is_python_file: false,
-          errors: [errorMessage],
-        };
-      }
-    },
-    [projectId]
-  );
 
   /**
    * Refresh file list
@@ -191,9 +120,7 @@ export function useCodeExecutionFiles(
     files,
     isLoading,
     error,
-    projectRoot,
     fetchFiles,
-    validateFile,
     refresh,
   };
 }

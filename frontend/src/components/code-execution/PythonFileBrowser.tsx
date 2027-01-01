@@ -41,7 +41,7 @@ export interface PythonFile {
   path: string; // Relative path from project root
   name: string;
   size: number;
-  lastModified: string;
+  lastModified: string | null;
   isValid: boolean;
 }
 
@@ -298,7 +298,9 @@ function TreeNode({
         {showMetadata && node.file && (
           <div className="flex items-center gap-3 mt-0.5 text-xs text-text-muted">
             <span>{formatFileSize(node.file.size)}</span>
-            <span>{formatDate(node.file.lastModified)}</span>
+            {node.file.lastModified && (
+              <span>{formatDate(node.file.lastModified)}</span>
+            )}
           </div>
         )}
       </div>

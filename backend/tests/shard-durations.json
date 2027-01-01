@@ -322,7 +322,6 @@
   "tests/test_fcap_capacity_schema_migration.py": 8.6,
   "tests/test_fetch_pinned_binary.py": 0.7,
   "tests/test_ffland_headsync_01_migration.py": 22.4,
-  "tests/test_file_execution_e2e.py": 2.3,
   "tests/test_file_execution_unit.py": 0.2,
   "tests/test_findings_dossier_idx_01_expression_indexes_migration.py": 10.7,
   "tests/test_findings_keyset_01_created_keyset_index_migration.py": 7.6,
