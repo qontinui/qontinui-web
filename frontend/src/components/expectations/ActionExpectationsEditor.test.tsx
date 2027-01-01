@@ -278,6 +278,22 @@ describe("ActionExpectationsEditor", () => {
       );
     });
 
+    // The set the library repeats by default: `_WITHOUT_EFFECT` in qontinui's
+    // delegating_executor.py
+    it.each([
+      "FIND",
+      "FIND_STATE",
+      "FIND_STATE_IMAGE",
+      "EXISTS",
+      "VANISH",
+      "WAIT",
+      "SCREENSHOT",
+    ])("says that %s, which only looks or waits, is repeated", (type) => {
+      expect(show(type).field).toHaveAccessibleDescription(
+        "Uses the run's default, unless it waited for a timeout"
+      );
+    });
+
     it.each(["CLICK", "SHELL", "RAG_FIND"])(
       "says that %s is not repeated after acting when unset",
       (type) => {

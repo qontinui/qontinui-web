@@ -17,8 +17,16 @@ interface ActionExpectationsEditorProps {
   onRetryCountChange: (count: number | undefined) => void;
 }
 
-/** Action types that only look at the screen, so a further try changes nothing. */
-const ONLY_LOOKS = ["FIND", "FIND_STATE", "VANISH", "SCREENSHOT"];
+/** Action types that only look or wait, so a further try changes nothing. */
+const ONLY_LOOKS = [
+  "FIND",
+  "FIND_STATE",
+  "FIND_STATE_IMAGE",
+  "EXISTS",
+  "VANISH",
+  "WAIT",
+  "SCREENSHOT",
+];
 
 function describeRetries(actionType: string, retryCount: number | undefined) {
   const onlyLooks = ONLY_LOOKS.includes(actionType);
@@ -153,9 +161,7 @@ export function ActionExpectationsEditor({
               min="0"
               step="1"
               value={retryCount ?? ""}
-              onChange={(e) =>
-                onRetryCountChange(wholeNumber(e.target.value))
-              }
+              onChange={(e) => onRetryCountChange(wholeNumber(e.target.value))}
               aria-describedby="retry-count-help"
               className="bg-transparent border-border-default text-sm"
             />
