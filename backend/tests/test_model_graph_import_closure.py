@@ -29,6 +29,7 @@ MIGRATOR_PACKAGES = {
     "pydantic_settings",
     "qontinui_schemas",
     "sqlalchemy",
+    "structlog",
 }
 
 # Refuses an import only when a module of ``app`` asks for it: the installed
@@ -93,7 +94,7 @@ def test_the_model_graph_loads_with_the_migrator_images_packages() -> None:
 
 
 def test_a_model_importing_any_other_package_is_refused() -> None:
-    result = _load("import structlog")
+    result = _load("import boto3")
 
     assert result.returncode != 0
-    assert "app.models.probe imports structlog" in result.stderr
+    assert "app.models.probe imports boto3" in result.stderr

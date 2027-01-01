@@ -1,4 +1,4 @@
-"""Unit tests for the permanent GitHub-identity backfill job helpers.
+"""Unit tests for the GitHub-identity backfill job helpers.
 
 Covers the two pure helpers in
 ``scripts/backfill_github_identities.py`` in isolation:
@@ -8,10 +8,8 @@ Covers the two pure helpers in
   match; ignores non-GitHub providers and entries with no ``user_id``).
 * ``_github_login_via_api`` — best-effort, fail-open login lookup.
 
-The full ``backfill()`` orchestration touches the DB + Cognito and is
-covered by the deploy-time run-task + the manual verification recipe in
-``project_identity_contract_landing_checkpoint``; here we test the parsing
-seam that decides what gets written.
+The full ``backfill()`` orchestration touches the DB + Cognito and has no
+automated test; here we test the parsing seam that decides what gets written.
 """
 
 from __future__ import annotations
