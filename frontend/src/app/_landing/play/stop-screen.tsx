@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import type { DeskName } from "../film/project";
+import { YourBill } from "./bill";
 import { Floors } from "./floors";
 import {
   STOPS,
@@ -94,6 +95,14 @@ export function StopScreen({
   const isAskDay = day === s.f.askDay;
   const request = isAskDay ? words.requestText(was) : null;
   const log = useRef<HTMLDetailsElement>(null);
+  const bill = useRef<HTMLDetailsElement>(null);
+  const onBill = () => {
+    const box = bill.current;
+    if (!box) return;
+    box.open = true;
+    box.scrollIntoView({ block: "start", behavior: "instant" });
+    box.querySelector("summary")?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     if (log.current) log.current.open = window.matchMedia(WIDE).matches;
   }, []);
@@ -121,6 +130,7 @@ export function StopScreen({
         <Company
           who="you"
           head={words.yourHead(was)}
+          onBill={onBill}
           since={
             sinceTexts
               ? { paid: sinceTexts.out, days: sinceTexts.days }
@@ -218,6 +228,10 @@ export function StopScreen({
           )}
           <p>{words.WHAT_AMOUNTS_MEAN}</p>
           {isKept ? <p>{words.PAGE.kept}</p> : null}
+          <details ref={bill} className="qp-bill-box">
+            <summary>{words.BUTTONS.bill}</summary>
+            <YourBill s={was} isOpen />
+          </details>
         </div>
         <details ref={log}>
           <summary>{words.happenedSince(from)}</summary>

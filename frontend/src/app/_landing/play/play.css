@@ -255,6 +255,13 @@ html:has(.qp-page) {
   line-height: 16px;
   white-space: nowrap;
 }
+/* A press on the player's numbers opens the bill, too: the line itself is too low for a finger. */
+.qn-landing button.qp-all {
+  position: relative;
+  justify-self: start;
+  margin-top: -28px;
+  padding-top: 28px;
+}
 
 /* ---------- the floors ---------- */
 .qn-landing .qp-floors {
@@ -658,10 +665,10 @@ html:has(.qp-page) {
   border-top: 1px solid var(--ql-rule);
   line-height: 1.5;
 }
-.qn-landing .qp-after p + p {
+.qn-landing .qp-after > div > p + p {
   margin-top: 10px;
 }
-.qn-landing .qp-after summary {
+.qn-landing .qp-main summary {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -671,10 +678,10 @@ html:has(.qp-page) {
   cursor: pointer;
   list-style: none;
 }
-.qn-landing .qp-after summary::-webkit-details-marker {
+.qn-landing .qp-main summary::-webkit-details-marker {
   display: none;
 }
-.qn-landing .qp-after summary::before {
+.qn-landing .qp-main summary::before {
   content: "";
   flex: none;
   width: 7px;
@@ -684,7 +691,7 @@ html:has(.qp-page) {
   border-width: 0 1.5px 1.5px 0;
   rotate: -45deg;
 }
-.qn-landing .qp-after details[open] > summary::before {
+.qn-landing .qp-main details[open] > summary::before {
   rotate: 45deg;
 }
 .qn-landing .qp-logs {
@@ -701,6 +708,65 @@ html:has(.qp-page) {
 }
 .qn-landing .qp-logs li + li {
   margin-top: 4px;
+}
+
+/* ---------- the bills ---------- */
+.qn-landing .qp-bill-box {
+  margin-top: 10px;
+}
+.qn-landing .qp-row {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.qn-landing .qp-sum {
+  margin-top: 14px;
+}
+.qn-landing h3.qp-row,
+.qn-landing .qp-total {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ql-ink);
+}
+.qn-landing .qp-small {
+  font-size: 0.875rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.qn-landing .qp-line {
+  padding-block: 9px;
+}
+.qn-landing .qp-sum > .qp-line,
+.qn-landing .qp-sum > details {
+  border-top: 1px solid var(--ql-rule);
+}
+.qn-landing .qp-sum > .qp-small {
+  padding-bottom: 8px;
+}
+/* On a phone the name of a group can take two lines. */
+.qn-landing .qp-sum summary {
+  padding-block: 9px;
+  line-height: 1.4;
+}
+/* The lines of a group stand under its name, not under its mark. */
+.qn-landing .qp-sum > details > .qp-line {
+  padding: 0 0 10px 19px;
+}
+.qn-landing .qp-total {
+  margin-block: 6px 12px;
+  padding-top: 10px;
+  border-top: 2px solid var(--co);
+}
+.qn-landing .qp-terms {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qn-landing .qp-terms li + li {
+  margin-top: 6px;
 }
 
 /* ---------- while the clock runs ---------- */
@@ -825,10 +891,90 @@ html:has(.qp-page) {
 /* ---------- the last screen ---------- */
 .qn-landing .qp-end {
   display: grid;
-  gap: 16px;
-  max-width: 48rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   padding-top: 12px;
   line-height: 1.5;
+}
+/* Lines that are easy to read; only the heading, the bills and the pictures go further. */
+.qn-landing .qp-end :is(p, ul, .qp-folds) {
+  max-width: 46rem;
+  text-wrap: pretty;
+}
+.qn-landing .qp-end h2 {
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+.qn-landing .qp-end > section {
+  margin-top: 14px;
+}
+.qn-landing .qp-end section > :is(p, ul) {
+  margin-top: 8px;
+}
+.qn-landing .qp-end section > ul {
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+.qn-landing .qp-end section > ul > li + li {
+  margin-top: 8px;
+}
+/* Above the result of a game that the player did not play. */
+.qn-landing .qp-shown {
+  padding: 8px 14px 2px;
+  border-left: 4px solid var(--ql-indigo);
+  background: var(--ql-paper-2);
+}
+.qn-landing .qp-bills {
+  display: grid;
+  gap: 32px 48px;
+  margin-block: 18px 6px;
+}
+.qn-landing .qp-bills h2 {
+  padding-top: 10px;
+  border-top: 4px solid var(--co);
+  color: var(--co);
+}
+.qn-landing .qp-copied {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.qn-landing .qp-folds {
+  margin-top: 14px;
+  border-bottom: 1px solid var(--ql-rule);
+}
+.qn-landing .qp-folds > details {
+  border-top: 1px solid var(--ql-rule);
+}
+.qn-landing .qp-folds p {
+  margin-bottom: 8px;
+}
+.qn-landing .qp-products {
+  display: grid;
+  gap: 24px 48px;
+  padding-block: 4px 8px;
+}
+.qn-landing .qp-products figure {
+  margin: 0;
+}
+.qn-landing .qp-products picture {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--ql-rule);
+  border-radius: 10px;
+}
+.qn-landing .qp-products img {
+  width: 100%;
+}
+.qn-landing .qp-products figcaption {
+  margin-top: 8px;
+}
+.qn-landing .qp-products .ql-ext {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  min-height: 44px;
 }
 .qn-landing .qp-end h1 {
   font-size: clamp(1.5rem, 3.4vw, 2.25rem);
@@ -842,6 +988,15 @@ html:has(.qp-page) {
   display: grid;
   justify-items: start;
   gap: 8px;
+}
+
+/* As on the landing page: of a tall picture, the part at its top. */
+@media (max-width: 640px) {
+  .qn-landing .qp-products img {
+    aspect-ratio: 1 / 1.04;
+    object-fit: cover;
+    object-position: 0 0;
+  }
 }
 
 /* ---------- between phone and desk ---------- */
@@ -1025,6 +1180,8 @@ html:has(.qp-page) {
   .qn-landing .qp-logs,
   .qn-landing .qp-fine,
   .qn-landing .qp-after,
+  .qn-landing .qp-bills,
+  .qn-landing .qp-products,
   .qn-landing .qp-intro.qp-wide {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

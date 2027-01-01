@@ -93,12 +93,21 @@ export function Company({
   who,
   head,
   since,
+  onBill,
 }: {
   who: "halvorn" | "you";
   head: CompanyHead;
   /** What the time since the last stop added to each number, on a wide screen. */
   since?: { paid: string; days: string } | undefined;
+  /** At a stop the sum of the bill opens it. */
+  onBill?: () => void;
 }) {
+  const inAll = (
+    <>
+      <span className="qp-narrow">{head.inAllShort}</span>
+      <span className="qp-wide">{head.inAll}</span>
+    </>
+  );
   return (
     <section
       className={`qp-co ${who === "you" ? "qp-y" : "qp-h"}`}
@@ -124,10 +133,13 @@ export function Company({
           <span className="qp-since qp-wide">{since.days}</span>
         ) : null}
       </span>
-      <span className="qp-all">
-        <span className="qp-narrow">{head.inAllShort}</span>
-        <span className="qp-wide">{head.inAll}</span>
-      </span>
+      {onBill ? (
+        <button type="button" className="qp-link qp-all" onClick={onBill}>
+          {inAll}
+        </button>
+      ) : (
+        <span className="qp-all">{inAll}</span>
+      )}
     </section>
   );
 }
