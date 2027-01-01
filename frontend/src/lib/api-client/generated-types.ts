@@ -15587,6 +15587,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/lands/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Lands Outcome
+         * @description Record what a signed-in user says happened with a landed change.
+         *
+         *     Forwards ``{repo, pr_number, outcome}`` to coord's ``POST
+         *     /coord/lands/outcome`` unread. coord decides whose report it is from the
+         *     credential, so this must carry the caller's OWN bearer: never swap it for a
+         *     service, device or acting-user token, which coord records as an agent's
+         *     report. coord also owns the validation: its status and ``{error, message}``
+         *     come back as it sent them. Sending a report again is safe.
+         */
+        post: operations["api_v1_operations_lands_outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/lands/precision": {
         parameters: {
             query?: never;
@@ -85809,6 +85836,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_lands_outcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

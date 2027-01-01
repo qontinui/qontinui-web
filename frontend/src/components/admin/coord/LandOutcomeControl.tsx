@@ -20,14 +20,17 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
-import { useAuth } from "@/contexts/auth-context";
+import {
+  crossTabHeadline,
+  usePageWriteGuard,
+} from "@/app/(app)/admin/coord/prompt-documents/_hooks/usePageWriteGuard";
 import { useTenant } from "@/contexts/tenant-context";
 import {
   reportLandOutcome,
   type LandOutcome,
   type LandedChange,
 } from "@/lib/api/operations/coordDelivery";
-import { isActiveTenantCoordAdmin } from "@/lib/coord-admin";
+import { operatesInActiveTenant } from "@/lib/coord-admin";
 
 type Answer = Exclude<LandOutcome, "withdrawn">;
 
@@ -42,14 +45,36 @@ interface SendFailure {
   reason: string;
 }
 
-/** What this page sent about one change, and what came back. */
+/**
+ * What this page knows about its own reports on one change. A send that nothing
+ * answered may have been stored, and no later refusal says otherwise, so it stays
+ * in `unanswered` until a send is confirmed.
+ */
 interface ReportState {
-  /** The report known to be recorded and not taken back. */
-  standing: Answer | null;
+  /** The newest report confirmed as stored and not taken back. */
+  confirmed: Answer | null;
+  /** What was sent since then and never answered. */
+  unanswered: readonly LandOutcome[];
   /** What was sent last. */
   last: LandOutcome;
+  /** Whether that repeated the send before it, which had failed. */
+  again: boolean;
   phase: "sending" | "recorded" | "failed";
   failure?: SendFailure;
+}
+
+const NOTHING_SENT: Pick<ReportState, "confirmed" | "unanswered"> = {
+  confirmed: null,
+  unanswered: [],
+};
+
+/** Whether a report of this page's may be stored now, so can be taken back. */
+function mayBeStored(state: ReportState | undefined): boolean {
+  return (
+    state !== undefined &&
+    (state.confirmed !== null ||
+      state.unanswered.some((sent) => sent !== "withdrawn"))
+  );
 }
 
 export interface LandOutcomeReports {
@@ -112,26 +137,36 @@ export function useLandOutcomeReports(): LandOutcomeReports {
     async (key, change, outcome, tenant) => {
       if (inFlight.current.has(key)) return;
       inFlight.current.add(key);
-      const settle = (next: (standing: Answer | null) => ReportState) =>
-        setStates((all) => ({
-          ...all,
-          [key]: next(all[key]?.standing ?? null),
-        }));
-      settle((standing) => ({ standing, last: outcome, phase: "sending" }));
+      const settle = (next: (before: ReportState | undefined) => ReportState) =>
+        setStates((all) => ({ ...all, [key]: next(all[key]) }));
+      settle((before) => ({
+        ...(before ?? NOTHING_SENT),
+        last: outcome,
+        again: before?.phase === "failed" && before.last === outcome,
+        phase: "sending",
+      }));
       try {
         await reportLandOutcome(change, outcome, { tenant });
         settle(() => ({
-          standing: outcome === "withdrawn" ? null : outcome,
+          confirmed: outcome === "withdrawn" ? null : outcome,
+          unanswered: [],
           last: outcome,
+          again: false,
           phase: "recorded",
         }));
       } catch (error) {
-        settle((standing) => ({
-          standing,
-          last: outcome,
-          phase: "failed",
-          failure: describeFailure(error),
-        }));
+        const failure = describeFailure(error);
+        settle((before) => {
+          const { confirmed, unanswered } = before ?? NOTHING_SENT;
+          return {
+            confirmed,
+            unanswered: failure.certain ? unanswered : [...unanswered, outcome],
+            last: outcome,
+            again: false,
+            phase: "failed",
+            failure,
+          };
+        });
       } finally {
         inFlight.current.delete(key);
       }
@@ -146,7 +181,7 @@ export function useLandOutcomeReports(): LandOutcomeReports {
 /** The line that says what happened to the last press (`lands.operator.6`). */
 function outcomeMessage(state: ReportState | undefined): string {
   if (!state) return "";
-  const { standing, last, phase, failure } = state;
+  const { confirmed, unanswered, last, phase, failure } = state;
   if (phase === "sending") {
     return last === "withdrawn"
       ? "Taking your report back…"
@@ -157,10 +192,27 @@ function outcomeMessage(state: ReportState | undefined): string {
       ? "Recorded: your report is taken back."
       : `Recorded: you said “${ANSWER_LABEL[last]}”.`;
   }
-  const hedge = failure?.certain ? "" : ", as far as this page can tell";
-  return standing
-    ? `Undo not recorded${hedge}. Your earlier report still stands: “${ANSWER_LABEL[standing]}”. ${failure?.reason}`
-    : `Not recorded${hedge}. ${failure?.reason}`;
+  const undoing = last === "withdrawn";
+  // An earlier send of the same kind that nothing answered may have been kept,
+  // whatever this one was told.
+  const unsure = unanswered.some((sent) => (sent === "withdrawn") === undoing);
+  const parts = [
+    `${undoing ? "Undo not" : "Not"} recorded${
+      unsure ? ", as far as this page can tell" : ""
+    }.`,
+  ];
+  if (undoing) {
+    parts.push(
+      confirmed === null
+        ? "Your earlier report may have been kept."
+        : `Your earlier report ${unsure ? "may still stand" : "still stands"}: “${ANSWER_LABEL[confirmed]}”.`
+    );
+  }
+  if (failure) parts.push(failure.reason);
+  if (unsure && failure?.certain) {
+    parts.push("An earlier try got no answer, so it may have been kept.");
+  }
+  return parts.join(" ");
 }
 
 export function LandOutcomeControl({
@@ -170,13 +222,18 @@ export function LandOutcomeControl({
   change: LandedChange;
   reports: LandOutcomeReports;
 }) {
-  const { user } = useAuth();
   const { tenants, activeTenantId } = useTenant();
   const noteId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const key = `${activeTenantId ?? ""}|${change.repo}#${change.pr_number}`;
   const state = reports.get(key);
   const sending = state?.phase === "sending";
+  // Another tab can switch project under this page: its rows are then the new
+  // project's, while the control would still report to the old one.
+  const { locked, writeAllowed } = usePageWriteGuard(
+    activeTenantId,
+    activeTenantId !== null
+  );
 
   // A settled press replaces the button that was pressed. Keep the keyboard
   // here rather than letting it fall back to the top of the page.
@@ -192,12 +249,14 @@ export function LandOutcomeControl({
     wasSending.current = sending;
   }, [sending]);
 
-  // The console's own rule for who may use a write control: an administrator of
-  // the project on screen.
-  if (!isActiveTenantCoordAdmin({ user, tenants, activeTenantId })) return null;
+  // Who coord counts as an operator of the project on screen, and nobody else.
+  if (!operatesInActiveTenant({ tenants, activeTenantId })) return null;
 
-  const send = (outcome: LandOutcome) =>
-    void reports.send(key, change, outcome, activeTenantId);
+  const send = (outcome: LandOutcome) => {
+    if (writeAllowed()) {
+      void reports.send(key, change, outcome, activeTenantId);
+    }
+  };
 
   // `aria-disabled`, not `disabled`, which would drop keyboard focus mid-send.
   // `reports.send` is what refuses the second press.
@@ -207,7 +266,7 @@ export function LandOutcomeControl({
       // Not `outline`: its border is the expanded row's own background colour.
       variant="secondary"
       size="sm"
-      aria-disabled={sending || undefined}
+      aria-disabled={sending || locked !== null || undefined}
       aria-describedby={noteId}
       className="aria-disabled:opacity-50 aria-disabled:cursor-default"
       onClick={() => send(outcome)}
@@ -217,8 +276,15 @@ export function LandOutcomeControl({
     </Button>
   );
 
-  const message = outcomeMessage(state);
   const failed = state?.phase === "failed";
+  // A repeat keeps its button while it is sent, so the keyboard stays on it.
+  const repeating = failed || (sending && state?.again === true);
+  const message = [
+    outcomeMessage(state),
+    locked && `${crossTabHeadline(locked)} No report can be sent from here.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div
@@ -230,29 +296,33 @@ export function LandOutcomeControl({
       data-testid="coord-land-outcome"
     >
       <div className="flex flex-wrap items-center gap-2">
-        {state?.standing ? (
-          // lands.operator.6
-          button(
-            failed ? "Try undo again" : "Undo",
-            "withdrawn",
-            "coord-land-outcome-undo"
-          )
-        ) : (
-          // lands.operator.5
+        {/* lands.operator.5 */}
+        {!state?.confirmed && (
           <>
             {button(ANSWER_LABEL.failed, "failed", "coord-land-outcome-failed")}
             {button(ANSWER_LABEL.held, "held", "coord-land-outcome-held")}
-            {failed &&
-              state &&
-              button("Try again", state.last, "coord-land-outcome-retry")}
           </>
         )}
+        {repeating &&
+          state &&
+          state.last !== "withdrawn" &&
+          button("Try again", state.last, "coord-land-outcome-retry")}
+        {/* lands.operator.6. Offered for a report nothing confirmed too:
+            coord records a withdrawal whether or not there is one to take back. */}
+        {mayBeStored(state) &&
+          button(
+            repeating && state?.last === "withdrawn"
+              ? "Try undo again"
+              : "Undo",
+            "withdrawn",
+            "coord-land-outcome-undo"
+          )}
         {/* lands.operator.6. Always mounted: a live region added together with
             its text is not announced. */}
         <span
           role="status"
           className={`inline-flex items-center gap-1.5 text-xs ${
-            failed ? "text-destructive" : "text-foreground/90"
+            failed || locked ? "text-destructive" : "text-foreground/90"
           }`}
           data-testid="coord-land-outcome-message"
         >

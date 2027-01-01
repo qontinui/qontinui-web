@@ -19,7 +19,7 @@ import {
 const { viewer, post, landsRead } = vi.hoisted(() => ({
   viewer: {
     user: {} as Record<string, unknown> | null,
-    roles: ["admin"] as string[] | undefined,
+    tenants: [] as { id: string; roles?: string[] }[],
     tenantId: "tenant-a",
   },
   post: vi.fn(),
@@ -43,7 +43,7 @@ vi.mock("@/contexts/auth-context", () => ({
 }));
 vi.mock("@/contexts/tenant-context", () => ({
   useTenant: () => ({
-    tenants: [{ id: viewer.tenantId, roles: viewer.roles }],
+    tenants: viewer.tenants,
     activeTenantId: viewer.tenantId,
   }),
 }));
@@ -116,9 +116,13 @@ beforeEach(() => {
   post.mockReset();
   post.mockImplementation(async () => recorded());
   landsRead.mockReset();
-  viewer.user = { is_superuser: false, coord_is_admin: true };
-  viewer.roles = ["admin"];
+  viewer.user = { is_superuser: false, coord_is_admin: false };
+  viewer.tenants = [
+    { id: "tenant-a", roles: ["operator"] },
+    { id: "tenant-b", roles: ["operator"] },
+  ];
   viewer.tenantId = "tenant-a";
+  localStorage.setItem("qontinui.active_tenant_id", "tenant-a");
 });
 
 describe("where the control is offered", () => {
@@ -153,12 +157,40 @@ describe("where the control is offered", () => {
     expect(control()).toBeNull();
   });
 
-  it("offers nothing to a member who is not an operator of this project", async () => {
-    // An administrator of some OTHER project: `coord_is_admin` is a union.
-    viewer.roles = ["operator"];
-    await openRow();
-    expect(screen.getByText(/signature id: sig-1/)).toBeVisible();
-    expect(control()).toBeNull();
+  it.each(["admin", "agent_supervisor", "developer", "operator", "owner"])(
+    "is offered to a holder of `%s` in this project",
+    async (role) => {
+      viewer.tenants = [{ id: "tenant-a", roles: [role] }];
+      await openRow();
+      expect(control()).toBeVisible();
+    }
+  );
+
+  const notOperators: [string, { id: string; roles?: string[] }[]][] = [
+    ["a stakeholder", [{ id: "tenant-a", roles: ["stakeholder"] }]],
+    ["a member with no role", [{ id: "tenant-a", roles: [] }]],
+    ["a user whose roles here are not known", [{ id: "tenant-a" }]],
+    ["a user of a project not in the list", []],
+    [
+      "an administrator of another project only",
+      [
+        { id: "tenant-a", roles: ["stakeholder"] },
+        { id: "tenant-b", roles: ["admin"] },
+      ],
+    ],
+  ];
+  // Both flags are set in turn, so a fallback to either would show the control.
+  describe.each([
+    ["an admin of some tenant", { is_superuser: false, coord_is_admin: true }],
+    ["a superuser", { is_superuser: true, coord_is_admin: false }],
+  ])("and the user is also %s", (_flag, user) => {
+    it.each(notOperators)("is not offered to %s", async (_name, tenants) => {
+      viewer.user = user;
+      viewer.tenants = tenants;
+      await openRow();
+      expect(screen.getByText(/signature id: sig-1/)).toBeVisible();
+      expect(control()).toBeNull();
+    });
   });
 
   it("shows no trace of a stored report, even if a row carried one", async () => {
@@ -223,10 +255,39 @@ describe("what it sends", () => {
     await screen.findByRole("button", { name: "Undo" });
 
     viewer.tenantId = "tenant-b";
+    localStorage.setItem("qontinui.active_tenant_id", "tenant-b");
     toggleRow();
     toggleRow();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(message()).toBeEmptyDOMElement();
+  });
+});
+
+describe("another tab switches project", () => {
+  const switchElsewhere = () =>
+    localStorage.setItem("qontinui.active_tenant_id", "tenant-b");
+
+  it("locks the control and says to reload", async () => {
+    await openRow();
+    switchElsewhere();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: "qontinui.active_tenant_id" })
+      );
+    });
+    expect(message()).toHaveTextContent(
+      "The active project was changed in another tab — reload to continue."
+    );
+    press("This did not work");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing even before this tab was told", async () => {
+    await openRow();
+    switchElsewhere();
+    press("This did not work");
+    expect(post).not.toHaveBeenCalled();
+    expect(message()).toHaveTextContent("reload to continue");
   });
 });
 
@@ -334,7 +395,8 @@ describe("a send that was not recorded", () => {
       )
     );
     expect(message()).toHaveTextContent("Sending it again is safe");
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    // It may have been kept, so it can be taken back.
+    expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
   });
 
   it("sends the same answer again on `Try again`", async () => {
@@ -346,6 +408,69 @@ describe("a send that was not recorded", () => {
       expect(message()).toHaveTextContent("Recorded: you said “This works”.")
     );
     expect(sentBodies().map((b) => b.outcome)).toEqual(["held", "held"]);
+  });
+});
+
+describe("what an unanswered send leaves open", () => {
+  const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+  const refused = async () =>
+    json(403, { error: "reporter_unproven", message: "nope" });
+  /** Press, and wait for that send's own result: "sending" says no "recorded". */
+  async function pressAndSettle(name: string, answer: () => Promise<Response>) {
+    post.mockImplementationOnce(answer);
+    press(name);
+    expect(message()).not.toHaveTextContent(/recorded/i);
+    await waitFor(() => expect(message()).toHaveTextContent(/recorded/i));
+  }
+
+  it("keeps hedging when a later try of the report is refused", async () => {
+    await openRow();
+    await pressAndSettle("This did not work", lost);
+    await pressAndSettle("Try again", refused);
+
+    expect(message()).toHaveTextContent(
+      "Not recorded, as far as this page can tell. This account may not report on this project. An earlier try got no answer, so it may have been kept."
+    );
+  });
+
+  it("offers Undo for a report that may have been kept, until one is confirmed", async () => {
+    await openRow();
+    await pressAndSettle("This did not work", lost);
+    expect(screen.getByRole("button", { name: "This works" })).toBeVisible();
+
+    await pressAndSettle("Undo", refused);
+    expect(message()).toHaveTextContent(
+      "Undo not recorded. Your earlier report may have been kept."
+    );
+
+    await pressAndSettle("Try undo again", async () => recorded());
+    expect(message()).toHaveTextContent("Recorded: your report is taken back.");
+    expect(screen.queryByRole("button", { name: /undo/i })).toBeNull();
+    expect(sentBodies().map((b) => b.outcome)).toEqual([
+      "failed",
+      "withdrawn",
+      "withdrawn",
+    ]);
+
+    // Confirmed: nothing is open any more, so a refusal is flat again.
+    await pressAndSettle("This works", refused);
+    expect(message()).toHaveTextContent(/^Not recorded\. /);
+  });
+
+  it("says a report only may still stand once an undo went unanswered", async () => {
+    await openRow();
+    await pressAndSettle("This did not work", async () => recorded());
+    await pressAndSettle("Undo", lost);
+    expect(message()).toHaveTextContent(
+      "Undo not recorded, as far as this page can tell. Your earlier report may still stand: “This did not work”."
+    );
+
+    // A refusal of the next undo does not settle what became of the first.
+    await pressAndSettle("Try undo again", refused);
+    expect(message()).toHaveTextContent(
+      "Your earlier report may still stand: “This did not work”."
+    );
+    expect(message()).not.toHaveTextContent("still stands");
   });
 });
 
@@ -370,4 +495,33 @@ describe("keyboard and screen reader", () => {
     await screen.findByRole("button", { name: "Undo" });
     expect(control()).toHaveFocus();
   });
+
+  it.each([
+    ["Try again", ["This works"]],
+    ["Try undo again", ["This works", "Undo"]],
+  ])(
+    "keeps the keyboard on `%s` while it is sent again",
+    async (name, before) => {
+      await openRow();
+      for (const label of before) {
+        const last = label === before.at(-1);
+        post.mockImplementationOnce(async () =>
+          last ? json(403, { error: "reporter_unproven" }) : recorded()
+        );
+        fireEvent.click(await screen.findByRole("button", { name: label }));
+      }
+      const repeat = await screen.findByRole("button", { name });
+      const { pending, answer } = heldOpen();
+      post.mockReturnValueOnce(pending);
+      repeat.focus();
+      fireEvent.click(repeat);
+
+      expect(message()).toHaveTextContent("…");
+      expect(repeat).toBeInTheDocument();
+      expect(repeat).toHaveFocus();
+      expect(repeat).toHaveTextContent(name);
+      expect(repeat).toHaveAttribute("aria-disabled", "true");
+      await act(async () => answer(recorded()));
+    }
+  );
 });

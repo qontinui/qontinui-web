@@ -1,5 +1,5 @@
 /**
- * "Is this user a coord tenant admin?" — two questions, kept apart.
+ * "What may this user do in coord?" — three questions, kept apart.
  *
  * - {@link isCoordAdminUser} is the UNION: `coord_is_admin` is true when the
  *   user administers ANY tenant they belong to (the web backend derives it
@@ -10,6 +10,8 @@
  *   actually asks: admin IN THE EFFECTIVE TENANT. An admin of tenant A with
  *   tenant B selected is refused by that gate, so a link or menu entry to an
  *   admin-gated read must use this one, or it promises a page that 403s.
+ * - {@link operatesInActiveTenant} is wider and stricter: any role coord counts
+ *   as operating the tenant, held IN that tenant, with no fallback.
  *
  * Pure and dependency-free on purpose: the sidebar hook's tests mock the auth
  * and tenant contexts wholesale, and a predicate living there would be mocked
@@ -54,4 +56,30 @@ export function isActiveTenantCoordAdmin(input: {
   const active = tenants.find((t) => t.id === activeTenantId);
   if (Array.isArray(active?.roles)) return active.roles.includes("admin");
   return user?.coord_is_admin === true;
+}
+
+/**
+ * The roles that make a person who reports an outcome an `operator`. The source
+ * is coord's `operating_roles()` (`crates/coord/src/user_outcomes.rs`): the role
+ * `operator` and those above it, plus `owner` and `developer`.
+ */
+const OPERATING_ROLES: ReadonlySet<string> = new Set([
+  "admin",
+  "agent_supervisor",
+  "developer",
+  "operator",
+  "owner",
+]);
+
+/**
+ * Does the user hold an operating role in the ACTIVE tenant? Read from that
+ * tenant's own `roles` and nothing else: a superuser with no role there, a role
+ * held in another tenant, and roles not known yet all answer no.
+ */
+export function operatesInActiveTenant(input: {
+  tenants: readonly TenantRoles[];
+  activeTenantId: string | null;
+}): boolean {
+  const active = input.tenants.find((t) => t.id === input.activeTenantId);
+  return active?.roles?.some((role) => OPERATING_ROLES.has(role)) ?? false;
 }
