@@ -23,7 +23,11 @@ export function VanishActionProperties({
 
   const handleImageSelect = (selectedImageId: string | null) => {
     if (!selectedImageId) return;
-    updateConfig("target", { type: "image", imageIds: [selectedImageId] });
+    updateConfig(
+      "target",
+      { type: "image", imageIds: [selectedImageId] },
+      { removedImage: undefined }
+    );
   };
 
   return (

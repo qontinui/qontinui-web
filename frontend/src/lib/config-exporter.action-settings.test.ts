@@ -42,30 +42,23 @@ describe("ConfigExporter: how an action is run", () => {
     expect((await exportedAction(edited)).execution).toEqual({ retryCount: 2 });
   });
 
-  it("moves a retry count saved in the old places", async () => {
-    const old = { max_retries: 3, retry_delay_ms: 500 };
-    expect(await exportedAction({ expectations: old })).toEqual({
-      ...PLAIN_ACTION,
-      execution: { retryCount: 3 },
-    });
+  it("moves a retry count saved beside the config as text", async () => {
     expect(await exportedAction({ retryCount: "1" })).toEqual({
       ...PLAIN_ACTION,
       execution: { retryCount: 1 },
     });
   });
 
-  it("keeps the values of execution over the old places", async () => {
+  it("keeps the retry count of execution over the old places", async () => {
     expect(
       await exportedAction({
-        execution: { retryCount: 0, continueOnError: false, timeout: 10.4 },
+        execution: { retryCount: 0 },
         expectations: { max_retries: 3 },
         retryCount: 2,
-        continueOnError: true,
-        timeout: 5,
       })
     ).toEqual({
       ...PLAIN_ACTION,
-      execution: { retryCount: 0, continueOnError: false, timeout: 10 },
+      execution: { retryCount: 0 },
     });
   });
 

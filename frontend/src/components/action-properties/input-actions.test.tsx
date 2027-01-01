@@ -140,6 +140,7 @@ describe("the settings of the wait for vanish and the keys", () => {
   it("stores the image that has to vanish in the library's list", async () => {
     const config = show("VANISH", {
       target: { type: "image", imageId: "old" },
+      removedImage: "Gone",
     });
     await userEvent.click(screen.getByRole("button", { name: "image: old" }));
     expect(config()).toEqual({ target: { type: "image", imageIds: ["new"] } });
