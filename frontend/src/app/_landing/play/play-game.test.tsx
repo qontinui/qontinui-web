@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NEW_FINISH_DAY } from "../film/project";
@@ -10,6 +10,17 @@ import { PlayGame } from "./play-game";
 import { costOf, inTens, outlookOf, ownDaysOf, start, sumsOf } from "./rules";
 import { answerText, firstHint, teamMonth, teamMonthShort } from "./words";
 
+const broken = vi.hoisted(() => ({ isBroken: false }));
+vi.mock("./stop-screen", async (original) => {
+  const real = await original<typeof import("./stop-screen")>();
+  return {
+    StopScreen: (props: Parameters<typeof real.StopScreen>[0]) => {
+      if (broken.isBroken) throw new Error("cannot be drawn");
+      return real.StopScreen(props);
+    },
+  };
+});
+
 const ANSWERS: FirstAnswer[] = TEAM_IDS.map((id) => ({
   id,
   ...answerText(start(), id),
@@ -19,11 +30,14 @@ const ANSWERS: FirstAnswer[] = TEAM_IDS.map((id) => ({
 const HINT = firstHint();
 const open = () => render(<PlayGame answers={ANSWERS} hint={HINT} />);
 
+/** Long enough that a press counts again. */
+const rest = () => act(() => vi.advanceTimersByTime(450));
 const later = (ms: number, step = 20) => {
   for (let t = 0; t < ms; t += step) act(() => vi.advanceTimersByTime(step));
 };
 const button = (name: RegExp | string) => screen.getByRole("button", { name });
 const press = (name: RegExp | string) => {
+  rest();
   // As a browser does; `fireEvent` leaves the focus where it was.
   act(() => button(name).focus());
   fireEvent.click(button(name));
@@ -31,6 +45,7 @@ const press = (name: RegExp | string) => {
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const text = (selector: string) =>
   document.querySelector(selector)?.textContent ?? "";
+const status = () => screen.getByRole("status").textContent ?? "";
 /** Starts with an answer and is at the next stop. */
 const begin = (team: RegExp) => {
   open();
@@ -51,6 +66,8 @@ const hide = (value: boolean) => {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
+  broken.isBroken = false;
   isHidden = false;
   withMotion(false);
   vi.useFakeTimers({
@@ -84,6 +101,7 @@ describe("a game", () => {
       const now = outlookOf(s);
       expect(text(".qp-decide h2")).toContain(`finish on day ${now.day}, `);
       expect(text(".qp-decide h2")).toContain(`for ${usd(now.cost)} in all.`);
+      rest();
       const answer = document.querySelector(`[data-choice="${choices[0]}"]`);
       if (!answer) throw new Error(`${choices[0]} is not offered`);
       fireEvent.click(answer);
@@ -139,6 +157,7 @@ describe("several decisions at one stop", () => {
     begin(/^Two people/);
     const box = () =>
       screen.getByLabelText("Make several decisions at this stop");
+    rest();
     fireEvent.click(box());
     press(/^Plan: /);
     press(/^Take a product manager/);
@@ -192,20 +211,23 @@ describe("a desk", () => {
     press(/^Test: /);
     press("Back to the suggestions");
     expect(button("Leave it as it is")).toBeInTheDocument();
+    expect(button(/^Test: /)).toHaveFocus();
   });
 });
 
 describe("the clock", () => {
   const day = () => Number(/^Day (\d+)/.exec(heading() ?? "")?.[1]);
 
-  it("shows a day every 280 ms and stops at the next question", () => {
+  it("shows a day every 280 ms and stops at the next question, with the focus on the day", () => {
     open();
     press(/^Four people/);
+    expect(button("Skip")).toHaveFocus();
     later(280 * 3 + 20);
     expect(day()).toBe(3);
     later(280 * 11);
     expect(heading()).toBe("Day 14");
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   });
   it("moves neither Skip nor Undo out of the place above what changes", () => {
     open();
@@ -270,6 +292,7 @@ describe("the clock", () => {
     press(/^Four people/);
     expect(heading()).toBe("Day 14");
     expect(text(".qp-told")).toMatch(/^With four people you finish on day 206/);
+    expect(status()).toMatch(/^With four people .* Day 14\. Halvorn: \$4,090/);
   });
   it("keeps what moves out of the UI Bridge", () => {
     open();
@@ -279,5 +302,156 @@ describe("the clock", () => {
       expect(moving).toHaveAttribute("data-ui-bridge-inspector", "");
     }
     expect(document.querySelectorAll(".qp-moves i").length).toBeGreaterThan(0);
+  });
+});
+
+describe("a double-click", () => {
+  it("counts once: on an answer, on Skip and on a desk", () => {
+    open();
+    rest();
+    const twice = (name: RegExp | string) => {
+      const pressed = button(name);
+      const at = pressed.parentElement;
+      fireEvent.click(pressed);
+      // The second press lands on whatever lies there now.
+      const now = pressed.isConnected
+        ? pressed
+        : (screen.queryAllByRole("button", { name: /^(Skip|Undo)/ })[0] ?? at);
+      if (now) fireEvent.click(now);
+    };
+    twice(/^Four people/);
+    expect(button("Skip")).toBeInTheDocument();
+    rest();
+    twice("Skip");
+    expect(heading()).toBe("Day 14");
+    rest();
+    twice(/^Check: /);
+    expect(button(/^Check: /)).toHaveAttribute("aria-expanded", "true");
+    press(/^Check: /);
+    expect(button(/^Check: /)).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("a reload", () => {
+  it("leads back to the same stop", () => {
+    begin(/^Four people/);
+    press(/^Take a developer/);
+    press("Skip");
+    const before = text(".qp-stop");
+    document.body.innerHTML = "";
+    open();
+    expect(heading()).toBe("Day 42");
+    expect(text(".qp-stop")).toBe(before);
+    expect(
+      screen.getByText(
+        "Your game is kept in this browser tab until you close it."
+      )
+    ).toBeInTheDocument();
+  });
+  it("starts anew, and says why, when the figures have changed since", () => {
+    sessionStorage.setItem(
+      "qontinui:play",
+      JSON.stringify({ version: 0, decisions: [[0, ["four"]]] })
+    );
+    open();
+    expect(heading()).toBe("Can your team keep up?");
+    expect(
+      screen.getByText(
+        "The figures have been corrected since this game was played."
+      )
+    ).toBeInTheDocument();
+  });
+  it("is not promised when the browser keeps nothing; the game goes on", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("switched off", "SecurityError");
+    });
+    begin(/^Four people/);
+    expect(heading()).toBe("Day 14");
+    expect(screen.queryByText(/is kept in this browser tab/)).toBeNull();
+  });
+  it("finds nothing of the game in the address", () => {
+    const address = window.location.href;
+    begin(/^Four people/);
+    expect(window.location.href).toBe(address);
+  });
+});
+
+describe("with a keyboard and a screen reader", () => {
+  it("has one main heading, and only buttons, links and fields to press, on every screen", () => {
+    const check = () => {
+      expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+      for (const control of document.querySelectorAll("[tabindex='0']")) {
+        expect(control.tagName).toMatch(/^(BUTTON|A|INPUT|SUMMARY)$/);
+      }
+      for (const control of screen.getAllByRole("button")) {
+        expect(control.tagName).toBe("BUTTON");
+        expect(control).toHaveAccessibleName();
+      }
+    };
+    open();
+    check();
+    press(/^Four people/);
+    check();
+    press("Skip");
+    check();
+  });
+  it("reads out where an answer led, and at a stop the numbers of both", () => {
+    open();
+    press(/^Four people/);
+    expect(status()).toMatch(/^With four people you finish on day 206/);
+    press("Skip");
+    expect(status()).toBe(
+      "Day 14. Halvorn: $4,090 to us, and no days of its people. You: $3,870 to others, and 38 days of your people."
+    );
+  });
+  it("gives each bar its share as text", () => {
+    begin(/^Four people/);
+    for (const company of document.querySelectorAll<HTMLElement>(".qp-co")) {
+      for (const share of within(company).getAllByText(/^\d+% done/)) {
+        expect(share).not.toHaveAttribute("aria-hidden");
+      }
+      for (const bar of company.querySelectorAll(".qp-bar")) {
+        expect(bar).toHaveAttribute("aria-hidden", "true");
+      }
+    }
+  });
+});
+
+describe("when something goes wrong", () => {
+  it("keeps the decisions and the page", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    begin(/^Four people/);
+    press("Leave it as it is");
+    broken.isBroken = true;
+    press("Skip");
+    expect(heading()).toBe("This went wrong. Your decisions are still here.");
+    broken.isBroken = false;
+    fireEvent.click(button("Start again"));
+    expect(heading()).toBe("Day 42");
+  });
+  it("starts a new game when the same decisions cannot be drawn twice", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    sessionStorage.setItem(
+      "qontinui:play",
+      JSON.stringify({ version: 1, decisions: [[0, ["four"]]] })
+    );
+    broken.isBroken = true;
+    open();
+    fireEvent.click(button("Start again"));
+    expect(heading()).toBe("This went wrong. Your decisions are still here.");
+    fireEvent.click(button("Start again"));
+    expect(heading()).toBe("Can your team keep up?");
+  });
+  it("reports an error in a handler, and the screen stays", () => {
+    const reportError = vi.fn();
+    vi.stubGlobal("reportError", reportError);
+    open();
+    const error = new Error("no media queries");
+    vi.stubGlobal("matchMedia", () => {
+      throw error;
+    });
+    press(/^Four people/);
+    expect(reportError).toHaveBeenCalledWith(error);
+    expect(button(/^Four people/)).toBeInTheDocument();
   });
 });

@@ -1,15 +1,19 @@
 "use client";
 
 import {
+  Component,
   useCallback,
   useEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
 } from "react";
 
-import { NEW_FINISH_DAY } from "../film/project";
+import { NEW_FINISH_DAY, type DeskName } from "../film/project";
 import { ClockScreen } from "./clock-screen";
 import { FirstScreen, type FirstAnswer } from "./first-screen";
 import {
@@ -22,15 +26,37 @@ import {
   type Decisions,
 } from "./game";
 import { before } from "./heads";
+import { forget, remember, remembered } from "./memory";
 import { NEW_GAME, play, withHeld } from "./play-state";
 import { outlookOf } from "./rules";
 import { StopScreen } from "./stop-screen";
-import { NO_MORE, PAGE, ledTo, ledToShort, teamLedTo } from "./words";
+import {
+  NO_MORE,
+  PAGE,
+  ledTo,
+  ledToShort,
+  stopSpoken,
+  teamLedTo,
+} from "./words";
 
 /**
  * The game in the browser. Its state is the list of decisions; every screen is played again from that
  * list, so a decision that is taken back leaves nothing behind.
  */
+
+/** For so long after a new screen a press counts for nothing: the second half of a double-click. */
+const QUIET = 400;
+
+/** An error in a handler never reaches the boundary; it must not end the game, and not be lost either. */
+const guarded =
+  <A extends readonly unknown[]>(handler: (...args: A) => void) =>
+  (...args: A): void => {
+    try {
+      handler(...args);
+    } catch (error) {
+      reportError(error);
+    }
+  };
 
 const isStill = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,12 +80,37 @@ interface GameProps {
 }
 type Screen = "first" | "stop" | "clock" | "end";
 
-export function PlayGame({ answers, hint }: GameProps) {
+function Game({
+  answers,
+  hint,
+  kept,
+}: GameProps & { kept: RefObject<Decisions> }) {
   const [state, dispatch] = useReducer(play, NEW_GAME);
   const [isReady, setReady] = useState(false);
-  const { decisions, held, runs } = state;
+  const [isOlder, setOlder] = useState(false);
+  const [isKept, setKept] = useState(true);
+  const [spoken, setSpoken] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  const quietUntil = useRef(0);
+  const { decisions, runs } = state;
 
-  useEffect(() => setReady(true), []);
+  // Once, when the page's script starts: the game of this tab, or the one from before an error.
+  useEffect(() => {
+    const found = remembered();
+    if (kept.current.length > 0) {
+      dispatch({ type: "resume", decisions: kept.current });
+    } else if (found.kind === "game") {
+      dispatch({ type: "resume", decisions: found.decisions });
+    }
+    setOlder(found.kind === "older");
+    setReady(true);
+  }, [kept]);
+  useEffect(() => {
+    if (!isReady) return;
+    kept.current = decisions;
+    if (decisions.length === 0) forget();
+    else setKept(remember(decisions));
+  }, [isReady, decisions, kept]);
 
   const next = useMemo(() => nextStop(decisions), [decisions]);
   const screen: Screen = runs
@@ -90,28 +141,79 @@ export function PlayGame({ answers, hint }: GameProps) {
     );
   }, [screen, decisions, next]);
 
-  const onChoose = (choice: Choice | null) => {
+  // A new screen: from the top, with the focus on what it is about.
+  const scene = `${screen} ${JSON.stringify(decisions)}`;
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isReady) return;
+    const isNew = shown.current !== null && shown.current !== scene;
+    shown.current = scene;
+    if (!isNew) return;
+    quietUntil.current = performance.now() + QUIET;
+    window.scrollTo({ top: 0, behavior: "instant" });
+    root.current
+      ?.querySelector<HTMLElement>(screen === "clock" ? ".qp-skip" : "h1")
+      ?.focus({ preventScroll: true });
+    setSpoken(
+      screen === "clock"
+        ? ledText(decisions)
+        : screen === "stop" && next !== null
+          ? `${wasStill.current ? `${ledText(decisions)} ` : ""}${stopSpoken(before(decisions, next))}`
+          : ""
+    );
+  }, [isReady, scene, screen, decisions, next]);
+
+  // The same screen with other answers: after a desk was opened or closed, or one more was decided.
+  const { desk, held } = state;
+  const opened = useRef<DeskName | null>(null);
+  useEffect(() => {
+    quietUntil.current = Math.max(
+      quietUntil.current,
+      shown.current === null ? 0 : performance.now() + QUIET
+    );
+    const closed = opened.current;
+    opened.current = desk;
+    // What was pressed may be gone; then the focus goes to the desk, or to where things stand now.
+    if (document.activeElement !== document.body) return;
+    root.current
+      ?.querySelector<HTMLElement>(
+        closed ? `[data-desk="${closed}"]` : ".qp-decide h2"
+      )
+      ?.focus({ preventScroll: true });
+  }, [desk, held]);
+
+  const onChoose = guarded((choice: Choice | null) => {
     if (next === null) return;
     wasStill.current = isStill();
+    setOlder(false);
     dispatch({ type: "choose", day: next, choice, isStill: isStill() });
-  };
-  const onUndo = () => {
+  });
+  const onUndo = guarded(() => {
     wasStill.current = false;
     dispatch({ type: "undo" });
-  };
-  const onToTheEnd = () => {
+  });
+  const onToTheEnd = guarded(() => {
     if (next === null) return;
     let all = withHeld(decisions, next, held);
     for (let day = nextStop(all); day !== null; day = nextStop(all)) {
       all = [...all, [day, []]];
     }
     dispatch({ type: "toTheEnd", decisions: all });
-  };
+  });
   // The clock waits on this one, so it has to stay the same.
   const onArrive = useCallback(() => dispatch({ type: "arrive" }), []);
 
+  const ignoreTooSoon = (event: MouseEvent) => {
+    if (performance.now() >= quietUntil.current) return;
+    event.stopPropagation();
+    event.preventDefault();
+  };
+
   return (
-    <div>
+    <div ref={root} onClickCapture={ignoreTooSoon}>
+      <p role="status" className="ql-visually-hidden">
+        {spoken}
+      </p>
       {isReady ? null : (
         <p className="qp-loading qp-with-script">{PAGE.loading}</p>
       )}
@@ -122,7 +224,7 @@ export function PlayGame({ answers, hint }: GameProps) {
         <FirstScreen
           answers={answers}
           hint={hint}
-          note=""
+          note={isOlder ? PAGE.corrected : ""}
           last={state.last}
           isReady={isReady}
           onChoose={onChoose}
@@ -130,11 +232,11 @@ export function PlayGame({ answers, hint }: GameProps) {
       ) : null}
       {screen === "stop" && next !== null ? (
         <StopScreen
-          key={`${screen} ${JSON.stringify(decisions)}`}
+          key={scene}
           state={state}
           day={next}
           told={told}
-          isKept={false}
+          isKept={isKept}
           onChoose={onChoose}
           onSeveral={(isOn) => dispatch({ type: "several", isOn })}
           onDesk={(name) => dispatch({ type: "desk", desk: name })}
@@ -144,7 +246,7 @@ export function PlayGame({ answers, hint }: GameProps) {
       ) : null}
       {screen === "clock" ? (
         <ClockScreen
-          key={`${screen} ${JSON.stringify(decisions)}`}
+          key={scene}
           decisions={decisions}
           to={to}
           told={told}
@@ -153,5 +255,55 @@ export function PlayGame({ answers, hint }: GameProps) {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Keeps the page when a screen cannot be drawn. */
+class PlayBoundary extends Component<
+  { children: ReactNode; onAgain: () => void },
+  { isBroken: boolean }
+> {
+  override state = { isBroken: false };
+  static getDerivedStateFromError() {
+    return { isBroken: true };
+  }
+  override render() {
+    if (!this.state.isBroken) return this.props.children;
+    return (
+      <div className="qp-end">
+        <h1>{PAGE.wentWrong}</h1>
+        <div>
+          <button
+            type="button"
+            className="ql-btn ql-btn-primary"
+            onClick={() => {
+              this.props.onAgain();
+              this.setState({ isBroken: false });
+            }}
+          >
+            {PAGE.startAgain}
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
+
+export function PlayGame(props: GameProps) {
+  /** Outlives an error, also where the browser keeps nothing. */
+  const kept = useRef<Decisions>([]);
+  const tried = useRef<Decisions | null>(null);
+  /** The same decisions, once more; if these cannot be drawn at all, a new game. */
+  const onAgain = () => {
+    if (tried.current === kept.current) {
+      kept.current = [];
+      forget();
+    }
+    tried.current = kept.current;
+  };
+  return (
+    <PlayBoundary onAgain={onAgain}>
+      <Game {...props} kept={kept} />
+    </PlayBoundary>
   );
 }
