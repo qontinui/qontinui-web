@@ -110,7 +110,9 @@ from pathlib import Path
 #: ``refusal_error``, which does not change it.
 #: Lowered for the unreadable Cognito key set on the identity-link route, which now
 #: answers a typed, retryable refusal.
-BASELINE = 723
+#: 722 (from 723), 2027-01-01: the discovery create route was removed, and its 404
+#: with it. A deletion, not a conversion.
+BASELINE = 722
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
