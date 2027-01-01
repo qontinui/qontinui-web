@@ -36,6 +36,7 @@ import {
   PAGE,
   ledTo,
   ledToShort,
+  shownGameText,
   stopSpoken,
   teamLedTo,
 } from "./words";
@@ -143,7 +144,8 @@ function Game({
   }, [screen, decisions, next]);
 
   // A new screen: from the top, with the focus on what it is about.
-  const scene = `${screen} ${JSON.stringify(decisions)}`;
+  const otherGame = state.shown;
+  const scene = `${screen} ${JSON.stringify([decisions, otherGame])}`;
   const shown = useRef<string | null>(null);
   useEffect(() => {
     if (!isReady) return;
@@ -160,9 +162,11 @@ function Game({
         ? ledText(decisions)
         : screen === "stop" && next !== null
           ? `${wasStill.current ? `${ledText(decisions)} ` : ""}${stopSpoken(before(decisions, next))}`
-          : ""
+          : otherGame
+            ? shownGameText(decisions, otherGame)
+            : ""
     );
-  }, [isReady, scene, screen, decisions, next]);
+  }, [isReady, scene, screen, decisions, next, otherGame]);
 
   // The same screen with other answers: after a desk was opened or closed, or one more was decided.
   const { desk, held } = state;
@@ -261,7 +265,14 @@ function Game({
         />
       ) : null}
       {screen === "end" ? (
-        <EndScreen state={state} onUndo={onUndo} onAgain={onAgain} />
+        <EndScreen
+          key={scene}
+          state={state}
+          onUndo={onUndo}
+          onAgain={onAgain}
+          onShow={(game) => dispatch({ type: "show", game })}
+          onSpeak={setSpoken}
+        />
       ) : null}
     </div>
   );

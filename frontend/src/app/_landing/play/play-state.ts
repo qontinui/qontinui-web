@@ -1,5 +1,11 @@
 import type { DeskName } from "../film/project";
-import { isTeam, type Choice, type Decision, type Decisions } from "./game";
+import {
+  differences,
+  isTeam,
+  type Choice,
+  type Decision,
+  type Decisions,
+} from "./game";
 import type { Change } from "./rules";
 import type { Result } from "./switches";
 
@@ -19,6 +25,8 @@ export interface PlayState {
   runs: boolean;
   /** The unfinished game after "Skip to the end": the way back leads to its stop. */
   before: Pick<PlayState, "decisions" | "held"> | null;
+  /** A game that the last screen shows instead of the player's own, which stays as it was played. */
+  shown: Decisions | null;
   /** How the last game ended, after "Play again". */
   last: Result | null;
 }
@@ -31,6 +39,8 @@ export type PlayAction =
   | { type: "arrive" }
   | { type: "undo" }
   | { type: "toTheEnd"; decisions: Decisions }
+  /** Another game on the last screen; null is the player's own. */
+  | { type: "show"; game: Decisions | null }
   | { type: "again"; last: Result }
   | { type: "resume"; decisions: Decisions };
 
@@ -40,6 +50,7 @@ export const NEW_GAME: PlayState = {
   decisions: [],
   runs: false,
   before: null,
+  shown: null,
   last: null,
 };
 
@@ -87,6 +98,12 @@ export function play(state: PlayState, action: PlayAction): PlayState {
         decisions: action.decisions,
         before: { decisions: state.decisions, held: state.held },
       };
+    case "show": {
+      // A second piece of advice can lead back to the game that was played.
+      const isOther =
+        action.game !== null && differences(state.decisions, action.game) > 0;
+      return { ...state, shown: isOther ? action.game : null };
+    }
     case "again":
       return { ...NEW_GAME, last: action.last };
     case "resume":
