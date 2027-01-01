@@ -64,6 +64,13 @@ import pytest
 from fastapi.routing import APIRoute, APIWebSocketRoute
 
 from tests._ops_patch import ops_submodules
+from tests._route_shadow import (
+    PARAM,
+    duplicate_pairs,
+    methods,
+    sample_paths,
+    shadow_pairs,
+)
 
 OPS_PREFIX = "/api/v1/operations"
 OPS_PACKAGE = "app.api.v1.endpoints.operations"
@@ -72,16 +79,6 @@ OPENAPI_FIXTURE = Path(__file__).parent / "fixtures" / "operations_openapi.sha25
 UPDATE_ENV = "UPDATE_OPERATIONS_ROUTE_TABLE"
 REGEN_COMMAND = f"{UPDATE_ENV}=1 poetry run pytest tests/test_operations_route_table.py"
 BACKEND = Path(__file__).resolve().parent.parent
-
-# A path parameter, with or without a convertor (``{name}``, ``{p:path}``).
-_PARAM = re.compile(r"\{[^}]+\}")
-# Substituted for every path parameter to make a concrete sample path. It must
-# never equal a literal segment (``x`` could), and it must match every
-# parameter pattern in use: ``[^/]+`` for a plain ``{name}`` and ``.*`` for
-# ``{name:path}``. No ``int``/``float``/``uuid`` convertor is mounted under
-# /operations; ``test_operations_sample_token_matches_every_parameter``
-# fails if one appears.
-_SAMPLE_TOKEN = "\x00sample"
 
 
 def _ops_routes() -> list[tuple[int, Any]]:
@@ -94,12 +91,6 @@ def _ops_routes() -> list[tuple[int, Any]]:
         if isinstance(route, APIRoute | APIWebSocketRoute)
         and (route.path == OPS_PREFIX or route.path.startswith(OPS_PREFIX + "/"))
     ]
-
-
-def _methods(route: Any) -> list[str]:
-    if isinstance(route, APIWebSocketRoute):
-        return ["WS"]
-    return sorted(route.methods)
 
 
 def _type_name(value: Any) -> str:
@@ -155,7 +146,7 @@ def _route_line(route: Any) -> str:
     dependencies = ", ".join(_dependency_names(route.dependant))
     return " ".join(
         [
-            ",".join(_methods(route)),
+            ",".join(methods(route)),
             route.path,
             route.name,
             response_model,
@@ -306,57 +297,27 @@ def test_the_openapi_digest_sees_a_field_change_in_a_referenced_model() -> None:
     assert _openapi_digest(as_int) == _openapi_digest(_tiny_openapi(int))
 
 
-def _sample_path(path: str) -> str:
-    return _PARAM.sub(_SAMPLE_TOKEN, path)
-
-
-def _shadow_pairs(
-    routes: list[tuple[int, Any]],
-) -> list[tuple[tuple[int, Any], tuple[int, Any]]]:
-    """``[(literal, shadow)]``: same-method routes where ``shadow``'s pattern
-    matches a concrete sample of ``literal``'s path but not the reverse — so
-    ``literal`` is reachable only if it is registered first."""
-    pairs = []
-    for literal in routes:
-        sample = _sample_path(literal[1].path)
-        for shadow in routes:
-            if shadow is literal or shadow[1].path == literal[1].path:
-                continue
-            if not set(_methods(shadow[1])) & set(_methods(literal[1])):
-                continue
-            if not shadow[1].path_regex.match(sample):
-                continue
-            if literal[1].path_regex.match(_sample_path(shadow[1].path)):
-                # Each matches the other's sample: neither is more specific,
-                # so registration order cannot make both reachable. Not a
-                # shadow pair; report it as an ambiguity instead.
-                raise AssertionError(
-                    f"ambiguous /operations routes: {literal[1].path} and "
-                    f"{shadow[1].path} each match the other"
-                )
-            pairs.append((literal, shadow))
-    return pairs
-
-
 def test_operations_sample_token_matches_every_parameter() -> None:
     for _, route in _ops_routes():
-        if not _PARAM.search(route.path):
+        if not PARAM.search(route.path):
             continue
-        assert route.path_regex.match(_sample_path(route.path)), (
+        assert all(map(route.path_regex.match, sample_paths(route.path))), (
             f"the sample token does not match {route.path}'s parameter pattern "
             "(a new convertor?) — the shadow-order check would go blind to it"
         )
 
 
 def test_operations_shadow_order() -> None:
-    pairs = _shadow_pairs(_ops_routes())
+    # Neither of a duplicate pair is more specific, so order cannot fix it.
+    assert not duplicate_pairs(_ops_routes()), "ambiguous /operations routes"
+    pairs = shadow_pairs(_ops_routes())
     print(f"order-dependent /operations route pairs: {len(pairs)}")
     assert pairs, (
         "no order-dependent /operations pair found — the computation went "
         "vacuous (there were 9 at plan authoring)"
     )
     wrong = [
-        f"{','.join(_methods(lit))} {lit.path} (#{li}) is registered after "
+        f"{','.join(methods(lit))} {lit.path} (#{li}) is registered after "
         f"{shadow.path} (#{si}), which matches it first"
         for (li, lit), (si, shadow) in pairs
         if li > si

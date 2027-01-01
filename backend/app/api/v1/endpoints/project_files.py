@@ -156,6 +156,36 @@ async def upload_project_file(
         )
 
 
+@router.get("/{project_id}/files/limits", response_model=ProjectLimitsResponse)
+async def get_project_limits(
+    *,
+    db: AsyncSession = Depends(deps.get_async_db),
+    current_user: User = Depends(deps.current_active_user),
+    project_id: UUID,
+) -> ProjectLimitsResponse:
+    """Get project size and file count limits."""
+    project = await get_project(db, project_id=project_id)
+    if not project:
+        raise not_found_error("Project", "project")
+
+    has_access = await permission_service.can_user_access_project(
+        db, current_user.id, project_id, PermissionLevel.VIEW
+    )
+    if not has_access:
+        raise not_found_error("Project", "project")
+
+    try:
+        limits = project_file_service.directory_manager.check_project_limits(
+            str(project_id)
+        )
+        return ProjectLimitsResponse(**limits)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to check limits: {str(e)}",
+        )
+
+
 @router.get("/{project_id}/files/{file_path:path}", response_model=FileContentResponse)
 async def get_project_file(
     *,
@@ -401,34 +431,4 @@ async def create_project_folder(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to create folder: {str(e)}",
-        )
-
-
-@router.get("/{project_id}/files/limits", response_model=ProjectLimitsResponse)
-async def get_project_limits(
-    *,
-    db: AsyncSession = Depends(deps.get_async_db),
-    current_user: User = Depends(deps.current_active_user),
-    project_id: UUID,
-) -> ProjectLimitsResponse:
-    """Get project size and file count limits."""
-    project = await get_project(db, project_id=project_id)
-    if not project:
-        raise not_found_error("Project", "project")
-
-    has_access = await permission_service.can_user_access_project(
-        db, current_user.id, project_id, PermissionLevel.VIEW
-    )
-    if not has_access:
-        raise not_found_error("Project", "project")
-
-    try:
-        limits = project_file_service.directory_manager.check_project_limits(
-            str(project_id)
-        )
-        return ProjectLimitsResponse(**limits)
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to check limits: {str(e)}",
         )

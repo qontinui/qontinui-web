@@ -35,9 +35,8 @@ This guide covers the CloudFront CDN implementation for qontinui-web image deliv
    - Falls back to presigned S3 URLs when CloudFront is disabled
    - Preserves existing `Cache-Control: max-age=31536000, immutable` headers
 
-3. **API Endpoints** (`app/api/v1/endpoints/images.py`)
+3. **API Endpoints** (`app/api/v1/endpoints/project_images.py`)
    - Updated image upload endpoint to use `get_cdn_url()`
-   - Updated image refresh endpoint to use `get_cdn_url()`
    - Maintains backward compatibility
 
 4. **Automation Scripts**

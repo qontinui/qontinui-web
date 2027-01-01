@@ -228,7 +228,7 @@ class CollaborationService:
 #### 4. Missing EDIT Permission Check on Image Upload
 
 **Severity:** 🟡 HIGH
-**Location:** `/backend/app/api/v1/endpoints/images.py:upload_image()`
+**Location:** `/backend/app/api/v1/endpoints/project_images.py:upload_image()`
 **Impact:** Unauthorized image uploads
 
 **Issue:**

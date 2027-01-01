@@ -303,6 +303,18 @@ class ProjectImageResponse(BaseORMSchema, ProjectImageBase):
 # ============================================================================
 
 
+class ProjectImageUploadResponse(BaseModel):
+    """What an upload returns: the recorded image and where to fetch it."""
+
+    image_id: UUID
+    s3_key: str
+    presigned_url: str
+    size: int
+    content_type: str
+    created_at: IsoDatetime
+    status: Literal["completed"]
+
+
 class ProjectScreenshotListResponse(BaseModel):
     """Paginated list of project screenshots."""
 

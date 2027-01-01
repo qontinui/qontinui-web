@@ -34,7 +34,7 @@ This interactive diagram shows all components, storage layers, and data flows.
 
 **Code Location:**
 - Frontend: `src/components/ScreenshotTab/ScreenshotUploadTab.tsx:86-180`
-- Backend: `backend/app/api/v1/endpoints/images.py`
+- Backend: `backend/app/api/v1/endpoints/project_screenshots.py`
 
 ### 2. WebSocket Streaming (Runner-Initiated)
 
@@ -123,7 +123,7 @@ User Upload → API Validation → S3 Upload → Presigned URL Generated
 
 **Code Location:**
 - Service: `backend/app/services/object_storage.py`
-- API: `backend/app/api/v1/endpoints/images.py`
+- API: `backend/app/api/v1/endpoints/project_screenshots.py`
 
 **When Used:**
 - All uploaded screenshots (manual + WebSocket)
@@ -313,13 +313,6 @@ User Upload → API Validation → S3 Upload → Presigned URL Generated
 - Screenshot capture with metadata
 - Logs and error screenshots
 
-### 10. Analytics
-**Page:** `/analytics`
-
-**Features:**
-- Total number of projects
-- Total storage used
-
 ## Component Reference
 
 ### Upload Components
@@ -422,7 +415,7 @@ GET /api/v1/projects/{project_id}/images
 
 ### Delete Image
 ```
-DELETE /api/v1/images/{image_id}
+DELETE /api/v1/projects/{project_id}/images/{image_id}
 ```
 - Remove from S3
 - Delete database metadata

@@ -243,17 +243,14 @@ class LocalBackend(StorageBackend):
         return open(file_path, "rb")
 
     def delete_file(self, key: str) -> bool:
-        """Delete file from local filesystem."""
+        """Delete file from local filesystem. True if it was already missing, as on S3."""
         try:
             file_path = self.resolve_key(key)
-            if file_path.exists():
-                file_path.unlink()
-                metadata_path = file_path.with_suffix(file_path.suffix + ".meta.json")
-                if metadata_path.exists():
-                    metadata_path.unlink()
-                logger.info("file_deleted_locally", key=key)
-                return True
-            return False
+            file_path.unlink(missing_ok=True)
+            metadata_path = file_path.with_suffix(file_path.suffix + ".meta.json")
+            metadata_path.unlink(missing_ok=True)
+            logger.info("file_deleted_locally", key=key)
+            return True
         except Exception as e:
             logger.error("local_delete_failed", key=key, error=str(e))
             return False

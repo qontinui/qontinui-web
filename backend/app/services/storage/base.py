@@ -35,7 +35,7 @@ class StorageBackend(ABC):
 
     @abstractmethod
     def delete_file(self, key: str) -> bool:
-        """Delete file, return True if successful."""
+        """Delete file. True if it is gone, including one already missing."""
         pass
 
     @abstractmethod

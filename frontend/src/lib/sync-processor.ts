@@ -185,15 +185,11 @@ class SyncProcessor {
         }
       );
 
-      // Use presigned_url from backend response (fallback to presigned_urls.original for legacy compatibility)
-      const uploadUrl =
-        result.presigned_url || result.presigned_urls?.original || result.url;
-
       // Update IndexedDB with server response
       await screenshotDB.update({
         id: result.image_id,
         name: name || file.name,
-        url: uploadUrl || "",
+        url: result.presigned_url,
         size: result.size || 0,
         uploadedAt: result.created_at
           ? new Date(result.created_at)
@@ -209,7 +205,7 @@ class SyncProcessor {
         success: true,
         data: {
           imageId: result.image_id,
-          url: uploadUrl || "",
+          url: result.presigned_url,
           s3Key: result.s3_key,
         },
       };
@@ -257,15 +253,11 @@ class SyncProcessor {
 
         results.push(result);
 
-        // Use presigned_url from backend response (fallback to presigned_urls.original for legacy compatibility)
-        const batchUploadUrl =
-          result.presigned_url || result.presigned_urls?.original || result.url;
-
         // Update IndexedDB
         await screenshotDB.update({
           id: result.image_id,
           name: file.name,
-          url: batchUploadUrl || "",
+          url: result.presigned_url,
           size: result.size || 0,
           uploadedAt: result.created_at
             ? new Date(result.created_at)
