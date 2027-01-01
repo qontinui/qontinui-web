@@ -65,6 +65,7 @@ from app.jobs.session_archiver import (
     tenant_source_for,
     transcript_bytes,
 )
+from tests._ops_patch import setattr_ops
 
 NOW = datetime(2026, 8, 26, 12, 0, 0, tzinfo=UTC)
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
@@ -1232,8 +1233,8 @@ class TestConsent:
             calls.append((operations._caller_bearer.get(), None))
             return {"restore_record": {"payload": {"cwd": "/x"}}}
 
-        monkeypatch.setattr(operations, "_proxy_coord_get", proxy)
-        monkeypatch.setattr(operations, "get_coord_session_restore_record", restore)
+        setattr_ops(monkeypatch, "_proxy_coord_get", proxy)
+        setattr_ops(monkeypatch, "get_coord_session_restore_record", restore)
         before = operations._caller_bearer.get()
         reader = archiver.ProxyCoordReader(TENANT, "mine")
         for tier in ("cold", "warm"):
