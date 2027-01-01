@@ -42,23 +42,6 @@ def check_dependencies():
         print("⚠ opencv-contrib-python not found - Selective search will not work")
         print("  Install with: pip install opencv-contrib-python")
 
-    # Check for SAM2 (optional)
-    try:
-        import torch  # noqa: F401
-
-        print("✓ torch (SAM2 support)")
-        try:
-            from sam2.build_sam import build_sam2  # noqa: F401
-
-            print("✓ SAM2 installed")
-        except ImportError:
-            print("⚠ SAM2 not installed (optional)")
-            print(
-                "  Install with: pip install git+https://github.com/facebookresearch/segment-anything-2.git"
-            )
-    except ImportError:
-        print("⚠ torch not installed - SAM2 will not be available")
-
     return all_ok
 
 

@@ -17,12 +17,6 @@ This system consists of two main components:
 pip install -r requirements.txt
 ```
 
-For SAM2 support (optional but recommended):
-```bash
-pip install torch torchvision
-pip install git+https://github.com/facebookresearch/segment-anything-2.git
-```
-
 ### 2. Annotate Screenshots
 
 Use the web-based annotation tool:
@@ -82,8 +76,7 @@ research_env/
 │   ├── mser_detector.py        # MSER detector
 │   ├── selective_search.py     # Selective search
 │   ├── template_detector.py    # Corner/template detection
-│   ├── hybrid_detector.py      # Combines multiple methods
-│   └── sam2_detector.py        # SAM2-based detection (ML)
+│   └── hybrid_detector.py      # Combines multiple methods
 ├── screenshots/                # Place screenshots here
 ├── annotations/                # Annotations exported from web app
 └── results/                    # Research results and notes
@@ -102,9 +95,6 @@ The system tests multiple approaches:
 - **MSER**: Maximally Stable Extremal Regions
 - **Corner Detection**: Identifies corners and rectangular patterns
 - **Selective Search**: Region proposal algorithm
-
-### Machine Learning
-- **SAM2**: Segment Anything Model 2 (state-of-the-art segmentation)
 
 ### Hybrid
 - **Ensemble Methods**: Combines multiple detectors with voting
@@ -200,12 +190,6 @@ Use these insights to:
 - Export annotations to JSON and save to the `annotations/` directory
 - Check that files are in `annotations/` directory with `*_annotations.json` naming
 
-### "SAM2 not available"
-- SAM2 is optional
-- Install with: `pip install torch torchvision && pip install git+https://github.com/facebookresearch/segment-anything-2.git`
-- Download checkpoint from https://github.com/facebookresearch/segment-anything-2
-- Other detectors will still work
-
 ### Poor Detection Results
 - Try annotating a different screenshot (clearer, less complex)
 - Ensure bounding boxes are accurate
@@ -216,7 +200,6 @@ Use these insights to:
 ### High Memory Usage
 - Reduce number of screenshots
 - Use smaller images (resize before annotating)
-- Disable SAM2 if not needed (requires GPU/lots of RAM)
 
 ## Research Workflow
 
@@ -299,8 +282,6 @@ Typical performance on a modern CPU:
 - **Edge Detection**: 0.01-0.1s per image
 - **MSER**: 0.05-0.2s per image
 - **Selective Search**: 0.5-2s per image
-- **SAM2** (GPU): 1-3s per image
-- **SAM2** (CPU): 10-30s per image
 
 ## License
 
