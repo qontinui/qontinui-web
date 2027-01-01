@@ -562,7 +562,10 @@ describe("the row", () => {
     const row = await rowFor(LINKED.id);
     await userEvent.click(within(row).getByRole("button"));
     const reason = await screen.findByTestId("sessions-console-detail-reason");
-    expect(reason).toHaveTextContent("needs you: asked you a question");
+    // The state does not prove that a question was sent, so none is promised.
+    expect(reason).toHaveTextContent(
+      "needs you: asked you a question. If it sent the question here, it is under Questions. If not, answer in the session itself."
+    );
     expect(within(reason).getByRole("link")).toHaveAttribute(
       "href",
       "/admin/coord/questions"

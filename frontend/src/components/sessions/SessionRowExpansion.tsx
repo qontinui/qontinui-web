@@ -302,13 +302,16 @@ export function SessionRowExpansion({
               {row.session_status === "waiting_human" &&
                 status.kind === "needs-you" && (
                   <>
-                    .{" "}
+                    {/* The status is the session's own word: it may have asked
+                        in its window only, and then no question is listed. */}
+                    . If it sent the question here, it is under{" "}
                     <Link
                       href="/admin/coord/questions"
                       className="underline underline-offset-2"
                     >
-                      Answer it under Questions
+                      Questions
                     </Link>
+                    . If not, answer in the session itself.
                   </>
                 )}
             </p>
