@@ -91,7 +91,7 @@ _LIVE_JOB_INPUT_DEDUP_PREDICATE = (
 # ``valid_from`` and ``valid_until`` are stamped EXCLUSIVELY by the
 # database, never by a caller: ``valid_from`` takes the column DEFAULT
 # ``now()``, and the two writers that end validity
-# (:func:`~app.api.v1.endpoints.memory.supersede_record`, :func:`~app.services.memory_store.records.tombstone_record`) both
+# (:func:`~app.services.memory_store.records.mark_superseded`, :func:`~app.services.memory_store.records.tombstone_record`) both
 # ``SET valid_until = now(), updated_at = now()`` in one statement. No
 # request schema exposes either column. So every boundary a row carries
 # was produced by the SAME transaction that stamped that row's
