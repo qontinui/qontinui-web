@@ -1104,7 +1104,7 @@
             "type": "search",
             "criteria": {
               "id": "ci-health-badge-room-qontinui/qontinui-coord",
-              "textContains": "coord: 16 plans since 12-20, next pull request after the next landing"
+              "textContains": "coord: 16 plans since 12-20, next pull request after the next landing (last read)"
             },
             "label": "Room-in-CI badge of a repository whose plans wait"
           },
@@ -1122,7 +1122,7 @@
             "type": "search",
             "criteria": {
               "id": "ci-health-badge-room-qontinui/qontinui-runner",
-              "textContains": "runner: a finished group waits, next pull request can open now"
+              "textContains": "runner: a finished group waits, next pull request can open now (last read)"
             },
             "label": "Room-in-CI badge of a finished group nobody opened"
           },
@@ -1140,7 +1140,7 @@
             "type": "search",
             "criteria": {
               "id": "ci-health-badge-room-qontinui/qontinui-web",
-              "textContains": "web: plans waiting –"
+              "textContains": "web: plans waiting – (last read)"
             },
             "label": "Room-in-CI badge of a repository whose plans are unread"
           },
@@ -1176,7 +1176,7 @@
             "type": "search",
             "criteria": {
               "id": "ci-room-alarm-qontinui/qontinui-runner",
-              "textContains": "a pull request could have opened for 14 hours and nobody took the place"
+              "textContains": "Last read: qontinui/qontinui-runner: a pull request could have opened for 14 hours and nobody took the place"
             },
             "label": "Standing alarm"
           },

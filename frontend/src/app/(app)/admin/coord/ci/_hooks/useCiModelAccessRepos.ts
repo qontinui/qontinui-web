@@ -33,6 +33,9 @@ import {
  * one failed is still the best answer there is — it is shown, labelled stale
  * — rather than discarded.
  *
+ * **`reload`** resolves to the repos whose own read failed once its answer is
+ * on screen and current, and to `null` when it is not.
+ *
  * **A repo write** updates only that repo, from the write's own read-back
  * (`applyWriteReadback`), instead of re-reading every repo.
  */
@@ -45,7 +48,7 @@ export function useCiModelAccessRepos() {
   // The rows on screen, for the write path's "is there anything to patch?".
   const reposRef = useRef<ModelAccessRepoReading[] | null>(null);
 
-  const reload = useCallback(async (): Promise<boolean> => {
+  const reload = useCallback(async (): Promise<readonly string[] | null> => {
     const ticket = seq.current.issue();
     setInFlight((n) => n + 1);
     try {
@@ -55,16 +58,20 @@ export function useCiModelAccessRepos() {
           `coord could not list this tenant's repos (${list.repos_unknown_reason})`
         );
       }
+      const unread: string[] = [];
       // Each repo's read settles to a reading of its own, so one failure is
       // UNKNOWN for that repo alone and never rejects the whole list.
       const next: ModelAccessRepoReading[] = await Promise.all(
         list.repos.map(({ repo }) =>
           fetchFleetPolicy(CI_MODEL_ACCESS_DOMAIN, repo).then(
             (view) => ({ repo, ...readingFromPolicy(view) }),
-            (err: unknown) => ({
-              repo,
-              ...unreadReading(errorMessage(err, "the read failed")),
-            })
+            (err: unknown) => {
+              unread.push(repo);
+              return {
+                repo,
+                ...unreadReading(errorMessage(err, "the read failed")),
+              };
+            }
           )
         )
       );
@@ -76,7 +83,7 @@ export function useCiModelAccessRepos() {
       const isStale = seq.current.isStale();
       setStale(isStale);
       if (!isStale) setError(null);
-      return apply && !isStale;
+      return apply && !isStale ? unread : null;
     } catch (err) {
       seq.current.settle(ticket, false);
       const isStale = seq.current.isStale();
@@ -85,7 +92,7 @@ export function useCiModelAccessRepos() {
       if (isStale || !seq.current.hasDelivered()) {
         setError(errorMessage(err, "the repo list could not be read"));
       }
-      return false;
+      return null;
     } finally {
       setInFlight((n) => n - 1);
     }

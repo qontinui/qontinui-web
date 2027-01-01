@@ -923,6 +923,63 @@ describe("GithubHostedCiPanel — refresh retires read-back failures only on a c
     expect(kindOf("qontinui/qontinui-web")).toBe("unknown");
   });
 
+  it.each([
+    [
+      "could not list the repos",
+      { ...CI_VIEW, repos_unknown_reason: "coord timed out" },
+    ],
+    [
+      "could not resolve that repo",
+      {
+        ...CI_VIEW,
+        repos: CI_VIEW.repos.map((r) =>
+          r.repo === "qontinui/qontinui-web"
+            ? { ...r, unknown_reason: "coord timed out" }
+            : r
+        ),
+      },
+    ],
+  ])("a refresh that %s keeps it", async (_what, answer) => {
+    const pending = routeQueuedCi();
+    render(<GithubHostedCiPanel isAdmin />);
+    await failARepoReadBack(pending);
+    const unconfirmed = () =>
+      screen.queryByTestId("github-hosted-ci-summary-unconfirmed");
+    const header = screen.getByRole("button", { name: /^GitHub-hosted CI/ });
+    fireEvent.click(header);
+    expect(unconfirmed()).not.toBeNull();
+
+    fireEvent.click(screen.getByTestId("github-hosted-ci-refresh"));
+    await waitFor(() => expect(pending.length).toBe(2));
+    await act(async () => {
+      pending[1]!.resolve(answer);
+    });
+    expect(unconfirmed()).not.toBeNull();
+  });
+
+  it("a refresh that began before a write keeps that write's refusal", async () => {
+    const pending = routeQueuedCi();
+    httpPut.mockRejectedValueOnce(new Error("PUT failed: 502"));
+    render(<GithubHostedCiPanel isAdmin />);
+    await act(async () => {
+      pending[0]!.resolve(CI_VIEW);
+    });
+    fireEvent.click(screen.getByTestId("github-hosted-ci-refresh"));
+    await waitFor(() => expect(pending.length).toBe(2));
+
+    const web = rowFor("qontinui/qontinui-web");
+    fireEvent.click(within(web).getByRole("button", { expanded: false }));
+    fireEvent.click(within(web).getByTestId("github-hosted-ci-repo-on"));
+    await screen.findByTestId("github-hosted-ci-repo-write-error");
+
+    await act(async () => {
+      pending[1]!.resolve(CI_VIEW);
+    });
+    expect(
+      screen.getByTestId("github-hosted-ci-repo-write-error")
+    ).toBeInTheDocument();
+  });
+
   it("a refresh whose success is SUPERSEDED by a newer settled read keeps it", async () => {
     const pending = routeQueuedCi();
     render(<GithubHostedCiPanel isAdmin />);

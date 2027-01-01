@@ -52,7 +52,9 @@ The definitions are assumptions, and `proposed` with the questions:
   no session has taken the place.
 - A group that was made and never got a pull request no longer counts its plans as
   waiting, but it still has to be opened. It has a badge, "a finished group
-  waits", and it turns red by the same rule.
+  waits", and it turns red by the same rule. Such a group waits whenever coord
+  names one, also while it cannot be opened yet. When coord could not say, the
+  badge says "finished group waiting –".
 - A time coord did not send is shown as "since –" in amber. It is never red.
 
 No badge means that nothing waits. So whatever could not be read has a badge of

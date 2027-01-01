@@ -9,6 +9,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -391,6 +392,78 @@ describe("CiModelAccessPanel — inherit", () => {
     );
     await new Promise((r) => setTimeout(r, 50));
     expect(statusOf(WEB)).toBe("off");
+  });
+
+  it("a refresh that began before a write keeps that write's refusal", async () => {
+    let releaseReload!: (v: unknown) => void;
+    let listCalls = 0;
+    httpGet.mockImplementation((url: unknown) => {
+      if (!String(url).includes("/ci-hosting"))
+        return Promise.resolve(policy("on", "none"));
+      listCalls += 1;
+      return listCalls === 2
+        ? new Promise((res) => {
+            releaseReload = res;
+          })
+        : Promise.resolve(hostingList([WEB, EVALS]));
+    });
+    httpPut.mockRejectedValue(new Error("PUT failed: 502"));
+    render(<CiModelAccessPanel isAdmin />);
+    await waitFor(() => expect(statusOf(WEB)).toBe("on"));
+    fireEvent.click(screen.getByTestId("ci-model-access-refresh"));
+    await waitFor(() => expect(listCalls).toBe(2));
+
+    const row = await expand(WEB);
+    fireEvent.click(within(row).getByTestId("ci-model-access-repo-off"));
+    await screen.findByTestId("ci-model-access-repo-write-error");
+
+    releaseReload(hostingList([WEB, EVALS]));
+    await waitFor(() =>
+      expect(
+        httpGet.mock.calls.filter((c) => String(c[0]).includes("&repo=")).length
+      ).toBe(4)
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(
+      screen.getByTestId("ci-model-access-repo-write-error")
+    ).toBeInTheDocument();
+  });
+
+  it("a refresh clears a refusal only for the repos it really read", async () => {
+    const repos: Record<string, Answer> = {
+      [WEB]: policy("on", "none"),
+      [EVALS]: policy("on", "none"),
+    };
+    route({ repos });
+    httpPut.mockRejectedValue(new Error("PUT failed: 502"));
+    render(<CiModelAccessPanel isAdmin />);
+    await waitFor(() => expect(statusOf(WEB)).toBe("on"));
+    for (const repo of [WEB, EVALS]) {
+      const row = await expand(repo);
+      fireEvent.click(within(row).getByTestId("ci-model-access-repo-off"));
+      await within(rowFor(repo)).findByTestId(
+        "ci-model-access-repo-write-error"
+      );
+    }
+
+    repos[WEB] = new Error("GET failed: 502");
+    fireEvent.click(screen.getByTestId("ci-model-access-refresh"));
+    // One row is open at a time: EVALS now, WEB after it.
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("ci-model-access-repo-write-error")
+      ).toBeNull()
+    );
+    expect(
+      within(rowFor(EVALS)).getByTestId("ci-model-access-repo-off")
+    ).toBeInTheDocument();
+    expect(statusOf(WEB)).toBe("unknown");
+    const web = await expand(WEB);
+    expect(
+      within(web).getByTestId("ci-model-access-repo-write-error")
+    ).toBeInTheDocument();
   });
 
   it("a failed read-back renders THAT repo UNKNOWN and highlights no choice", async () => {

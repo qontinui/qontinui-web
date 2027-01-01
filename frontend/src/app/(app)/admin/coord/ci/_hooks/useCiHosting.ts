@@ -28,10 +28,10 @@ export const CI_HOSTING_NOT_SERVED =
  *    lands after a newer failure neither replaces the value nor clears the
  *    error: the newest thing known is that the latest read failed.
  *
- * `reload` resolves `true` only when THIS read delivered and was applied, so
- * a caller can retire a state (a write's read-back failure) only on a
- * CONFIRMED read; a success discarded because a newer read already settled
- * resolves `false`.
+ * `reload` resolves to the answer only when THIS read delivered and was
+ * applied, so a caller can retire a state (a write's read-back failure) only
+ * on a CONFIRMED read; a failure, and a success discarded because a newer read
+ * already settled, resolve `null`.
  *
  * `appliedTicket` is the ISSUE ordinal of the read whose answer is on screen,
  * and `issuedTicket()` the ordinal of the newest read issued so far. A caller
@@ -50,20 +50,20 @@ export function useCiHosting() {
   /** The newest ticket that has SETTLED (delivered or failed). */
   const settled = useRef(0);
 
-  const reload = useCallback(async (): Promise<boolean> => {
+  const reload = useCallback(async (): Promise<CiHostingView | null> => {
     const ticket = (issued.current += 1);
     setLoading(true);
     try {
       const next = await fetchCiHosting();
-      if (ticket < settled.current) return false;
+      if (ticket < settled.current) return null;
       settled.current = ticket;
       setView(next);
       setError(null);
       setNotServed(false);
       setAppliedTicket(ticket);
-      return true;
+      return next;
     } catch (err) {
-      if (ticket < settled.current) return false;
+      if (ticket < settled.current) return null;
       settled.current = ticket;
       if (isNotFoundError(err)) {
         setNotServed(true);
@@ -72,7 +72,7 @@ export function useCiHosting() {
         setNotServed(false);
         setError(errorMessage(err, "the hosted-CI read failed"));
       }
-      return false;
+      return null;
     } finally {
       if (ticket === issued.current) setLoading(false);
     }

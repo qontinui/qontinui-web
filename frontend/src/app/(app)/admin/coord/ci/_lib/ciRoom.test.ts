@@ -255,6 +255,59 @@ describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
     });
   });
 
+  const noPlans = known({ plans: 0, oldest_at: null });
+  const group = known({
+    taken: 3,
+    limit: 4,
+    prs: [1, 2, 3],
+    unopened_groups: ["g-7"],
+  });
+
+  it.each([
+    [next({ state: "at", at: at(3.1) }), "in about 3 h", "default"],
+    [next({}), "after the next landing", "default"],
+    [unknown("no CI reading"), "–", "waiting"],
+    // Coord contradicts itself: the group waits, and when it opens is unknown.
+    [next({ state: "nothing_waits", waits_for: null }), "–", "waiting"],
+  ])("a finished group waits in every state: %j", (nextWire, words, tone) => {
+    const v = view([repo({ waiting: noPlans, places: group, next: nextWire })]);
+    expect(v.badges).toHaveLength(1);
+    expect(v.badges[0]).toMatchObject({
+      label: `coord: a finished group waits, next pull request ${words}`,
+      tone,
+    });
+    expect(v.cells[0]?.next).not.toBeNull();
+    expect(v.cells[0]?.next?.known).toBe(words !== "–");
+  });
+
+  it("a finished group is named beside plans that are unread", () => {
+    expect(
+      badge({ waiting: unknown("ledger unread"), places: group }).label
+    ).toBe(
+      "coord: plans waiting –, a finished group waits, next pull request after the next landing"
+    );
+  });
+
+  it.each([
+    [unknown("places unread"), "places unread"],
+    [known({ taken: 3, limit: 4, prs: [] }), "did not say which groups"],
+  ])(
+    "unread groups and an unread next are not 'nothing waits': %j",
+    (places, why) => {
+      const v = view([
+        repo({ waiting: noPlans, places, next: unknown("no CI reading") }),
+      ]);
+      expect(v.badges).toHaveLength(1);
+      expect(v.badges[0]).toMatchObject({
+        label: "coord: finished group waiting –, next pull request –",
+        tone: "waiting",
+      });
+      expect(v.badges[0]?.title).toContain(why);
+      expect(v.badges[0]?.title).toContain("no CI reading");
+      expect(v.cells[0]?.next).toMatchObject({ known: false });
+    }
+  );
+
   it("an unused place stays red when the plans are unread", () => {
     const b = badge({
       waiting: unknown("ledger unread"),
@@ -324,6 +377,18 @@ describe("deriveCiRoom — order, alarms, an old read", () => {
       `${COORD}: a pull request could have opened for 14 hours (since 01-01 01:00 UTC).`,
       `${COORD}: an alarm without a description (ci_room_other) (since a time coord did not send).`,
     ]);
+  });
+
+  it("an alarm from an old read says so", () => {
+    const alarms = known([
+      { kind: "ci_room_place_unused", since: at(-14), text: "nobody came." },
+    ]);
+    const text = (stale: boolean) =>
+      view([repo({ alarms })], stale).alarms[0]?.text;
+    expect(text(false)).toBe(`${COORD}: nobody came (since 01-01 01:00 UTC).`);
+    expect(text(true)).toBe(
+      `Last read: ${COORD}: nobody came (since 01-01 01:00 UTC).`
+    );
   });
 
   it("an old read keeps its badge, is never red, and does not vouch for the rest", () => {

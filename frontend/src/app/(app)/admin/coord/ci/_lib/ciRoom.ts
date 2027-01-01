@@ -205,7 +205,13 @@ function readPlaces(v: unknown) {
   const r = record(v);
   const taken = count(r?.taken);
   const limit = count(r?.limit);
-  return taken === null || limit === null ? null : { taken, limit };
+  if (taken === null || limit === null) return null;
+  // Groups that are made and have no pull request; `null` when coord did not
+  // say, which is not "none".
+  const unopened = Array.isArray(r?.unopened_groups)
+    ? r.unopened_groups.length
+    : null;
+  return { taken, limit, unopened };
 }
 
 function readFit(v: unknown) {
@@ -439,6 +445,22 @@ function deriveRepo(
     readWaiting
   );
   const plansWait = waiting.known && waiting.value.plans > 0;
+  const noPlanWaits = waiting.known && waiting.value.plans === 0;
+  const places = parseKnown(
+    raw.places,
+    "how many places are taken",
+    readPlaces
+  );
+  /** How many groups are made and have no pull request yet. */
+  const unopened: Known<number> = !places.known
+    ? places
+    : places.value.unopened === null
+      ? {
+          known: false,
+          reason: "coord did not say which groups have no pull request yet",
+        }
+      : { known: true, value: places.value.unopened };
+  const groupUnopened = unopened.known && unopened.value > 0;
   let next = parseKnown(
     raw.next,
     "when the next pull request can open",
@@ -450,22 +472,45 @@ function deriveRepo(
       reason:
         "coord says both that plans wait and that nothing waits for the next pull request",
     };
+  } else if (
+    groupUnopened &&
+    next.known &&
+    next.value.state === "nothing_waits"
+  ) {
+    next = {
+      known: false,
+      reason:
+        "coord says both that a finished group has no pull request and that nothing waits for the next one",
+    };
   }
   const alarms = parseKnown(raw.alarms, "its alarms", readAlarms);
   const overdue = next.known && !stale && isOverdue(next.value, now);
   const opensNow = next.known && next.value.state === "now" ? next.value : null;
   // A group that is made and not opened: its plans no longer count as waiting.
-  const groupWaits =
-    waiting.known && waiting.value.plans === 0 && opensNow !== null;
+  const groupWaits = noPlanWaits && (opensNow !== null || groupUnopened);
+  // With the groups unread, only "now" and "nothing waits" still settle it.
+  const groupUnknown =
+    noPlanWaits &&
+    opensNow === null &&
+    !unopened.known &&
+    !(next.known && next.value.state === "nothing_waits");
+  // The group beside plans that wait, or beside plans that are unread.
+  const groupBeside = groupUnopened && !groupWaits && opensNow === null;
   const plansUndated =
     waiting.known && plansWait && waiting.value.oldestMs === null;
   const openUndated = opensNow !== null && opensNow.couldOpenSinceMs === null;
 
-  const waitsFor = next.known && !groupWaits ? waitsForText(next.value) : null;
+  // The waiting group IS the older group, so it does not wait for one.
+  const forItself =
+    groupWaits &&
+    next.known &&
+    (opensNow !== null || next.value.waitsFor === "older_batch");
+  const waitsFor = next.known && !forItself ? waitsForText(next.value) : null;
   const openSince = opensNow
     ? `A pull request could have opened since ${momentText(opensNow.couldOpenSinceMs)}`
     : null;
   const notes = [
+    groupBeside && "A finished group of plans has no pull request yet.",
     openSince &&
       `${openSince}${overdue ? ", and no session has taken the place" : ""}.`,
     waitsFor && `The next pull request ${waitsFor}.`,
@@ -475,7 +520,7 @@ function deriveRepo(
   // ---- The health line ----------------------------------------------------
   const badges: HealthBadge[] = [];
   const name = shortRepoName(repo);
-  const unknowns = [waiting, next]
+  const unknowns = [waiting, next, ...(groupUnknown ? [unopened] : [])]
     .flatMap((r) => (r.known ? [] : [r.reason]))
     .map((r) => `Unknown: ${r}.`);
   if (plansUndated) {
@@ -489,15 +534,24 @@ function deriveRepo(
   const opens = !next.known
     ? `next pull request ${ROOM_DASH}`
     : `next pull request ${nextText(next.value, now)}${overdue ? ", nobody opens it" : ""}`;
-  if (!waiting.known || plansWait || groupWaits) {
+  if (!waiting.known || plansWait || groupWaits || groupUnknown) {
     let label: string;
     if (groupWaits) {
       label = `${name}: a finished group waits, ${opens}`;
+    } else if (groupUnknown) {
+      label = `${name}: finished group waiting ${ROOM_DASH}, ${opens}`;
     } else if (waiting.known) {
       label = `${name}: ${plansText(waiting.value.plans)} since ${dayText(waiting.value.oldestMs)}, ${opens}`;
     } else {
-      // A free place is worth saying even when the plans are unread.
-      label = `${name}: plans waiting ${ROOM_DASH}${opensNow ? `, ${opens}` : ""}`;
+      // A free place or a finished group is worth saying even when the plans
+      // are unread.
+      label = [
+        `${name}: plans waiting ${ROOM_DASH}`,
+        groupBeside && "a finished group waits",
+        (opensNow || groupBeside) && opens,
+      ]
+        .filter(Boolean)
+        .join(", ");
     }
     badges.push({
       key: `room-${repo}`,
@@ -510,9 +564,11 @@ function deriveRepo(
       title: [
         groupWaits
           ? `${repo}: a finished group of plans has no pull request yet.`
-          : waiting.known
-            ? `${repo}: the oldest finished plan waits since ${momentText(waiting.value.oldestMs)}.`
-            : `${repo}:`,
+          : groupUnknown
+            ? `${repo}: no finished plan waits, but whether a finished group does is unknown.`
+            : waiting.known
+              ? `${repo}: the oldest finished plan waits since ${momentText(waiting.value.oldestMs)}.`
+              : `${repo}:`,
         ...unknowns,
         ...notes,
       ]
@@ -538,6 +594,7 @@ function deriveRepo(
       const text = [
         nextText(n, now),
         groupWaits ? "a finished group waits" : null,
+        groupUnknown ? `finished group waiting ${ROOM_DASH}` : null,
         overdue ? "nobody opens it" : null,
         withWaitsFor ? waitsFor : null,
       ];
@@ -548,7 +605,7 @@ function deriveRepo(
         ),
         ...(overdue
           ? { tone: "attention" as const }
-          : openUndated
+          : openUndated || groupUnknown
             ? { tone: "infra" as const }
             : {}),
       };
@@ -587,7 +644,8 @@ function deriveRepo(
         ),
         ...(plansUndated ? { tone: "infra" as const } : {}),
       })),
-      next: waiting.known && !plansWait && !groupWaits ? null : nextCell(false),
+      next:
+        noPlanWaits && !groupWaits && !groupUnknown ? null : nextCell(false),
       nextDetail: nextCell(true),
       finishedPerHour: toCell(
         parseKnown(
@@ -600,9 +658,8 @@ function deriveRepo(
       openedInTurn: toCell(days, (d) => known(String(d.inTurn), staleNote)),
       openedWithout: toCell(days, (d) => known(String(d.without), staleNote)),
       landed: toCell(days, (d) => known(String(d.landed), staleNote)),
-      places: toCell(
-        parseKnown(raw.places, "how many places are taken", readPlaces),
-        (p) => known(`${p.taken} of ${p.limit} taken`, staleNote)
+      places: toCell(places, (p) =>
+        known(`${p.taken} of ${p.limit} taken`, staleNote)
       ),
       conflicts: toCell(fit, (f) =>
         known(

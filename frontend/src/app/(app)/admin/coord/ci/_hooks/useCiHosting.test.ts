@@ -49,11 +49,11 @@ describe("useCiHosting", () => {
     expect(result.current.stale).toBe(false);
 
     getMock.mockRejectedValueOnce(new Error("GET x failed: 502 - down"));
-    let ok = true;
+    let answer: unknown = "unset";
     await act(async () => {
-      ok = await result.current.reload();
+      answer = await result.current.reload();
     });
-    expect(ok).toBe(false);
+    expect(answer).toBeNull();
     expect(result.current.view?.tenant_default.level).toBe("off");
     expect(result.current.stale).toBe(true);
   });
@@ -111,28 +111,28 @@ describe("useCiHosting", () => {
     expect(result.current.appliedTicket).toBe(2);
   });
 
-  it("reload resolves false for a success discarded because a newer read settled", async () => {
+  it("reload resolves null for a success discarded because a newer read settled", async () => {
     getMock.mockResolvedValueOnce(view("on"));
     const { result } = renderHook(() => useCiHosting());
     await waitFor(() => expect(result.current.appliedTicket).toBe(1));
 
     const older = deferred<unknown>();
     getMock.mockReturnValueOnce(older.promise);
-    let olderResult: Promise<boolean> = Promise.resolve(true);
+    let olderResult: Promise<unknown> = Promise.resolve("unset");
     act(() => {
       olderResult = result.current.reload();
     });
     getMock.mockResolvedValueOnce(view("off"));
-    let newer = false;
+    let newer: unknown = null;
     await act(async () => {
       newer = await result.current.reload();
     });
-    expect(newer).toBe(true);
+    expect(newer).toEqual(view("off"));
 
     await act(async () => {
       older.resolve(view("on"));
     });
-    await expect(olderResult).resolves.toBe(false);
+    await expect(olderResult).resolves.toBeNull();
     expect(result.current.view?.tenant_default.level).toBe("off");
   });
 

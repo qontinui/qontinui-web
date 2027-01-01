@@ -96,7 +96,7 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
     LABEL,
     reloadCi
   );
-  const { clearReadbackErrors, clearWriteErrors } = repoWrite;
+  const { beginRefresh } = repoWrite;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -135,14 +135,18 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
   }, [confirmed]);
   const awaitingAgreement = expected !== null && !confirmed;
 
-  /** Re-read both halves. A confirmed aggregate read retires read-back fails. */
+  /**
+   * Re-read both halves. A confirmed aggregate read retires a repo's write and
+   * read-back failures, as its row then shows what is in force — but not for a
+   * repo that read could not resolve, and for none when coord could not list
+   * the repos.
+   */
   const refreshAll = useCallback(async () => {
-    const [ok] = await Promise.all([reloadCi(), reloadTenant()]);
-    if (!ok) return;
-    clearReadbackErrors();
-    // The rows now show what is in force, so a refused change is settled too.
-    clearWriteErrors();
-  }, [reloadCi, reloadTenant, clearReadbackErrors, clearWriteErrors]);
+    const retire = beginRefresh();
+    const [view] = await Promise.all([reloadCi(), reloadTenant()]);
+    if (!view || view.repos_unknown_reason) return;
+    retire(view.repos.filter((r) => r.unknown_reason).map((r) => r.repo));
+  }, [reloadCi, reloadTenant, beginRefresh]);
 
   const tenantLevel = aggregateTenant?.level ?? null;
   const tenantScope = aggregateTenant?.resolved_scope ?? null;

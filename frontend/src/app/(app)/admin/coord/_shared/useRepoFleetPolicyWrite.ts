@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   putFleetPolicy,
@@ -93,8 +93,12 @@ export function useRepoFleetPolicyWrite<L extends string>(
     Readonly<Record<string, string>>
   >({});
 
+  /** Bumped when a write starts and when it ends, so a refresh can tell it raced one. */
+  const writeMark = useRef(0);
+
   const write = useCallback(
     async (repo: string, level: L, changeNote?: string): Promise<boolean> => {
+      writeMark.current += 1;
       try {
         setSavingRepo(repo);
         setWriteErrors((prev) => {
@@ -145,6 +149,7 @@ export function useRepoFleetPolicyWrite<L extends string>(
         toast.error(`${repo}: ${text}`);
         return false;
       } finally {
+        writeMark.current += 1;
         setSavingRepo(null);
       }
     },
@@ -152,7 +157,23 @@ export function useRepoFleetPolicyWrite<L extends string>(
   );
 
   const clearReadbackErrors = useCallback(() => setReadbackErrors({}), []);
-  const clearWriteErrors = useCallback(() => setWriteErrors({}), []);
+  /**
+   * Call when a refresh is ISSUED. The function it returns retires the errors
+   * once that refresh has answered: of every repo but those in `unread`, and
+   * of none when a write ran meanwhile, since the refresh may predate it.
+   */
+  const beginRefresh = useCallback(() => {
+    const mark = writeMark.current;
+    return (unread: readonly string[] = []) => {
+      if (mark !== writeMark.current) return;
+      const keep = (prev: Readonly<Record<string, string>>) =>
+        Object.fromEntries(
+          Object.entries(prev).filter(([repo]) => unread.includes(repo))
+        );
+      setReadbackErrors(keep);
+      setWriteErrors(keep);
+    };
+  }, []);
 
   return {
     write,
@@ -161,9 +182,9 @@ export function useRepoFleetPolicyWrite<L extends string>(
     clearReadbackErrors,
     /**
      * Per repo: the last write's refusal or failure, until the next write or
-     * until `clearWriteErrors`.
+     * until a refresh begun with `beginRefresh` retires it.
      */
     writeErrors,
-    clearWriteErrors,
+    beginRefresh,
   };
 }
