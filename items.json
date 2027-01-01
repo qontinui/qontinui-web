@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-subagent-of-569ff639",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "52840bda24ba512c12d0a07e8bbb2b6dddd360b3",
@@ -231,34 +231,9 @@
    "kind": "conflict",
    "stem": "2026-12-27-devops-a-slow-web-start-rolls-back-the-deploy-and-takes-the-api-down",
    "path": ".github/workflows/deploy-web.yml",
-   "released_commit": "329a1727595f3e9c974ff34752ed4f551e51f6ab",
-   "resolved_commit": "c54eae977b95cbb5d20f6acf62d5ea0c7191ecd8",
-   "line": 130,
-   "above": "      cancel-in-progress: false\n    # Worst case, minutes: web build ~15 (uncached, loaded host) + migrator ~5\n    # + deploy.sh's host-wide lock wait 15 + migration ~15 (an estimate;\n",
-   "below": "    environment: production\n    permissions:\n      # actions/checkout only; no OIDC, this path holds no cloud credential.\n",
-   "before": "    # deploy.sh does not cap it) + health 6 and rollback health 6 + served-sha\n    # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on\n    # as root and rolls back by itself); the last step names its logs.\n    timeout-minutes: 75\n    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.\n    # coord-pools: ?[self-hosted, qontinui-prod-deploy]\n    runs-on: [self-hosted, qontinui-prod-deploy]\n",
-   "landed": "    # deploy.sh does not cap it) + health 6 and rollback health 6 + served-sha\n    # check 3 = ~65. A timeout or cancel does not stop deploy.sh (it runs on\n    # as root and rolls back by itself); the last step names its logs.\n    timeout-minutes: 75\n    # The qontinui-prod-deploy runner on Nilan (registered by qontinui-stack)\n    # carries every size class it has the memory for; this build declares ram-4g.\n    # coord-pools: [self-hosted, qontinui-prod-deploy, ram-4g]\n    runs-on: [self-hosted, qontinui-prod-deploy, ram-4g]\n",
-   "lane": "    # deploy.sh does not cap it) + the candidate container 6 + health 6 and\n    # rollback health 6 + served-sha check 3 = ~71. A timeout or cancel does not\n    # stop deploy.sh (it runs on as root and rolls back by itself); the last\n    # step names its logs.\n    timeout-minutes: 90\n    # Gated (`?`): the qontinui-prod-deploy runner is registered by qontinui-stack.\n    # coord-pools: ?[self-hosted, qontinui-prod-deploy]\n    runs-on: [self-hosted, qontinui-prod-deploy]\n",
-   "resolved": "    # deploy.sh does not cap it) + the candidate container 6 + health 6 and\n    # rollback health 6 + served-sha check 3 = ~71. A timeout or cancel does not\n    # stop deploy.sh (it runs on as root and rolls back by itself); the last\n    # step names its logs.\n    timeout-minutes: 90\n    # The qontinui-prod-deploy runner on Nilan (registered by qontinui-stack)\n    # carries every size class it has the memory for; this build declares ram-4g.\n    # coord-pools: [self-hosted, qontinui-prod-deploy, ram-4g]\n    runs-on: [self-hosted, qontinui-prod-deploy, ram-4g]\n",
-   "other_side": [
-    {
-     "commit": "52840bda24ba512c12d0a07e8bbb2b6dddd360b3",
-     "subject": "fix: the web deploy job declares its runner size class (ram-4g)",
-     "pull_request": null,
-     "plans": [
-      "2026-12-17-ccfg-scheduled-lints-ui-bridge-version-and-runner-size-class-red"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "c54eae977b95cbb5d20f6acf62d5ea0c7191ecd8",
+   "state": "accepted",
+   "test": "none: no test in this repository pins either line (backend/tests/test_deploy_candidate.py::test_the_image_and_the_workflow_keep_their_side_of_the_contract reads this file but only the exit-4 arm; actionlint only checks that the labels are known). Outside it, qontinui-claude-config scripts/lint-runner-size-class.py reports the job as undeclared if ram-4g is lost, but only after landing; nothing notices timeout-minutes falling back to 75."
   }
- ],
- "hints": {
-  "missing_lines": [],
-  "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
-  }
- }
+ ]
 }

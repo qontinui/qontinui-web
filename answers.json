@@ -1,15 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-subagent-of-569ff639",
+ "arm": "code-reviewer",
  "answers": {
   "e11db986e0efeb93": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The deploy job must declare its memory class ram-4g in runs-on and in the coord-pools comment (no longer gated with ?), because it was the repository's one self-hosted job without a ram-<N>g label and the scheduled runner size class check was red on it.",
+   "lane_needs": "The deploy job needs a larger budget (timeout-minutes 75 to 90, worst case ~65 to ~71 minutes) because deploy.sh now also starts a candidate container for up to 6 minutes before it replaces production.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "none: no test in this repository pins either line (backend/tests/test_deploy_candidate.py::test_the_image_and_the_workflow_keep_their_side_of_the_contract reads this file but only the exit-4 arm; actionlint only checks that the labels are known). Outside it, qontinui-claude-config scripts/lint-runner-size-class.py reports the job as undeclared if ram-4g is lost, but only after landing; nothing notices timeout-minutes falling back to 75."
   }
  }
 }
