@@ -8,12 +8,7 @@
  */
 
 import Link from "next/link";
-import {
-  RecordDetail,
-  RecordList,
-  RecordRow,
-  RowTime,
-} from "@/components/console";
+import { RecordDetail, RecordList, RowTime } from "@/components/console";
 import { HOME_ATTENTION_BY_KIND } from "@/components/admin/coord/coordHomeStatus";
 import {
   HOME_FOLD,
@@ -22,6 +17,7 @@ import {
   type WaitingQuestions as Questions,
 } from "../_lib/homeTriage";
 import { FoldButton, useFold } from "./HomeFold";
+import { HomeRow as RecordRow } from "./HomeRow";
 
 const QUESTIONS_HREF = "/admin/coord/questions";
 

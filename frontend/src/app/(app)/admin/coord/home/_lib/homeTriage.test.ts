@@ -237,16 +237,28 @@ describe("work by state", () => {
 
   it("says what the longest list cannot rank", () => {
     const a = repo("a", 1, 0, [unit("x", 5)]);
-    expect(longestGapSentence([a])).toBeNull();
+    expect(longestGapSentence([a], 1)).toBeNull();
     const cut = repo("b", 4, 0, [unit("y", null)]);
     cut.named.stalled = { units: [unit("y", null)], omitted: 3 };
     // Counted, neither named nor said to be left out.
-    expect(longestGapSentence([repo("d", 10, 0, [unit("x", 5)])])).toBe(
+    expect(longestGapSentence([repo("d", 10, 0, [unit("x", 5)])], null)).toBe(
       "Not ranked here: up to 9 more that coord did not name."
+    );
+    // Two repositories, the same units: coord's own total bounds them.
+    const twice = ["e", "f"].map((k) => repo(k, 10, 0, [unit("x", 5)]));
+    expect(longestGapSentence(twice, 10)).toBe(
+      "Not ranked here: up to 9 more that coord did not name."
+    );
+    // More in total than the repositories account for: the total's figure.
+    expect(longestGapSentence([a], 20)).toBe(
+      "Not ranked here: up to 19 more that coord did not name."
+    );
+    expect(longestGapSentence(twice, 0)).toBe(
+      "Not ranked here: up to 18 more that coord did not name."
     );
     const unread = repo("c", 2, 0);
     unread.named.stalled = null;
-    expect(longestGapSentence([a, cut, unread])).toBe(
+    expect(longestGapSentence([a, cut, unread], null)).toBe(
       "Not ranked here: up to 3 more that coord did not name, an unknown number in 1 repository with no full list, 1 whose age is not known."
     );
   });

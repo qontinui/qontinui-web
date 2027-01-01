@@ -49,7 +49,6 @@ import {
   HealthStrip,
   RecordDetail,
   RecordList,
-  RecordRow,
   RowTime,
   StatCluster,
   StatusBadge,
@@ -104,6 +103,7 @@ import {
   useSubjectText,
 } from "./HomeLens";
 import { FoldButton, useFold } from "./HomeFold";
+import { HomeRow as RecordRow } from "./HomeRow";
 import { WaitingQuestions } from "./WaitingQuestions";
 import {
   HOME_FOLD,
@@ -1687,7 +1687,14 @@ function NamedUnitItem({
     <RedactedText text={text} repo={repos} descriptor={descriptor} />
   );
   return (
-    <li className="flex items-center gap-2 min-w-0">
+    <li
+      className={cn(
+        "flex items-center gap-2 min-w-0",
+        // On a phone the name has the line to itself, above its badge and age.
+        !presenting &&
+          "max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:[&>*:nth-child(2)]:order-first max-sm:[&>*:nth-child(2)]:basis-full"
+      )}
+    >
       <HomeBadge
         kind={kind}
         label={kind === "no_recorded_change" ? "no recorded change" : "waiting"}
@@ -1983,7 +1990,7 @@ function NamedNoChangeBlock({
   const [byRepository, setByRepository] = useState(false);
   const days = stallWindowDays(windowSecs);
   const longest = longestWithoutChange(groups);
-  const gaps = longestGapSentence(groups);
+  const gaps = longestGapSentence(groups, totalCount);
   // Few enough to read at a glance: the list per repository says more.
   const short = !presenting && longest.length > HOME_FOLD.standingStill + 1;
   const shown = groups.filter((g) => {

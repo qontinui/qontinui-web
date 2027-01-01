@@ -461,28 +461,33 @@ export function operatorBadges(
 /**
  * What the list of the longest unchanged units cannot rank: units coord
  * counted and did not name, lists it did not serve, ages it did not say.
- * Null when it names them all with an age.
+ * Null when it names them all with an age. `total` is coord's count over all
+ * repositories, where each unit counts once, so what it leaves is the
+ * figure when it is served.
  */
 export function longestGapSentence(
-  groups: readonly RepoGroup[]
+  groups: readonly RepoGroup[],
+  total: number | null
 ): string | null {
   // The larger of what coord says it left out and what its own count leaves
   // over. A unit that names two repositories is in both, hence "up to".
-  const omitted = groups.reduce((n, { named, classes }) => {
+  const perRepository = groups.reduce((n, { named, classes }) => {
     const l = named.stalled;
     if (l === null) return n;
     const over = (classes.stalled ?? 0) - l.units.length;
     return n + Math.max(0, l.omitted ?? 0, over);
   }, 0);
+  const named = longestWithoutChange(groups);
+  const left = total === null ? null : total - named.length;
+  // A total smaller than what is named contradicts the lists: not used.
+  const omitted = left === null || left < 0 ? perRepository : left;
   const unread = groups.filter((g) => {
     const l = g.named.stalled;
     return l === null
       ? g.classes.stalled !== 0
       : l.omitted === null || g.classes.stalled === null;
   }).length;
-  const ageless = longestWithoutChange(groups).filter(
-    (u) => u.ageSecs === null
-  ).length;
+  const ageless = named.filter((u) => u.ageSecs === null).length;
   const parts = [
     omitted > 0 ? `up to ${omitted} more that coord did not name` : null,
     unread > 0
