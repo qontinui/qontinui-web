@@ -50,11 +50,15 @@ The definitions are assumptions, and `proposed` with the questions:
   one would wait three hours or less for CI.
 - It is red when a pull request could have opened for more than three hours and
   no session has taken the place.
-- A group that was made and never got a pull request no longer counts its plans as
-  waiting, but it still has to be opened. It has a badge, "a finished group
-  waits", and it turns red by the same rule. Such a group waits whenever coord
-  names one, also while it cannot be opened yet. When coord could not say, the
-  badge says "finished group waiting –".
+- A group that is made and has no pull request yet is an ordinary state. It has
+  its place, its plans no longer count as waiting, and the session that made it
+  opens it. Its badge is calm: "1 group made, pull request not open yet". The
+  next pull request coord speaks of is then the one after it.
+- When that session let the group lie, coord says that a pull request can open
+  now while no plan waits. The badge then says "a finished group waits", and it
+  turns red by the same rule.
+- When coord could not say whether such a group exists, the badge says "groups
+  not open yet –".
 - A time coord did not send is shown as "since –" in amber. It is never red.
 
 No badge means that nothing waits. So whatever could not be read has a badge of

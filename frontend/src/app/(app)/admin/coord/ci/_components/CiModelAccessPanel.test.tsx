@@ -431,40 +431,46 @@ describe("CiModelAccessPanel — inherit", () => {
     ).toBeInTheDocument();
   });
 
-  it("a refresh clears a refusal only for the repos it really read", async () => {
-    const repos: Record<string, Answer> = {
-      [WEB]: policy("on", "none"),
-      [EVALS]: policy("on", "none"),
-    };
-    route({ repos });
-    httpPut.mockRejectedValue(new Error("PUT failed: 502"));
-    render(<CiModelAccessPanel isAdmin />);
-    await waitFor(() => expect(statusOf(WEB)).toBe("on"));
-    for (const repo of [WEB, EVALS]) {
-      const row = await expand(repo);
-      fireEvent.click(within(row).getByTestId("ci-model-access-repo-off"));
-      await within(rowFor(repo)).findByTestId(
-        "ci-model-access-repo-write-error"
-      );
-    }
+  it.each<[string, Answer]>([
+    ["failed", new Error("GET failed: 502")],
+    ["gave no level", policy("sometimes", "repo")],
+  ])(
+    "a refresh keeps the refusal of a repo whose read %s",
+    async (_what, unreadAnswer) => {
+      const repos: Record<string, Answer> = {
+        [WEB]: policy("on", "none"),
+        [EVALS]: policy("on", "none"),
+      };
+      route({ repos });
+      httpPut.mockRejectedValue(new Error("PUT failed: 502"));
+      render(<CiModelAccessPanel isAdmin />);
+      await waitFor(() => expect(statusOf(WEB)).toBe("on"));
+      for (const repo of [WEB, EVALS]) {
+        const row = await expand(repo);
+        fireEvent.click(within(row).getByTestId("ci-model-access-repo-off"));
+        await within(rowFor(repo)).findByTestId(
+          "ci-model-access-repo-write-error"
+        );
+      }
 
-    repos[WEB] = new Error("GET failed: 502");
-    fireEvent.click(screen.getByTestId("ci-model-access-refresh"));
-    // One row is open at a time: EVALS now, WEB after it.
-    await waitFor(() =>
+      repos[WEB] = unreadAnswer;
+      fireEvent.click(screen.getByTestId("ci-model-access-refresh"));
+      // One row is open at a time: EVALS now, WEB after it.
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("ci-model-access-repo-write-error")
+        ).toBeNull()
+      );
       expect(
-        screen.queryByTestId("ci-model-access-repo-write-error")
-      ).toBeNull()
-    );
-    expect(
-      within(rowFor(EVALS)).getByTestId("ci-model-access-repo-off")
-    ).toBeInTheDocument();
-    expect(statusOf(WEB)).toBe("unknown");
-    const web = await expand(WEB);
-    expect(
-      within(web).getByTestId("ci-model-access-repo-write-error")
-    ).toBeInTheDocument();
-  });
+        within(rowFor(EVALS)).getByTestId("ci-model-access-repo-off")
+      ).toBeInTheDocument();
+      expect(statusOf(WEB)).toBe("unknown");
+      const web = await expand(WEB);
+      expect(
+        within(web).getByTestId("ci-model-access-repo-write-error")
+      ).toBeInTheDocument();
+    }
+  );
 
   it("a failed read-back renders THAT repo UNKNOWN and highlights no choice", async () => {
     route({});

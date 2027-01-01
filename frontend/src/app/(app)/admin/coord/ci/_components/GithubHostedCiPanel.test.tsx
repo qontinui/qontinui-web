@@ -929,12 +929,12 @@ describe("GithubHostedCiPanel — refresh retires read-back failures only on a c
       { ...CI_VIEW, repos_unknown_reason: "coord timed out" },
     ],
     [
-      "could not resolve that repo",
+      "left that repo without a level",
       {
         ...CI_VIEW,
         repos: CI_VIEW.repos.map((r) =>
           r.repo === "qontinui/qontinui-web"
-            ? { ...r, unknown_reason: "coord timed out" }
+            ? { ...r, level: null, unknown_reason: null }
             : r
         ),
       },

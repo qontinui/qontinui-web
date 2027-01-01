@@ -209,7 +209,7 @@ function readPlaces(v: unknown) {
   // Groups that are made and have no pull request; `null` when coord did not
   // say, which is not "none".
   const unopened = Array.isArray(r?.unopened_groups)
-    ? r.unopened_groups.length
+    ? r.unopened_groups.map((g) => words(g) ?? "without a name")
     : null;
   return { taken, limit, unopened };
 }
@@ -283,6 +283,13 @@ function momentText(ms: number | null): string {
 
 function plansText(n: number): string {
   return `${n} plan${n === 1 ? "" : "s"}`;
+}
+
+/** `1 group made, pull request not open yet`. */
+function groupsMadeText(n: number): string {
+  return n === 1
+    ? "1 group made, pull request not open yet"
+    : `${n} groups made, pull requests not open yet`;
 }
 
 /**
@@ -451,8 +458,12 @@ function deriveRepo(
     "how many places are taken",
     readPlaces
   );
-  /** How many groups are made and have no pull request yet. */
-  const unopened: Known<number> = !places.known
+  /**
+   * The groups that are made and have no pull request yet. An ordinary state:
+   * each has its place, and the session that made it is opening it. `next`
+   * speaks of the place after those.
+   */
+  const unopened: Known<string[]> = !places.known
     ? places
     : places.value.unopened === null
       ? {
@@ -460,7 +471,7 @@ function deriveRepo(
           reason: "coord did not say which groups have no pull request yet",
         }
       : { known: true, value: places.value.unopened };
-  const groupUnopened = unopened.known && unopened.value > 0;
+  const groups = unopened.known ? unopened.value : [];
   let next = parseKnown(
     raw.next,
     "when the next pull request can open",
@@ -472,48 +483,37 @@ function deriveRepo(
       reason:
         "coord says both that plans wait and that nothing waits for the next pull request",
     };
-  } else if (
-    groupUnopened &&
-    next.known &&
-    next.value.state === "nothing_waits"
-  ) {
-    next = {
-      known: false,
-      reason:
-        "coord says both that a finished group has no pull request and that nothing waits for the next one",
-    };
   }
   const alarms = parseKnown(raw.alarms, "its alarms", readAlarms);
   const overdue = next.known && !stale && isOverdue(next.value, now);
   const opensNow = next.known && next.value.state === "now" ? next.value : null;
-  // A group that is made and not opened: its plans no longer count as waiting.
-  const groupWaits = noPlanWaits && (opensNow !== null || groupUnopened);
-  // With the groups unread, only "now" and "nothing waits" still settle it.
-  const groupUnknown =
-    noPlanWaits &&
-    opensNow === null &&
-    !unopened.known &&
-    !(next.known && next.value.state === "nothing_waits");
-  // The group beside plans that wait, or beside plans that are unread.
-  const groupBeside = groupUnopened && !groupWaits && opensNow === null;
+  // "now" with no plan waiting is the group that its session let lie. Its plans
+  // no longer count as waiting.
+  const groupWaits = noPlanWaits && opensNow !== null;
+  // Otherwise a group that is made is on its way, whatever `next` says.
+  const groupsMade = opensNow === null && groups.length > 0;
+  const onlyGroupsMade = noPlanWaits && groupsMade;
+  // "nothing waits" does not settle it either: it is about the place after.
+  const groupUnknown = !plansWait && opensNow === null && !unopened.known;
   const plansUndated =
     waiting.known && plansWait && waiting.value.oldestMs === null;
   const openUndated = opensNow !== null && opensNow.couldOpenSinceMs === null;
 
   // The waiting group IS the older group, so it does not wait for one.
-  const forItself =
-    groupWaits &&
-    next.known &&
-    (opensNow !== null || next.value.waitsFor === "older_batch");
-  const waitsFor = next.known && !forItself ? waitsForText(next.value) : null;
+  const waitsFor = next.known && !groupWaits ? waitsForText(next.value) : null;
+  const groupNames = `group${groups.length === 1 ? "" : "s"} ${groups.join(", ")}`;
   const openSince = opensNow
     ? `A pull request could have opened since ${momentText(opensNow.couldOpenSinceMs)}`
     : null;
   const notes = [
-    groupBeside && "A finished group of plans has no pull request yet.",
+    groupsMade &&
+      (groups.length === 1
+        ? `Made, with no pull request yet: ${groupNames}. The session that made it opens it.`
+        : `Made, with no pull requests yet: ${groupNames}. The sessions that made them open them.`),
     openSince &&
       `${openSince}${overdue ? ", and no session has taken the place" : ""}.`,
-    waitsFor && `The next pull request ${waitsFor}.`,
+    waitsFor &&
+      `The ${groupsMade ? "pull request after that" : "next pull request"} ${waitsFor}.`,
     stale && NOT_CURRENT,
   ];
 
@@ -534,21 +534,24 @@ function deriveRepo(
   const opens = !next.known
     ? `next pull request ${ROOM_DASH}`
     : `next pull request ${nextText(next.value, now)}${overdue ? ", nobody opens it" : ""}`;
-  if (!waiting.known || plansWait || groupWaits || groupUnknown) {
+  const nothingNext = next.known && next.value.state === "nothing_waits";
+  if (!waiting.known || plansWait || groupWaits || groupsMade || groupUnknown) {
     let label: string;
     if (groupWaits) {
       label = `${name}: a finished group waits, ${opens}`;
-    } else if (groupUnknown) {
-      label = `${name}: finished group waiting ${ROOM_DASH}, ${opens}`;
+    } else if (onlyGroupsMade) {
+      label = `${name}: ${groupsMadeText(groups.length)}${next.known ? "" : `, the one after it ${ROOM_DASH}`}`;
+    } else if (groupUnknown && noPlanWaits) {
+      label = `${name}: groups not open yet ${ROOM_DASH}${nothingNext ? "" : `, ${opens}`}`;
     } else if (waiting.known) {
       label = `${name}: ${plansText(waiting.value.plans)} since ${dayText(waiting.value.oldestMs)}, ${opens}`;
     } else {
-      // A free place or a finished group is worth saying even when the plans
+      // A free place or a group that is made is worth saying even when the plans
       // are unread.
       label = [
         `${name}: plans waiting ${ROOM_DASH}`,
-        groupBeside && "a finished group waits",
-        (opensNow || groupBeside) && opens,
+        groupsMade && groupsMadeText(groups.length),
+        opensNow && opens,
       ]
         .filter(Boolean)
         .join(", ");
@@ -564,9 +567,9 @@ function deriveRepo(
       title: [
         groupWaits
           ? `${repo}: a finished group of plans has no pull request yet.`
-          : groupUnknown
-            ? `${repo}: no finished plan waits, but whether a finished group does is unknown.`
-            : waiting.known
+          : groupUnknown && noPlanWaits
+            ? `${repo}: no finished plan waits, but whether a group without a pull request does is unknown.`
+            : plansWait && waiting.known
               ? `${repo}: the oldest finished plan waits since ${momentText(waiting.value.oldestMs)}.`
               : `${repo}:`,
         ...unknowns,
@@ -589,27 +592,48 @@ function deriveRepo(
 
   // ---- The Repos row ------------------------------------------------------
   const staleNote = stale ? NOT_CURRENT : null;
-  const nextCell = (withWaitsFor: boolean) =>
-    toCell(next, (n) => {
-      const text = [
-        nextText(n, now),
-        groupWaits ? "a finished group waits" : null,
-        groupUnknown ? `finished group waiting ${ROOM_DASH}` : null,
-        overdue ? "nobody opens it" : null,
-        withWaitsFor ? waitsFor : null,
-      ];
-      return {
-        ...known(
-          text.filter(Boolean).join(", "),
-          notes.filter(Boolean).join(" ")
-        ),
-        ...(overdue
-          ? { tone: "attention" as const }
-          : openUndated || groupUnknown
-            ? { tone: "infra" as const }
-            : {}),
-      };
-    });
+  const nextCell = (withWaitsFor: boolean): CellReading => {
+    const title = [
+      ...[next, ...(groupUnknown ? [unopened] : [])].flatMap((r) =>
+        r.known ? [] : [`Unknown: ${r.reason}.`]
+      ),
+      ...notes,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    // A group on its way is named even when `next` is unread. Beside plans
+    // that wait it is in the title, as on the health line.
+    const namesGroups = groupsMade && !plansWait;
+    if (!next.known && !namesGroups && !groupUnknown) {
+      return dash(groupsMade ? title : next.reason);
+    }
+    const when = next.known ? nextText(next.value, now) : ROOM_DASH;
+    const opening = namesGroups
+      ? [
+          `${groupNames} ${groups.length === 1 ? "opens" : "open"} next`,
+          // `next` is about the one after it: only the opened row has room
+          // for that, unless it is unknown.
+          !next.known || (withWaitsFor && !nothingNext)
+            ? `the one after it ${when}`
+            : null,
+        ]
+      : [groupUnknown && nothingNext ? null : when];
+    const text = [
+      ...opening,
+      groupWaits ? "a finished group waits" : null,
+      groupUnknown ? `groups not open yet ${ROOM_DASH}` : null,
+      overdue ? "nobody opens it" : null,
+      withWaitsFor ? waitsFor : null,
+    ];
+    return {
+      ...known(text.filter(Boolean).join(", "), title),
+      ...(overdue
+        ? { tone: "attention" as const }
+        : openUndated || groupUnknown || !next.known
+          ? { tone: "infra" as const }
+          : {}),
+    };
+  };
   const days = parseKnown(
     raw.days,
     "the pull requests of the last seven days",
@@ -645,7 +669,9 @@ function deriveRepo(
         ...(plansUndated ? { tone: "infra" as const } : {}),
       })),
       next:
-        noPlanWaits && !groupWaits && !groupUnknown ? null : nextCell(false),
+        noPlanWaits && !groupWaits && !groupsMade && !groupUnknown
+          ? null
+          : nextCell(false),
       nextDetail: nextCell(true),
       finishedPerHour: toCell(
         parseKnown(

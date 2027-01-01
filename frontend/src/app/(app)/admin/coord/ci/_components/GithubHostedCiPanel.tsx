@@ -138,14 +138,14 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
   /**
    * Re-read both halves. A confirmed aggregate read retires a repo's write and
    * read-back failures, as its row then shows what is in force — but not for a
-   * repo that read could not resolve, and for none when coord could not list
+   * repo whose value is unknown in it, and for none when coord could not list
    * the repos.
    */
   const refreshAll = useCallback(async () => {
     const retire = beginRefresh();
     const [view] = await Promise.all([reloadCi(), reloadTenant()]);
     if (!view || view.repos_unknown_reason) return;
-    retire(view.repos.filter((r) => r.unknown_reason).map((r) => r.repo));
+    retire(view.repos.filter((r) => r.level === null).map((r) => r.repo));
   }, [reloadCi, reloadTenant, beginRefresh]);
 
   const tenantLevel = aggregateTenant?.level ?? null;

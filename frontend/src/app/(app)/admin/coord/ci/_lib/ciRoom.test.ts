@@ -256,55 +256,156 @@ describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
   });
 
   const noPlans = known({ plans: 0, oldest_at: null });
-  const group = known({
-    taken: 3,
-    limit: 4,
-    prs: [1, 2, 3],
-    unopened_groups: ["g-7"],
-  });
+  const groups = (...names: string[]) =>
+    known({ taken: 3, limit: 4, prs: [1, 2, 3], unopened_groups: names });
+  const group = groups("g-7");
 
   it.each([
-    [next({ state: "at", at: at(3.1) }), "in about 3 h", "default"],
-    [next({}), "after the next landing", "default"],
-    [unknown("no CI reading"), "–", "waiting"],
-    // Coord contradicts itself: the group waits, and when it opens is unknown.
-    [next({ state: "nothing_waits", waits_for: null }), "–", "waiting"],
-  ])("a finished group waits in every state: %j", (nextWire, words, tone) => {
+    [next({ state: "nothing_waits", waits_for: "nothing" }), ""],
+    [next({ state: "at", at: at(3.1) }), ", the one after it in about 3 h"],
+    [next({}), ", the one after it after the next landing"],
+  ])("a group on its way is calm: %j", (nextWire, after) => {
     const v = view([repo({ waiting: noPlans, places: group, next: nextWire })]);
     expect(v.badges).toHaveLength(1);
     expect(v.badges[0]).toMatchObject({
-      label: `coord: a finished group waits, next pull request ${words}`,
-      tone,
+      label: "coord: 1 group made, pull request not open yet",
+      tone: "default",
     });
-    expect(v.cells[0]?.next).not.toBeNull();
-    expect(v.cells[0]?.next?.known).toBe(words !== "–");
+    expect(v.badges[0]?.title).toContain("group g-7.");
+    expect(v.badges[0]?.title).toContain("The session that made it opens it.");
+    expect(v.badges[0]?.title).not.toContain("Unknown");
+    expect(v.cells[0]?.next).toMatchObject({
+      known: true,
+      text: "group g-7 opens next",
+    });
+    expect(v.cells[0]?.next?.tone).toBeUndefined();
+    expect(v.cells[0]?.nextDetail.text).toMatch(
+      new RegExp(`^group g-7 opens next${after}`)
+    );
   });
 
-  it("a finished group is named beside plans that are unread", () => {
+  it("names every group on its way", () => {
+    const v = view([
+      repo({
+        waiting: noPlans,
+        places: groups("g-7", "g-8"),
+        next: next({ state: "nothing_waits", waits_for: "nothing" }),
+      }),
+    ]);
+    expect(v.badges[0]?.label).toBe(
+      "coord: 2 groups made, pull requests not open yet"
+    );
+    expect(v.badges[0]?.title).toContain("groups g-7, g-8.");
+    expect(v.cells[0]?.next?.text).toBe("groups g-7, g-8 open next");
+  });
+
+  it("a group its session let lie is red, though it is named", () => {
+    const v = view([
+      repo({
+        waiting: noPlans,
+        places: group,
+        next: next({
+          state: "now",
+          waits_for: "nothing",
+          could_open_since: at(-14),
+        }),
+      }),
+    ]);
+    expect(v.badges[0]).toMatchObject({
+      label:
+        "coord: a finished group waits, next pull request can open now, nobody opens it",
+      tone: "attention",
+    });
+    expect(v.badges[0]?.title).not.toContain("opens it.");
+  });
+
+  it("a group on its way with an unread next is amber", () => {
+    const v = view([
+      repo({
+        waiting: noPlans,
+        places: group,
+        next: unknown("no CI reading"),
+      }),
+    ]);
+    expect(v.badges).toHaveLength(1);
+    expect(v.badges[0]).toMatchObject({
+      label:
+        "coord: 1 group made, pull request not open yet, the one after it –",
+      tone: "waiting",
+    });
+    expect(v.badges[0]?.title).toContain("no CI reading");
+    // The row names the group too, and why the rest is unknown.
+    expect(v.cells[0]?.next).toMatchObject({
+      text: "group g-7 opens next, the one after it –",
+      tone: "infra",
+    });
+    expect(v.cells[0]?.next?.note).toContain("no CI reading");
+  });
+
+  it("a group beside waiting plans is in the title only", () => {
+    const b = badge({ places: group });
+    expect(b.label).toBe(
+      "coord: 16 plans since 12-26, next pull request after the next landing"
+    );
+    expect(b.title).toContain("group g-7.");
+  });
+
+  it("a group is named beside plans that are unread", () => {
     expect(
-      badge({ waiting: unknown("ledger unread"), places: group }).label
-    ).toBe(
-      "coord: plans waiting –, a finished group waits, next pull request after the next landing"
+      badge({ waiting: unknown("ledger unread"), places: group })
+    ).toMatchObject({
+      label: "coord: plans waiting –, 1 group made, pull request not open yet",
+      tone: "waiting",
+    });
+    const cell = (nextWire: unknown) =>
+      view([
+        repo({
+          waiting: unknown("ledger unread"),
+          places: group,
+          next: nextWire,
+        }),
+      ]).cells[0]?.next?.text;
+    expect(cell(next({}))).toBe("group g-7 opens next");
+    expect(cell(unknown("no CI reading"))).toBe(
+      "group g-7 opens next, the one after it –"
     );
   });
 
   it.each([
-    [unknown("places unread"), "places unread"],
-    [known({ taken: 3, limit: 4, prs: [] }), "did not say which groups"],
+    [
+      unknown("places unread"),
+      unknown("no CI reading"),
+      "places unread",
+      ", next pull request –",
+    ],
+    [
+      known({ taken: 3, limit: 4, prs: [] }),
+      unknown("no CI reading"),
+      "did not say which groups",
+      ", next pull request –",
+    ],
+    // It is about the place after the groups, so it does not say "no group".
+    [
+      unknown("places unread"),
+      next({ state: "nothing_waits", waits_for: "nothing" }),
+      "places unread",
+      "",
+    ],
   ])(
-    "unread groups and an unread next are not 'nothing waits': %j",
-    (places, why) => {
-      const v = view([
-        repo({ waiting: noPlans, places, next: unknown("no CI reading") }),
-      ]);
+    "unread groups are not 'nothing waits': %j %j",
+    (places, nextWire, why, after) => {
+      const v = view([repo({ waiting: noPlans, places, next: nextWire })]);
       expect(v.badges).toHaveLength(1);
       expect(v.badges[0]).toMatchObject({
-        label: "coord: finished group waiting –, next pull request –",
+        label: `coord: groups not open yet –${after}`,
         tone: "waiting",
       });
       expect(v.badges[0]?.title).toContain(why);
-      expect(v.badges[0]?.title).toContain("no CI reading");
-      expect(v.cells[0]?.next).toMatchObject({ known: false });
+      expect(v.cells[0]?.next).toMatchObject({
+        text: `${after ? "–, " : ""}groups not open yet –`,
+        tone: "infra",
+      });
+      expect(v.cells[0]?.next?.note).toContain(why);
     }
   );
 

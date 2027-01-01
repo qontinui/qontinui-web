@@ -33,7 +33,7 @@ import {
  * one failed is still the best answer there is — it is shown, labelled stale
  * — rather than discarded.
  *
- * **`reload`** resolves to the repos whose own read failed once its answer is
+ * **`reload`** resolves to the repos whose value is unknown once its answer is
  * on screen and current, and to `null` when it is not.
  *
  * **A repo write** updates only that repo, from the write's own read-back
@@ -58,20 +58,16 @@ export function useCiModelAccessRepos() {
           `coord could not list this tenant's repos (${list.repos_unknown_reason})`
         );
       }
-      const unread: string[] = [];
       // Each repo's read settles to a reading of its own, so one failure is
       // UNKNOWN for that repo alone and never rejects the whole list.
       const next: ModelAccessRepoReading[] = await Promise.all(
         list.repos.map(({ repo }) =>
           fetchFleetPolicy(CI_MODEL_ACCESS_DOMAIN, repo).then(
             (view) => ({ repo, ...readingFromPolicy(view) }),
-            (err: unknown) => {
-              unread.push(repo);
-              return {
-                repo,
-                ...unreadReading(errorMessage(err, "the read failed")),
-              };
-            }
+            (err: unknown) => ({
+              repo,
+              ...unreadReading(errorMessage(err, "the read failed")),
+            })
           )
         )
       );
@@ -83,7 +79,8 @@ export function useCiModelAccessRepos() {
       const isStale = seq.current.isStale();
       setStale(isStale);
       if (!isStale) setError(null);
-      return apply && !isStale ? unread : null;
+      if (!apply || isStale) return null;
+      return next.filter((r) => r.level === null).map((r) => r.repo);
     } catch (err) {
       seq.current.settle(ticket, false);
       const isStale = seq.current.isStale();
