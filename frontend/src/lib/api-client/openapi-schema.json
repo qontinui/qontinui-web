@@ -71616,7 +71616,7 @@
                 "type": "null"
               }
             ],
-            "description": "TrainingDataset ID to export and train on. Required at /start time \u2014 the ARQ worker reads this from config to locate the dataset.",
+            "description": "ID of the TrainingDataset the job trains on",
             "title": "Dataset Id"
           },
           "epochs": {
@@ -71703,62 +71703,6 @@
           "estimated_time_minutes"
         ],
         "title": "TrainingEstimate",
-        "type": "object"
-      },
-      "TrainingJobCreate": {
-        "description": "Request schema for creating a training job.",
-        "properties": {
-          "annotation_set_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Annotation set to use for training",
-            "title": "Annotation Set Id"
-          },
-          "config": {
-            "$ref": "#/components/schemas/TrainingConfig",
-            "description": "Training configuration"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Job description",
-            "title": "Description"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Job name",
-            "title": "Name"
-          },
-          "project_id": {
-            "description": "Project ID",
-            "title": "Project Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "project_id"
-        ],
-        "title": "TrainingJobCreate",
         "type": "object"
       },
       "TrainingJobListResponse": {
@@ -153173,51 +153117,6 @@
         "tags": [
           "training"
         ]
-      },
-      "post": {
-        "description": "Create a new training job.\n\nThis creates a job with status \"pending\" that can later be started\nto begin the actual training process.",
-        "operationId": "api_v1_training_jobs_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TrainingJobCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainingJobResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Create Training Job",
-        "tags": [
-          "training"
-        ]
       }
     },
     "/api/v1/training/jobs/{job_id}": {
@@ -153406,54 +153305,6 @@
           }
         ],
         "summary": "Cancel Training Job",
-        "tags": [
-          "training"
-        ]
-      }
-    },
-    "/api/v1/training/jobs/{job_id}/start": {
-      "post": {
-        "description": "Start/queue a pending training job.\n\nIn a real implementation, this would trigger the ML training pipeline.\nFor now, it just updates the status to \"queued\".",
-        "operationId": "api_v1_training_jobs_job_id_start_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainingJobResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Start Training Job",
         "tags": [
           "training"
         ]

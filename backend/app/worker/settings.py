@@ -11,7 +11,6 @@ from app.worker.tasks import (
     cleanup_old_analytics_events,
     cleanup_old_automation_data,
     cleanup_token_blacklist,
-    run_training_job_task,
 )
 from app.worker.tasks.partition_tasks import (
     auto_create_partitions,
@@ -60,8 +59,6 @@ class WorkerSettings:
 
     # Task functions
     functions = [
-        # Training tasks
-        run_training_job_task,
         # Cleanup tasks
         cleanup_expired_sessions,
         cleanup_expired_device_sessions,

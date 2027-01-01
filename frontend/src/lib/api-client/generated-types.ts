@@ -26872,14 +26872,7 @@ export interface paths {
          */
         get: operations["api_v1_training_jobs_get"];
         put?: never;
-        /**
-         * Create Training Job
-         * @description Create a new training job.
-         *
-         *     This creates a job with status "pending" that can later be started
-         *     to begin the actual training process.
-         */
-        post: operations["api_v1_training_jobs_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -26932,29 +26925,6 @@ export interface paths {
          * @description Cancel a running or queued training job.
          */
         post: operations["api_v1_training_jobs_job_id_cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/training/jobs/{job_id}/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start Training Job
-         * @description Start/queue a pending training job.
-         *
-         *     In a real implementation, this would trigger the ML training pipeline.
-         *     For now, it just updates the status to "queued".
-         */
-        post: operations["api_v1_training_jobs_job_id_start_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -59080,7 +59050,7 @@ export interface components {
             };
             /**
              * Dataset Id
-             * @description TrainingDataset ID to export and train on. Required at /start time — the ARQ worker reads this from config to locate the dataset.
+             * @description ID of the TrainingDataset the job trains on
              */
             dataset_id?: string | null;
             /**
@@ -59139,34 +59109,6 @@ export interface components {
              * @description Additional notes about estimate
              */
             notes?: string | null;
-        };
-        /**
-         * TrainingJobCreate
-         * @description Request schema for creating a training job.
-         */
-        TrainingJobCreate: {
-            /**
-             * Annotation Set Id
-             * @description Annotation set to use for training
-             */
-            annotation_set_id?: string | null;
-            /** @description Training configuration */
-            config?: components["schemas"]["TrainingConfig"];
-            /**
-             * Description
-             * @description Job description
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description Job name
-             */
-            name?: string | null;
-            /**
-             * Project Id
-             * @description Project ID
-             */
-            project_id: string;
         };
         /**
          * TrainingJobListResponse
@@ -103482,39 +103424,6 @@ export interface operations {
             };
         };
     };
-    api_v1_training_jobs_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TrainingJobCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainingJobResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_training_jobs_job_id_get: {
         parameters: {
             query?: never;
@@ -103611,37 +103520,6 @@ export interface operations {
         };
     };
     api_v1_training_jobs_job_id_cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainingJobResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_training_jobs_job_id_start_post: {
         parameters: {
             query?: never;
             header?: never;

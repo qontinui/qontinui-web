@@ -5,11 +5,12 @@ package **always wins**: Python's ``FileFinder`` checks directories before file
 extensions, so ``import app.services.foo`` can never reach the ``.py``.  The
 file keeps being linted, type-checked and read by humans, while being dead.
 
-That is not automatically a defect -- ``app/worker/tasks/__init__.py`` shadows
-``app/worker/tasks.py`` *deliberately* and then loads it by path with
-``importlib.util.spec_from_file_location``, which is a working (if unusual)
-arrangement.  What separates the two cases is whether the shadowing package
-loads its shadowed sibling back.
+That is not automatically a defect -- a package can shadow its sibling
+*deliberately* and then load it by path with
+``importlib.util.spec_from_file_location``, as ``app/worker/tasks/__init__.py``
+did until ``app/worker/tasks.py`` had no live task left and was deleted.  What
+separates the two cases is whether the shadowing package loads its shadowed
+sibling back.
 
 ``app/services/email.py`` was the other kind: a 145-line "backwards-compatible
 facade" that no package loaded and no module imported, unreachable since the

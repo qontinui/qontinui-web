@@ -31,7 +31,3 @@ export { AnnotationStatsDashboard } from "./AnnotationStatsDashboard";
 export { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
 export { AnnotationGuidelinesDialog } from "./AnnotationGuidelinesDialog";
 export { VirtualizedElementList } from "./VirtualizedElementList";
-
-// Training job components
-export { TrainingJobDialog } from "./TrainingJobDialog";
-export { TrainingJobsList } from "./TrainingJobsList";

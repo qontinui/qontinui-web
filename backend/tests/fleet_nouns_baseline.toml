@@ -280,6 +280,3 @@
 
 ["app/services/runner/remote_relay/protocol.py".fleet_host_name]
 "merytshost" = 1
-
-["app/worker/tasks.py".repo_layout]
-"qontinui-root" = 1

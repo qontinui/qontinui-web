@@ -114,7 +114,10 @@ from pathlib import Path
 #: handler-that-never-records-the-image Phases 1-2: four left with
 #: ``endpoints/images.py``, and two came in for an image or screenshot that
 #: storage would not delete. A deletion, not a conversion.
-BASELINE = 721
+#: 710 (from 721), plan 2027-01-01-training-job-create-and-start-routes-are-
+#: removed: the 11 bare refusals of the create (5) and start (6) routes in
+#: ``endpoints/training.py`` left with the routes. A deletion, not a conversion.
+BASELINE = 710
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 

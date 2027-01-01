@@ -59,11 +59,7 @@ class TrainingConfig(BaseModel):
     )
     dataset_id: str | None = Field(
         default=None,
-        description=(
-            "TrainingDataset ID to export and train on. Required at "
-            "/start time — the ARQ worker reads this from config to "
-            "locate the dataset."
-        ),
+        description="ID of the TrainingDataset the job trains on",
     )
     augmentation: bool = Field(
         default=True,
@@ -84,21 +80,6 @@ class TrainingConfig(BaseModel):
     custom_params: dict[str, Any] = Field(
         default_factory=dict,
         description="Additional custom parameters",
-    )
-
-
-class TrainingJobCreate(BaseModel):
-    """Request schema for creating a training job."""
-
-    project_id: str = Field(..., description="Project ID")
-    annotation_set_id: str | None = Field(
-        None, description="Annotation set to use for training"
-    )
-    name: str | None = Field(None, max_length=255, description="Job name")
-    description: str | None = Field(None, description="Job description")
-    config: TrainingConfig = Field(
-        default_factory=TrainingConfig,
-        description="Training configuration",
     )
 
 
