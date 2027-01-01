@@ -73,3 +73,5 @@
 2027-01-01T04:35:36Z	guard	2						needs_the_lane.sh_of_origin/main	
 2027-01-01T04:38:33Z	drop	2	2027-01-01-followup-qontinui-web-telemetry-limit-tests						gate=c4a3d509-0f73-474d-bd03-5035b233dd0b
 2027-01-01T04:38:33Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-01T04:48:12Z	drop	2	2027-01-01-followup-qontinui-web-telemetry-limit-tests						gate=fe24dce1-2da1-4aac-a14d-52b46dbbd5e5
+2027-01-01T04:48:12Z	guard	2						needs_the_lane.sh_of_origin/main	
