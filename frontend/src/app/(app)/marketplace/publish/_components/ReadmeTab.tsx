@@ -8,8 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 
 interface ReadmeTabProps {
   readme: string;
@@ -36,9 +35,7 @@ export function ReadmeTab({ readme, onReadmeChange }: ReadmeTabProps) {
         {readme && (
           <div className="p-4 bg-background border border-border rounded-lg">
             <div className="prose prose-invert prose-sm max-w-none">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                {readme}
-              </ReactMarkdown>
+              <Markdown>{readme}</Markdown>
             </div>
           </div>
         )}

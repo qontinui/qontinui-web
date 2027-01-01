@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { resolveUpstream, rewriteDestination } from './config/backend-rewrite.mjs';
 import { PROXY_BODY_COPY_BYTES } from './config/proxy-body-limit.mjs';
+import { imageStorageOrigins } from './config/image-sources.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -104,6 +105,8 @@ const nextConfig = {
   env: {
     NEXT_PUBLIC_TELEMETRY_INHOUSE_PATH:
       TELEMETRY.kind === 'url' ? TELEMETRY_INGEST_PATH : '',
+    // Read by src/components/markdown/image-source.ts.
+    NEXT_PUBLIC_IMAGE_STORAGE_ORIGINS: imageStorageOrigins().join(','),
   },
   // `ioredis` powers the UI Bridge cross-instance relay bus (relay.ts passes
   // its static `import IORedis from "ioredis"` to the SDK's
