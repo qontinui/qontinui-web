@@ -340,7 +340,13 @@ jobs:
         working-directory: ./backend
         run: |
           set -euo pipefail
-          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 &
+          # `next start` (Next.js 16) proxies /api/v1/* through a pooled agent
+          # that keeps idle backend sockets with no time limit, and uvicorn
+          # closes them after 5 s idle by default. A request written to a
+          # socket uvicorn is closing is lost, and the browser gets a 500 that
+          # fails this check. 7200 s outlasts the job (timeout-minutes: 110).
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 \
+            --timeout-keep-alive 7200 > backend.log 2>&1 &
           backend_pid=$!
           echo "BACKEND_PID=$backend_pid" >> "$GITHUB_ENV"
           # 180s, not 60s: app import alone measured ~64s on a self-hosted
@@ -788,6 +794,36 @@ jobs:
             --api-base http://localhost:8000 \
             --include-write \
             --output spec-ci-report.json
+
+      # Report only, on green runs too: stack-logs is uploaded on failure alone,
+      # so a proxy reset that no spec noticed would otherwise leave no trace.
+      # It never changes the job's result; the gate is Run Spec CI.
+      - name: Count proxy errors
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: |
+          log=frontend/frontend.log
+          if [ ! -r "$log" ]; then
+            echo "Proxy errors: unknown ($log is missing or unreadable)"
+            exit 0
+          fi
+          rc=0
+          lines=$(grep -a 'Failed to proxy' "$log") || rc=$?
+          if [ "$rc" -gt 1 ]; then
+            echo "Proxy errors: unknown (grep exited $rc)"
+            exit 0
+          fi
+          if [ -z "$lines" ]; then
+            echo "Proxy errors: 0"
+            exit 0
+          fi
+          n=$(printf '%s\n' "$lines" | wc -l)
+          echo "Proxy errors: $n"
+          # The first 50 only. An indent does not stop the runner from reading a
+          # log line as a workflow command, so break both of its prefixes.
+          printf '%s\n' "$lines" | tr '\r' ' ' \
+            | sed -n -e 's/::/: :/g; s/##\[/# #[/g; s/^/  /' -e '1,50p'
+          echo "::warning title=Spec CI proxy errors::$n"
 
       - name: Tear down frontend + backend
         if: always()

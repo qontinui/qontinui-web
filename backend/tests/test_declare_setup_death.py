@@ -1191,6 +1191,8 @@ REPORTERS: dict[tuple[str, str], list[str]] = {
     ("spec-ci.yml", "spec-ci"): [
         "Stage apt archives for cache",
         "Save Playwright apt font cache",
+        # Prints the count, or "unknown", and exits 0 either way.
+        "Count proxy errors",
         "Tear down frontend + backend",
         "Upload Spec CI report",
         "Upload frontend + backend logs on failure",
