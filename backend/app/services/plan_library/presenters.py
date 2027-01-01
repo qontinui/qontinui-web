@@ -60,8 +60,8 @@ def _work_unit_candidate(unit: crud.CandidateWorkUnit, now: datetime) -> PlanCan
 
     The row the union added: a plan coord holds work for and the library never
     captured a body of. Everything it carries came out of the SINGLE population
-    read (:meth:`~app.services.plan_library.coord_probe._CoordProbe.candidate_units`), so rendering it costs no
-    further coord traffic.
+    read (:func:`~app.services.plan_library.coord_probe._unit_population`), so
+    rendering it costs no further coord traffic.
 
     Three fields are the honest part of this projection:
 

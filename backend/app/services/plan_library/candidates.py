@@ -1,5 +1,6 @@
 """The candidate read: the union population and its coord signals."""
 
+import time
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -21,7 +22,12 @@ from app.schemas.plan_library import (
 )
 from app.services.plan_difficulty import MODEL_SELECTOR_VOCABULARY
 from app.services.plan_library import coord_probe
-from app.services.plan_library.coord_probe import _coord_links, _CoordProbe
+from app.services.plan_library.coord_probe import (
+    _candidate_units,
+    _coord_links,
+    _CoordProbe,
+    _unit_population,
+)
 from app.services.plan_library.corpus_health import (
     _load_corpus_health,
     _rerate_best_effort,
@@ -48,15 +54,29 @@ async def list_candidates(
 
     ``probe`` is ``None`` for a coord-free read (``include_coord=false``).
     """
-    # The coord half of the POPULATION, read once, before the population query
-    # that consumes it. ``None`` degrades the union to the artifact-only
-    # population — never to an empty one.
+    # The coord half of the POPULATION, read before the population query that
+    # consumes it, on the walk this caller's requests share (``_unit_population``).
+    # Every field a work-unit-only candidate needs arrives in it, so those rows
+    # never round-trip to coord again. ``None`` degrades the union to the
+    # artifact-only population — never to an empty one.
     units: list[crud.CandidateWorkUnit] | None = None
     units_truncated = False
     population_reason: str | None = "not fetched (include_coord=false)"
+    population_read_at: float | None = None
     if probe is not None:
-        async with probe:
-            units, population_reason, units_truncated = await probe.candidate_units()
+        read, age_s, _ = await _unit_population(
+            probe.tenant_id, actor_kind=probe.actor_kind, include_custody=False
+        )
+        population_reason = read.reason
+        if read.degraded_reason is not None:
+            # A coord that could not serve the list is not asked per slug.
+            # A 4xx does not degrade: that is coord answering, and the
+            # population state reports it on its own flag.
+            probe._trip(read.degraded_reason)
+        if read.population is not None:
+            units = _candidate_units(read.population)
+            units_truncated = read.population.truncated
+            population_read_at = time.monotonic() - age_s
     population_state: WorkUnitPopulationState = "included"
     if units is None:
         population_state = "unavailable"
@@ -249,6 +269,11 @@ async def list_candidates(
         # ``None`` whenever the arm ran in full — a reason is paired with a
         # failure or a truncated walk, never with a whole result.
         work_unit_population_reason=population_reason,
+        work_unit_population_age_s=(
+            None
+            if population_read_at is None
+            else round(time.monotonic() - population_read_at, 1)
+        ),
         open_followups=[
             open_followup(edge, origin, followup_anchors[edge.id], now)
             for edge, origin in followup_rows

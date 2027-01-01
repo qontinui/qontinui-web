@@ -5,7 +5,6 @@
  * - Tracking user actions on projects and resources
  * - Activity feed for projects
  * - Resource-specific activity history
- * - Real-time activity subscriptions
  */
 
 import { HttpClient } from "../http-client";
@@ -16,14 +15,11 @@ import type {
   ActivityFeedOptions,
   ActivityActionType,
   ResourceType,
-  Subscription,
 } from "@/types/collaboration";
 
 export class ActivityService {
   private httpClient: HttpClient;
   private apiUrl: string;
-  private subscriptions: Map<string, Set<(activity: Activity) => void>> =
-    new Map();
 
   constructor(httpClient: HttpClient) {
     this.httpClient = httpClient;
@@ -200,58 +196,6 @@ export class ActivityService {
   }
 
   // ============================================================================
-  // Real-time Subscriptions
-  // ============================================================================
-
-  /**
-   * Subscribe to activity updates for a project
-   */
-  subscribeToActivity(
-    projectId: string,
-    callback: (activity: Activity) => void
-  ): Subscription {
-    // Get or create subscription set for this project
-    let callbacks = this.subscriptions.get(projectId);
-    if (!callbacks) {
-      callbacks = new Set();
-      this.subscriptions.set(projectId, callbacks);
-    }
-
-    // Add callback
-    callbacks.add(callback);
-
-    // Return unsubscribe function
-    return {
-      unsubscribe: () => {
-        const projectCallbacks = this.subscriptions.get(projectId);
-        if (projectCallbacks) {
-          projectCallbacks.delete(callback);
-          if (projectCallbacks.size === 0) {
-            this.subscriptions.delete(projectId);
-          }
-        }
-      },
-    };
-  }
-
-  /**
-   * Notify subscribers of new activity
-   * This is called by the WebSocket service when activity updates are received
-   */
-  notifySubscribers(projectId: string, activity: Activity): void {
-    const callbacks = this.subscriptions.get(projectId);
-    if (callbacks) {
-      callbacks.forEach((callback) => {
-        try {
-          callback(activity);
-        } catch (error) {
-          console.error("[ActivityService] Subscriber callback error:", error);
-        }
-      });
-    }
-  }
-
-  // ============================================================================
   // Convenience Methods
   // ============================================================================
 
@@ -359,23 +303,5 @@ export class ActivityService {
       `Executed workflow ${workflowName || workflowId}`,
       { result: executionResult }
     );
-  }
-
-  // ============================================================================
-  // Cleanup
-  // ============================================================================
-
-  /**
-   * Clear all subscriptions
-   */
-  clearAllSubscriptions(): void {
-    this.subscriptions.clear();
-  }
-
-  /**
-   * Clear subscriptions for a specific project
-   */
-  clearProjectSubscriptions(projectId: string): void {
-    this.subscriptions.delete(projectId);
   }
 }

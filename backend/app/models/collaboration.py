@@ -1,10 +1,10 @@
 """
-Collaboration models for real-time project collaboration features.
+Collaboration models for project collaboration features.
 
 Includes:
 - ProjectLock: Manages resource locks for concurrent editing
 - ProjectComment: Comments and discussions on project resources
-- ActivityLog: Tracks all project activities for real-time updates
+- ActivityLog: Tracks all project activities
 - ConflictLog: Tracks and manages merge conflicts for collaborative editing
 """
 
@@ -222,8 +222,8 @@ class ActivityLog(Base):
     """
     Activity log for tracking all project activities.
 
-    Tracks all user actions within a project for real-time updates,
-    audit trails, and activity feeds.
+    Tracks all user actions within a project for audit trails and
+    activity feeds.
     """
 
     __tablename__ = "activity_logs"

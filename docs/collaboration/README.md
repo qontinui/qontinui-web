@@ -4,7 +4,7 @@ Comprehensive documentation for Qontinui's multi-user collaboration features.
 
 ## Overview
 
-Qontinui's collaboration system enables teams to work together seamlessly on automation projects with real-time synchronization, role-based access control, and comprehensive activity tracking.
+Qontinui's collaboration system enables teams to work together seamlessly on automation projects with project sharing, role-based access control, and comprehensive activity tracking.
 
 ## Key Features
 
@@ -20,12 +20,6 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 - Time-limited access with expiration dates
 - Easy collaboration management interface
 
-### Real-Time Synchronization
-- Live updates across all collaborators
-- Presence indicators showing who's online
-- Resource locking to prevent edit conflicts
-- Automatic conflict detection and resolution
-
 ### Comments & Reviews
 - Add comments to workflows, states, and other resources
 - Threaded discussions with @mentions
@@ -34,7 +28,7 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 
 ### Activity Tracking
 - Comprehensive activity logs for all project changes
-- Real-time activity feed
+- Activity feed
 - Audit trails for compliance
 - Filter and search activities
 
@@ -49,18 +43,18 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                     Frontend Layer                          │
-│  ┌────────────┐  ┌──────────────┐  ┌─────────────────┐     │
-│  │ React UI   │  │  WebSocket   │  │  API Client     │     │
-│  │ Components │  │  Manager     │  │  Services       │     │
-│  └────────────┘  └──────────────┘  └─────────────────┘     │
+│  ┌────────────┐  ┌─────────────────┐                       │
+│  │ React UI   │  │  API Client     │                       │
+│  │ Components │  │  Services       │                       │
+│  └────────────┘  └─────────────────┘                       │
 └─────────────────────────────────────────────────────────────┘
                             ↕
 ┌─────────────────────────────────────────────────────────────┐
 │                     Backend Layer                           │
-│  ┌────────────┐  ┌──────────────┐  ┌─────────────────┐     │
-│  │ FastAPI    │  │  WebSocket   │  │  Business       │     │
-│  │ Endpoints  │  │  Server      │  │  Logic          │     │
-│  └────────────┘  └──────────────┘  └─────────────────┘     │
+│  ┌────────────┐  ┌─────────────────┐                       │
+│  │ FastAPI    │  │  Business       │                       │
+│  │ Endpoints  │  │  Logic          │                       │
+│  └────────────┘  └─────────────────┘                       │
 └─────────────────────────────────────────────────────────────┘
                             ↕
 ┌─────────────────────────────────────────────────────────────┐
@@ -71,7 +65,7 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 │  │  • Organizations & Teams                           │     │
 │  │  • Projects & Access Control                       │     │
 │  │  • Comments & Activity Logs                        │     │
-│  │  • Locks & Synchronization                         │     │
+│  │  • Resource Locks                                  │     │
 │  └────────────────────────────────────────────────────┘     │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -124,15 +118,13 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 1. **Create an Organization**: [Organizations Guide](./organizations.md)
 2. **Invite Team Members**: [Organizations Guide](./organizations.md#inviting-users)
 3. **Share a Project**: [Project Sharing Guide](./project-sharing.md)
-4. **Collaborate in Real-Time**: [Real-Time Sync Guide](./real-time-sync.md)
-5. **Add Comments**: [Comments & Reviews Guide](./comments-and-reviews.md)
+4. **Add Comments**: [Comments & Reviews Guide](./comments-and-reviews.md)
 
 ### For Developers
 
 1. **Setup Local Environment**: [Developer Guide](./developer-guide.md)
 2. **Understand Permissions**: [Permissions Guide](./permissions.md)
 3. **Use the API**: [API Reference](./api-reference.md)
-4. **Handle Conflicts**: [Conflict Resolution Guide](./conflict-resolution.md)
 
 ### For Administrators
 
@@ -175,11 +167,9 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 - Set appropriate permission levels based on user needs
 - Regularly audit project access
 
-### Real-Time Collaboration
+### Working Together
 - Communicate with team when making major changes
-- Release locks when stepping away from editing
 - Use comments to discuss changes before implementing
-- Monitor the activity feed for team updates
 
 ### Security
 - Use strong authentication for all team members
@@ -199,13 +189,11 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 ### Core Guides
 - [Organizations](./organizations.md) - Create and manage organizations
 - [Project Sharing](./project-sharing.md) - Share projects with users and teams
-- [Real-Time Sync](./real-time-sync.md) - Collaborate in real-time
 - [Comments & Reviews](./comments-and-reviews.md) - Discussion and feedback
 
 ### Advanced Topics
 - [Permissions](./permissions.md) - Permission model and access control
 - [Activity Tracking](./activity-tracking.md) - Track changes and audit trails
-- [Conflict Resolution](./conflict-resolution.md) - Handle edit conflicts
 
 ### Reference
 - [API Reference](./api-reference.md) - Complete API documentation
@@ -226,12 +214,8 @@ Qontinui's collaboration system enables teams to work together seamlessly on aut
 ### Collaborating on a Project
 
 1. Open a shared project
-2. Check who else is viewing/editing (presence indicators)
-3. Acquire lock on resource before editing
-4. Make your changes
-5. Add comments for team review
-6. Monitor activity feed for team updates
-7. Release lock when done
+2. Make your changes
+3. Add comments for team review
 
 ### Managing Access
 
@@ -289,17 +273,6 @@ A: Yes, use the "View" permission level to allow read-only access.
 **Q: How do time-limited access links work?**
 A: You can set an expiration date when sharing. Access automatically revokes at that date.
 
-### Real-Time Collaboration
-
-**Q: How do resource locks work?**
-A: When you start editing a resource, it's automatically locked. Locks expire after 5 minutes of inactivity or when you finish editing.
-
-**Q: What happens if two people try to edit simultaneously?**
-A: The first person to edit acquires a lock. The second person sees a notification that the resource is locked.
-
-**Q: Can I work offline?**
-A: Yes, but changes won't sync until you're back online. Conflicts may need to be resolved when reconnecting.
-
 ### Comments & Activity
 
 **Q: How do I mention someone in a comment?**
@@ -334,7 +307,6 @@ A: Activity logs are retained based on your subscription tier. Contact support f
 - **v1.0.0** (2025-01-14) - Initial collaboration system documentation
   - Organizations and teams
   - Project sharing
-  - Real-time synchronization
   - Comments and reviews
   - Activity tracking
   - Permission management

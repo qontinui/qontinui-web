@@ -32,6 +32,7 @@ degradation mode is reproducible exactly. Nothing here reads coord's Postgres;
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections import Counter
 from datetime import UTC, datetime, timedelta
@@ -1451,11 +1452,12 @@ def _list_calls(fake: AsyncMock) -> list[Any]:
     ]
 
 
-@pytest.fixture()
+@pytest.fixture(autouse=True)
 def _fresh_population_cache():
-    coord_probe._reconcile_units_cache.clear()
+    """The walk outlives a request, so no test may meet another's."""
+    coord_probe._unit_population_cache.clear()
     yield
-    coord_probe._reconcile_units_cache.clear()
+    coord_probe._unit_population_cache.clear()
 
 
 def _as_caller(identity: str | None):
@@ -1466,7 +1468,6 @@ def _as_caller(identity: str | None):
 
 
 @_ASYNC
-@pytest.mark.usefixtures("_fresh_population_cache")
 class TestPopulationIsBrieflyShared:
     async def test_a_second_page_reuses_the_walk_and_states_its_age(
         self, client: httpx.AsyncClient, async_db_session: AsyncSession
@@ -1483,6 +1484,23 @@ class TestPopulationIsBrieflyShared:
         assert second["items"][0]["axis_a"]["status"] == "vetted"
         # Axis C is never cached: one by-slug read per request.
         assert fake.await_count == 3
+
+    async def test_the_age_counts_the_wait_for_the_documents(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The walk can end first; the answer is not young because of that."""
+        real_read = crud.list_plan_artifacts_for_reconciliation
+
+        async def _late(db: AsyncSession, **kwargs: Any) -> Any:
+            await asyncio.sleep(0.4)
+            return await real_read(db, **kwargs)
+
+        with (
+            _patched(_coord([])),
+            patch.object(crud, "list_plan_artifacts_for_reconciliation", _late),
+        ):
+            body = (await client.get(RECONCILIATION)).json()
+        assert body["work_unit_population_age_s"] >= 0.4
 
     async def test_two_callers_never_share_a_population(
         self, client: httpx.AsyncClient, async_db_session: AsyncSession
@@ -1522,6 +1540,27 @@ class TestPopulationIsBrieflyShared:
         assert healed["work_unit_population_state"] == "included"
         assert healed["coord_available"] is True
 
+    async def test_a_walk_cut_at_the_page_cap_is_not_replayed(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """The part it did not read is unknown, so the next request walks again."""
+
+        async def _endless(path: str, **kwargs: Any) -> Any:
+            offset = int(kwargs["params"]["offset"])
+            return {"work_units": [_unit(_stem(f"endless-{offset}"), status="vetted")]}
+
+        fake = AsyncMock(side_effect=_endless)
+        with (
+            _patched(fake),
+            _as_caller("a"),
+            patch.object(coord_probe, "_COORD_UNIT_PAGE_LIMIT", 1),
+            patch.object(coord_probe, "_COORD_UNIT_MAX_PAGES", 2),
+        ):
+            for walks in (1, 2):
+                body = (await client.get(RECONCILIATION)).json()
+                assert body["work_unit_population_state"] == "truncated"
+                assert len(_list_calls(fake)) == 2 * walks
+
     async def test_unresolved_custody_is_not_replayed(
         self, client: httpx.AsyncClient
     ) -> None:
@@ -1553,7 +1592,7 @@ class TestPopulationIsBrieflyShared:
         fake = _coord([])
         with _patched(fake), _as_caller("a"):
             for kind in ("device", "operator", "device", "operator"):
-                await coord_probe._reconciliation_population(
+                await coord_probe._unit_population(
                     None, actor_kind=kind, include_custody=False
                 )
         assert [call.args[0] for call in _list_calls(fake)] == [
@@ -1762,6 +1801,70 @@ class TestTheWalkRunsInWaves:
         assert walk.rows is None
         assert walk.reason
         assert probe.degraded is True
+
+    async def test_a_walk_over_its_budget_is_unavailable_and_says_so(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        """Every page answers inside its own limit, and the walk is still
+        stopped: by the budget for the whole of it."""
+
+        async def _slow(path: str, **_: Any) -> Any:
+            await asyncio.sleep(0.5)
+            return {"work_units": []}
+
+        with (
+            _patched(AsyncMock(side_effect=_slow)),
+            patch.object(coord_probe, "_COORD_UNIT_WALK_BUDGET_S", 0.05, create=True),
+        ):
+            body = (await client.get(RECONCILIATION)).json()
+        assert body["work_unit_population_state"] == "unavailable"
+        assert "within 0.05s" in body["work_unit_population_reason"]
+        assert body["coord_available"] is False
+
+
+@_ASYNC
+class TestNoTransactionIsHeldWhileCoordIsAsked:
+    """A transaction left open keeps its pooled connection for the whole wait."""
+
+    async def test_reconciliation_releases_it_for_both_coord_reads(
+        self, client: httpx.AsyncClient, async_db_session: AsyncSession
+    ) -> None:
+        held: dict[str, bool] = {}
+        documents_read = asyncio.Event()
+        real_read = crud.list_plan_artifacts_for_reconciliation
+
+        async def _read_documents(db: AsyncSession, **kwargs: Any) -> Any:
+            try:
+                return await real_read(db, **kwargs)
+            finally:
+                documents_read.set()
+
+        async def _tenant(*_: Any, **__: Any) -> UUID:
+            held["identity"] = async_db_session.in_transaction()
+            return uuid4()
+
+        async def _list(path: str, **_: Any) -> Any:
+            # The document read runs beside the walk and may hold one; what is
+            # asked is whether it is let go while the walk is still waiting.
+            await documents_read.wait()
+            # Long enough for a loaded machine; a kept one costs all of it.
+            for _ in range(500):
+                await asyncio.sleep(0.01)
+                if not async_db_session.in_transaction():
+                    break
+            held["walk"] = async_db_session.in_transaction()
+            return {"work_units": []}
+
+        with (
+            _patched(AsyncMock(side_effect=_list)),
+            patch.object(plan_library, "_soft_tenant_id", new=_tenant),
+            patch.object(
+                crud, "list_plan_artifacts_for_reconciliation", _read_documents
+            ),
+        ):
+            resp = await client.get(RECONCILIATION)
+        assert resp.status_code == 200, resp.text
+        assert held == {"identity": False, "walk": False}
 
 
 @_ASYNC

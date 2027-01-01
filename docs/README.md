@@ -219,22 +219,18 @@ Multi-user collaboration features for team productivity.
 - **[Collaboration Overview](./collaboration/README.md)** - Complete collaboration system overview
 - **[Organizations](./collaboration/organizations.md)** - Create and manage team organizations
 - **[Project Sharing](./collaboration/project-sharing.md)** - Share projects with users and teams
-- **[Real-Time Sync](./collaboration/real-time-sync.md)** - Live collaboration and presence
 - **[Comments & Reviews](./collaboration/comments-and-reviews.md)** - Discussions and feedback
 - **[Permissions](./collaboration/permissions.md)** - Access control and security
 - **[Activity Tracking](./collaboration/activity-tracking.md)** - Audit logs and monitoring
-- **[Conflict Resolution](./collaboration/conflict-resolution.md)** - Handle edit conflicts
 - **[Collaboration API](./collaboration/api-reference.md)** - Complete API reference
 - **[Developer Guide](./collaboration/developer-guide.md)** - Implementation guide
 - **[Troubleshooting](./collaboration/troubleshooting.md)** - Common issues and solutions
 
 ### Key Collaboration Features
 - **Organizations & Teams**: Manage team workspaces with role-based access
-- **Real-Time Collaboration**: Live updates, presence indicators, resource locking
 - **Project Sharing**: Granular permissions (View, Comment, Edit, Admin)
 - **Comments & Reviews**: Threaded discussions with @mentions
-- **Activity Tracking**: Comprehensive audit logs and real-time feeds
-- **Conflict Prevention**: Automatic locking and merge strategies
+- **Activity Tracking**: Comprehensive audit logs
 
 ## Documentation Structure
 
@@ -246,11 +242,9 @@ docs/
 │   ├── README.md                 # Collaboration overview
 │   ├── organizations.md          # Team organization management
 │   ├── project-sharing.md        # Share projects with users/teams
-│   ├── real-time-sync.md         # Live collaboration features
 │   ├── comments-and-reviews.md   # Discussion and feedback
 │   ├── permissions.md            # Access control and security
 │   ├── activity-tracking.md      # Audit logs and monitoring
-│   ├── conflict-resolution.md    # Handle edit conflicts
 │   ├── api-reference.md          # Complete API reference
 │   ├── developer-guide.md        # Implementation guide
 │   └── troubleshooting.md        # Common issues
@@ -400,9 +394,8 @@ docs/
 2. Invite team members: [Inviting Users](./collaboration/organizations.md#inviting-users)
 3. Share projects: [Project Sharing](./collaboration/project-sharing.md)
 4. Set up permissions: [Permissions](./collaboration/permissions.md)
-5. Enable real-time collaboration: [Real-Time Sync](./collaboration/real-time-sync.md)
-6. Establish conventions: [Naming Conventions](./best-practices/large-projects.md#naming-conventions)
-7. Regular maintenance: [Maintenance](./best-practices/large-projects.md#maintenance)
+5. Establish conventions: [Naming Conventions](./best-practices/large-projects.md#naming-conventions)
+6. Regular maintenance: [Maintenance](./best-practices/large-projects.md#maintenance)
 
 ## Support & Resources
 
@@ -452,11 +445,9 @@ Please reach out to the development team or create an issue in the project repos
 - **v3.0.0** (2025-01-14) - Added comprehensive Collaboration documentation
   - Organizations and teams
   - Project sharing
-  - Real-time synchronization
   - Comments and reviews
   - Permission management
   - Activity tracking
-  - Conflict resolution
   - Complete collaboration API reference
   - Developer guide for collaboration features
   - Troubleshooting guide

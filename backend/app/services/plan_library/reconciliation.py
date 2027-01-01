@@ -33,7 +33,7 @@ from app.services.plan_library.coord_probe import (
     _coord_unit_page_step,
     _CoordProbe,
     _PopulationRead,
-    _reconciliation_population,
+    _unit_population,
 )
 from app.services.plan_library.cursors import _walk_meta
 from app.services.plan_library.types import _ReconcileDelivery, _ReconcileUnitExtras
@@ -483,11 +483,14 @@ async def reconcile(
 
         async def _timed_population() -> tuple[_PopulationRead, float, bool]:
             with timer.stage("coord_walk"):
-                return await _reconciliation_population(
+                read, age_s, walked = await _unit_population(
                     tenant_id,
                     actor_kind=actor_kind,
                     include_custody=include_custody,
                 )
+            # As an instant, not an age: the document read may still be running,
+            # and the answer's age has to count that wait.
+            return read, time.monotonic() - age_s, walked
 
         population_task = asyncio.create_task(_timed_population())
 
@@ -498,6 +501,10 @@ async def reconcile(
                 artifacts,
                 artifacts_truncated,
             ) = await crud.list_plan_artifacts_for_reconciliation(db, org_id=org_id)
+            # Give the pooled connection back before the wait on coord below:
+            # the walk may take the whole of its budget, and nothing here has
+            # written. The later reads open a transaction of their own.
+            await db.commit()
     except BaseException:
         if population_task is not None:
             population_task.cancel()
@@ -509,10 +516,10 @@ async def reconcile(
     units_truncated = False
     population_reason: str | None = "not fetched (include_coord=false)"
     population_degraded: str | None = None
-    population_age_s: float | None = None
+    population_read_at: float | None = None
     walk_page_ms: tuple[float, ...] = ()
     if population_task is not None:
-        read, age_s, walked = await population_task
+        read, read_at, walked = await population_task
         population_reason = read.reason
         population_degraded = read.degraded_reason
         if read.population is not None:
@@ -520,7 +527,7 @@ async def reconcile(
             unit_extras = read.population.extras
             custody_resolved = read.population.custody_resolved
             units_truncated = read.population.truncated
-            population_age_s = round(age_s, 1)
+            population_read_at = read_at
             if walked:
                 walk_page_ms = read.population.page_ms
     population_state: WorkUnitPopulationState = (
@@ -728,7 +735,11 @@ async def reconcile(
         # ``None`` whenever the arm ran — the reader pairs a reason with a
         # failure and never with a result.
         work_unit_population_reason=population_reason,
-        work_unit_population_age_s=population_age_s,
+        work_unit_population_age_s=(
+            None
+            if population_read_at is None
+            else round(time.monotonic() - population_read_at, 1)
+        ),
         axis_c_computed_count=axis_c_computed,
         facets=facets,
     )
@@ -749,7 +760,7 @@ async def reconcile(
         unit_cap=coord_probe._COORD_UNIT_MAX_PAGES * _coord_unit_page_step(),
         coord_walk_pages=len(walk_page_ms),
         coord_walk_page_ms=[round(ms, 1) for ms in walk_page_ms],
-        population_age_s=population_age_s,
+        population_age_s=result.work_unit_population_age_s,
         axis_c_reads=len(deliveries),
     )
     return result
