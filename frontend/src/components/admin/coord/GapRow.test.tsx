@@ -45,7 +45,10 @@ function gap(
   };
 }
 
-function renderGap(clause: Record<string, unknown> | undefined, answered = true) {
+function renderGap(
+  clause: Record<string, unknown> | undefined,
+  answered = true
+) {
   render(
     <GapRow
       question={gap(clause, answered)}
@@ -55,6 +58,64 @@ function renderGap(clause: Record<string, unknown> | undefined, answered = true)
     />
   );
 }
+
+describe("GapRow — the way to an answer", () => {
+  it("links a blocking gap to its answer page and lists the answers offered", () => {
+    render(
+      <GapRow
+        question={{ ...gap(undefined, false), options: ["30 days", "90 days"] }}
+        onHandled={() => {}}
+        expanded
+        onToggle={() => {}}
+      />
+    );
+    expect(screen.getByTestId("coord-question-answer")).toHaveAttribute(
+      "href",
+      "/admin/coord/questions/00000000-0000-4000-8000-00000000000a"
+    );
+    expect(screen.getByTestId("coord-question-choices")).toHaveTextContent(
+      "90 days"
+    );
+  });
+
+  it.each([
+    ["auto:policy_gap", "settled by a default"],
+    ["auto:policy_gap_default", "settled by a default"],
+    ["operator@local", "answered"],
+    [null, "answered"],
+  ])("calls an answer signed %j %s", (responded_by_operator, words) => {
+    render(
+      <GapRow
+        question={{ ...gap(undefined, true), responded_by_operator }}
+        onHandled={() => {}}
+        expanded={false}
+        onToggle={() => {}}
+      />
+    );
+    expect(screen.getByText(`${words} · escalation-bar`)).toBeInTheDocument();
+    expect(screen.queryByTestId("coord-question-answer")).toBeNull();
+  });
+});
+
+describe("GapRow — a person's answer", () => {
+  it("is not described as coord's default when the row is open", () => {
+    render(
+      <GapRow
+        question={{
+          ...gap(undefined, true),
+          responded_by_operator: "operator@local",
+          response: "dismissed",
+        }}
+        onHandled={() => {}}
+        expanded
+        onToggle={() => {}}
+      />
+    );
+    const copy = screen.getByTestId("coord-gap-review-owed");
+    expect(copy).toHaveTextContent("answered “dismissed”");
+    expect(copy).not.toHaveTextContent(/default/);
+  });
+});
 
 describe("GapRow review-owed copy", () => {
   it("names Accept only when there is a clause Accept can actually take", () => {

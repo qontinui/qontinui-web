@@ -1,13 +1,15 @@
 "use client";
 
 /**
- * /admin/coord/questions — agent question inbox.
+ * /admin/coord/questions — what waits for the operator's decision.
  *
  * Plan `2026-05-19-coordinator-production-readiness.md` Phase 3 (Wave 3a).
  *
- * Three views: pending (default), answered, and the policy-gap queue. The
- * pending list polls every 10s so freshly-posted questions appear without a
- * manual refresh.
+ * Four views. The pending read is split into **Questions** an agent wrote and
+ * **Reports** coord files by itself (`questionInbox.ts` says how), beside
+ * **Policy gaps** and **Answered**. The parts add up to the total in the strip.
+ * The pending list polls every 30s: it is one read of up to 500 rows, so the
+ * search and the order cover the whole queue unless coord says there is more.
  *
  * Endpoints (proxied via `/api/v1/operations/agent-questions/*`):
  *   GET /agent-questions/pending      — pending rows
@@ -30,13 +32,11 @@
  *   `coord-questions-tab`, which reproduces `coord-questions-tab-pending` /
  *   `-answered` / `-gaps` byte-for-byte: `admin-coord-questions.spec.ts`
  *   asserts the first two, and they are frozen (D4a).
- * - **R2/R5/D1** — `<QuestionCard>` was a whole-card `<Link>` to
- *   `/admin/coord/questions/[id]`. It is now a one-line `<QuestionRow>` that
- *   expands in place, with the detail route behind an explicit action.
+ * - **R2/R5/D1** — a row expands in place and carries a link to the answer
+ *   page (`<InboxRow>`); the row itself is never a link.
  *
- * `coord-questions-pending-count` moved onto the health strip's pending badge,
- * which is the element that now carries that number. The e2e spec asserts it
- * is visible; it is, above the fold, on the first line of the page.
+ * `coord-questions-pending-count` rides the health strip's detail: the total of
+ * the pending read. The e2e spec asserts it is visible.
  *
  * ## Reachability (plan
  * `2026-09-12-a-correctly-escalated-question-is-unreachable-in-the-operator-inbox`,
@@ -61,7 +61,8 @@
  *    indistinguishable from a complete one.
  * 3. **Pending defaults to `audience=operator`.** The one change the operator
  *    actually feels. `<FilterChips>`' empty selection is the unfiltered state,
- *    so "whole queue" sends no parameter at all.
+ *    so "everyone" sends no parameter at all. The control sits under the list:
+ *    the operator's own questions are what the page is for.
  * 4. **An offset pager** (`PlanLibraryList`'s shape, against a server `total`),
  *    not a cursor walk — the row an operator cannot find is usually the oldest,
  *    and "Last page" is a jump rather than 470 clicks.
@@ -91,14 +92,18 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   FilterChips,
   FilterTabs,
   HealthStrip,
+  NAVIGATION_ONLY_PROPS,
   RecordList,
   RefreshButton,
   readIsUnknown,
+  relativeTime,
   type HealthStripLevel,
 } from "@/components/console";
 import {
@@ -106,7 +111,25 @@ import {
   type AgentQuestionRow,
 } from "@/components/admin/coord/QuestionRow";
 import { GapRow } from "@/components/admin/coord/GapRow";
-import { isGapQuestion } from "@/components/admin/coord/policy-gap";
+import { ReportGroups } from "@/components/admin/coord/ReportGroups";
+import {
+  LEFT_BEHIND_KIND,
+  inboxHeadline,
+  isReadableGap,
+  oldestAskedAt,
+  questionSubject,
+  readAutomaticReport,
+  reportLine,
+  sortByAge,
+  splitInbox,
+} from "@/components/admin/coord/questionInbox";
+import {
+  rowIndex,
+  saveReturnPlace,
+  scrollToPlace,
+  takeReturnPlace,
+  type ReturnPlace,
+} from "./_components/returnPlace";
 import {
   fetchAnsweredAgentQuestions,
   fetchAnsweredPolicyGapQuestions,
@@ -116,17 +139,19 @@ import {
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import { useSingleFlight } from "@/components/operations/useSingleFlightPoll";
 
-const POLL_INTERVAL_MS = 10_000;
+const POLL_INTERVAL_MS = 30_000;
 const ANSWERED_LIMIT = 50;
 const GAPS_LIMIT = 200;
 /**
- * The pending page size. Deliberately WELL BELOW coord's 500 ceiling and below
- * its 100 default, so a `limit` echo that disagrees with it is
- * positive evidence the parameter did not reach coord (see `pageSizeHonoured`).
+ * The pending page size: coord's ceiling, so that one read holds the whole
+ * queue at its measured size (276) and the split, the order and the search are
+ * about all of it. A `limit` echo that disagrees is evidence the parameter did
+ * not reach coord (see `pageSizeHonoured`).
  */
-const PENDING_PAGE_SIZE = 50;
+const PENDING_PAGE_SIZE = 500;
 
-type QuestionsTab = "pending" | "answered" | "gaps";
+const QUESTION_TABS = ["pending", "reports", "gaps", "answered"] as const;
+type QuestionsTab = (typeof QUESTION_TABS)[number];
 
 /**
  * Who a question was addressed to. `coord.agent_questions.audience` — the
@@ -332,6 +357,11 @@ export default function CoordQuestionsPage() {
   const [pendingOffset, setPendingOffset] = useState(0);
   const [audience, setAudience] = useState<QuestionAudience | null>("operator");
   const [query, setQuery] = useState("");
+  const [oldestFirst, setOldestFirst] = useState(false);
+  // Search and order sit behind a button where the page is narrow.
+  const [toolsOpen, setToolsOpen] = useState(false);
+  // Where to go back to, after a visit to the answer page.
+  const [returnTo, setReturnTo] = useState<ReturnPlace | null>(null);
   // Set when a read does not echo back the `offset` it was asked for — see
   // `fetchPending`.
   const [offsetIgnored, setOffsetIgnored] = useState(false);
@@ -558,7 +588,7 @@ export default function CoordQuestionsPage() {
       const pendingGapRows = extractQuestions(pendingBody);
       const answeredGapRows = extractQuestions(answeredBody);
       const merged = [...pendingGapRows, ...answeredGapRows]
-        .filter(isGapQuestion)
+        .filter(isReadableGap)
         .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? ""));
       if (seq !== gapsSeq.current) return;
       setGaps(merged);
@@ -612,11 +642,21 @@ export default function CoordQuestionsPage() {
     [fetchPending, fetchAnswered, fetchGaps]
   );
 
+  const split = useMemo(() => splitInbox(pending), [pending]);
   // Gaps handled this session are hidden immediately; a refetch reconciles.
-  const visibleGaps = useMemo(
-    () => gaps.filter((g) => !handledGaps.has(g.question_id)),
-    [gaps, handledGaps]
-  );
+  // The gap rows of the pending read are added: it polls and the gap read does
+  // not, and those rows are in no other tab. The ones that block come first.
+  const visibleGaps = useMemo(() => {
+    const known = new Set(gaps.map((g) => g.question_id));
+    const all = [
+      ...split.gaps.filter((g) => !known.has(g.question_id)),
+      ...gaps,
+    ].filter((g) => !handledGaps.has(g.question_id));
+    return [
+      ...all.filter((g) => !g.responded_at),
+      ...all.filter((g) => g.responded_at),
+    ];
+  }, [gaps, split, handledGaps]);
   const onGapHandled = useCallback((questionId: string) => {
     setHandledGaps((prev) => new Set(prev).add(questionId));
   }, []);
@@ -700,6 +740,14 @@ export default function CoordQuestionsPage() {
     setPendingOffset(next);
   }, []);
 
+  const changeAudience = (next: QuestionAudience | null) => {
+    goToPendingOffset(0);
+    // A verdict about the OLD audience must not outlive it: rows with no
+    // `audience` field would never clear it.
+    setAudienceIgnored(false);
+    setAudience(next);
+  };
+
   const blockingGaps = visibleGaps.filter((g) => !g.responded_at).length;
 
   // ---------------------------------------------------------------------
@@ -780,7 +828,15 @@ export default function CoordQuestionsPage() {
   const matchesQuery = useCallback(
     (q: AgentQuestionRow) => {
       if (!needle) return true;
+      // The row shows these in words of its own; what is on the screen has to
+      // be findable.
+      const subject = questionSubject(q);
+      const line = readAutomaticReport(q) ? reportLine(q) : null;
       return [
+        subject?.label,
+        subject?.title,
+        line?.label,
+        line?.why,
         q.question,
         q.agent_id,
         q.agent_session_id,
@@ -792,9 +848,13 @@ export default function CoordQuestionsPage() {
     },
     [needle]
   );
-  const shownPending = useMemo(
-    () => pending.filter(matchesQuery),
-    [pending, matchesQuery]
+  const shownQuestions = useMemo(
+    () => sortByAge(split.questions.filter(matchesQuery), oldestFirst),
+    [split, matchesQuery, oldestFirst]
+  );
+  const shownReports = useMemo(
+    () => sortByAge(split.reports.filter(matchesQuery), oldestFirst),
+    [split, matchesQuery, oldestFirst]
   );
   const shownAnswered = useMemo(
     () => answered.filter(matchesQuery),
@@ -804,18 +864,22 @@ export default function CoordQuestionsPage() {
     () => visibleGaps.filter(matchesQuery),
     [visibleGaps, matchesQuery]
   );
-  const shownForTab =
-    tab === "pending"
-      ? shownPending.length
-      : tab === "answered"
-        ? shownAnswered.length
-        : shownGaps.length;
-  const onPageForTab =
-    tab === "pending"
-      ? pendingOnPage
-      : tab === "answered"
-        ? answeredOnPage
-        : visibleGaps.length;
+  const rowsByTab: Record<QuestionsTab, { shown: number; read: number }> = {
+    pending: { shown: shownQuestions.length, read: split.questions.length },
+    reports: { shown: shownReports.length, read: split.reports.length },
+    gaps: { shown: shownGaps.length, read: visibleGaps.length },
+    answered: { shown: shownAnswered.length, read: answeredOnPage },
+  };
+  const { shown: shownForTab, read: readForTab } = rowsByTab[tab];
+  const pendingTab = tab === "pending" || tab === "reports";
+  // Rows exist that this read does not hold, before it or after it. The counts
+  // of the parts are then minimums: only the total is coord's.
+  const pendingPartial = pendingHasMore || pendingEffectiveOffset > 0;
+  const tabPartial = pendingTab
+    ? pendingPartial
+    : tab === "gaps"
+      ? gapsHasMore
+      : answeredHasMore;
   // UNKNOWN is "coord has never answered this read", and it is keyed on the
   // per-list `loaded` flag rather than on the list being empty — the shared
   // `readIsUnknown` predicate, which this page previously hand-spelled four
@@ -961,15 +1025,21 @@ export default function CoordQuestionsPage() {
   // in it and no count behind it, so `pendingCount === 0` is not a measurement
   // of anything. Green there is the exact sentence this file's comment above
   // says must never render falsely, printed over a queue of ~23,200.
+  // Reports of a condition nothing but the operator clears.
+  const ownHand = split.reports.filter(
+    (q) => readAutomaticReport(q)?.kind !== LEFT_BEHIND_KIND
+  ).length;
   const waitingNotCurrent = waitingUnknown || waitingStale;
   const level: HealthStripLevel =
     loading ||
     pastEnd ||
     (waitingNotCurrent && pendingCount === 0 && blockingGaps === 0)
       ? "amber"
-      : pendingCount > 0
+      : blockingGaps > 0 ||
+          ownHand > 0 ||
+          (split.questions.length > 0 && audience !== "agent")
         ? "red"
-        : blockingGaps > 0
+        : pendingCount > 0 || audience === "agent"
           ? "amber"
           : "green";
   // When something loud is ALSO true, the unknown arm below is unreachable —
@@ -990,161 +1060,220 @@ export default function CoordQuestionsPage() {
   const alsoNotCurrent = notCurrentClauses.length
     ? ` (${notCurrentClauses.join("; ")})`
     : "";
+  const waiting = inboxHeadline(
+    {
+      questions: split.questions.length,
+      gaps: blockingGaps,
+      ownHand,
+      questionsPartial: pendingPartial,
+      gapsPartial: gapsPendingHasMore,
+    },
+    audienceIgnored ? null : audience
+  );
   const headline = loading
     ? "Waiting for coord…"
-    : pendingCount > 0
-      ? // The SERVER's count, not the page's. "100 agents are stopped waiting
-        // on you" off a 100-row page of a 23,700-row queue was the headline
-        // this change exists to retire.
-        `${formatCount(pendingCount)} agent${
-          pendingCount === 1 ? " is" : "s are"
-        } stopped waiting on you${
-          audience === "operator" && !audienceIgnored
-            ? " (addressed to the operator)"
-            : ""
-        }${alsoNotCurrent}`
-      : blockingGaps > 0
-        ? // "At least", when the gap read itself was cut short. `blockingGaps`
-          // is a count of the rows on ONE page of the gap queue, and coord
-          // capping that page does not make the rest stop blocking.
-          `${gapsPendingHasMore ? "At least " : ""}${blockingGaps} policy gap${
-            blockingGaps === 1 ? "" : "s"
-          } still blocking${alsoNotCurrent}`
-        : waitingUnknown
-          ? // The stale clause rides along here too. Dropping it was the
-            // defect corrected in the detail line and in `alsoNotCurrent`,
-            // and this arm is the third place it could have been left behind.
-            `Could not read the ${waitingUnreadable.join(" and ")} ${inboxWord(
-              waitingUnreadable.length
-            )} — unknown, not clear${
-              waitingStale
-                ? `; ${waitingStaleNames.join(" and ")} not refreshed`
-                : ""
-            }${pastEndSuffix}`
-          : waitingStale
-            ? // Not a verdict, and deliberately not a claim about the last
-              // good read either. The obvious phrasing — "nothing was waiting
-              // at the last good read" — names a moment and then says
-              // something that can be false about it: `blockingGaps` counts
-              // `visibleGaps`, which `handledGaps` filters optimistically, so
-              // after the operator clears the last blocking gap the sentence
-              // reports that read PLUS this session's own edit. The gaps
-              // `empty=` copy dodges the same trap the same way. What is left
-              // is the only thing the page actually knows: which reads have
-              // not come back, and that this is therefore not an all-clear.
-              `The ${waitingStaleNames.join(" and ")} ${inboxWord(
-                waitingStaleNames.length
-              )} ${
-                waitingStaleNames.length === 1 ? "has" : "have"
-              } not refreshed since the last good read — not clear, just not re-read${pastEndSuffix}`
-            : pastEnd
-              ? // The arm that stands between a succeeded read and the
-                // all-clear. Nothing above it can catch this: the read landed,
-                // is current, and its honest answer was "this window is empty
-                // and I cannot tell you how large the queue behind it is".
-                `This page starts past the end of the pending queue — how many agents are waiting is unknown, not zero`
-              : "No agent is waiting on an answer";
+    : waiting !== null
+      ? `${waiting}${alsoNotCurrent}`
+      : waitingUnknown
+        ? // The stale clause rides along here too. Dropping it was the
+          // defect corrected in the detail line and in `alsoNotCurrent`,
+          // and this arm is the third place it could have been left behind.
+          `Could not read the ${waitingUnreadable.join(" and ")} ${inboxWord(
+            waitingUnreadable.length
+          )} — unknown, not clear${
+            waitingStale
+              ? `; ${waitingStaleNames.join(" and ")} not refreshed`
+              : ""
+          }${pastEndSuffix}`
+        : waitingStale
+          ? // Not a verdict, and deliberately not a claim about the last
+            // good read either. The obvious phrasing — "nothing was waiting
+            // at the last good read" — names a moment and then says
+            // something that can be false about it: `blockingGaps` counts
+            // `visibleGaps`, which `handledGaps` filters optimistically, so
+            // after the operator clears the last blocking gap the sentence
+            // reports that read PLUS this session's own edit. The gaps
+            // `empty=` copy dodges the same trap the same way. What is left
+            // is the only thing the page actually knows: which reads have
+            // not come back, and that this is therefore not an all-clear.
+            `The ${waitingStaleNames.join(" and ")} ${inboxWord(
+              waitingStaleNames.length
+            )} ${
+              waitingStaleNames.length === 1 ? "has" : "have"
+            } not refreshed since the last good read — not clear, just not re-read${pastEndSuffix}`
+          : pastEnd
+            ? // The arm that stands between a succeeded read and the
+              // all-clear. Nothing above it can catch this: the read landed,
+              // is current, and its honest answer was "this window is empty
+              // and I cannot tell you how large the queue behind it is".
+              `This page starts past the end of the pending queue — how many agents are waiting is unknown, not zero`
+            : pendingPartial
+              ? `No question among the ${formatCount(pendingOnPage)} rows read — coord holds more`
+              : audience === "agent"
+                ? "No question put to other agents is waiting"
+                : split.reports.length > 0
+                  ? "No question waits for an answer"
+                  : "No agent is waiting on an answer";
+
+  const oldest = oldestAskedAt(split.questions);
+  const summary = [
+    oldest
+      ? `oldest${pendingPartial ? " read" : ""} asked ${relativeTime(oldest)}`
+      : null,
+    split.reports.length > 0
+      ? `${pendingPartial ? "at least " : ""}${formatCount(split.reports.length)} automatic report${
+          split.reports.length === 1 ? "" : "s"
+        } apart${ownHand > 0 ? `, ${ownHand} only you can clear` : ""}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const signals = loading
+    ? "counts appear once the inbox arrives"
+    : anyUnknown || anyStale
+      ? // Both clauses, when both apply. The previous form dropped the
+        // stale one entirely whenever anything was unknown, so a page
+        // with an unread pending inbox said nothing at all about a
+        // gaps count that had quietly gone out of date.
+        [
+          anyUnknown
+            ? `coord did not answer for: ${allUnreadable.join(
+                ", "
+              )}. Those counts are unknown — a dash, not a zero.`
+            : null,
+          anyStale
+            ? `Last refresh failed for: ${staleNames.join(
+                ", "
+              )}. Those counts are the last ones that landed, not current.`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : summary;
+  // ORDER IS LOAD-BEARING: `pendingUnknown` OUTRANKS `loading`, which stays
+  // true until all three legs settle — so a pending read that has already
+  // FAILED is still "loading" by that flag.
+  const totalTitle = pendingUnknown
+    ? "the pending inbox could not be read — count unknown"
+    : loading
+      ? "still reading the pending inbox — no count yet"
+      : pastEnd
+        ? "this page starts past the end of the queue, so coord returned no rows and no total — the pending count is unknown, not zero"
+        : pendingTotal !== null
+          ? `coord's count of everything pending: questions, automatic reports and policy gaps together. ${formatCount(pendingOnPage)} of them are read here`
+          : "coord did not report a total, so this is the number of rows read";
+
+  // Back from the answer page: the same tab, order, search and row.
+  useEffect(() => {
+    const place = takeReturnPlace();
+    if (!place) return;
+    const back = QUESTION_TABS.find((t) => t === place.tab);
+    if (back) setTab(back);
+    setOldestFirst(place.oldestFirst === true);
+    setQuery(place.query ?? "");
+    setToolsOpen(Boolean(place.query));
+    setPendingOffset(place.offset ?? 0);
+    setAudience(place.audience ?? null);
+    setReturnTo(place);
+  }, []);
+  const scrolledBack = useRef(false);
+  useEffect(() => {
+    if (!returnTo || loading || scrolledBack.current) return;
+    scrolledBack.current = true;
+    scrollToPlace(returnTo);
+  }, [returnTo, loading]);
+  const onOpenQuestion = (questionId: string) => {
+    const row = pending.find((q) => q.question_id === questionId);
+    saveReturnPlace({
+      tab,
+      oldestFirst,
+      query,
+      offset: pendingOffset,
+      audience,
+      questionId,
+      index: rowIndex(questionId),
+      reportKind: row ? (readAutomaticReport(row)?.kind ?? null) : null,
+    });
+  };
+
+  // What an empty Questions or Reports list means. `items` is `[]` in every
+  // one of these states, so only the flags can tell them apart.
+  const pendingEmpty = (none: string, staleNone: string) =>
+    needle && readForTab > 0 ? (
+      <p
+        className="text-sm text-muted-foreground italic"
+        data-testid="coord-questions-pending-filtered-out"
+      >
+        None of the {readForTab} rows here match “{query.trim()}”.
+        {tabPartial && " Other pages are not searched."}
+      </p>
+    ) : pendingUnknown ? (
+      <p
+        className="text-sm text-destructive italic"
+        data-testid="coord-questions-pending-unreadable"
+      >
+        The questions could not be read, so whether one is waiting is unknown —
+        not none.
+      </p>
+    ) : pastEnd ? (
+      <p
+        className="text-sm text-amber-200 italic"
+        data-testid="coord-questions-pending-past-end-empty"
+      >
+        No rows at row {formatCount((pendingPastEnd ?? 0) + 1)} — that is past
+        the end of the list, which is not the same as an empty one. How many
+        wait is unknown until a page with rows on it is read.
+      </p>
+    ) : pendingStale ? (
+      <p
+        className="text-sm text-muted-foreground italic"
+        data-testid="coord-questions-pending-stale"
+      >
+        {staleNone} as of the last good read — the list has not refreshed since,
+        so a newer one would not show here.
+      </p>
+    ) : pendingPartial ? (
+      <p
+        className="text-sm text-muted-foreground italic"
+        data-testid="coord-questions-pending-none-on-page"
+      >
+        None among the {formatCount(pendingOnPage)} rows on this page; other
+        pages may hold some.
+      </p>
+    ) : (
+      <p
+        className="text-sm text-muted-foreground italic"
+        data-testid="coord-questions-pending-empty"
+      >
+        {none}
+      </p>
+    );
 
   return (
-    <div className="p-3 sm:p-6 space-y-4" data-testid="coord-questions-page">
+    <div
+      className="@container/questions p-3 sm:p-6 space-y-4"
+      data-testid="coord-questions-page"
+    >
       <HealthStrip
         level={level}
         headline={headline}
         detail={
-          loading
-            ? "counts appear once the inbox arrives"
-            : anyUnknown || anyStale
-              ? // Both clauses, when both apply. The previous form dropped the
-                // stale one entirely whenever anything was unknown, so a page
-                // with an unread pending inbox said nothing at all about a
-                // gaps count that had quietly gone out of date.
-                [
-                  anyUnknown
-                    ? `coord did not answer for: ${allUnreadable.join(
-                        ", "
-                      )}. Those counts are unknown — a dash, not a zero.`
-                    : null,
-                  anyStale
-                    ? `Last refresh failed for: ${staleNames.join(
-                        ", "
-                      )}. Those counts are the last ones that landed, not current.`
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" ")
-              : "an unanswered question is an agent that has stopped — nothing else clears it"
+          <>
+            {/*
+              The total rides in the sentence, not in a badge: on a phone the
+              badge cluster is a line of its own above the first question.
+            */}
+            <span
+              data-testid="coord-questions-pending-count"
+              title={totalTitle}
+            >
+              {loading || pendingCountUnknown ? "–" : formatCount(pendingCount)}{" "}
+              pending
+            </span>
+            {signals && ` · ${signals}`}
+          </>
         }
-        badges={[
-          {
-            key: "pending",
-            // The frozen `coord-questions-pending-count` testid
-            // (`admin-coord-questions.spec.ts`) rides the badge that now
-            // carries that number.
-            "data-testid": "coord-questions-pending-count",
-            // A dash for a read that failed, exactly as for one still in
-            // flight: the count is 0 in both cases and means nothing in
-            // either.
-            label: (
-              <>
-                {loading || pendingCountUnknown
-                  ? "–"
-                  : formatCount(pendingCount)}{" "}
-                pending
-              </>
-            ),
-            tone:
-              !loading && !pendingCountUnknown && pendingCount > 0
-                ? "attention"
-                : "muted",
-            onClick: () => setTab("pending"),
-            // ORDER IS LOAD-BEARING: `pendingUnknown` OUTRANKS `loading`.
-            // `loading` is page-global — it stays true until all three legs
-            // settle — so a pending read that has already REJECTED is still
-            // "loading" by that flag while the answered and gap legs run on.
-            // Ranked the other way, this tooltip overwrote a true sentence
-            // ("could not be read") with a false one ("still reading") for a
-            // read that had already failed.
-            title: pendingUnknown
-              ? "the pending inbox could not be read — count unknown"
-              : loading
-                ? "still reading the pending inbox — no count yet"
-                : pastEnd
-                  ? "this page starts past the end of the queue, so coord returned no rows and no total — the pending count is unknown, not zero"
-                  : pendingTotal !== null
-                    ? `coord's exact pre-limit count${
-                        audience ? ` for audience=${audience}` : ""
-                      }; ${formatCount(pendingOnPage)} of them are on this page`
-                    : "show the pending inbox — coord did not report a total, so this is the page length",
-          },
-          {
-            key: "gaps",
-            label: <>gaps {loading || gapsUnknown ? "–" : blockingGaps}</>,
-            tone: !loading && blockingGaps > 0 ? "attention" : "muted",
-            onClick: () => setTab("gaps"),
-            title: gapsUnknown
-              ? "the gap inbox could not be read — count unknown"
-              : gapsPendingHasMore
-                ? `coord cut the gap queue short at ${GAPS_LIMIT} rows, so this is AT LEAST how many policy gaps are still blocking an agent — not exactly`
-                : "policy gaps still blocking an agent",
-          },
-          {
-            key: "answered",
-            label: (
-              <>
-                answered{" "}
-                {loading || answeredUnknown ? "–" : formatCount(answeredCount)}
-              </>
-            ),
-            tone: "muted",
-            title: answeredUnknown
-              ? "the answered inbox could not be read — count unknown"
-              : answeredTotal !== null
-                ? `coord's exact count; the ${formatCount(
-                    answeredOnPage
-                  )} most recent are listed`
-                : "recently-answered questions",
-          },
-        ]}
         data-testid="coord-questions-health"
       />
 
@@ -1164,101 +1293,124 @@ export default function CoordQuestionsPage() {
             // so it takes the same `null`.
             {
               id: "pending",
-              label: "Pending",
-              count: loading || pendingCountUnknown ? null : pendingCount,
-              attention: !loading && !pendingCountUnknown && pendingCount > 0,
+              label: "Questions",
+              count:
+                loading || pendingCountUnknown ? null : split.questions.length,
+              countIsFloor: pendingPartial,
+              attention: split.questions.length > 0 && audience !== "agent",
+              title: "questions an agent wrote",
+            },
+            {
+              id: "reports",
+              label: "Reports",
+              count:
+                loading || pendingCountUnknown ? null : split.reports.length,
+              countIsFloor: pendingPartial,
+              title: "questions coord files by itself about something it found",
+            },
+            {
+              id: "gaps",
+              label: "Gaps",
+              count: loading || gapsUnknown ? null : blockingGaps,
+              countIsFloor: gapsPendingHasMore,
+              attention: !loading && blockingGaps > 0,
+              title: gapsUnknown
+                ? "the policy gaps could not be read — count unknown"
+                : `policy gaps that still block an agent; ${
+                    visibleGaps.length - blockingGaps
+                  } more are answered and can be reviewed`,
             },
             {
               id: "answered",
               label: "Answered",
               count: loading || answeredUnknown ? null : answeredCount,
-            },
-            {
-              id: "gaps",
-              label: "Gaps",
-              count: loading || gapsUnknown ? null : visibleGaps.length,
-              attention: !loading && blockingGaps > 0,
+              title: answeredUnknown
+                ? "the answered questions could not be read — count unknown"
+                : "questions that have an answer",
             },
           ]}
           active={tab}
           onChange={setTab}
           testIdPrefix="coord-questions-tab"
-          // The filter input `<FilterTabs>` already owns (§6.4 — a console page
-          // adds no new visual vocabulary, so this page does NOT hand-roll an
-          // `<Input>` beside the tabs). It filters the rows on this page only;
-          // the placeholder and the scope note below both say so.
-          query={query}
-          onQueryChange={setQuery}
-          queryPlaceholder="Filter these rows…"
-          queryTestId="coord-questions-query"
-          className="flex items-center gap-1.5 flex-wrap flex-1 min-w-0"
+          className="contents"
         />
         <RefreshButton
           onRefresh={fetchAll}
           label="Refresh agent questions"
-          title="Re-reads the pending, answered and gap inboxes now, keeping your page and filters; the pending inbox also re-reads itself every 10 s"
+          title="Re-reads the pending, answered and gap inboxes now, keeping your page and filters; the pending inbox also re-reads itself every 30 s"
           data-testid="coord-questions-refresh"
         />
+        <Button
+          {...NAVIGATION_ONLY_PROPS}
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 @min-[48rem]/questions:hidden"
+          aria-label="Search and order"
+          aria-expanded={toolsOpen}
+          onClick={() => setToolsOpen((o) => !o)}
+          data-testid="coord-questions-tools-toggle"
+        >
+          <Search className="h-3.5 w-3.5" />
+        </Button>
+        <div
+          className={`${
+            toolsOpen ? "flex" : "hidden"
+          } basis-full items-center gap-1.5 @min-[48rem]/questions:ml-auto @min-[48rem]/questions:flex @min-[48rem]/questions:basis-auto`}
+        >
+          {pendingTab && (
+            <Button
+              {...NAVIGATION_ONLY_PROPS}
+              variant="ghost"
+              size="sm"
+              onClick={() => setOldestFirst((o) => !o)}
+              title={
+                oldestFirst
+                  ? "Show the newest first"
+                  : "Show the longest waiting first"
+              }
+              data-testid="coord-questions-order"
+            >
+              {oldestFirst ? "Oldest first" : "Newest first"}
+            </Button>
+          )}
+          <Input
+            {...NAVIGATION_ONLY_PROPS}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search…"
+            aria-label="Search this list"
+            className="h-8 min-w-0 flex-1 text-xs @min-[48rem]/questions:w-56"
+            data-testid="coord-questions-query"
+          />
+        </div>
       </div>
 
-      {/*
-        Audience — the control that turns ~23,700 pending rows into ~442.
-        `FilterChips`' empty selection IS the unfiltered state (its module doc),
-        which maps exactly onto "send no `audience` parameter", so the whole
-        queue needs no synthetic `any` value the API has never heard of.
-      */}
-      <div
-        className="flex items-center gap-2 flex-wrap"
-        data-testid="coord-questions-audience"
-      >
-        <FilterChips<QuestionAudience>
-          label="audience:"
-          options={[
-            {
-              value: "operator",
-              label: "operator",
-              title: "questions an operator must answer",
-            },
-            {
-              value: "agent",
-              label: "agent",
-              title: "questions addressed to another agent (mostly pr_fix)",
-            },
-          ]}
-          // Single-select in practice: the audience column holds one value, so
-          // toggling one option replaces the other rather than unioning them.
-          selected={audience ? [audience] : []}
-          onToggle={(v) => {
-            goToPendingOffset(0);
-            // A verdict about the OLD audience must not outlive it: rows
-            // with no `audience` field would never clear it.
-            setAudienceIgnored(false);
-            setAudience((prev) => (prev === v ? null : v));
-          }}
-          onClear={() => {
-            goToPendingOffset(0);
-            setAudienceIgnored(false);
-            setAudience(null);
-          }}
-          allLabel="whole queue"
-          testIdPrefix="coord-questions-audience"
-        />
-        <span className="text-xs text-muted-foreground">
-          {audience
-            ? `Pending is filtered to questions addressed to the ${audience}.`
-            : "Pending shows the whole queue — every audience."}
-        </span>
-        {audienceIgnored && (
-          <span
-            className="text-xs text-destructive"
-            data-testid="coord-questions-audience-ignored"
+      {audience !== "operator" && (
+        <p
+          className="flex flex-wrap items-center gap-2 text-sm text-amber-200"
+          data-testid="coord-questions-audience-notice"
+        >
+          {audience === "agent"
+            ? "You are looking at questions put to other agents, not to you."
+            : "You are looking at everyone's questions, not only yours."}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => changeAudience("operator")}
           >
-            This coord build returned questions addressed to another audience,
-            so the filter is NOT being applied — the list below is the whole
-            queue.
-          </span>
-        )}
-      </div>
+            Show mine
+          </Button>
+        </p>
+      )}
+      {audienceIgnored && (
+        <p
+          className="text-xs text-destructive"
+          data-testid="coord-questions-audience-ignored"
+        >
+          coord answered with questions put to someone else too, so this choice
+          is NOT being applied — the list below is everyone&apos;s.
+        </p>
+      )}
 
       {/*
         Gated on `loading` for the same reason the badge above is: before the
@@ -1272,9 +1424,18 @@ export default function CoordQuestionsPage() {
           className="text-xs text-muted-foreground"
           data-testid="coord-questions-query-scope"
         >
-          Showing {shownForTab} of the {onPageForTab} rows on this page that
-          match “{query.trim()}”. This filter never leaves the page you are
-          looking at — clear it and page through to search the rest.
+          {shownForTab} of {readForTab} rows match “{query.trim()}”.
+          {tabPartial && " Rows that are not on this page are not searched."}
+        </p>
+      )}
+
+      {oldestFirst && pendingTab && pendingPartial && !loading && (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="coord-questions-order-scope"
+        >
+          Only the rows on this page are in order; older ones may be on another
+          page.
         </p>
       )}
 
@@ -1287,7 +1448,7 @@ export default function CoordQuestionsPage() {
         pager is gated on a known `total` and the truncation notice on a known
         `truncated`, and coord omits both here.
       */}
-      {tab === "pending" && pastEndClamp !== null && (
+      {pendingTab && pastEndClamp !== null && (
         <div
           className="flex items-start justify-between gap-3 text-sm text-amber-200"
           data-testid="coord-questions-pending-past-end"
@@ -1321,7 +1482,7 @@ export default function CoordQuestionsPage() {
         </div>
       )}
 
-      {tab === "pending" && !loading && !pendingUnknown && pendingHasMore && (
+      {pendingTab && !loading && !pendingUnknown && pendingHasMore && (
         <p
           className="text-sm text-amber-200"
           data-testid="coord-questions-pending-truncated"
@@ -1344,14 +1505,11 @@ export default function CoordQuestionsPage() {
               coord cut this list short and did not say how many rows it left
               out — more pending questions exist than are shown here.
             </>
-          )}{" "}
-          {audience
-            ? `The queue is filtered to audience=${audience}; the whole queue is larger still.`
-            : "Filter by audience or page through — the list below is not the whole queue."}
+          )}
         </p>
       )}
 
-      {tab === "pending" && !pageSizeHonoured && (
+      {pendingTab && !pageSizeHonoured && (
         <p
           className="text-xs text-amber-200"
           data-testid="coord-questions-pagesize-ignored"
@@ -1362,92 +1520,60 @@ export default function CoordQuestionsPage() {
         </p>
       )}
 
-      {tab === "pending" && offsetIgnored && (
+      {pendingTab && offsetIgnored && (
         <p
           className="text-xs text-destructive"
           data-testid="coord-questions-offset-ignored"
         >
-          Paging is not working against this coord build: it did not echo the
-          requested offset back, so `offset` is being ignored. Use the audience
-          filter to narrow the queue instead.
+          Paging is not working: coord did not answer with the page that was
+          asked for, so this may be the first page again.
         </p>
       )}
 
       {tab === "pending" && (
         <div data-testid="coord-questions-pending-list">
           <RecordList
-            items={shownPending}
+            items={shownQuestions}
             itemKey={(q) => q.question_id}
             loaded={!loading}
             skeletonRows={5}
-            empty={
-              // The empty slot is where the absence claim is actually made, so
-              // it is the last place a read that did not land has to reach —
-              // and `items` is `[]` in all THREE states, so only the flags can
-              // tell them apart.
-              //
-              // The stale arm is not decoration. Coord answering "none" once
-              // and then going dark permanently leaves this slot rendering
-              // forever, and the plain copy below is present-tense and
-              // unqualified: it would say "No pending questions" for hours
-              // after the last read that could support it. The strip says
-              // amber above, but this sentence is the one an operator scrolls
-              // to, so it carries the timestamp too.
-              // The filter arm comes FIRST, and only when rows were actually
-              // fetched: "No pending questions." under an active filter is a
-              // claim about coord made off a claim about a text box.
-              needle && pendingOnPage > 0 ? (
-                <p
-                  className="text-sm text-muted-foreground italic"
-                  data-testid="coord-questions-pending-filtered-out"
-                >
-                  None of the {pendingOnPage} rows on this page match “
-                  {query.trim()}”. Other pages are not searched.
-                </p>
-              ) : pendingUnknown ? (
-                <p
-                  className="text-sm text-destructive italic"
-                  data-testid="coord-questions-pending-unreadable"
-                >
-                  The pending inbox could not be read, so whether an agent is
-                  waiting is unknown — not none.
-                </p>
-              ) : pastEnd ? (
-                <p
-                  className="text-sm text-amber-200 italic"
-                  data-testid="coord-questions-pending-past-end-empty"
-                >
-                  No rows at row {formatCount((pendingPastEnd ?? 0) + 1)} — that
-                  window is past the end of the queue, which is not the same
-                  thing as an empty inbox. How many questions are pending is
-                  unknown until a page with rows on it is read.
-                </p>
-              ) : pendingStale ? (
-                <p
-                  className="text-sm text-muted-foreground italic"
-                  data-testid="coord-questions-pending-stale"
-                >
-                  No pending questions as of the last good read — this inbox has
-                  not refreshed since, so a newer one would not show here.
-                </p>
-              ) : (
-                <p
-                  className="text-sm text-muted-foreground italic"
-                  data-testid="coord-questions-pending-empty"
-                >
-                  No pending questions. Agents will queue them here when they
-                  need an operator decision.
-                </p>
-              )
-            }
+            empty={pendingEmpty(
+              "No pending questions. Agents put them here when they need your decision.",
+              "No pending questions"
+            )}
             renderRow={(q, ctx) => (
               <QuestionRow
                 question={q}
                 expanded={ctx.expanded}
                 onToggle={ctx.onToggle}
+                onOpen={onOpenQuestion}
               />
             )}
           />
+        </div>
+      )}
+
+      {tab === "reports" && (
+        <div data-testid="coord-questions-reports-list">
+          {loading || shownReports.length === 0 ? (
+            <RecordList
+              items={shownReports}
+              itemKey={(q) => q.question_id}
+              loaded={!loading}
+              renderRow={() => null}
+              empty={pendingEmpty(
+                "No automatic reports. coord files one when it finds something that needs you.",
+                "No automatic reports"
+              )}
+            />
+          ) : (
+            <ReportGroups
+              reports={shownReports}
+              forceOpen={needle !== ""}
+              openKind={returnTo?.reportKind ?? null}
+              onOpen={onOpenQuestion}
+            />
+          )}
         </div>
       )}
 
@@ -1459,7 +1585,7 @@ export default function CoordQuestionsPage() {
         with extra clicks. "Last page" is the jump; it does not claim an
         ordering coord has not promised.
       */}
-      {tab === "pending" &&
+      {pendingTab &&
         !loading &&
         pendingTotal !== null &&
         pendingTotal > effectivePageSize && (
@@ -1592,6 +1718,7 @@ export default function CoordQuestionsPage() {
                 question={q}
                 expanded={ctx.expanded}
                 onToggle={ctx.onToggle}
+                onOpen={onOpenQuestion}
               />
             )}
           />
@@ -1609,21 +1736,29 @@ export default function CoordQuestionsPage() {
       */}
       {tab === "gaps" && !loading && !gapsUnknown && gapsHasMore && (
         <p
-          className="text-sm text-amber-200"
+          className={
+            gapsPendingHasMore
+              ? "text-sm text-amber-200"
+              : "text-xs text-muted-foreground"
+          }
           data-testid="coord-questions-gaps-truncated"
         >
-          coord cut the gap queue short at {GAPS_LIMIT} rows per leg
-          {gapsPendingHasMore && gapsMeta.pending.total !== null
-            ? ` — ${formatCount(
-                gapsMeta.pending.total
-              )} unanswered gap questions exist`
-            : ""}
-          .{" "}
-          {gapsPendingHasMore
-            ? `The blocking count is therefore AT LEAST ${blockingGaps}, not exactly it.`
-            : "Every blocking gap is listed; it is the already-answered half that was cut."}{" "}
-          This tab has no pager — answer what is here and refresh, or narrow
-          with the filter box.
+          {gapsPendingHasMore ? (
+            <>
+              coord cut the gap queue short at {GAPS_LIMIT} rows
+              {gapsMeta.pending.total !== null &&
+                ` — ${formatCount(
+                  gapsMeta.pending.total
+                )} unanswered gap questions exist`}
+              . The blocking count is therefore AT LEAST {blockingGaps}, not
+              exactly it.
+            </>
+          ) : (
+            <>
+              Every gap that blocks is listed. Of the answered ones, only the
+              newest {GAPS_LIMIT} are.
+            </>
+          )}
         </p>
       )}
 
@@ -1680,12 +1815,48 @@ export default function CoordQuestionsPage() {
               <GapRow
                 question={g}
                 onHandled={onGapHandled}
+                onOpen={onOpenQuestion}
                 expanded={ctx.expanded}
                 onToggle={ctx.onToggle}
               />
             )}
           />
         </div>
+      )}
+
+      {pendingTab && (
+        <details
+          className="text-xs text-muted-foreground"
+          data-testid="coord-questions-audience-panel"
+        >
+          <summary className="cursor-pointer">
+            Questions put to other agents
+          </summary>
+          <div className="mt-2">
+            <FilterChips<QuestionAudience>
+              label="put to"
+              options={[
+                {
+                  value: "operator",
+                  label: "me",
+                  title: "questions you must answer",
+                },
+                {
+                  value: "agent",
+                  label: "other agents",
+                  title: "questions another agent answers",
+                },
+              ]}
+              // Single-select: the column holds one value, so one option
+              // replaces the other rather than unioning them.
+              selected={audience ? [audience] : []}
+              onToggle={(v) => changeAudience(audience === v ? null : v)}
+              onClear={() => changeAudience(null)}
+              allLabel="everyone"
+              testIdPrefix="coord-questions-audience"
+            />
+          </div>
+        </details>
       )}
     </div>
   );

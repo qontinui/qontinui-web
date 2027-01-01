@@ -12,11 +12,18 @@
  * and the dimming.
  */
 
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { QuestionRow } from "./QuestionRow";
 import type { AgentQuestionRow } from "./questionStatus";
-import { expectRowKeyedReveal } from "@/test/recordRowSlot";
+
+const fetchOne = vi.fn();
+vi.mock("@/lib/api/operations/agentQuestions", () => ({
+  fetchAgentQuestion: (id: string) => fetchOne(id),
+}));
+beforeEach(() => {
+  fetchOne.mockReset().mockReturnValue(new Promise(() => {}));
+});
 
 function q(overrides: Partial<AgentQuestionRow> = {}): AgentQuestionRow {
   return {
@@ -73,9 +80,7 @@ describe("QuestionRow — withdrawn", () => {
     expect(statusKinds()).toContain("withdrawn");
     expect(statusKinds()).not.toContain("pending");
     // The pending affordance is gone: nobody is composing a response to this.
-    expect(
-      screen.queryByText(/the response composer lives on the detail page/)
-    ).toBeNull();
+    expect(screen.queryByTestId("coord-question-answer")).toBeNull();
   });
 
   it("says coord recorded no reason rather than showing an empty block", () => {
@@ -102,13 +107,12 @@ describe("QuestionRow — withdrawn", () => {
 });
 
 describe("QuestionRow — the two shapes withdrawal must not disturb", () => {
-  it("still renders a pending row as pending, with the composer hint", () => {
+  it("still renders a pending row as pending, with a way to answer it", () => {
     renderRow();
     expect(statusKinds()).toContain("pending");
     expect(screen.queryByTestId("coord-question-withdrawal")).toBeNull();
-    expect(
-      screen.getByText(/the response composer lives on the detail page/)
-    ).toBeTruthy();
+    expect(screen.getByTestId("coord-question-answer")).toBeTruthy();
+    expect(screen.queryByText(/decide it there/)).toBeNull();
   });
 
   it("still renders an answered row's response", () => {
@@ -158,9 +162,7 @@ describe("QuestionRow — decision effects", () => {
     expect(
       screen.getByTestId("coord-question-effect-link").getAttribute("href")
     ).toBe("/admin/coord/gates?gate=gate-7");
-    expect(
-      screen.getByText(/decide it \(met \/ not_met\) on the detail page/)
-    ).toBeTruthy();
+    expect(screen.getByText(/decide it there: met \/ not_met/)).toBeTruthy();
   });
 
   it("renders a proposal chip linking the proposal drill-down", () => {
@@ -177,13 +179,17 @@ describe("QuestionRow — decision effects", () => {
   it("renders a clause chip plainly, with no link and the ordinary hint", () => {
     renderRow({
       effect_kind: "clause",
-      effect_ref: { id: "c-1", kind: "policy", name: "testing", clause_id: "c-1" },
+      effect_ref: {
+        id: "c-1",
+        kind: "policy",
+        name: "testing",
+        clause_id: "c-1",
+      },
     });
     expect(chips()[0].getAttribute("data-effect-kind")).toBe("clause");
     expect(screen.queryByTestId("coord-question-effect-link")).toBeNull();
-    expect(
-      screen.getByText(/the response composer lives on the detail page/)
-    ).toBeTruthy();
+    expect(screen.getByTestId("coord-question-answer")).toBeTruthy();
+    expect(screen.queryByText(/decide it there/)).toBeNull();
   });
 
   it("does not promise one-click decisions when the row's options disagree", () => {
@@ -193,9 +199,8 @@ describe("QuestionRow — decision effects", () => {
       effect_ref: { id: "gate-7" },
     });
     expect(chips()).toHaveLength(1);
-    expect(
-      screen.getByText(/the response composer lives on the detail page/)
-    ).toBeTruthy();
+    expect(screen.getByTestId("coord-question-answer")).toBeTruthy();
+    expect(screen.queryByText(/decide it there/)).toBeNull();
   });
 
   it.each([
@@ -210,38 +215,6 @@ describe("QuestionRow — decision effects", () => {
 });
 
 describe("QuestionRow — the plan phase", () => {
-  it("reveals the phase badge by the ROW's width, never the viewport's", () => {
-    render(
-      <QuestionRow
-        question={q({ plan_phase: "Phase 2" })}
-        expanded={false}
-        onToggle={() => {}}
-      />
-    );
-    // One rung up: RecordRow's 53rem, where the reason widens.
-    const badge = screen.getByTestId("coord-question-plan-phase-badge");
-    expectRowKeyedReveal(badge, "@min-[53rem]/record-row:inline-flex");
-  });
-
-  it("caps the free-text phase and keeps it whole in the badge's title", () => {
-    const phase = "the Acme integration phase, second pass";
-    render(
-      <QuestionRow
-        question={q({ plan_phase: phase })}
-        expanded={false}
-        onToggle={() => {}}
-      />
-    );
-    const badge = screen.getByTestId("coord-question-plan-phase-badge");
-    expect(badge).toHaveAttribute("title", phase);
-    expect(badge.className.split(/\s+/)).toContain("max-w-[24ch]");
-    const text = badge.firstElementChild as HTMLElement;
-    expect(text).toHaveTextContent(phase);
-    expect(text.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(["min-w-0", "truncate"])
-    );
-  });
-
   it("names the phase in the detail, where a narrow row still reads it", () => {
     renderRow({ plan_phase: "Phase 2" });
     expect(screen.getByTestId("coord-question-plan-phase")).toHaveTextContent(
@@ -249,9 +222,51 @@ describe("QuestionRow — the plan phase", () => {
     );
   });
 
-  it("renders no phase badge and no phase line when the question carries none", () => {
+  it("renders no phase line when the question carries none", () => {
     renderRow({ plan_phase: null });
-    expect(screen.queryByTestId("coord-question-plan-phase-badge")).toBeNull();
     expect(screen.queryByTestId("coord-question-plan-phase")).toBeNull();
+  });
+});
+
+describe("QuestionRow — what an open row says", () => {
+  const ID = q().question_id;
+
+  it("shows the whole context and what each offered answer means", () => {
+    const context = `${"long ".repeat(400)}the end`;
+    renderRow({
+      context,
+      options: [{ label: "Keep it", description: "nothing changes" }],
+    });
+    expect(screen.getByTestId("coord-question-context")).toHaveTextContent(
+      "the end"
+    );
+    expect(screen.getByTestId("coord-question-choices")).toHaveTextContent(
+      "Keep it — nothing changes"
+    );
+  });
+
+  it("reads the recommendation, which the list answer does not carry", async () => {
+    fetchOne.mockResolvedValue({
+      question_id: ID,
+      question: "q",
+      recommendation: "Keep it",
+      if_overturned: "two days of work",
+    });
+    renderRow();
+    expect(await screen.findByText("Keep it")).toBeTruthy();
+    expect(screen.getByText("two days of work")).toBeTruthy();
+  });
+
+  it("says a recommendation it could not read is unread, not absent", async () => {
+    fetchOne.mockRejectedValue(new Error("504"));
+    renderRow();
+    expect(
+      await screen.findByText("The recommendation could not be read.")
+    ).toBeTruthy();
+  });
+
+  it("reads nothing for a closed row", () => {
+    render(<QuestionRow question={q()} expanded={false} onToggle={() => {}} />);
+    expect(fetchOne).not.toHaveBeenCalled();
   });
 });

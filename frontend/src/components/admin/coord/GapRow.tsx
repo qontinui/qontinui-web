@@ -26,7 +26,7 @@
  * Either way the parent is told via `onHandled` so the row leaves the list.
  *
  * **The two action buttons moved behind the click, and that is the design, not
- * a regression.** `<RecordRow>` renders the line as one `<button>` so the
+ * a regression.** `<InboxRow>` renders the text as one `<button>` so the
  * expand affordance is keyboard-reachable, and a nested button is invalid
  * HTML — but more to the point, R5 puts actions in the detail because
  * accepting a policy clause is not a thing to do without reading the clause,
@@ -39,24 +39,19 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FileCheck2, XCircle } from "lucide-react";
-import {
-  RecordDetail,
-  RecordRow,
-  RowTime,
-  StatusBadge,
-} from "@/components/console";
+import { RecordDetail, RowTime } from "@/components/console";
 import { useAuth } from "@/contexts/auth-context";
 import { respondToAgentQuestion } from "@/lib/api/operations/agentQuestions";
 import { createPromptDocumentClause } from "@/lib/api/operations/coordPromptDocuments";
 import {
-  QUESTION_STATUS_PALETTE,
   deriveGapStatus,
-  truncate,
   type AgentQuestionRow,
 } from "@/components/admin/coord/questionStatus";
+import { InboxRow } from "@/components/admin/coord/InboxRow";
+import { AnswerLink, ChoiceList } from "@/components/admin/coord/QuestionRow";
+import { questionText } from "@/components/admin/coord/questionInbox";
 import {
   parseGapContext,
   type ProposedClause,
@@ -86,11 +81,14 @@ export function GapRow({
   onHandled,
   expanded,
   onToggle,
+  onOpen,
 }: {
   question: AgentQuestionRow;
   onHandled: (questionId: string) => void;
   expanded: boolean;
   onToggle: () => void;
+  /** Told when the operator leaves for the answer page. */
+  onOpen?: (questionId: string) => void;
 }) {
   const { user } = useAuth();
   const [busy, setBusy] = useState<null | "accept" | "dismiss">(null);
@@ -164,6 +162,16 @@ export function GapRow({
     }
   };
 
+  // coord signs a default it applied by itself (`auto:policy_gap…`); any other
+  // signature is an answer somebody gave.
+  const byDefault =
+    answered && question.responded_by_operator?.startsWith("auto:policy_gap");
+  const standing = !answered
+    ? "blocks an agent"
+    : byDefault
+      ? "settled by a default"
+      : "answered";
+
   const hasClause =
     proposed.clause_id !== undefined ||
     Boolean(proposed.trigger) ||
@@ -172,27 +180,31 @@ export function GapRow({
     Boolean(proposed.escalate_if);
 
   return (
-    <RecordRow
+    <InboxRow
       data-testid="coord-gap-card"
       rowKey={question.question_id}
       expanded={expanded}
       onToggle={onToggle}
       attention={status.attention}
-      identity={category}
-      label={
-        <span title={question.question}>{truncate(question.question, 160)}</span>
-      }
-      status={
-        <span className="flex items-center gap-1.5 shrink-0">
-          <StatusBadge status={status} palette={QUESTION_STATUS_PALETTE} />
-          {tierApplied && (
-            <Badge variant="secondary" className="text-[10px]">
-              tier {tierApplied}
-            </Badge>
-          )}
+      statusKind={status.kind}
+      text={questionText(question)}
+      title={question.question}
+      aside={
+        <span
+          className="min-w-0 truncate"
+          title={`${category}${tierApplied ? ` · tier ${tierApplied}` : ""}`}
+        >
+          {standing} · {category}
         </span>
       }
       time={<RowTime at={question.created_at ?? null} verb="Reported" />}
+      // Accept and Dismiss send a fixed reply. A gap that asks something
+      // else is answered on its own page.
+      action={
+        answered ? undefined : (
+          <AnswerLink question={question} onOpen={onOpen} />
+        )
+      }
     >
       <RecordDetail
         why={
@@ -210,8 +222,12 @@ export function GapRow({
                 className="text-xs text-muted-foreground"
                 data-testid="coord-gap-review-owed"
               >
-                Not blocking: coord already applied the category default
-                inline. A review is still owed —{" "}
+                {byDefault
+                  ? "Not blocking: coord already applied the category default inline. A review is still owed"
+                  : `Not blocking: answered${
+                      question.response ? ` “${question.response}”` : ""
+                    }. The clause is still open to review`}{" "}
+                —{" "}
                 {/* The second clause names BUTTONS, so it may only name the
                     ones that work. `Accept` is disabled without a
                     `clause_id` (see its own `disabled` below), and
@@ -228,33 +244,39 @@ export function GapRow({
           </>
         }
         problems={
-          hasClause ? (
-            <div
-              className="rounded-md border border-border bg-muted/40 p-3 space-y-1"
-              data-testid="coord-gap-proposed-clause"
-            >
-              <div className="text-xs font-medium text-muted-foreground mb-1">
-                Proposed clause
+          <>
+            {!answered && <ChoiceList question={question} />}
+            {hasClause ? (
+              <div
+                className="rounded-md border border-border bg-muted/40 p-3 space-y-1"
+                data-testid="coord-gap-proposed-clause"
+              >
+                <div className="text-xs font-medium text-muted-foreground mb-1">
+                  Proposed clause
+                </div>
+                <ClauseField label="clause_id" value={proposed.clause_id} />
+                <ClauseField
+                  label="tier"
+                  value={proposed.tier ?? tierApplied}
+                />
+                <ClauseField label="trigger" value={proposed.trigger} />
+                <ClauseField label="action" value={proposed.action} />
+                <ClauseField label="bounds" value={proposed.bounds} />
+                <ClauseField label="escalate_if" value={proposed.escalate_if} />
+                <ClauseField
+                  label="anti_triggers"
+                  value={proposed.anti_triggers}
+                />
+                <ClauseField label="depends_on" value={proposed.depends_on} />
+                <ClauseField label="links" value={proposed.links} />
               </div>
-              <ClauseField label="clause_id" value={proposed.clause_id} />
-              <ClauseField label="tier" value={proposed.tier ?? tierApplied} />
-              <ClauseField label="trigger" value={proposed.trigger} />
-              <ClauseField label="action" value={proposed.action} />
-              <ClauseField label="bounds" value={proposed.bounds} />
-              <ClauseField label="escalate_if" value={proposed.escalate_if} />
-              <ClauseField
-                label="anti_triggers"
-                value={proposed.anti_triggers}
-              />
-              <ClauseField label="depends_on" value={proposed.depends_on} />
-              <ClauseField label="links" value={proposed.links} />
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground italic">
-              No structured clause proposed — dismiss, or author one in the
-              prompt-documents editor.
-            </p>
-          )
+            ) : (
+              <p className="text-xs text-muted-foreground italic">
+                No structured clause proposed — dismiss, or author one in the
+                prompt-documents editor.
+              </p>
+            )}
+          </>
         }
         actions={
           <div className="flex items-center gap-2">
@@ -298,6 +320,6 @@ export function GapRow({
           </div>
         }
       />
-    </RecordRow>
+    </InboxRow>
   );
 }

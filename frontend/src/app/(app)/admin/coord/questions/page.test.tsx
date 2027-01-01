@@ -29,7 +29,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const POLL_INTERVAL_MS = 10_000;
+const POLL_INTERVAL_MS = 30_000;
 
 const get = vi.fn();
 
@@ -225,8 +225,12 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     // still show green on an inbox nobody read.
     expect(strip).toHaveAttribute("data-health-level", "amber");
     // The count is a dash, not a zero it never measured.
-    expect(strip).toHaveTextContent(/gaps\s*–/);
-    expect(strip.textContent ?? "").not.toMatch(/gaps\s*0/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      "–"
+    );
+    expect(
+      screen.getByTestId("coord-questions-tab-gaps").textContent ?? ""
+    ).not.toMatch(/gaps\s*0/i);
   });
 
   it("does not go green when a gap read that HAD landed then failed", async () => {
@@ -265,7 +269,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     await waitFor(() =>
       expect(strip).toHaveAttribute("data-health-level", "green")
     );
-    expect(strip).toHaveTextContent(/gaps\s*0/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      /gaps\s*0/i
+    );
 
     // Now coord goes dark and the operator refreshes.
     await user.click(screen.getByTestId("coord-questions-refresh"));
@@ -285,7 +291,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     );
     expect(strip).toHaveTextContent(/not clear, just not re-read/i);
     // The count coord DID answer survives, named as stale rather than dashed.
-    expect(strip).toHaveTextContent(/gaps\s*0/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      /gaps\s*0/i
+    );
     expect(strip).toHaveTextContent(/Last refresh failed for: gaps/);
     expect(strip.textContent ?? "").not.toMatch(/gaps\s*–/);
   });
@@ -371,7 +379,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     // Both clauses, at once — a read is in exactly one of the two lists.
     expect(strip).toHaveTextContent(/coord did not answer for: pending/);
     expect(strip).toHaveTextContent(/–\s*pending/);
-    expect(strip).toHaveTextContent(/gaps\s*0/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      /gaps\s*0/i
+    );
   });
 
   it("dashes the pending badge and every tab count that could not be read", async () => {
@@ -386,8 +396,12 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
       expect(strip).toHaveAttribute("data-health-level", "amber")
     );
     expect(strip).toHaveTextContent(/–\s*pending/);
-    expect(strip).toHaveTextContent(/gaps\s*–/);
-    expect(strip).toHaveTextContent(/answered\s*–/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      "–"
+    );
+    expect(
+      screen.getByTestId("coord-questions-tab-answered")
+    ).toHaveTextContent("–");
     expect(strip.textContent ?? "").not.toMatch(/0\s*pending/);
     // All three named in the detail line, and the noun agrees.
     expect(strip).toHaveTextContent(/pending, gaps, answered/);
@@ -434,7 +448,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     expect(strip).toHaveAttribute("data-health-level", "green");
     // Still surfaced, just not as the verdict: the badge dashes and the detail
     // line names it.
-    expect(strip).toHaveTextContent(/answered\s*–/);
+    expect(
+      screen.getByTestId("coord-questions-tab-answered")
+    ).toHaveTextContent("–");
     expect(strip).toHaveTextContent(/coord did not answer for: answered/);
   });
 
@@ -465,9 +481,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
       await screen.findByTestId("coord-questions-answered-unreadable")
     ).toHaveTextContent(/unknown/i);
     expect(screen.queryByTestId("coord-questions-answered-empty")).toBeNull();
-    expect(screen.getByTestId("coord-questions-health")).toHaveTextContent(
-      /answered\s*–/
-    );
+    expect(
+      screen.getByTestId("coord-questions-tab-answered")
+    ).toHaveTextContent("–");
   });
 
   it("dates the gaps and answered lists too when their reads go stale", async () => {
@@ -545,7 +561,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     );
     expect(strip).toHaveAttribute("data-health-level", "green");
     expect(strip.textContent ?? "").not.toMatch(/could not read/i);
-    expect(strip).toHaveTextContent(/gaps\s*0/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      /gaps\s*0/i
+    );
   });
 
   it("ignores a STALE successful gap read that lands after a newer one failed", async () => {
@@ -591,7 +609,9 @@ describe("/admin/coord/questions — a failed read is unknown, not empty", () =>
     expect(strip.textContent ?? "").not.toMatch(
       /No agent is waiting on an answer/i
     );
-    expect(strip).toHaveTextContent(/gaps\s*\u2013/);
+    expect(screen.getByTestId("coord-questions-tab-gaps")).toHaveTextContent(
+      "\u2013"
+    );
   });
 
   it("names which read went stale when a failure left a real count behind", async () => {
@@ -805,12 +825,15 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
     // The old rendering, explicitly absent: the page length as the count.
     expect(badge.textContent ?? "").not.toMatch(/(^|\D)3 pending/);
 
-    // The headline an operator reads first carries the same number.
+    // The headline counts the questions READ, so beside a larger total it says
+    // that it is a minimum.
     const strip = screen.getByTestId("coord-questions-health");
-    expect(strip).toHaveTextContent(/23,700 agents are stopped waiting on you/);
-    // And the tab count (rendered raw by the `FilterTabs` primitive).
+    expect(strip).toHaveTextContent(
+      /At least 3 questions wait for your decision/
+    );
+    // And so does the tab.
     expect(screen.getByTestId("coord-questions-tab-pending")).toHaveTextContent(
-      "23700"
+      "3+"
     );
   });
 
@@ -831,8 +854,6 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
     // The range is the rows actually returned — not `offset + pageSize`.
     expect(notice).toHaveTextContent(/Showing 1–3 of 23,700 pending questions/);
     expect(notice).toHaveTextContent(/23,697 are not on this page/);
-    // …and it names the filter that is narrowing the queue further.
-    expect(notice).toHaveTextContent(/audience=operator/);
   });
 
   it("states truncation as UNKNOWN-sized when coord flags it without a total", async () => {
@@ -1226,7 +1247,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
     expect(screen.getAllByTestId("coord-question-card").length).toBe(50);
     expect(
       screen.getByTestId("coord-questions-audience-ignored")
-    ).toHaveTextContent(/filter is NOT being applied/i);
+    ).toHaveTextContent(/NOT being applied/);
   });
 
   it("says so when a later page does not echo the offset it was asked for", async () => {
@@ -1257,7 +1278,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
     await user.click(screen.getByTestId("coord-questions-pending-next"));
     expect(
       await screen.findByTestId("coord-questions-offset-ignored")
-    ).toHaveTextContent(/`offset` is being ignored/);
+    ).toHaveTextContent(/Paging is not working/);
   });
 
   it("does not cry 'paging is not working' when the rows merely repeat an id", async () => {
@@ -1319,7 +1340,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
 
     expect(
       await screen.findByTestId("coord-questions-offset-ignored")
-    ).toHaveTextContent(/`offset` is being ignored/);
+    ).toHaveTextContent(/Paging is not working/);
   });
 
   it("says so when coord answers with a page size it was not asked for", async () => {
@@ -1358,9 +1379,9 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
     // the box searched the 50. Silently searching one page of 23,700 is the
     // same defect this plan is closing, wearing a text box.
     const scope = screen.getByTestId("coord-questions-query-scope");
-    expect(scope).toHaveTextContent(/Showing 1 of the 50 rows on this page/);
+    expect(scope).toHaveTextContent(/1 of 50 rows match/);
     expect(scope).toHaveTextContent(
-      /never leaves the page you are looking at/i
+      /Rows that are not on this page are not searched/
     );
     // The badge still reports the QUEUE, not the filtered view.
     expect(
@@ -1380,7 +1401,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
 
     expect(
       await screen.findByTestId("coord-questions-pending-filtered-out")
-    ).toHaveTextContent(/None of the 3 rows on this page match/);
+    ).toHaveTextContent(/None of the 3 rows here match/);
     expect(screen.queryByTestId("coord-questions-pending-empty")).toBeNull();
   });
 
@@ -1469,7 +1490,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
       const empty = screen.getByTestId(
         "coord-questions-pending-past-end-empty"
       );
-      expect(empty).toHaveTextContent(/past the end of the queue/i);
+      expect(empty).toHaveTextContent(/past the end of the list/i);
       expect(empty).toHaveTextContent(/unknown/i);
       expect(screen.queryByTestId("coord-questions-pending-empty")).toBeNull();
 
@@ -1616,7 +1637,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
       // by 440.
       await waitFor(() =>
         expect(strip).toHaveTextContent(
-          /At least 200 policy gaps still blocking/
+          /At least 200 policy gaps wait for your decision/
         )
       );
 
@@ -1637,7 +1658,7 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
 
       const strip = await screen.findByTestId("coord-questions-health");
       await waitFor(() =>
-        expect(strip).toHaveTextContent(/3 policy gaps still blocking/)
+        expect(strip).toHaveTextContent(/3 policy gaps wait for your decision/)
       );
       expect(strip.textContent ?? "").not.toMatch(/At least/);
 
@@ -1655,8 +1676,247 @@ describe("/admin/coord/questions — the page states the size of the queue", () 
 
     const refresh = await screen.findByTestId("coord-questions-refresh");
     expect(refresh).toHaveAttribute("aria-label", "Refresh agent questions");
-    expect(refresh.getAttribute("title") ?? "").toMatch(/every 10 s/);
+    expect(refresh.getAttribute("title") ?? "").toMatch(/every 30 s/);
     expect(screen.getByLabelText("Refresh agent questions")).toBe(refresh);
+  });
+});
+
+/**
+ * The split of the pending read, measured on production 2027-01-01: 188 of 276
+ * rows were questions coord files by itself, and none of the 83 an agent wrote
+ * was on the first screen.
+ */
+describe("/admin/coord/questions — questions, reports and gaps apart", () => {
+  const report = (id: string, kind: string, question: string) => ({
+    question_id: id,
+    agent_id: "00000000-0000-0000-0000-000000000000",
+    question,
+    options: ["Still wanted", "Drop it"],
+    context: JSON.stringify({
+      source: "coord.alerts",
+      kind,
+      recommendation: "Drop it.",
+    }),
+    created_at: "2026-12-30T10:00:00Z",
+  });
+  const MIXED = [
+    report(
+      "r1",
+      "session_obligation_unresolved",
+      "finished session s-1 still owes gate g-1 (unit:0189c0a6-0000-7000-8000-000000000001:verify the build): its watcher died (work_abandoned) and 3 regrades did not help"
+    ),
+    report("r2", "a_kind_nobody_listed", "Something new happened"),
+    {
+      question_id: "new",
+      question: "Keep the old door?",
+      created_at: "2026-12-31T10:00:00Z",
+      asked_about: { work_unit_slug: "2026-12-30-close-the-old-door" },
+    },
+    {
+      question_id: "old",
+      question: "Which price applies?",
+      created_at: "2026-11-15T10:00:00Z",
+    },
+    {
+      question_id: "gap",
+      question: "No clause covers this",
+      context: 'POLICY_GAP {"policy_gap":{"category":"testing"}}',
+      created_at: "2026-12-31T09:00:00Z",
+    },
+  ];
+
+  beforeEach(() => {
+    get.mockReset();
+    window.sessionStorage.clear();
+    get.mockImplementation(async (url: string) =>
+      url.includes("/pending?limit=")
+        ? { questions: MIXED, total: MIXED.length, truncated: false }
+        : { questions: [] }
+    );
+  });
+
+  const cards = () =>
+    screen
+      .getAllByTestId("coord-question-card")
+      .map((c) => c.getAttribute("data-row-key"));
+
+  it("lists only what an agent asked, and every other row in its own tab", async () => {
+    const user = userEvent.setup();
+    render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toEqual(["new", "old"]));
+
+    const strip = screen.getByTestId("coord-questions-health");
+    expect(strip).toHaveTextContent(
+      "2 questions and 1 policy gap wait for your decision"
+    );
+    expect(strip).toHaveTextContent(
+      "2 automatic reports apart, 1 only you can clear"
+    );
+    // The parts add up to the total.
+    expect(strip).toHaveTextContent("5 pending");
+
+    await user.click(screen.getByTestId("coord-questions-tab-reports"));
+    expect(screen.getAllByTestId("coord-report-row")).toHaveLength(2);
+    expect(screen.getByText("verify the build")).toBeInTheDocument();
+    expect(screen.getByText("given up")).toBeInTheDocument();
+    // A kind with no wording of ours shows its own name.
+    expect(screen.getByText(/a kind nobody listed/)).toBeInTheDocument();
+
+    // A gap the gap read did not return is still listed.
+    await user.click(screen.getByTestId("coord-questions-tab-gaps"));
+    expect(screen.getByTestId("coord-gap-row")).toHaveTextContent("gap");
+  });
+
+  it("puts the longest waiting first on request", async () => {
+    const user = userEvent.setup();
+    render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toEqual(["new", "old"]));
+    await user.click(screen.getByTestId("coord-questions-order"));
+    expect(cards()).toEqual(["old", "new"]);
+  });
+
+  it("links each question to its answer page, outside the row's button", async () => {
+    render(<CoordQuestionsPage />);
+    const [first] = await screen.findAllByTestId("coord-question-answer");
+    expect(first).toHaveAttribute("href", "/admin/coord/questions/new");
+    expect(first!.closest("button")).toBeNull();
+    expect(
+      screen.getAllByTestId("coord-question-subject")[0]
+    ).toHaveTextContent("close the old door");
+  });
+
+  it("comes back to the same order and search once, then starts fresh", async () => {
+    const user = userEvent.setup();
+    const first = render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await user.click(screen.getByTestId("coord-questions-order"));
+    await user.type(screen.getByTestId("coord-questions-query"), "price");
+    const link = screen.getByTestId("coord-question-answer");
+    link.addEventListener("click", (e) => e.preventDefault());
+    await user.click(link);
+    first.unmount();
+
+    const second = render(<CoordQuestionsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-questions-query")).toHaveValue("price")
+    );
+    expect(screen.getByTestId("coord-questions-order")).toHaveTextContent(
+      "Oldest first"
+    );
+    // The restored search opened the tools, so emptying it does not take the
+    // field away on a narrow page.
+    const toggle = screen.getByTestId("coord-questions-tools-toggle");
+    await user.clear(screen.getByTestId("coord-questions-query"));
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    second.unmount();
+
+    render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(screen.getByTestId("coord-questions-query")).toHaveValue("");
+  });
+
+  it("does not call the page clear when only reports are pending", async () => {
+    get.mockImplementation(async (url: string) =>
+      url.includes("/pending?limit=")
+        ? { questions: MIXED.slice(0, 2), total: 2, truncated: false }
+        : { questions: [] }
+    );
+    render(<CoordQuestionsPage />);
+    const strip = await screen.findByTestId("coord-questions-health");
+    await waitFor(() =>
+      expect(strip).toHaveTextContent("1 report only you can clear")
+    );
+    expect(strip).toHaveAttribute("data-health-level", "red");
+  });
+
+  it("never turns green on the queue of other agents, and offers the way back", async () => {
+    get.mockImplementation(async () => ({ questions: [], total: 0 }));
+    const user = userEvent.setup();
+    render(<CoordQuestionsPage />);
+    const strip = await screen.findByTestId("coord-questions-health");
+    await waitFor(() =>
+      expect(strip).toHaveAttribute("data-health-level", "green")
+    );
+    await user.click(screen.getByTestId("coord-questions-audience-agent"));
+    await waitFor(() =>
+      expect(strip).toHaveTextContent(
+        "No question put to other agents is waiting"
+      )
+    );
+    expect(strip).toHaveAttribute("data-health-level", "amber");
+    await user.click(screen.getByText("Show mine"));
+    await waitFor(() =>
+      expect(strip).toHaveAttribute("data-health-level", "green")
+    );
+    expect(screen.queryByTestId("coord-questions-audience-notice")).toBeNull();
+  });
+
+  it("says its counts and its order are about the rows read when there are more", async () => {
+    get.mockImplementation(async (url: string) =>
+      url.includes("/pending?limit=")
+        ? { questions: MIXED, total: 900, truncated: true }
+        : { questions: [] }
+    );
+    const user = userEvent.setup();
+    render(<CoordQuestionsPage />);
+    const strip = await screen.findByTestId("coord-questions-health");
+    await waitFor(() =>
+      expect(strip).toHaveTextContent("at least 2 automatic reports apart")
+    );
+    expect(screen.queryByTestId("coord-questions-order-scope")).toBeNull();
+    await user.click(screen.getByTestId("coord-questions-order"));
+    expect(screen.getByTestId("coord-questions-order-scope")).toBeVisible();
+  });
+
+  it("finds a row by the words it shows", async () => {
+    const user = userEvent.setup();
+    render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await user.type(
+      screen.getByTestId("coord-questions-query"),
+      "close the old door"
+    );
+    expect(cards()).toEqual(["new"]);
+    await user.clear(screen.getByTestId("coord-questions-query"));
+    await user.click(screen.getByTestId("coord-questions-tab-reports"));
+    await user.type(screen.getByTestId("coord-questions-query"), "given up");
+    expect(screen.getAllByTestId("coord-report-row")).toHaveLength(1);
+  });
+
+  it("keeps a big group closed with its count, and opens it on return", async () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({
+      ...MIXED[0]!,
+      question_id: `m${i}`,
+    }));
+    get.mockImplementation(async (url: string) =>
+      url.includes("/pending?limit=")
+        ? { questions: many, total: 11, truncated: false }
+        : { questions: [] }
+    );
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const user = userEvent.setup();
+    const first = render(<CoordQuestionsPage />);
+    await user.click(await screen.findByTestId("coord-questions-tab-reports"));
+    const group = await screen.findByTestId("coord-report-group");
+    expect(group).toHaveTextContent("11");
+    expect(screen.queryAllByTestId("coord-report-row")).toHaveLength(0);
+    await user.click(group.querySelector("button")!);
+    const link = screen.getAllByTestId("coord-question-answer")[4]!;
+    link.addEventListener("click", (e) => e.preventDefault());
+    await user.click(link);
+    first.unmount();
+
+    render(<CoordQuestionsPage />);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("coord-report-row")).toHaveLength(11)
+    );
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+    expect(
+      (scroll.mock.contexts[0] as HTMLElement).getAttribute("data-row-key")
+    ).toBe("m4");
   });
 });
 
