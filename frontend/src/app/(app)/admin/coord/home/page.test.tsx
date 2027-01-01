@@ -417,7 +417,7 @@ describe("/admin/coord/home", () => {
       })
     );
     expect(screen.getByTestId("coord-home.needs-you.count")).toHaveTextContent(
-      "1 shown of 430 · 429 not shown"
+      /^430 in all$/
     );
     fireEvent.click(screen.getByText("Merge the migration first?"));
     expect(screen.getByTestId("coord-home.needs-you.answer")).toHaveAttribute(
@@ -1637,10 +1637,12 @@ describe("/admin/coord/home — answered on first load, nothing expanded", () =>
     const reasons = within(region)
       .getAllByTestId("row-reason")
       .map((r) => r.textContent);
+    // The one that waits on a person first, then the one nobody is known to
+    // handle; the handled ones last, in coord's order.
     expect(reasons).toEqual([
-      "box-a · agent response bound",
       "box-b · waits on an operator",
       "box-c · remediation unknown",
+      "box-a · agent response bound",
       "box-d · agent response bound",
     ]);
     expect(

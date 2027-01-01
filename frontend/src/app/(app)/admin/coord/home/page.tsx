@@ -50,6 +50,7 @@
  */
 
 import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
 import { useTenant } from "@/contexts/tenant-context";
 import {
   Caption,
@@ -59,12 +60,19 @@ import {
 import {
   NOTHING_READ,
   deriveHomeStrip,
+  needsKindSplit,
   type HomeQueue,
   type HomeStripQueues,
 } from "@/components/admin/coord/coordHomeStatus";
 import { unstatedRosterCut } from "@/components/admin/coord/machineHealth";
 import { useProjectState } from "./_hooks/useProjectState";
 import { useHomeSupplements } from "./_hooks/useHomeSupplements";
+import { useWaitingQuestions } from "./_hooks/useWaitingQuestions";
+import {
+  operatorBadges,
+  operatorHeadline,
+  stripShortLine,
+} from "./_lib/homeTriage";
 import {
   correctLeftOut,
   presentedHomeFailure,
@@ -101,6 +109,11 @@ export default function CoordHomePage() {
     needsQueues: shown.needsMe.state !== "read",
   });
   const { machines } = supplements;
+  // Coord lists its oldest decisions only; while it leaves some out, the agent
+  // questions are read beside it (`useWaitingQuestions`). Operator mode only.
+  const leavesOut =
+    shown.needsMe.state === "read" && shown.needsMe.omitted !== 0;
+  const waiting = useWaitingQuestions(leavesOut && !presenting);
   const stripMachines = useMemo(
     () =>
       machines.state === "read" && machines.counts !== null
@@ -159,11 +172,16 @@ export default function CoordHomePage() {
       }),
     [view, stale, stripMachines, correctnessLeftOut, presenting, stripQueues]
   );
+  const shortLine = presenting ? null : stripShortLine(view, strip);
   const refreshSupplements = supplements.refresh;
+  const refreshWaiting = waiting.refresh;
   // The one refresh re-reads everything the page shows.
   const refreshAll = useCallback(
-    () => Promise.all([refresh(), refreshSupplements()]).then(() => undefined),
-    [refresh, refreshSupplements]
+    () =>
+      Promise.all([refresh(), refreshSupplements(), refreshWaiting()]).then(
+        () => undefined
+      ),
+    [refresh, refreshSupplements, refreshWaiting]
   );
   const tenantName =
     (view?.tenantId && tenants.find((t) => t.id === view.tenantId)?.name) ||
@@ -220,7 +238,21 @@ export default function CoordHomePage() {
       <PageProvenance reading={reading} />
       <KeptReadingNotice reading={reading} failure={failure} others={others} />
       <HomeStripSection
-        strip={strip}
+        strip={
+          presenting
+            ? strip
+            : {
+                ...strip,
+                headline: operatorHeadline(
+                  strip,
+                  needsKindSplit(shown.needsMe),
+                  waiting.questions,
+                  stale || waiting.failed
+                ),
+                badges: operatorBadges(view, strip, shortLine !== null),
+              }
+        }
+        shortLine={shortLine}
         tenantName={tenantName}
         tenantId={view?.tenantId ?? null}
         stale={stale}
@@ -239,17 +271,11 @@ export default function CoordHomePage() {
             : "Reading coord's project state…"}
         </p>
       )}
-      {/* Operator mode only, with its own read (plan
-          2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled
-          F3): the subprojects page is not presentation-ready, so while
-          presenting neither the line nor its read exists. */}
-      <OperatorOnly>
-        <StalledSubprojectsLine />
-      </OperatorOnly>
       <NeedsYouSection
         needs={shown.needsMe}
         gates={supplements.gates}
         questions={supplements.questions}
+        waiting={leavesOut && !presenting ? waiting : null}
         stale={stale}
         generatedAt={generatedAt}
       />
@@ -262,6 +288,25 @@ export default function CoordHomePage() {
       />
       <OnTrackSection
         onTrack={shown.onTrack}
+        links={
+          // Operator mode only, and the subprojects line has its own read
+          // (plan 2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled
+          // F3): none of these pages is presentation-ready, so while
+          // presenting neither the lines nor that read exist.
+          <OperatorOnly>
+            <StalledSubprojectsLine />
+            <p className="m-0 text-sm text-muted-foreground">
+              Finished work:{" "}
+              <Link href="/admin/coord/lands" className="underline">
+                what landed
+              </Link>{" "}
+              ·{" "}
+              <Link href="/admin/coord/verification" className="underline">
+                what was checked
+              </Link>
+            </p>
+          </OperatorOnly>
+        }
         stale={stale}
         generatedAt={generatedAt}
       />

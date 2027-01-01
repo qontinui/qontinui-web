@@ -42,6 +42,8 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   CollapsiblePanel,
   HealthStrip,
@@ -101,6 +103,21 @@ import {
   usePlaneWords,
   useSubjectText,
 } from "./HomeLens";
+import { FoldButton, useFold } from "./HomeFold";
+import { WaitingQuestions } from "./WaitingQuestions";
+import {
+  HOME_FOLD,
+  groupDegradations,
+  handlingText,
+  longestGapSentence,
+  longestWithoutChange,
+  oldestOnset,
+  orderInitiative,
+  orderRepositories,
+  splitApprovalTitle,
+  type DegradationGroup,
+  type WaitingQuestions as WaitingQuestionsView,
+} from "../_lib/homeTriage";
 import {
   degradingCoverage,
   isRosterBindingFault,
@@ -134,8 +151,10 @@ import {
   durationText,
   needsYouReason,
   NEEDS_UNREADABLE_WORDS,
+  NEEDS_DOMAIN_OPERATOR_GATE,
   needsDisplayCount,
   needsCountMayBeOff,
+  needsKindSplit,
   NEEDS_COUNT_MAY_BE_OFF_WORDS,
   needsRecommendationShareSentence,
   nothingNeedsYou,
@@ -286,6 +305,7 @@ export function HomeStripSection({
   failure,
   onRefresh,
   extraSources = [],
+  shortLine = null,
 }: {
   strip: HomeStrip;
   tenantName: string | null;
@@ -306,6 +326,11 @@ export function HomeStripSection({
    * theirs), each a chip of its own while presenting.
    */
   extraSources?: readonly SectionSource[];
+  /**
+   * The operator's one short line (`stripShortLine`). When given, the strip's
+   * own sentences sit behind "Details"; null shows them as they are.
+   */
+  shortLine?: string | null;
 }) {
   const { presenting } = usePresentationMode();
   // R8: the tenant's UUID is a raw id, so it is the title, never the text —
@@ -330,14 +355,14 @@ export function HomeStripSection({
   const age = generatedAt
     ? `Showing coord's answer from ${relativeTime(generatedAt)} (${absoluteTime(generatedAt)}).`
     : "";
-  const lead = [
+  const staleness = [
     stale ? staleDetail(age) : null,
     stale && failure ? `Last failure: ${failure}.` : null,
-    strip.detail,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  const detail = (
+  ];
+  const folded = shortLine !== null && !presenting;
+  const join = (parts: (string | null)[]) => parts.filter(Boolean).join(" ");
+  const lead = join(folded ? [strip.detail] : [...staleness, strip.detail]);
+  const sentences = (
     <>
       {lead ? `${lead} ` : ""}
       <span
@@ -348,6 +373,35 @@ export function HomeStripSection({
       </span>
     </>
   );
+  const detail = folded ? (
+    <span data-testid="coord-home.strip.short">
+      {join([...staleness, shortLine])}
+    </span>
+  ) : (
+    sentences
+  );
+  // The age and the toggle stand outside the strip: it is a live region, and
+  // a ticking age inside it would have the whole strip read out again.
+  const wrap = (health: ReactNode) =>
+    folded ? (
+      <div className="min-w-0 flex-1 space-y-1">
+        {health}
+        <details
+          className="px-1 text-xs text-muted-foreground"
+          data-testid="coord-home.strip.details"
+        >
+          <summary className="min-h-6 cursor-pointer">
+            <span className="underline underline-offset-2">Details</span>
+            {stale || generatedAt === null
+              ? ""
+              : ` · read ${relativeTime(generatedAt)}`}
+          </summary>
+          <p className="m-0">{sentences}</p>
+        </details>
+      </div>
+    ) : (
+      health
+    );
   return (
     <>
       <RegionCaption
@@ -356,25 +410,39 @@ export function HomeStripSection({
         extraSources={extraSources}
       />
       <section
-        className="flex items-center gap-2"
+        // On a phone the button sits in the strip's own corner, so it takes no
+        // column from the text.
+        className={cn("flex items-center gap-2", !presenting && "relative")}
         data-ui-bridge-id="coord-home.strip"
         data-testid="coord-home.strip"
         data-stale={stale ? "true" : undefined}
       >
-        <HealthStrip
-          className="flex-1 min-w-0"
-          level={strip.level}
-          headline={strip.headline}
-          detail={detail}
-          badges={strip.badges.map((b) => ({
-            key: b.key,
-            label: b.label,
-            tone: b.tone,
-            "data-testid": b.testId,
-          }))}
-          data-testid="coord-home.strip.health"
-        />
-        <HomeRefreshButton onRefresh={onRefresh} />
+        {wrap(
+          <HealthStrip
+            className={cn(
+              !folded && "flex-1 min-w-0",
+              // Room for the button in the corner.
+              !presenting && "pr-12 sm:pr-4"
+            )}
+            level={strip.level}
+            headline={strip.headline}
+            detail={detail}
+            badges={strip.badges.map((b) => ({
+              key: b.key,
+              label: b.label,
+              tone: b.tone,
+              "data-testid": b.testId,
+            }))}
+            data-testid="coord-home.strip.health"
+          />
+        )}
+        {presenting ? (
+          <HomeRefreshButton onRefresh={onRefresh} />
+        ) : (
+          <div className="absolute right-1.5 top-1.5 sm:static">
+            <HomeRefreshButton onRefresh={onRefresh} />
+          </div>
+        )}
       </section>
     </>
   );
@@ -386,10 +454,13 @@ export function HomeStripSection({
 
 function NeedsYouRow({
   item,
+  quiet = false,
   expanded,
   onToggle,
 }: {
   item: NeedsMeItem;
+  /** The list says once that approvals carry no recommendation. */
+  quiet?: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -401,6 +472,13 @@ function NeedsYouRow({
   // descriptor while presenting (D3.3).
   const descriptor = needsDescriptor(item);
   const blocking = item.blocking;
+  // Coord's title opens with the plan's name, so a cut row never reached what
+  // is asked. The operator sees the ask first; what it is for is one click
+  // down. While presenting the title goes through the redactor whole.
+  const approval =
+    !presenting && item.source === "operator_gate" && item.fork !== null
+      ? splitApprovalTitle(item.fork)
+      : null;
   return (
     <RecordRow
       identity={item.source === "operator_gate" ? "gate" : "question"}
@@ -410,7 +488,7 @@ function NeedsYouRow({
         ) : (
           <span title={redact({ text: item.fork, repo: null, descriptor })}>
             <RedactedText
-              text={item.fork}
+              text={approval?.ask ?? item.fork}
               repo={null}
               descriptor={descriptor}
             />
@@ -420,7 +498,9 @@ function NeedsYouRow({
       status={<HomeBadge kind="needs_you" label={needsStatusWord(item)} />}
       reason={
         item.recommendation === null
-          ? needsYouReason(item)
+          ? quiet && item.source === "operator_gate" && item.recommendationKnown
+            ? undefined
+            : needsYouReason(item)
           : redact({
               text: item.recommendation,
               repo: null,
@@ -436,6 +516,22 @@ function NeedsYouRow({
       <RecordDetail
         why={
           <div className="space-y-1">
+            {approval !== null && (
+              <>
+                <p
+                  className="m-0 whitespace-pre-wrap"
+                  data-testid="coord-home.needs-you.ask"
+                >
+                  {approval.ask}
+                </p>
+                <p
+                  className="m-0 text-muted-foreground"
+                  data-testid="coord-home.needs-you.for"
+                >
+                  For: {approval.subject}
+                </p>
+              </>
+            )}
             <p className="m-0">
               <span className="text-muted-foreground">Recommended: </span>
               {/* The detail states the recommendation plainly; the row's
@@ -645,10 +741,16 @@ export function NeedsYouSection({
   needs,
   gates,
   questions,
+  waiting = null,
   stale = false,
   generatedAt = null,
 }: {
   needs: NeedsMeView;
+  /**
+   * The agent questions, read beside coord's list while that list leaves
+   * decisions out; null when it is complete, or while presenting.
+   */
+  waiting?: { questions: WaitingQuestionsView | null; failed: boolean } | null;
   /**
    * Open operator approvals and pending operator questions, read from the
    * Gates and Questions pages' own sources (`_lib/homeSupplements.ts`) —
@@ -670,6 +772,12 @@ export function NeedsYouSection({
   // Coord called its scan stale: the count shows, never as a definite total.
   const mayBeOff = needsCountMayBeOff(needs);
   const recommendationShare = needsRecommendationShareSentence(needs);
+  const triaged = waiting !== null && !presenting;
+  const approvals = needsKindSplit(needs)?.approvals ?? null;
+  const fold = useFold(
+    needs.items ?? [],
+    triaged ? HOME_FOLD.waitingLongest : Number.MAX_SAFE_INTEGER
+  );
   const header = read
     ? `${served} shown of ${count ?? "an unknown number"}${
         mayBeOff && count !== null ? ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}` : ""
@@ -709,27 +817,44 @@ export function NeedsYouSection({
           className="text-xs text-muted-foreground tabular-nums"
           data-testid="coord-home.needs-you.count"
         >
-          {unbuiltWhilePresenting ? null : header}
+          {/* In two lists, each with its own length, so the one figure both
+              share is how many wait in all. */}
+          {unbuiltWhilePresenting
+            ? null
+            : triaged
+              ? `${count ?? "an unknown number"} in all${mayBeOff && count !== null ? ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}` : ""}`
+              : header}
         </span>
       </div>
-      {read && needs.byDomain && Object.keys(needs.byDomain).length > 0 && (
-        <p
-          className="m-0 text-xs text-muted-foreground"
-          data-testid="coord-home.needs-you.by-domain"
-        >
-          By kind of decision:{" "}
-          {(presenting
-            ? // A key the table does not name can be a substring of a
-              // question's text: fixed words while presenting (D3.3).
-              presentedDecisionDomains(needs.byDomain)
-            : Object.entries(needs.byDomain).map(
-                ([domain, n]) => `${decisionDomainLabel(domain)} ${n}`
-              )
-          ).join(" · ")}
-          {mayBeOff && ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}`}
-        </p>
-      )}
-      {recommendationShare !== null && (
+      {/* The strip's headline already splits approvals from questions, so a
+          split that says no more than that is not said again. */}
+      {read &&
+        needs.byDomain &&
+        Object.keys(needs.byDomain).length > 0 &&
+        !(
+          triaged &&
+          approvals !== null &&
+          Object.keys(needs.byDomain).every(
+            (k) => k === NEEDS_DOMAIN_OPERATOR_GATE || k === "unclassified"
+          )
+        ) && (
+          <p
+            className="m-0 text-xs text-muted-foreground"
+            data-testid="coord-home.needs-you.by-domain"
+          >
+            By kind of decision:{" "}
+            {(presenting
+              ? // A key the table does not name can be a substring of a
+                // question's text: fixed words while presenting (D3.3).
+                presentedDecisionDomains(needs.byDomain)
+              : Object.entries(needs.byDomain).map(
+                  ([domain, n]) => `${decisionDomainLabel(domain)} ${n}`
+                )
+            ).join(" · ")}
+            {mayBeOff && ` ${NEEDS_COUNT_MAY_BE_OFF_WORDS}`}
+          </p>
+        )}
+      {recommendationShare !== null && !triaged && (
         <p
           className="m-0 text-xs text-muted-foreground"
           data-testid="coord-home.needs-you.recommendation-share"
@@ -756,6 +881,29 @@ export function NeedsYouSection({
           Whether withdrawn questions are filtered out is not known yet, so this
           list may contain questions whose condition has already resolved.
         </p>
+      )}
+      {triaged && waiting !== null && (
+        <>
+          <WaitingQuestions
+            questions={waiting.questions}
+            counted={needsKindSplit(needs)?.questions ?? null}
+            failed={waiting.failed}
+          />
+          <div className="flex flex-wrap items-baseline gap-x-3 pt-2">
+            <h3 className="m-0 text-sm font-semibold">Waiting longest</h3>
+            <LensLink
+              href="/admin/coord/gates?view=needs-operator"
+              className="text-sm underline underline-offset-2"
+            >
+              {approvals === null
+                ? "All approvals"
+                : `All ${approvals} approvals`}
+            </LensLink>
+            <span className="text-xs text-muted-foreground">
+              Agents give no recommendation with an approval.
+            </span>
+          </div>
+        </>
       )}
       {read ? (
         nothingNeedsYou(needs) ? (
@@ -785,19 +933,27 @@ export function NeedsYouSection({
             )}
           </p>
         ) : (
-          <RecordList
-            items={needs.items ?? []}
-            itemKey={(i, idx) =>
-              rowKey("needs", `${i.source ?? "item"}:${i.id}:${idx}`)
-            }
-            renderRow={(item, ctx) => (
-              <NeedsYouRow
-                item={item}
-                expanded={ctx.expanded}
-                onToggle={ctx.onToggle}
-              />
-            )}
-          />
+          <>
+            <RecordList
+              items={fold.shown}
+              itemKey={(i, idx) =>
+                rowKey("needs", `${i.source ?? "item"}:${i.id}:${idx}`)
+              }
+              renderRow={(item, ctx) => (
+                <NeedsYouRow
+                  item={item}
+                  quiet={triaged}
+                  expanded={ctx.expanded}
+                  onToggle={ctx.onToggle}
+                />
+              )}
+            />
+            <FoldButton
+              fold={fold}
+              noun="of the oldest"
+              testId="coord-home.needs-you.more"
+            />
+          </>
         )
       ) : unbuiltWhilePresenting ? (
         <div className="text-sm text-muted-foreground">
@@ -933,6 +1089,126 @@ function DegradationRow({
         }
       />
     </RecordRow>
+  );
+}
+
+type DegradationKindRow = {
+  d: DegradationView;
+  kind: "degrading" | "declared";
+};
+
+/**
+ * Degradations with one headline as one row: how many, since when, and who is
+ * handling them. Opening it lists each as the row it was. Operator only.
+ */
+function DegradationGroupRow({
+  group,
+  kind,
+  expanded,
+  onToggle,
+}: {
+  group: DegradationGroup;
+  kind: "degrading" | "declared";
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const rowKey = useRowKey();
+  const planeName = usePlaneLabel();
+  const first = group.rows[0];
+  if (first === undefined) return null;
+  const since = oldestOnset(group.rows);
+  const unknownStart = group.rows.filter(
+    (d) => d.onsetObservedAt === null
+  ).length;
+  return (
+    <RecordRow
+      identity={planeName(first.plane)}
+      label={<span title={first.headline ?? undefined}>{first.headline}</span>}
+      status={<HomeBadge kind={kind} label={`${group.rows.length} ${kind}`} />}
+      reason={kind === "degrading" ? handlingText(group.rows) : undefined}
+      time={
+        <RowTime
+          at={since}
+          verb="Oldest first seen by coord"
+          prefix={since === null ? undefined : "oldest "}
+          absent={{
+            label: "start not known",
+            title: "coord recorded no start time for these",
+          }}
+        />
+      }
+      attention={HOME_ATTENTION_BY_KIND[kind]}
+      expanded={expanded}
+      onToggle={onToggle}
+      data-testid={`coord-home.degrading.group.${kind}`}
+    >
+      <div className="space-y-2 rounded-b-md border border-t-0 border-border bg-card px-3 py-3">
+        <p className="m-0 text-sm text-muted-foreground">
+          {group.rows.length} {kind}
+          {kind === "degrading" ? `: ${handlingText(group.rows)}` : ""}.
+          {unknownStart > 0 && since !== null
+            ? ` The start of ${unknownStart} is not known.`
+            : ""}
+        </p>
+        <RecordList
+          items={group.rows}
+          itemKey={(d, i) => rowKey("degrading", `${kind}:${d.id}:${i}`)}
+          renderRow={(d, ctx) => (
+            <DegradationRow
+              d={d}
+              kind={kind}
+              expanded={ctx.expanded}
+              onToggle={ctx.onToggle}
+            />
+          )}
+        />
+      </div>
+    </RecordRow>
+  );
+}
+
+/** The operator's list: grouped by headline, nobody-on-it first, folded. */
+function GroupedDegradations({ rows }: { rows: DegradationKindRow[] }) {
+  const rowKey = useRowKey();
+  const groups = (["degrading", "declared"] as const).flatMap((kind) =>
+    groupDegradations(rows.filter((r) => r.kind === kind).map((r) => r.d)).map(
+      (group) => ({ group, kind })
+    )
+  );
+  const fold = useFold(groups, HOME_FOLD.degrading);
+  return (
+    <>
+      <RecordList
+        items={fold.shown}
+        itemKey={({ group, kind }) => {
+          const only = group.rows.length === 1 ? group.rows[0] : undefined;
+          return rowKey("degrading", `${kind}:${only?.id ?? group.key}`);
+        }}
+        renderRow={({ group, kind }, ctx) => {
+          const only = group.rows.length === 1 ? group.rows[0] : undefined;
+          return only ? (
+            <DegradationRow
+              d={only}
+              kind={kind}
+              expanded={ctx.expanded}
+              onToggle={ctx.onToggle}
+            />
+          ) : (
+            <DegradationGroupRow
+              group={group}
+              kind={kind}
+              expanded={ctx.expanded}
+              onToggle={ctx.onToggle}
+            />
+          );
+        }}
+      />
+      <FoldButton
+        fold={fold}
+        noun="kinds of fault"
+        testId="coord-home.degrading.more"
+      />
+    </>
   );
 }
 
@@ -1091,7 +1367,11 @@ export function DegradingSection({
   ];
   const cleared = deg.recentlyCleared ?? [];
   const rowsServed = deg.state === "read" || deg.state === "stale";
-  const rows: { d: DegradationView; kind: "degrading" | "declared" }[] = [
+  const grouped =
+    !presenting &&
+    open !== null &&
+    groupDegradations(open).length < open.length;
+  const rows: DegradationKindRow[] = [
     ...(open ?? []).map((d) => ({ d, kind: "degrading" as const })),
     ...declared.map((d) => ({ d, kind: "declared" as const })),
   ];
@@ -1115,6 +1395,12 @@ export function DegradingSection({
             : open === null
               ? "– open"
               : `${open.length} open`}
+          {!presenting &&
+          deg.state === "stale" &&
+          open !== null &&
+          open.length > 0
+            ? ` · at least ${open.length} open`
+            : ""}
         </span>
       </div>
       {!rowsServed ? (
@@ -1197,6 +1483,8 @@ export function DegradingSection({
                 No open degradation was served, but coord cannot say none exist.
               </p>
             )
+          ) : !presenting ? (
+            <GroupedDegradations rows={rows} />
           ) : (
             <RecordList
               items={rows}
@@ -1213,7 +1501,8 @@ export function DegradingSection({
               )}
             />
           )}
-          {open !== null && (
+          {/* Grouped rows each say who handles theirs, and the strip sums it. */}
+          {open !== null && !grouped && (
             <RemediationTally
               open={open}
               // Coord's own "cannot say none exist" headline makes the rows
@@ -1301,7 +1590,14 @@ export function DegradingSection({
                 Watcher freshness {lastGoodReadPhrase(generatedAt)}:
               </p>
             )}
-            <ul className="m-0 pl-0 list-none space-y-0.5">
+            {/* In a flow, not a column: ten one-clause lines fit in three. */}
+            <ul
+              className={
+                presenting
+                  ? "m-0 pl-0 list-none space-y-0.5"
+                  : "m-0 flex flex-wrap gap-x-4 gap-y-0.5 pl-0 list-none"
+              }
+            >
               {deg.planes.map((p) => (
                 <li
                   key={p.plane}
@@ -1683,7 +1979,13 @@ function NamedNoChangeBlock({
   /** Coord's section-wide no-recorded-change count; null = not served. */
   totalCount: number | null;
 }) {
+  const { presenting } = usePresentationMode();
+  const [byRepository, setByRepository] = useState(false);
   const days = stallWindowDays(windowSecs);
+  const longest = longestWithoutChange(groups);
+  const gaps = longestGapSentence(groups);
+  // Few enough to read at a glance: the list per repository says more.
+  const short = !presenting && longest.length > HOME_FOLD.standingStill + 1;
   const shown = groups.filter((g) => {
     const l = g.named.stalled;
     return (
@@ -1696,7 +1998,43 @@ function NamedNoChangeBlock({
       data-testid="coord-home.on-track.no-recorded-change"
       data-ui-bridge-id="coord-home.on-track.no-recorded-change"
     >
-      {shown.length === 0 && totalCount !== 0 ? (
+      {short && (
+        <div data-testid="coord-home.on-track.no-recorded-change.longest">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h3 className="m-0 text-sm font-semibold">
+              Longest without a recorded change
+            </h3>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={byRepository}
+              onClick={() => setByRepository((v) => !v)}
+              data-testid="coord-home.on-track.no-recorded-change.by-repository"
+            >
+              {byRepository ? "Show only the longest" : "Show by repository"}
+            </Button>
+          </div>
+          {!byRepository && (
+            <ul className="m-0 space-y-1 pl-0 list-none">
+              {longest.slice(0, HOME_FOLD.standingStill).map((u) => (
+                <NamedUnitItem
+                  key={u.slug}
+                  u={u}
+                  kind="no_recorded_change"
+                  list="stalled"
+                  repos={reposOf(u.slug)}
+                />
+              ))}
+            </ul>
+          )}
+          {!byRepository && gaps !== null && (
+            <p className="m-0 text-xs text-muted-foreground">{gaps}</p>
+          )}
+        </div>
+      )}
+      {short && !byRepository ? null : shown.length === 0 &&
+        totalCount !== 0 ? (
         // Every group is a known zero but the section total is not: coord
         // disagrees with itself, so the page does not say none.
         <p
@@ -1798,6 +2136,10 @@ function InitiativeBlock({
 }) {
   const { presenting } = usePresentationMode();
   const i = onTrack.initiative;
+  const fold = useFold(
+    presenting ? (i?.inScope ?? []) : orderInitiative(i?.inScope ?? []),
+    HOME_FOLD.initiative
+  );
   let body: ReactNode;
   if (i === null) {
     body = (
@@ -1883,7 +2225,7 @@ function InitiativeBlock({
             className="m-0 pl-4 list-disc"
             data-testid="coord-home.on-track.initiative.in-scope"
           >
-            {i.inScope.map((item, idx) => (
+            {fold.shown.map((item, idx) => (
               <li key={item.key ?? idx}>
                 <RedactedText
                   text={item.text}
@@ -1900,6 +2242,11 @@ function InitiativeBlock({
             ))}
           </ul>
         )}
+        <FoldButton
+          fold={fold}
+          noun="items"
+          testId="coord-home.on-track.initiative.more"
+        />
         {i.unattributed && (
           <p
             className="m-0 text-xs text-muted-foreground"
@@ -1948,8 +2295,11 @@ export function OnTrackSection({
   onTrack,
   stale = false,
   generatedAt = null,
+  links = null,
 }: {
   onTrack: OnTrackView;
+  /** The operator's lines about work that other pages hold. */
+  links?: ReactNode;
   /** The latest poll failed; this is the last good read (style guide R6). */
   stale?: boolean;
   generatedAt?: string | null;
@@ -1969,9 +2319,14 @@ export function OnTrackSection({
   );
   // coord always serves the unattributed group, even at zero; an empty one is
   // noise and would mask the "No work units." state.
-  const shownGroups = (onTrack.groups ?? []).filter(
+  const { presenting } = usePresentationMode();
+  const servedGroups = (onTrack.groups ?? []).filter(
     (g) => !(g.kind === "unattributed_repo" && g.rowCount === 0)
   );
+  const shownGroups = presenting
+    ? servedGroups
+    : orderRepositories(servedGroups);
+  const fold = useFold(shownGroups, HOME_FOLD.repositories);
   const stats: Stat[] = UNIT_CLASSES.map((cls) => ({
     key: cls,
     label: `${unitClassLabel(cls, stallWindow)} `,
@@ -1999,6 +2354,7 @@ export function OnTrackSection({
         </span>
       </div>
       <StatCluster stats={stats} data-testid="coord-home.on-track.totals" />
+      {links}
       {!read ? (
         <NotRead
           what="work-unit progress"
@@ -2019,9 +2375,10 @@ export function OnTrackSection({
               </p>
             )}
           <RecordList
-            items={shownGroups}
+            items={fold.shown}
             itemKey={(g, i) =>
-              rowKey("group", `${g.kind}:${g.key ?? "none"}:${i}`)
+              // By name where there is one: the order changes between reads.
+              rowKey("group", `${g.kind}:${g.key ?? `none:${i}`}`)
             }
             empty={
               <p className="m-0 text-sm text-muted-foreground">
@@ -2040,6 +2397,11 @@ export function OnTrackSection({
                 aliases={repoAliases}
               />
             )}
+          />
+          <FoldButton
+            fold={fold}
+            noun="repositories"
+            testId="coord-home.on-track.more"
           />
           {onTrack.groups !== null && shownGroups.length > 0 && (
             <NamedNoChangeBlock
