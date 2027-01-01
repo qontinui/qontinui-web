@@ -1,0 +1,50 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer-subagent-of-7a04b3be-2899-r1",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "77896445720583e59daeae69b6653bf6c4623329",
+ "head": "9a761bb58a63538128d3d0583389bd3da35ded20",
+ "released_head": "2b95fb2a0838da772ad9879fffc71d990561ada0",
+ "commits": [
+  {
+   "released": "fd0aea3db2a881eed1f19724933ca775b3670923",
+   "stem": "2026-12-30-repair-web-shard-durations",
+   "resolved": "48a0b82e545e6094b3434d5fdee66126bcfc148f"
+  },
+  {
+   "released": "94f7f37891ae79bac7ae2d9ce2764087b5938d71",
+   "stem": "2026-12-30-repair-web-pr-2833",
+   "resolved": "6cba1593a0a69aaf66cf0e96e7a4968e74a2e5e0"
+  },
+  {
+   "released": "74ef147d5a4c45c513eb91979721e3114d7d6bea",
+   "stem": "2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds",
+   "resolved": "cdffe90bbd0b5a3bb37aea4f438bfb70cfc4dc72"
+  },
+  {
+   "released": "2b95fb2a0838da772ad9879fffc71d990561ada0",
+   "stem": "2026-12-31-repair-web-pr-2830",
+   "resolved": "9a761bb58a63538128d3d0583389bd3da35ded20"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "6ce69a81c4156099",
+   "kind": "conflict",
+   "stem": "2026-12-27-plan-library-candidates-reads-unavailable-when-one-coord-page-passes-five-seconds",
+   "path": "backend/app/api/v1/endpoints/operations/__init__.py",
+   "commit": "cdffe90bbd0b5a3bb37aea4f438bfb70cfc4dc72",
+   "state": "accepted",
+   "test": "backend/tests/test_operations_prompt_documents_proxy.py::TestOwnerPolicyCopy::test_copy_forwards_only_the_token"
+  }
+ ]
+}

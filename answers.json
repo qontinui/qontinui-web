@@ -1,15 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-subagent-of-7a04b3be-2899-r1",
+ "arm": "code-reviewer",
  "answers": {
   "6ce69a81c4156099": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "Copying the owner's policies is one long write transaction in coord, so its proxy call must be allowed 45 s instead of the 5 s default, or the operator loses the answer and cannot tell whether the copy happened.",
+   "lane_needs": "One page of coord's work-unit list must be allowed 10 s instead of 5 s, while the by-slug reads keep 5 s, so that one slow page no longer makes the plan candidates unavailable.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_operations_prompt_documents_proxy.py::TestOwnerPolicyCopy::test_copy_forwards_only_the_token"
   }
  }
 }
