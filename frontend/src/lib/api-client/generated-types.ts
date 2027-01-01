@@ -26895,9 +26895,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Training Job
-         * @description Cancel and delete a training job.
-         *
-         *     Running jobs will be cancelled before deletion.
+         * @description Delete a training job.
          */
         delete: operations["api_v1_training_jobs_job_id_delete"];
         options?: never;

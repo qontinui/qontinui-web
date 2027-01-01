@@ -25,33 +25,6 @@ logger = structlog.get_logger(__name__)
 router = APIRouter()
 
 
-async def _abort_arq_job(arq_job_id: str) -> None:
-    """Best-effort abort of an ARQ job by ID.
-
-    No route queues a training job any more and no worker task runs one, so
-    this only drops a job queued before both were removed. The small timeout
-    keeps it from blocking the HTTP request.
-
-    Errors are swallowed (logged only) so a Redis hiccup can't prevent
-    the user from cancelling/deleting a job they have a status-row for.
-    """
-    try:
-        from arq.jobs import Job
-
-        from app.worker.arq_pool import get_arq_pool
-
-        pool = await get_arq_pool()
-        job = Job(job_id=arq_job_id, redis=pool)
-        await job.abort(timeout=5)
-    except Exception as exc:
-        logger.warning(
-            "training_job_arq_abort_failed",
-            arq_job_id=arq_job_id,
-            error=str(exc),
-            error_type=type(exc).__name__,
-        )
-
-
 @router.get("/jobs", response_model=TrainingJobListResponse)
 async def list_training_jobs(
     project_id: str | None = Query(None, description="Filter by project ID"),
@@ -204,9 +177,7 @@ async def delete_training_job(
     current_user: User = Depends(deps.current_active_user),
 ) -> None:
     """
-    Cancel and delete a training job.
-
-    Running jobs will be cancelled before deletion.
+    Delete a training job.
     """
     try:
         job_uuid = uuid.UUID(job_id)
@@ -231,19 +202,6 @@ async def delete_training_job(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not enough permissions",
         )
-
-    # If the job is queued/running, mark it cancelled before deleting and
-    # best-effort abort its ARQ job, so one still in the queue is dropped.
-    if job.status in (
-        TrainingJobStatus.QUEUED.value,
-        TrainingJobStatus.RUNNING.value,
-    ):
-        arq_job_id = job.arq_job_id
-        job.status = TrainingJobStatus.CANCELLED.value  # type: ignore[assignment]
-        job.completed_at = datetime.now(UTC)  # type: ignore[assignment]
-        await db.commit()
-        if arq_job_id:
-            await _abort_arq_job(str(arq_job_id))
 
     await db.delete(job)
     await db.commit()
@@ -298,11 +256,8 @@ async def cancel_training_job(
             detail=f"Cannot cancel job with status '{job.status}'",
         )
 
-    # The row is the record of the cancellation, so it is committed before
-    # the best-effort abort below.
     job.status = TrainingJobStatus.CANCELLED.value  # type: ignore[assignment]
     job.completed_at = datetime.now(UTC)  # type: ignore[assignment]
-    arq_job_id = job.arq_job_id
 
     await db.commit()
     await db.refresh(job)
@@ -312,10 +267,6 @@ async def cancel_training_job(
         job_id=str(job.id),
         user_id=str(current_user.id),
     )
-
-    # Best-effort: also drop the ARQ job if one is still in the queue.
-    if arq_job_id:
-        await _abort_arq_job(str(arq_job_id))
 
     return job
 

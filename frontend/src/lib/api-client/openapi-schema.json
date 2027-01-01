@@ -153121,7 +153121,7 @@
     },
     "/api/v1/training/jobs/{job_id}": {
       "delete": {
-        "description": "Cancel and delete a training job.\n\nRunning jobs will be cancelled before deletion.",
+        "description": "Delete a training job.",
         "operationId": "api_v1_training_jobs_job_id_delete",
         "parameters": [
           {

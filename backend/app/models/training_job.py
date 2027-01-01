@@ -100,9 +100,8 @@ class TrainingJob(Base):
     output_path = Column(String(500), nullable=True)  # Path to trained model artifacts
     model_url = Column(String(500), nullable=True)  # URL for model download
 
-    # ARQ background job correlation
-    # Nothing sets this any more: the route that queued a training job is
-    # gone. Cancel and delete still read it, to drop a job queued before then.
+    # The ARQ job queued for this training job. Nothing sets or reads it any more:
+    # the route that queued one is gone. Kept for the rows that already have it.
     arq_job_id = Column(String(255), nullable=True, index=True)
 
     # Timestamps
