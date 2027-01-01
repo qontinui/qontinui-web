@@ -25874,127 +25874,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/state-discovery/sessions/{session_id}/discover-states": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Trigger State Discovery
-         * @description Trigger state discovery for an automation session.
-         *
-         *     Analyzes screenshots and input events to discover states and state transitions.
-         *
-         *     **Parameters:**
-         *     - `session_id`: Automation session UUID
-         *     - `request.algorithm`: Algorithm to use (default: "timestamp_clustering")
-         *     - `request.parameters`: Algorithm-specific parameters
-         *
-         *     **Returns:**
-         *     - Discovered states and transitions
-         *     - Processing metadata
-         *
-         *     **Algorithms:**
-         *     - `timestamp_clustering`: Groups screenshots by temporal proximity
-         *       - Parameters:
-         *         - `state_threshold_seconds` (float, default: 2.0): Min time gap for new state
-         *         - `max_input_distance_seconds` (float, default: 5.0): Max time to associate inputs
-         *
-         *     **Example:**
-         *     ```json
-         *     {
-         *       "algorithm": "timestamp_clustering",
-         *       "parameters": {
-         *         "state_threshold_seconds": 3.0,
-         *         "max_input_distance_seconds": 10.0
-         *       }
-         *     }
-         *     ```
-         */
-        post: operations["api_v1_state_discovery_sessions_session_id_discover_states_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/state-discovery/sessions/{session_id}/discovered-states": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Discovered States
-         * @description Get discovered states for an automation session.
-         *
-         *     This endpoint performs state discovery on-demand using the specified algorithm
-         *     and parameters.
-         *
-         *     **Parameters:**
-         *     - `session_id`: Automation session UUID
-         *     - `algorithm`: Algorithm to use (default: "timestamp_clustering")
-         *     - `state_threshold_seconds`: Min time gap for new state (default: 2.0)
-         *     - `max_input_distance_seconds`: Max time to associate inputs (default: 5.0)
-         *
-         *     **Returns:**
-         *     - Discovered states and transitions
-         *     - Processing metadata
-         *
-         *     **Example Response:**
-         *     ```json
-         *     {
-         *       "session_id": "123e4567-e89b-12d3-a456-426614174000",
-         *       "total_states": 5,
-         *       "total_transitions": 4,
-         *       "states": [
-         *         {
-         *           "state_id": "state_0",
-         *           "screenshot_ids": [1, 2, 3],
-         *           "representative_screenshot_id": 1,
-         *           "timestamp_first_seen": "2025-11-16T12:00:00Z",
-         *           "timestamp_last_seen": "2025-11-16T12:00:05Z",
-         *           "visit_count": 1,
-         *           "input_events": [10, 11],
-         *           "outgoing_transitions": [
-         *             {
-         *               "from_state_id": "state_0",
-         *               "to_state_id": "state_1",
-         *               "trigger_event_id": 11,
-         *               "event_type": "mouse.clicked",
-         *               "timestamp": "2025-11-16T12:00:05Z",
-         *               "confidence": 1.0
-         *             }
-         *           ],
-         *           "metadata": {
-         *             "screenshot_count": 3,
-         *             "duration_seconds": 5.0
-         *           }
-         *         }
-         *       ],
-         *       "algorithm": "timestamp_clustering",
-         *       "parameters": {
-         *         "state_threshold_seconds": 2.0,
-         *         "max_input_distance_seconds": 5.0
-         *       },
-         *       "processing_time_ms": 45.2
-         *     }
-         *     ```
-         */
-        get: operations["api_v1_state_discovery_sessions_session_id_discovered_states_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/state-discovery/ui-bridge/discover-states": {
         parameters: {
             query?: never;
@@ -36510,7 +36389,7 @@ export interface components {
          *     States represent distinct UI screens or views identified by the
          *     set of images that consistently appear together.
          */
-        "DiscoveredState-Input": {
+        DiscoveredState: {
             /**
              * Confidence
              * @description Confidence score for state detection
@@ -56094,51 +55973,6 @@ export interface components {
             };
         };
         /**
-         * StateDiscoveryResponse
-         * @description Response for state discovery operation.
-         */
-        StateDiscoveryResponse: {
-            /**
-             * Algorithm
-             * @description Algorithm used for state discovery
-             * @default timestamp_clustering
-             */
-            algorithm: string;
-            /**
-             * Parameters
-             * @description Algorithm parameters used
-             */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Processing Time Ms
-             * @description Time taken to process in milliseconds
-             */
-            processing_time_ms?: number | null;
-            /**
-             * Session Id
-             * Format: uuid
-             * @description Automation session ID
-             */
-            session_id: string;
-            /**
-             * States
-             * @description Discovered states
-             */
-            states?: components["schemas"]["app__schemas__state_discovery__DiscoveredState"][];
-            /**
-             * Total States
-             * @description Total number of discovered states
-             */
-            total_states: number;
-            /**
-             * Total Transitions
-             * @description Total number of state transitions
-             */
-            total_transitions: number;
-        };
-        /**
          * StateDiscoveryResultCreate
          * @description Schema for creating a state discovery result.
          */
@@ -56168,7 +56002,7 @@ export interface components {
             source_session_id?: string | null;
             source_type: components["schemas"]["DiscoverySourceType"];
             /** States */
-            states?: components["schemas"]["DiscoveredState-Input"][];
+            states?: components["schemas"]["DiscoveredState"][];
             /** Transitions */
             transitions?: components["schemas"]["DiscoveredTransition"][];
         };
@@ -56294,28 +56128,9 @@ export interface components {
             /** Name */
             name?: string | null;
             /** States */
-            states?: components["schemas"]["DiscoveredState-Input"][] | null;
+            states?: components["schemas"]["DiscoveredState"][] | null;
             /** Transitions */
             transitions?: components["schemas"]["DiscoveredTransition"][] | null;
-        };
-        /**
-         * StateDiscoveryTriggerRequest
-         * @description Request to trigger state discovery.
-         */
-        StateDiscoveryTriggerRequest: {
-            /**
-             * Algorithm
-             * @description Algorithm to use for state discovery
-             * @default timestamp_clustering
-             */
-            algorithm: string;
-            /**
-             * Parameters
-             * @description Algorithm-specific parameters
-             */
-            parameters?: {
-                [key: string]: unknown;
-            };
         };
         /**
          * StateImportRequest
@@ -56336,7 +56151,7 @@ export interface components {
          * StateMachineExport
          * @description Portable export format for state machines.
          */
-        "StateMachineExport-Input": {
+        StateMachineExport: {
             /**
              * Description
              * @description Description
@@ -56375,63 +56190,7 @@ export interface components {
              * States
              * @description States
              */
-            states?: components["schemas"]["DiscoveredState-Input"][];
-            /**
-             * Transitions
-             * @description Transitions
-             */
-            transitions?: components["schemas"]["DiscoveredTransition"][];
-            /**
-             * Version
-             * @description Export format version
-             * @default 1.0.0
-             */
-            version: string;
-        };
-        /**
-         * StateMachineExport
-         * @description Portable export format for state machines.
-         */
-        "StateMachineExport-Output": {
-            /**
-             * Description
-             * @description Description
-             */
-            description?: string | null;
-            /**
-             * Elementtorenders
-             * @description Element to renders mapping
-             */
-            elementToRenders?: {
-                [key: string]: string[];
-            };
-            /**
-             * Images
-             * @description State images
-             */
-            images?: components["schemas"]["DiscoveredStateImage"][];
-            /**
-             * Metadata
-             * @description Export metadata (original ID, export timestamp, etc.)
-             */
-            metadata?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Name
-             * @description State machine name
-             */
-            name: string;
-            /**
-             * Sourcetype
-             * @description Original discovery source
-             */
-            sourceType: components["schemas"]["DiscoverySourceType"] | string;
-            /**
-             * States
-             * @description States
-             */
-            states?: components["schemas"]["qontinui_schemas__discovery__models__DiscoveredState"][];
+            states?: components["schemas"]["DiscoveredState"][];
             /**
              * Transitions
              * @description Transitions
@@ -56455,7 +56214,7 @@ export interface components {
              */
             name?: string | null;
             /** @description The state machine to import */
-            stateMachine: components["schemas"]["StateMachineExport-Input"];
+            stateMachine: components["schemas"]["StateMachineExport"];
         };
         /**
          * StateMachineUpdate
@@ -56479,43 +56238,6 @@ export interface components {
             transitions?: {
                 [key: string]: unknown;
             }[];
-        };
-        /**
-         * StateTransition
-         * @description Represents a transition from one state to another.
-         */
-        StateTransition: {
-            /**
-             * Confidence
-             * @description Confidence score for this transition (0.0-1.0)
-             * @default 1
-             */
-            confidence: number;
-            /**
-             * Event Type
-             * @description Type of triggering event
-             */
-            event_type?: string | null;
-            /**
-             * From State Id
-             * @description Source state ID
-             */
-            from_state_id: string;
-            /**
-             * Timestamp
-             * @description When the transition occurred
-             */
-            timestamp: string;
-            /**
-             * To State Id
-             * @description Destination state ID
-             */
-            to_state_id: string;
-            /**
-             * Trigger Event Id
-             * @description Input event that triggered the transition
-             */
-            trigger_event_id?: number | null;
         };
         /**
          * StateType
@@ -62917,60 +62639,6 @@ export interface components {
             width: number;
         };
         /**
-         * DiscoveredState
-         * @description Represents a discovered state in the automation session.
-         */
-        app__schemas__state_discovery__DiscoveredState: {
-            /**
-             * Input Events
-             * @description Input events that occurred in this state
-             */
-            input_events?: number[];
-            /**
-             * Metadata
-             * @description Additional state metadata
-             */
-            metadata?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Outgoing Transitions
-             * @description Transitions from this state to others
-             */
-            outgoing_transitions?: components["schemas"]["StateTransition"][];
-            /**
-             * Representative Screenshot Id
-             * @description Primary screenshot representing this state
-             */
-            representative_screenshot_id?: string | null;
-            /**
-             * Screenshot Ids
-             * @description Screenshots associated with this state
-             */
-            screenshot_ids?: string[];
-            /**
-             * State Id
-             * @description Unique state identifier
-             */
-            state_id: string;
-            /**
-             * Timestamp First Seen
-             * @description First time this state was observed
-             */
-            timestamp_first_seen: string;
-            /**
-             * Timestamp Last Seen
-             * @description Last time this state was observed
-             */
-            timestamp_last_seen: string;
-            /**
-             * Visit Count
-             * @description Number of times state was visited
-             * @default 1
-             */
-            visit_count: number;
-        };
-        /**
          * ActivityLogResponse
          * @description Activity log entry for user feed
          */
@@ -63073,58 +62741,6 @@ export interface components {
              * @description Total items
              */
             total: number;
-        };
-        /**
-         * DiscoveredState
-         * @description A discovered UI state (collection of co-occurring elements).
-         *
-         *     States represent distinct UI screens or views identified by the
-         *     set of images that consistently appear together.
-         */
-        qontinui_schemas__discovery__models__DiscoveredState: {
-            /**
-             * Confidence
-             * @description Confidence score for state detection
-             * @default 1
-             */
-            confidence: number;
-            /**
-             * Description
-             * @description Description of what this state represents
-             */
-            description?: string | null;
-            /**
-             * Elementids
-             * @description IDs of DOM elements (for web extraction)
-             */
-            elementIds?: string[];
-            /**
-             * Id
-             * @description Unique identifier for the state
-             */
-            id: string;
-            /**
-             * Imageids
-             * @description IDs of images in this state
-             */
-            imageIds?: string[];
-            /**
-             * Metadata
-             * @description Additional metadata
-             */
-            metadata?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Name
-             * @description Human-readable name
-             */
-            name: string;
-            /**
-             * Renderids
-             * @description IDs of renders where this state appears
-             */
-            renderIds?: string[];
         };
     };
     responses: never;
@@ -97658,7 +97274,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StateMachineExport-Output"];
+                    "application/json": components["schemas"]["StateMachineExport"];
                 };
             };
             /** @description Validation Error */
@@ -101630,76 +101246,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpawnLaunchSettingRow"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_state_discovery_sessions_session_id_discover_states_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["StateDiscoveryTriggerRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateDiscoveryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_v1_state_discovery_sessions_session_id_discovered_states_get: {
-        parameters: {
-            query?: {
-                algorithm?: string;
-                state_threshold_seconds?: number;
-                max_input_distance_seconds?: number;
-            };
-            header?: never;
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StateDiscoveryResponse"];
                 };
             };
             /** @description Validation Error */

@@ -19113,7 +19113,7 @@
         "title": "DimensionWrite",
         "type": "object"
       },
-      "DiscoveredState-Input": {
+      "DiscoveredState": {
         "description": "A discovered UI state (collection of co-occurring elements).\n\nStates represent distinct UI screens or views identified by the\nset of images that consistently appear together.",
         "properties": {
           "confidence": {
@@ -63692,66 +63692,6 @@
         "title": "StateCreateRequest",
         "type": "object"
       },
-      "StateDiscoveryResponse": {
-        "description": "Response for state discovery operation.",
-        "properties": {
-          "algorithm": {
-            "default": "timestamp_clustering",
-            "description": "Algorithm used for state discovery",
-            "title": "Algorithm",
-            "type": "string"
-          },
-          "parameters": {
-            "additionalProperties": true,
-            "description": "Algorithm parameters used",
-            "title": "Parameters",
-            "type": "object"
-          },
-          "processing_time_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Time taken to process in milliseconds",
-            "title": "Processing Time Ms"
-          },
-          "session_id": {
-            "description": "Automation session ID",
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          },
-          "states": {
-            "description": "Discovered states",
-            "items": {
-              "$ref": "#/components/schemas/app__schemas__state_discovery__DiscoveredState"
-            },
-            "title": "States",
-            "type": "array"
-          },
-          "total_states": {
-            "description": "Total number of discovered states",
-            "title": "Total States",
-            "type": "integer"
-          },
-          "total_transitions": {
-            "description": "Total number of state transitions",
-            "title": "Total Transitions",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "session_id",
-          "total_states",
-          "total_transitions"
-        ],
-        "title": "StateDiscoveryResponse",
-        "type": "object"
-      },
       "StateDiscoveryResultCreate": {
         "description": "Schema for creating a state discovery result.",
         "properties": {
@@ -63827,7 +63767,7 @@
           },
           "states": {
             "items": {
-              "$ref": "#/components/schemas/DiscoveredState-Input"
+              "$ref": "#/components/schemas/DiscoveredState"
             },
             "title": "States",
             "type": "array"
@@ -64153,7 +64093,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/DiscoveredState-Input"
+                  "$ref": "#/components/schemas/DiscoveredState"
                 },
                 "type": "array"
               },
@@ -64179,25 +64119,6 @@
           }
         },
         "title": "StateDiscoveryResultUpdate",
-        "type": "object"
-      },
-      "StateDiscoveryTriggerRequest": {
-        "description": "Request to trigger state discovery.",
-        "properties": {
-          "algorithm": {
-            "default": "timestamp_clustering",
-            "description": "Algorithm to use for state discovery",
-            "title": "Algorithm",
-            "type": "string"
-          },
-          "parameters": {
-            "additionalProperties": true,
-            "description": "Algorithm-specific parameters",
-            "title": "Parameters",
-            "type": "object"
-          }
-        },
-        "title": "StateDiscoveryTriggerRequest",
         "type": "object"
       },
       "StateImportRequest": {
@@ -64230,7 +64151,7 @@
         "title": "StateImportRequest",
         "type": "object"
       },
-      "StateMachineExport-Input": {
+      "StateMachineExport": {
         "description": "Portable export format for state machines.",
         "properties": {
           "description": {
@@ -64290,94 +64211,7 @@
           "states": {
             "description": "States",
             "items": {
-              "$ref": "#/components/schemas/DiscoveredState-Input"
-            },
-            "title": "States",
-            "type": "array"
-          },
-          "transitions": {
-            "description": "Transitions",
-            "items": {
-              "$ref": "#/components/schemas/DiscoveredTransition"
-            },
-            "title": "Transitions",
-            "type": "array"
-          },
-          "version": {
-            "default": "1.0.0",
-            "description": "Export format version",
-            "title": "Version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "sourceType"
-        ],
-        "title": "StateMachineExport",
-        "type": "object"
-      },
-      "StateMachineExport-Output": {
-        "description": "Portable export format for state machines.",
-        "properties": {
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Description",
-            "title": "Description"
-          },
-          "elementToRenders": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "description": "Element to renders mapping",
-            "title": "Elementtorenders",
-            "type": "object"
-          },
-          "images": {
-            "description": "State images",
-            "items": {
-              "$ref": "#/components/schemas/DiscoveredStateImage"
-            },
-            "title": "Images",
-            "type": "array"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "description": "Export metadata (original ID, export timestamp, etc.)",
-            "title": "Metadata",
-            "type": "object"
-          },
-          "name": {
-            "description": "State machine name",
-            "title": "Name",
-            "type": "string"
-          },
-          "sourceType": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DiscoverySourceType"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "description": "Original discovery source",
-            "title": "Sourcetype"
-          },
-          "states": {
-            "description": "States",
-            "items": {
-              "$ref": "#/components/schemas/qontinui_schemas__discovery__models__DiscoveredState"
+              "$ref": "#/components/schemas/DiscoveredState"
             },
             "title": "States",
             "type": "array"
@@ -64420,7 +64254,7 @@
             "title": "Name"
           },
           "stateMachine": {
-            "$ref": "#/components/schemas/StateMachineExport-Input",
+            "$ref": "#/components/schemas/StateMachineExport",
             "description": "The state machine to import"
           }
         },
@@ -64453,65 +64287,6 @@
           }
         },
         "title": "StateMachineUpdate",
-        "type": "object"
-      },
-      "StateTransition": {
-        "description": "Represents a transition from one state to another.",
-        "properties": {
-          "confidence": {
-            "default": 1.0,
-            "description": "Confidence score for this transition (0.0-1.0)",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "type": "number"
-          },
-          "event_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Type of triggering event",
-            "title": "Event Type"
-          },
-          "from_state_id": {
-            "description": "Source state ID",
-            "title": "From State Id",
-            "type": "string"
-          },
-          "timestamp": {
-            "description": "When the transition occurred",
-            "title": "Timestamp",
-            "type": "string"
-          },
-          "to_state_id": {
-            "description": "Destination state ID",
-            "title": "To State Id",
-            "type": "string"
-          },
-          "trigger_event_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Input event that triggered the transition",
-            "title": "Trigger Event Id"
-          }
-        },
-        "required": [
-          "from_state_id",
-          "to_state_id",
-          "timestamp"
-        ],
-        "title": "StateTransition",
         "type": "object"
       },
       "StateType": {
@@ -79473,83 +79248,6 @@
         "title": "Screenshot",
         "type": "object"
       },
-      "app__schemas__state_discovery__DiscoveredState": {
-        "description": "Represents a discovered state in the automation session.",
-        "properties": {
-          "input_events": {
-            "description": "Input events that occurred in this state",
-            "items": {
-              "type": "integer"
-            },
-            "title": "Input Events",
-            "type": "array"
-          },
-          "metadata": {
-            "additionalProperties": true,
-            "description": "Additional state metadata",
-            "title": "Metadata",
-            "type": "object"
-          },
-          "outgoing_transitions": {
-            "description": "Transitions from this state to others",
-            "items": {
-              "$ref": "#/components/schemas/StateTransition"
-            },
-            "title": "Outgoing Transitions",
-            "type": "array"
-          },
-          "representative_screenshot_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Primary screenshot representing this state",
-            "title": "Representative Screenshot Id"
-          },
-          "screenshot_ids": {
-            "description": "Screenshots associated with this state",
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Screenshot Ids",
-            "type": "array"
-          },
-          "state_id": {
-            "description": "Unique state identifier",
-            "title": "State Id",
-            "type": "string"
-          },
-          "timestamp_first_seen": {
-            "description": "First time this state was observed",
-            "title": "Timestamp First Seen",
-            "type": "string"
-          },
-          "timestamp_last_seen": {
-            "description": "Last time this state was observed",
-            "title": "Timestamp Last Seen",
-            "type": "string"
-          },
-          "visit_count": {
-            "default": 1,
-            "description": "Number of times state was visited",
-            "title": "Visit Count",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "state_id",
-          "timestamp_first_seen",
-          "timestamp_last_seen"
-        ],
-        "title": "DiscoveredState",
-        "type": "object"
-      },
       "app__schemas__user__ActivityLogResponse": {
         "description": "Activity log entry for user feed",
         "properties": {
@@ -79775,84 +79473,6 @@
           "has_more"
         ],
         "title": "Pagination",
-        "type": "object"
-      },
-      "qontinui_schemas__discovery__models__DiscoveredState": {
-        "description": "A discovered UI state (collection of co-occurring elements).\n\nStates represent distinct UI screens or views identified by the\nset of images that consistently appear together.",
-        "properties": {
-          "confidence": {
-            "default": 1.0,
-            "description": "Confidence score for state detection",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "type": "number"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Description of what this state represents",
-            "title": "Description"
-          },
-          "elementIds": {
-            "description": "IDs of DOM elements (for web extraction)",
-            "items": {
-              "type": "string"
-            },
-            "title": "Elementids",
-            "type": "array"
-          },
-          "id": {
-            "description": "Unique identifier for the state",
-            "title": "Id",
-            "type": "string"
-          },
-          "imageIds": {
-            "description": "IDs of images in this state",
-            "items": {
-              "type": "string"
-            },
-            "title": "Imageids",
-            "type": "array"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Additional metadata",
-            "title": "Metadata"
-          },
-          "name": {
-            "description": "Human-readable name",
-            "title": "Name",
-            "type": "string"
-          },
-          "renderIds": {
-            "description": "IDs of renders where this state appears",
-            "items": {
-              "type": "string"
-            },
-            "title": "Renderids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "DiscoveredState",
         "type": "object"
       }
     },
@@ -140482,7 +140102,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StateMachineExport-Output"
+                  "$ref": "#/components/schemas/StateMachineExport"
                 }
               }
             },
@@ -147716,147 +147336,6 @@
         "summary": "Put Spawn Launch Setting",
         "tags": [
           "spawn-launch-settings"
-        ]
-      }
-    },
-    "/api/v1/state-discovery/sessions/{session_id}/discover-states": {
-      "post": {
-        "description": "Trigger state discovery for an automation session.\n\nAnalyzes screenshots and input events to discover states and state transitions.\n\n**Parameters:**\n- `session_id`: Automation session UUID\n- `request.algorithm`: Algorithm to use (default: \"timestamp_clustering\")\n- `request.parameters`: Algorithm-specific parameters\n\n**Returns:**\n- Discovered states and transitions\n- Processing metadata\n\n**Algorithms:**\n- `timestamp_clustering`: Groups screenshots by temporal proximity\n  - Parameters:\n    - `state_threshold_seconds` (float, default: 2.0): Min time gap for new state\n    - `max_input_distance_seconds` (float, default: 5.0): Max time to associate inputs\n\n**Example:**\n```json\n{\n  \"algorithm\": \"timestamp_clustering\",\n  \"parameters\": {\n    \"state_threshold_seconds\": 3.0,\n    \"max_input_distance_seconds\": 10.0\n  }\n}\n```",
-        "operationId": "api_v1_state_discovery_sessions_session_id_discover_states_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Session Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StateDiscoveryTriggerRequest",
-                "default": {
-                  "algorithm": "timestamp_clustering",
-                  "parameters": {}
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateDiscoveryResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Trigger State Discovery",
-        "tags": [
-          "state-discovery"
-        ]
-      }
-    },
-    "/api/v1/state-discovery/sessions/{session_id}/discovered-states": {
-      "get": {
-        "description": "Get discovered states for an automation session.\n\nThis endpoint performs state discovery on-demand using the specified algorithm\nand parameters.\n\n**Parameters:**\n- `session_id`: Automation session UUID\n- `algorithm`: Algorithm to use (default: \"timestamp_clustering\")\n- `state_threshold_seconds`: Min time gap for new state (default: 2.0)\n- `max_input_distance_seconds`: Max time to associate inputs (default: 5.0)\n\n**Returns:**\n- Discovered states and transitions\n- Processing metadata\n\n**Example Response:**\n```json\n{\n  \"session_id\": \"123e4567-e89b-12d3-a456-426614174000\",\n  \"total_states\": 5,\n  \"total_transitions\": 4,\n  \"states\": [\n    {\n      \"state_id\": \"state_0\",\n      \"screenshot_ids\": [1, 2, 3],\n      \"representative_screenshot_id\": 1,\n      \"timestamp_first_seen\": \"2025-11-16T12:00:00Z\",\n      \"timestamp_last_seen\": \"2025-11-16T12:00:05Z\",\n      \"visit_count\": 1,\n      \"input_events\": [10, 11],\n      \"outgoing_transitions\": [\n        {\n          \"from_state_id\": \"state_0\",\n          \"to_state_id\": \"state_1\",\n          \"trigger_event_id\": 11,\n          \"event_type\": \"mouse.clicked\",\n          \"timestamp\": \"2025-11-16T12:00:05Z\",\n          \"confidence\": 1.0\n        }\n      ],\n      \"metadata\": {\n        \"screenshot_count\": 3,\n        \"duration_seconds\": 5.0\n      }\n    }\n  ],\n  \"algorithm\": \"timestamp_clustering\",\n  \"parameters\": {\n    \"state_threshold_seconds\": 2.0,\n    \"max_input_distance_seconds\": 5.0\n  },\n  \"processing_time_ms\": 45.2\n}\n```",
-        "operationId": "api_v1_state_discovery_sessions_session_id_discovered_states_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Session Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "algorithm",
-            "required": false,
-            "schema": {
-              "default": "timestamp_clustering",
-              "title": "Algorithm",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "state_threshold_seconds",
-            "required": false,
-            "schema": {
-              "default": 2.0,
-              "title": "State Threshold Seconds",
-              "type": "number"
-            }
-          },
-          {
-            "in": "query",
-            "name": "max_input_distance_seconds",
-            "required": false,
-            "schema": {
-              "default": 5.0,
-              "title": "Max Input Distance Seconds",
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StateDiscoveryResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Discovered States",
-        "tags": [
-          "state-discovery"
         ]
       }
     },

@@ -15,13 +15,16 @@ graph TB
         Upload[Image Upload Interface]
         PatternUI[Pattern Optimization UI]
         VisualTest[Visual Testing Components]
+        StatesUI[Automation Builder Discovery Pages]
     end
 
     subgraph "FastAPI Endpoints - qontinui-web/backend"
         ImgAPI["/api/v1/projects/{id}/images/upload<br/>Image Management Endpoints"]
         PatternAPI["/api/v1/pattern-optimization<br/>Pattern Analysis Endpoints"]
-        StateAPI["/api/v1/state-discovery<br/>State Detection Endpoints"]
+        StateAPI["/api/v1/state-discovery/ui-bridge<br/>UI Bridge State Discovery"]
     end
+
+    Runner[Connected qontinui-runner]
 
     subgraph "Object Storage Layer"
         Storage{Storage Backend}
@@ -135,13 +138,10 @@ graph TB
     StrategyEval -->|12. Return Recommendations| PatternUI
 
     %% State Discovery Flow
-    VisualTest -->|1. Detect States| StateAPI
-    StateAPI -->|2. Multi-pattern Match| QAPI
-    QAPI -->|3. Region Analysis| RegionAnalyzer
-    RegionAnalyzer -->|4. Match All Patterns| TemplateMatch
-    TemplateMatch -->|5. Return Detections| StateAPI
-    StateAPI -->|6. Update State Graph| DB
-    StateAPI -->|7. Return Active States| VisualTest
+    StatesUI -->|1. Send Render Logs| StateAPI
+    StateAPI -->|2. Dispatch Discovery| Runner
+    Runner -->|3. Return States and Elements| StateAPI
+    StateAPI -->|4. Return Without Storing| StatesUI
 
     %% Styling
     classDef frontend fill:#e1f5ff,stroke:#0288d1,stroke-width:2px
@@ -151,7 +151,7 @@ graph TB
     classDef cache fill:#fff9c4,stroke:#f9a825,stroke-width:2px
     classDef db fill:#fce4ec,stroke:#c2185b,stroke-width:2px
 
-    class UI,Upload,PatternUI,VisualTest frontend
+    class UI,Upload,PatternUI,VisualTest,StatesUI frontend
     class ImgAPI,PatternAPI,StateAPI api
     class Storage,S3,MinIO,Local,ObjectStorage,Boto3 storage
     class QAPI,TemplateMatch,FeatureMatch,RegionAnalyzer,PatternOpt,SimilarityMatrix,StatCalc,StrategyEval cv

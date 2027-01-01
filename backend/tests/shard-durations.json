@@ -709,7 +709,6 @@
   "tests/test_spend_collection.py": 102.1,
   "tests/test_spend_connectors.py": 0.3,
   "tests/test_spend_credentials.py": 25.5,
-  "tests/test_state_discovery.py": 0.6,
   "tests/test_strict_query.py": 3.8,
   "tests/test_task_runs_on_migrated_schema.py": 9.5,
   "tests/test_taste_api.py": 8.6,
