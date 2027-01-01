@@ -1,15 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "code-reviewer-2895-conflict3-round1",
- "arm": "code-reviewer",
+ "reviewer": "",
+ "arm": "",
  "answers": {
-  "b6d832add152146b": {
-   "verdict": "accept",
-   "landed_needs": "bd320e8e7a12 gives /connect-runner a page that names two routes, so its spec must assert both list items (new install, already set up) and that each names the runner's control: 'Sign in to Qontinui' and 'Sign in with Qontinui'.",
-   "lane_needs": "b4dac8315 needs every element query in a committed spec to use only keys the matcher reads, so a text check spelled text_contains, which the matcher ignores, must be spelled textContains.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "frontend/tests/spec-ci/criterion-keys.test.ts > specQueryProblems > finds nothing in any committed spec"
+  "10d89336b0b069b8": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   }
  }
 }

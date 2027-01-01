@@ -1,0 +1,286 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "51324ddbf844a2afdd7ff6616afc3ed06bb5d57e",
+ "head": "d0cd13170e21f4ce7251f5fa6160302a6e13134d",
+ "released_head": "caaa9919cf0d273cbdf5b363364d42dc6e97f48a",
+ "commits": [
+  {
+   "released": "74505a3ea2d928b8b6f4d85df263a63585013011",
+   "stem": "2026-12-26-mouse-actions-resolve-state-and-text-targets",
+   "resolved": "c16d6fc9166c00ad04f3ea0bc63518e29d0dfa4a"
+  },
+  {
+   "released": "3458e69670092f127ca022d5357cd1cfb484a3a0",
+   "stem": "2026-12-26-followup-qontinui-web-backend-tests-on-windows",
+   "resolved": "5e3e342971d78ed1c4219aaebedef07a5f8cdad9"
+  },
+  {
+   "released": "0701c5b9d10478b077f37900119c4529411ba6d7",
+   "stem": "2026-12-26-followup-qontinui-web-backend-tests-on-windows",
+   "resolved": "f33b8786a2682c371b8872d18f6bc5f4a3245489"
+  },
+  {
+   "released": "241a69c51a00ec235d5734b31f8e4d3cf2564643",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "444fa9b4d0cd4cdd3facffa6248f912d506987b1"
+  },
+  {
+   "released": "1be24008b1cb78dde515e1fef15ab1038f861106",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "791ee8bfdf64ba54417e2e5ceb8fa567bba2f920"
+  },
+  {
+   "released": "8e40d273ceaf2343aff6f7d807cd74c3660ea421",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "1041e461deac801525bff00e8022dee1b40aac1e"
+  },
+  {
+   "released": "6b4bf2ff2f911ca1f2677325339eee8e815737bc",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "f12607d3e905306ab2cdb477998f31cbf48ff209"
+  },
+  {
+   "released": "7718740bc6a18861c12890bad9146fc8131aae7c",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "429c8cf33faf2db09c61e7aa04abb6d7c7b6480b"
+  },
+  {
+   "released": "e1023fefc8616a13549f2edeeaf7bd48764b1060",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "14a9bcd7b195ece766d82c2d7868b18b0f8c8225"
+  },
+  {
+   "released": "15db13de8e6a8739248284bbd37ccd86a211fb4d",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "97957833d1219af71a5da2579428143b5167e89b"
+  },
+  {
+   "released": "b4d6b7051391aa3a18669e8eda8ab325852e47f4",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "4e8dc2684e84b358ace586e54dc8de8ec8120fe2"
+  },
+  {
+   "released": "ba3c1f12a4e6fad0659842e942a8c53bc02d2a35",
+   "stem": "2026-12-24-scroll-area-rows-fit-their-pane",
+   "resolved": "8a0b41aabfeadec6f60b0635924092004b45c91c"
+  },
+  {
+   "released": "78afa1541050ef551e23fcc064fdd36340952d7b",
+   "stem": "2026-12-27-the-remaining-qontinui-library-code-that-reports-work-it-did-not-do",
+   "resolved": "b2f59c0edfb8e7a8da093ae505a1a33c39269fbe"
+  },
+  {
+   "released": "9b51852136f68c62e0a362b0f1d244a2dc3913e8",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "5790a64ea5cfe8a996772069d66c83dacc094505"
+  },
+  {
+   "released": "4a437389f7d4d2d1e9d2011d5ef3ab94417f19ae",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "7f5a62ba65a337b0d3298b6ce1998a5cb10d33bb"
+  },
+  {
+   "released": "575666726b25964c18c6bcadd7524f5ced3d1a0b",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "ca864b3bd6d45dad930165da02e8e0db0cebc3a4"
+  },
+  {
+   "released": "70b6663374de64f6efceca5cb494691ca71f284c",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "084b7f504a9b29682ef05360264ac1357686f81b"
+  },
+  {
+   "released": "7d97af13d708083ff13f168f10db7ff8c5b7d1b9",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "06136c3f250a9b100abb9be299dbc48a0652b88e"
+  },
+  {
+   "released": "1b858c634dcc231b570ef884ede0a1956816e159",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "f2f5fdcfec32faf19a60a820e0a2cb25d6196b09"
+  },
+  {
+   "released": "2aad0a1cb9592b4824c55c3231bc00f98e3c4e18",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "3ae315447ef61c31caf7dadd70683d7d8bc8cd16"
+  },
+  {
+   "released": "f966e4c7d257d8cedfe27e867da6ca10546481a9",
+   "stem": "2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers",
+   "resolved": "e75b71ab1dfc54b848df69dd162b72779250b4de"
+  },
+  {
+   "released": "ecf4c4f63fc535e0925df6feddc7376aefb0a163",
+   "stem": "2026-12-27-devops-a-slow-web-start-rolls-back-the-deploy-and-takes-the-api-down",
+   "resolved": "8c49d498d70eed243471fd42614a2e9159b90b10"
+  },
+  {
+   "released": "9865143e102447a2b4c12d7d8441903784bd476b",
+   "stem": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+   "resolved": "65071604dddb9ddcc64fb0884fe6922fcf9967a6"
+  },
+  {
+   "released": "46dc90d12ea6686e147828e9febf697a38228d0f",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "cfdce211e29e0e8ecbc788c619d4d5399c5eb731"
+  },
+  {
+   "released": "a408c6cbd94709b87372c167ad199efc81320224",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "d831698bb026fecd853ced38177db6c0e53ce67e"
+  },
+  {
+   "released": "5beec6d9e40200ce865319ac7e40fc023bf3e121",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "406ce42558b1fa30d30d682e576557bd7b04b680"
+  },
+  {
+   "released": "77bbe01d44e44d0dafaa200d561bfe7f571cbae0",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "5d4bbc233719624f27ed5880299d8a9f0d9bdaa1"
+  },
+  {
+   "released": "99d595eca9ca96e0eab8f6a34abd9218741d7f1b",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "7748aaee5de7eae0e2843db1f6a3429136f8ebf4"
+  },
+  {
+   "released": "6eb368acfe6a2ef327878bb033cf425afca87d34",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "87e8001402a5f56578a6e720606de8b803702744"
+  },
+  {
+   "released": "5fd54e20fea4ff41cbeda85a4e96b5671f72aeaa",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "efecde20337316ef3194ad092ff10dafb7a1fe49"
+  },
+  {
+   "released": "430d15b66a4494b05929d51320f1cc27b7ac94cb",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "85df5f10b162dc453f70fe16e2da8e64a576af75"
+  },
+  {
+   "released": "c9174ce21333ee9217464a5f74093ac339c4a1eb",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "resolved": "3a76c9fc96b696d6ca5d703d26100cf141274af0"
+  },
+  {
+   "released": "2b22aa5b0261cf2a227305e7df1520d1067a7620",
+   "stem": "2026-12-30-followup-qontinui-web-corrected-edge",
+   "resolved": "a08dde8192028a08b6245ea5a56fb97c78046b01"
+  },
+  {
+   "released": "919477eba177fc308d0db6f4a7a733ce0d90a798",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "bd3966302356e31b54c77aa52cdf092fc07bde16"
+  },
+  {
+   "released": "886d4b710726f822a8e3a250e5804c9278223097",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "67f2866c66f4275c1e6956b4716360d6b5088160"
+  },
+  {
+   "released": "500208c2818ca745e7fe0b9075679114ae5a49f9",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "5719e4ee770192d1a000c73d71a12333a1998e58"
+  },
+  {
+   "released": "d983ec0668a2998f3964e1f19ae98ef65e870157",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "ccf00045e911c4dffc81e5c24aa07eacaaf180cd"
+  },
+  {
+   "released": "3b1b802af182c4c382babf1f1e88cf822bbde107",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "4609f88a0cd84a61d5c1656cc0e8d928875f1be5"
+  },
+  {
+   "released": "cf50fad804b3e525f6ccc604bd7d6554660b888b",
+   "stem": "2026-12-08-web-error-envelope-labels-unmapped-4xx-as-internal-server-error",
+   "resolved": "f45bf0a4f8c49caa60fe77cb87317e7a52113124"
+  },
+  {
+   "released": "7e17030daf3e96e6343d8ea6d4666e25373ea24f",
+   "stem": "2026-12-08-an-agent-cannot-publish-a-tenants-build-record",
+   "resolved": "b1233a29b728a38e5c9801022edcee0a96459109"
+  },
+  {
+   "released": "b204e8dfee29e43e6ce0856981ec2e2893ca4015",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "38189f34522f495dcea0af8f8fe5e9c9481c009a"
+  },
+  {
+   "released": "caaa9919cf0d273cbdf5b363364d42dc6e97f48a",
+   "stem": "2026-12-01-spec-ci-counts-a-failing-transition-as-not-executed-so-its-behavioural-checks-are-green-while-they-fail",
+   "resolved": "d0cd13170e21f4ce7251f5fa6160302a6e13134d"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "10d89336b0b069b8",
+   "kind": "conflict",
+   "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "released_commit": "99d595eca9ca96e0eab8f6a34abd9218741d7f1b",
+   "resolved_commit": "7748aaee5de7eae0e2843db1f6a3429136f8ebf4",
+   "line": 113,
+   "above": "#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n",
+   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
+   "before": "BASELINE = 723\n",
+   "landed": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\nBASELINE = 721\n",
+   "lane": "BASELINE = 713\n",
+   "resolved": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\nBASELINE = 711\n",
+   "other_side": [
+    {
+     "commit": "159927f3fc61e234f16dc8268b90b4ffb3b74fd1",
+     "subject": "fix: record an uploaded project image, and retire the routes that hid it",
+     "pull_request": null,
+     "plans": [
+      "2026-12-26-a-project-image-upload-is-answered-by-a-handler-that-never-records-the-image"
+     ],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "original",
+    "line": "BASELINE = 713",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "main",
+    "line": "BASELINE = 721",
+    "need": 1,
+    "have": 0
+   },
+   {
+    "file": "backend/tests/test_refusal_ratchet.py",
+    "side": "successor",
+    "line": "BASELINE = 711",
+    "why": "glue: a line neither side wrote"
+   }
+  ],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}
