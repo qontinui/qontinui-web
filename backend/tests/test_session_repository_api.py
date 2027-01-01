@@ -1445,6 +1445,52 @@ class TestTheTwoWritersConvergeOnOneRow:
         assert merged.closeout_state == "unfinished"
         assert merged.session_name == "a session coord knew about"
 
+    @pytest.mark.parametrize("runner_was_first", [False, True])
+    async def test_a_body_that_arrived_during_the_fetch_is_not_replaced(
+        self, async_db_session: AsyncSession, runner_was_first: bool
+    ) -> None:
+        from dataclasses import replace
+
+        from sqlalchemy import text
+
+        from app.jobs.session_archiver import (
+            ArchivedBody,
+            Promotion,
+            SqlArtifactStore,
+        )
+
+        sid = _sid()
+        archiver_store = SqlArtifactStore(async_db_session)
+        promotion = Promotion(
+            claude_session_id=sid, tenant_id=uuid4(), fields={"state": "closed"}
+        )
+        await archiver_store.apply(promotion)
+        await archiver_store.commit()
+        if runner_was_first:
+            # Plain SQL: the archiver's own loaded row does not see this write.
+            await async_db_session.execute(
+                text(
+                    "UPDATE agent.session_artifacts SET body_object_key = 'runner', "
+                    "content_sha256 = :sha, byte_count = 1, "
+                    "body_source = 'disk_verbatim' WHERE claude_session_id = :sid"
+                ),
+                {"sha": "a" * 64, "sid": sid},
+            )
+            await async_db_session.commit()
+
+        body = ArchivedBody(object_key="coord", content_sha256="b" * 64, byte_count=2)
+        added = await archiver_store.add_body(replace(promotion, body=body))
+
+        assert added is not runner_was_first
+        stored = await async_db_session.execute(
+            text(
+                "SELECT body_object_key FROM agent.session_artifacts "
+                "WHERE claude_session_id = :sid"
+            ),
+            {"sid": sid},
+        )
+        assert stored.scalar_one() == ("runner" if runner_was_first else "coord")
+
     async def test_the_archivers_next_cycle_finds_one_row_not_an_ambiguity(
         self,
         client_with_org: httpx.AsyncClient,

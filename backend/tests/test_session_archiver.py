@@ -104,6 +104,7 @@ class FakeStore:
     def __init__(self, rows: dict[str, list[ExistingRow]] | None = None) -> None:
         self.existing = rows or {}
         self.applied: list[Promotion] = []
+        self.committed = -1
 
     async def snapshot(self, claude_session_ids: Any) -> dict[str, list[ExistingRow]]:
         return {
@@ -115,6 +116,15 @@ class FakeStore:
     async def apply(self, promotion: Promotion) -> str:
         self.applied.append(promotion)
         return "updated" if promotion.target_id is not None else "inserted"
+
+    async def commit(self) -> None:
+        self.committed = len(self.applied)
+
+    async def add_body(self, promotion: Promotion) -> bool:
+        assert self.committed == len(self.applied), "metadata must be durable first"
+        ids = [p.claude_session_id for p in self.applied]
+        self.applied[ids.index(promotion.claude_session_id)] = promotion
+        return True
 
 
 class FakeReader:
@@ -239,6 +249,24 @@ def _session(
         "task_run_id": "tr-1",
     }
     return agent_row, coord_row
+
+
+class TieredReader(FakeReader):
+    """One session's transcript per tier; ``None`` is a tier that cannot be read."""
+
+    def __init__(self, tiers: dict[str, bytes | None], **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.tiers = tiers
+
+    async def resolve_output(
+        self, claude_session_id: str, *, tier: str, limit: int
+    ) -> dict[str, Any] | None:
+        data = self.tiers[tier]
+        # limit=1 is the id probe, which a tier's transcript does not affect.
+        if data is None and limit > 1:
+            raise CoordUnavailable(f"{tier} is not readable")
+        self.transcripts = {claude_session_id: data or b""}
+        return await super().resolve_output(claude_session_id, tier=tier, limit=limit)
 
 
 async def _run(
@@ -410,27 +438,76 @@ class TestMetadataOnlyBoundary:
         agent_row, coord_row = _session(
             "abcd1111-2222-4333-8444-555555555555", closed_days_ago=6
         )
-        tiers = {"warm": warm, "cold": cold}
-
-        class TieredReader(FakeReader):
-            async def resolve_output(
-                self, claude_session_id: str, *, tier: str, limit: int
-            ) -> dict[str, Any] | None:
-                self.transcripts = {claude_session_id: tiers[tier]}
-                return await super().resolve_output(
-                    claude_session_id, tier=tier, limit=limit
-                )
-
+        tiers: dict[str, bytes | None] = {"warm": warm, "cold": cold}
         storage = FakeStorage()
         store = FakeStore()
         await _run(
-            TieredReader(agent_rows=[agent_row], coord_rows=[coord_row]),
+            TieredReader(tiers, agent_rows=[agent_row], coord_rows=[coord_row]),
             store,
             storage=storage,
         )
         body = store.applied[0].body
         assert body is not None
         assert storage.objects[body.object_key] == tiers[expected]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("unreadable", ["warm", "cold"])
+    @pytest.mark.parametrize(("hours_left", "stored"), [(24, False), (5, True)])
+    async def test_an_unreadable_tier_puts_the_body_off_until_the_last_hours(
+        self, unreadable: str, hours_left: int, stored: bool
+    ) -> None:
+        agent_row, coord_row = _session(
+            "abce1111-2222-4333-8444-555555555555", closed_days_ago=7
+        )
+        tiers: dict[str, bytes | None] = {"warm": b"part", "cold": b"part"}
+        tiers[unreadable] = None
+        store = FakeStore()
+        stats = await _run(
+            TieredReader(tiers, agent_rows=[agent_row], coord_rows=[coord_row]),
+            store,
+            now=NOW - timedelta(hours=hours_left),
+        )
+        assert stats["inserted"] == 1
+        assert stats["bodies_wanted"] == 1
+        assert stats["bodies_written"] == int(stored)
+        assert stats["body_reads_failed"] == 1
+        assert (store.applied[0].body is not None) is stored
+
+    @pytest.mark.asyncio
+    async def test_running_out_of_time_costs_bodies_and_no_metadata(self) -> None:
+        rows = [
+            _session(f"{n}bcf1111-2222-4333-8444-555555555555", closed_days_ago=6)
+            for n in range(3)
+        ]
+        reader = FakeReader(
+            agent_rows=[agent_row for agent_row, _ in rows],
+            coord_rows=[coord_row for _, coord_row in rows],
+            transcripts={agent_row["id"]: b"x" for agent_row, _ in rows},
+        )
+        store = FakeStore()
+        stats = await _run(reader, store, fallback_seconds=0.0)
+        assert (stats["inserted"], store.committed) == (3, 3)
+        assert (stats["bodies_wanted"], stats["bodies_written"]) == (3, 0)
+
+    @pytest.mark.asyncio
+    async def test_each_hour_starts_at_another_session(self) -> None:
+        rows = [
+            _session(f"{n}bca1111-2222-4333-8444-555555555555", closed_days_ago=6)
+            for n in range(3)
+        ]
+        reached = set()
+        for hour in range(3):
+            reader = FakeReader(
+                agent_rows=[agent_row for agent_row, _ in rows],
+                coord_rows=[coord_row for _, coord_row in rows],
+                transcripts={agent_row["id"]: b"x" for agent_row, _ in rows},
+            )
+            store = FakeStore()
+            await _run(
+                reader, store, now=NOW + timedelta(hours=hour), fallback_budget=1
+            )
+            reached |= {p.claude_session_id for p in store.applied if p.body}
+        assert len(reached) == 3
 
     @pytest.mark.asyncio
     async def test_sessions_without_a_transcript_do_not_use_up_the_budget(
