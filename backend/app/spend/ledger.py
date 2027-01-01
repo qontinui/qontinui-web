@@ -8,7 +8,7 @@ it from there so the spend summary and the alert evaluation see both without
 either being copied into the other.
 
 The ledger's own rule decides what a recurring period is worth, and it is
-applied by the ledger's own code (:func:`app.services.overview_costs.summarize`
+applied by the ledger's own code (:func:`app.services.overview_costs.recurring_periods`
 derives every period that has fallen due):
 
 * a period with a recorded :class:`CostEntry` counts that entry, ONCE — the

@@ -207,31 +207,61 @@ describe("LoggedTime", () => {
     );
   });
 
-  it("resends a lost entry as the same one, and then what was changed since", async () => {
+  /** An entry sent once without an answer, its editor open again. */
+  async function lostOnce() {
     store.create.mockResolvedValueOnce({
       ok: false,
       error: "No answer.",
       lostKey: "k1",
     });
-    store.create.mockResolvedValueOnce({
-      ok: true,
-      item: entry({ id: "t9", hours: "2.00", note: "" }),
-    });
-    store.update.mockResolvedValue({ ok: true, item: entry({ id: "t9" }) });
     show();
     fireEvent.click(screen.getByRole("button", { name: /^Add a time entry/ }));
     fill("Day", "2026-11-02");
     fill("Hours", "2");
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    done();
     await screen.findByText(/No answer/);
     await screen.findByLabelText("Hours");
-    fill("Hours", "3");
+  }
+  const done = () =>
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const stored = (version: number, hours = "2.00") => ({
+    ok: true,
+    item: entry({ id: "t9", hours, note: "", version }),
+  });
+
+  it("resends a lost entry as the same one, and then what was changed since", async () => {
+    store.update.mockResolvedValue({ ok: true, item: entry({ id: "t9" }) });
+    await lostOnce();
+    store.create.mockResolvedValueOnce(stored(1));
+    fill("Hours", "3");
+    done();
     await waitFor(() => expect(store.update).toHaveBeenCalled());
     expect(store.create.mock.calls[0]![1]).not.toHaveProperty("key");
     expect(store.create.mock.calls[1]![1]).toMatchObject({ key: "k1" });
     expect(store.update.mock.calls[0]![0]).toMatchObject({ id: "t9" });
     expect(store.update.mock.calls[0]![1]).toEqual({ hours: "3" });
+  });
+
+  it("keeps the key through a refused resend", async () => {
+    await lostOnce();
+    store.create.mockResolvedValueOnce({ ok: false, error: "Sign in again." });
+    done();
+    await screen.findByText(/Sign in again/);
+    await screen.findByLabelText("Hours");
+    store.create.mockResolvedValueOnce(stored(1));
+    done();
+    await waitFor(() => expect(store.create).toHaveBeenCalledTimes(3));
+    expect(store.create.mock.calls[2]![1]).toMatchObject({ key: "k1" });
+    expect(store.update).not.toHaveBeenCalled();
+  });
+
+  it("asks before changing a lost entry somebody has edited since", async () => {
+    await lostOnce();
+    store.create.mockResolvedValueOnce(stored(2, "5.00"));
+    fill("Hours", "3");
+    done();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(store.update).not.toHaveBeenCalled();
   });
 
   it("gives a refused entry back, open, with what was typed", async () => {

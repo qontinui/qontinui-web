@@ -507,31 +507,35 @@ class EffortEntryStore:
         seen = await self._load(ctx, record_id)
         if not editable_by(seen, access):
             raise _not_yours()
+        # The name as it was, or the linked account's own: a correction, which
+        # never moves the entry.
+        corrected = (
+            sent.get("person") is not None
+            and seen.person_user_id is not None
+            and (
+                _same_name(sent["person"], seen.person)
+                or _same_name(
+                    sent["person"],
+                    _name_of(await ctx.db.get(User, seen.person_user_id)),
+                )
+            )
+        )
         if (
             sent.get("person") is not None
+            and not corrected
             and sent.get("person_user_id") is None
             and access.can_edit_others("member_self")
             and _same_name(sent["person"], await self._own_name(ctx))
-            # Not a respelling of somebody else's entry who shares my name.
-            and (
-                seen.person_user_id is None
-                or not _same_name(sent["person"], seen.person)
-            )
         ):
             sent["person_user_id"] = access.user_id
         elif (
             sent.get("person") is not None
             and "person_user_id" not in sent
             and seen.person_user_id is not None
-            and not _same_name(sent["person"], seen.person)
-            and not _same_name(
-                sent["person"],
-                _name_of(await ctx.db.get(User, seen.person_user_id)),
-            )
+            and not corrected
         ):
             # Another name hands the entry to somebody else. Left linked, the
-            # time would still count as the first person's. A respelling, or
-            # the account's own name, is a correction and keeps the link.
+            # time would still count as the first person's.
             sent["person_user_id"] = None
         new_user = sent.get("person_user_id")
         if new_user is not None and new_user != seen.person_user_id:

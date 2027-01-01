@@ -171,6 +171,28 @@ describe("RecordTable", () => {
     );
   });
 
+  it("keeps a row being added when the rows are replaced", () => {
+    const table = (shown: ParsedRoleRow[]) => (
+      <RecordTable
+        table={ESTIMATE_ROLES}
+        rows={shown}
+        onChange={vi.fn()}
+        canEdit
+        rowSchema={ROLE_SCHEMA}
+        uiBridgeId="t.roles"
+      />
+    );
+    const { rerender } = render(table(rows));
+    fireEvent.click(screen.getByRole("button", { name: "Add a role" }));
+    fireEvent.change(screen.getByLabelText("Code"), {
+      target: { value: "QA" },
+    });
+    rerender(table([rows[0]!]));
+    expect((screen.getByLabelText("Code") as HTMLInputElement).value).toBe(
+      "QA"
+    );
+  });
+
   it("drops an open edit when the rows are replaced underneath it", () => {
     const onChange = vi.fn();
     const { rerender } = render(

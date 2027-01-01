@@ -298,15 +298,31 @@ class TestMemberSelf:
         for name in ("bobby", "Bob"):
             nick = (await _patch(admin, nick, person=name)).json()["item"]
             assert (nick["person"], nick["person_user_id"]) == (name, bob_id)
-        # Nor does an editor who shares the name take the entry over.
-        monkeypatch.setattr(users["amy"], "full_name", "Bob")
-        nick = (await _patch(admin, nick, person="BOB", hours="2")).json()["item"]
-        assert nick["person_user_id"] == bob_id
         given = (await _patch(admin, nick, person="Ivo")).json()["item"]
         assert (given["person"], given["person_user_id"]) == ("Ivo", None)
         # An entry that changes hands takes the new person's name with it.
         handed = await _patch(admin, await _log(admin), person_user_id=bob_id)
         assert handed.json()["item"]["person"] == "Bob"
+
+    async def test_correcting_a_name_never_moves_the_entry(
+        self, admin, users, monkeypatch
+    ) -> None:
+        async def asked(tenant_id: UUID, subject: str) -> bool | None:
+            return True
+
+        monkeypatch.setattr("app.overview.effort.project_member_by_subject", asked)
+        bob_id = str(users["bob"].id)
+        nick = await _log(admin, person="Bobby", person_user_id=bob_id)
+        # The editor shares the account's name; the entry is still the other's.
+        monkeypatch.setattr(users["amy"], "full_name", "Bob")
+        for name in ("Bob", "BOB"):
+            nick = (await _patch(admin, nick, person=name)).json()["item"]
+            assert (nick["person"], nick["person_user_id"]) == (name, bob_id)
+        # An account with no full name goes by its e-mail.
+        monkeypatch.setattr(users["bob"], "full_name", None)
+        email = users["bob"].email
+        nick = (await _patch(admin, nick, person=email)).json()["item"]
+        assert (nick["person"], nick["person_user_id"]) == (email, bob_id)
 
     async def test_another_project_sees_nothing(
         self, ann, async_db_session, users

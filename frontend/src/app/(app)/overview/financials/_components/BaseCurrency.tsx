@@ -207,7 +207,7 @@ export function BaseCurrency({
     if (ratesDraft.base === now) return;
     setRatesDraft(null);
     setError(
-      `The base currency is now ${now}, so the exchange rates you typed no longer apply. Nothing was saved.`
+      `The base currency is now ${now}, so the exchange rates you typed no longer apply.`
     );
   }, [loaded, ratesDraft]);
 
@@ -496,7 +496,7 @@ export function BaseCurrency({
       if (fresh.base_currency !== settings.base_currency) {
         setRatesDraft(null);
         setError(
-          `Somebody else has changed the base currency to ${fresh.base_currency}, so the rates you typed no longer apply. Nothing was saved.`
+          `Somebody else has changed the base currency to ${fresh.base_currency}, so the rates you typed no longer apply.`
         );
         return null;
       }

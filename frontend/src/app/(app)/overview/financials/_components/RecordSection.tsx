@@ -323,20 +323,38 @@ export function RecordSection<Rec extends Audited, Row extends { id: string }>({
         wrote = true;
         created.push(result.item.id);
         // The answer may be what an earlier send made, without what has been
-        // changed since.
-        const edited = (writable as readonly (keyof Row)[]).filter((f) =>
-          lost?.sent.some((was) => was[f] !== row[f])
+        // changed since. A field emptied since is the server's to fill in,
+        // unless it still holds what was sent before.
+        const stored = toRow(result.item);
+        const edited = (writable as readonly (keyof Row)[]).filter(
+          (f) =>
+            lost?.sent.some((was) => was[f] !== row[f]) &&
+            (row[f] !== "" || lost.sent.some((was) => was[f] === stored[f]))
         );
-        if (edited.length > 0)
-          updates.push({
-            record: result.item,
-            row: toRow(result.item),
-            patch: bodyOf(row, edited as string[]) as Partial<Row>,
-          });
+        if (lost && edited.length > 0) {
+          // Somebody has changed it since it was stored: theirs to settle.
+          if (result.item.version > 1)
+            addConflict({
+              kind: "update",
+              base: { ...lost.sent[0]!, id: stored.id },
+              mine: { ...row, id: stored.id },
+              theirs: result.item,
+            });
+          else
+            updates.push({
+              record: result.item,
+              row: stored,
+              patch: bodyOf(row, edited as string[]) as Partial<Row>,
+            });
+        }
       } else if ("error" in result) {
         failures.push(`${label(row)}: ${result.error}`);
-        // A clear refusal of a resend means the first one never landed.
-        const key = result.lostKey;
+        // A refused resend says nothing about the first send (an expired
+        // session is refused before the key is looked at), so the key is kept
+        // until the server calls it spent.
+        const key =
+          result.lostKey ??
+          (result.code === "idempotency_key_reused" ? undefined : lost?.key);
         typed = {
           row,
           ...(key ? { lost: { key, sent: [...(lost?.sent ?? []), row] } } : {}),
