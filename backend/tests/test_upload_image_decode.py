@@ -388,9 +388,10 @@ def test_a_cmyk_upload_is_cropped_to_rgb_without_its_cmyk_profile(
 
 
 def test_an_rgb_image_keeps_its_profile() -> None:
+    profile = srgb_profile()  # its header says when it was made, to the second
     image = Image.new("RGB", (1, 1), LEFT)
-    image.info["icc_profile"] = srgb_profile()
-    assert saved(image).info["icc_profile"] == srgb_profile()
+    image.info["icc_profile"] = profile
+    assert saved(image).info["icc_profile"] == profile
 
 
 def test_a_large_palette_image_with_alpha_keeps_its_colours() -> None:

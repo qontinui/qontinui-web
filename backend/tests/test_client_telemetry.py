@@ -602,10 +602,20 @@ async def test_a_text_plain_json_body_is_accepted(
 # ---------------------------------------------------------------------------
 
 
+def _stop_the_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let no time pass for the limit. It counts within one minute, and a busy
+    machine can need longer than that for a thousand posts."""
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+
+
 @pytest.mark.asyncio
 async def test_the_1001st_post_in_a_minute_is_refused_on_the_global_bucket(
-    client: httpx.AsyncClient, telemetry_db: AsyncSession
+    client: httpx.AsyncClient,
+    telemetry_db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _stop_the_clock(monkeypatch)
     assert ct.CLIENT_TELEMETRY_INGEST_LIMIT == "1000 per minute"
     # Opted-out events pass the limit like any other and store nothing, so the
     # bucket fills without writing a row.
@@ -618,8 +628,7 @@ async def test_the_1001st_post_in_a_minute_is_refused_on_the_global_bucket(
     assert refused.status_code == 429, refused.text
     assert refused.headers["X-RateLimit-Key-Kind"] == "global"
     assert refused.headers["X-RateLimit-Lane"] == f"user:{INGEST}"
-    assert refused.headers["Retry-After"].isdigit()
-    assert 0 < int(refused.headers["Retry-After"]) <= 60
+    assert refused.headers["Retry-After"] == "60"
     # A refused event is never stored.
     assert await _rows(telemetry_db) == []
 
@@ -739,6 +748,7 @@ async def test_no_address_leaves_an_ingest_request(
     caller's own request id with it."""
     expected = _OUTCOMES[outcome]
     if expected.fill_bucket:
+        _stop_the_clock(monkeypatch)
         opted_out = json.dumps(_event(opt_out=True)).encode()
         for _ in range(1000):
             assert (await _post(client, opted_out)).status_code == 204
