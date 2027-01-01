@@ -131,7 +131,7 @@
   }
  ],
  "merges": [],
- "tools_commit": "unknown",
+ "tools_commit": "d16172cb922f7fc21a2b842779b33e3c5fb1da26",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -165,8 +165,8 @@
  "hints": {
   "missing_lines": [],
   "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
+   "state": "read",
+   "why": "",
    "hits": []
   }
  }

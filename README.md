@@ -16,9 +16,9 @@ Hints are questions, not findings. `original`: a line that the released commits 
 default branch; `successor`: a line that neither side wrote.
 
 Released commits: 24. Items to answer: 1. Generated files: none.
-Markers left: 0. Test guard: unknown guard_test_weakening.py is not there, 0 hits (questions, not a verdict).
-Checks from qontinui-claude-config `unknown`.
+Markers left: 0. Test guard: read , 0 hits (questions, not a verdict).
+Checks from qontinui-claude-config `d16172cb922f7fc21a2b842779b33e3c5fb1da26`.
 
 | # | Id | Kind | Plan | Place | Answer |
 |---|---|---|---|---|---|
-| [1](items/001-f08121e315c232d7.md) | `f08121e315c232d7` | conflict | `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups` | `backend/tests/test_models_match_migrations.py`:85 | open: no answer |
+| [1](items/001-f08121e315c232d7.md) | `f08121e315c232d7` | conflict | `2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups` | `backend/tests/test_models_match_migrations.py`:85 | open: unfinished answer (landed_needs, lane_needs, test, landed_kept, lane_kept) |
