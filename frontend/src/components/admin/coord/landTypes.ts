@@ -68,6 +68,12 @@ export interface LandSignature {
 export interface LandRow {
   signature: LandSignature;
   verification: LandVerification | null;
+  /**
+   * `true` when coord recorded this PR landing at this `to_sha`. Null, or
+   * absent from a coord that predates it, is UNKNOWN: a signature only declares
+   * a land, and one that never landed stays in the list.
+   */
+  landed?: boolean | null;
 }
 
 // PredictedLandEffect — mirrors coord's final serde shapes (snake_case).

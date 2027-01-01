@@ -121331,6 +121331,48 @@
         ]
       }
     },
+    "/api/v1/operations/lands/outcome": {
+      "post": {
+        "description": "Record what a signed-in user says happened with a landed change.\n\nForwards ``{repo, pr_number, outcome}`` to coord's ``POST\n/coord/lands/outcome`` unread. coord decides whose report it is from the\ncredential, so this must carry the caller's OWN bearer: never swap it for a\nservice, device or acting-user token, which coord records as an agent's\nreport. coord also owns the validation: its status and ``{error, message}``\ncome back as it sent them. Sending a report again is safe.",
+        "operationId": "api_v1_operations_lands_outcome_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Lands Outcome",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/lands/precision": {
       "get": {
         "description": "Return per-dimension land-predictor precision/recall from coord.",

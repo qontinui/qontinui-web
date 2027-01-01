@@ -266,6 +266,7 @@ POST /api/v1/operations/github/create-repo post_github_create_repo RepoCreateRes
 POST /api/v1/operations/github/enroll-repo post_github_enroll_repo None None True tags=operations [get_tenant_id]
 POST /api/v1/operations/github/push-credential post_github_push_credential RepoPushCredentialResponse None True tags=operations [get_tenant_id]
 POST /api/v1/operations/heartbeat runner_heartbeat RegisteredRunner None True tags=operations []
+POST /api/v1/operations/lands/outcome post_lands_outcome None None True tags=operations [get_tenant_id]
 POST /api/v1/operations/memory/upsert post_memory_upsert Any None True tags=operations [require_coord_tenant_admin, Authenticator.current_user.<locals>.current_user_dependency, get_user_manager, get_user_db, get_async_db, CookieOrBearerScheme(), get_jwt_strategy]
 POST /api/v1/operations/memory/{name}/restore post_memory_restore Any None True tags=operations [require_coord_tenant_admin, Authenticator.current_user.<locals>.current_user_dependency, get_user_manager, get_user_db, get_async_db, CookieOrBearerScheme(), get_jwt_strategy]
 POST /api/v1/operations/notifications/mark-read post_coord_notifications_mark_read Any None True tags=operations [get_tenant_id]

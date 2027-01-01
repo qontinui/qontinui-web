@@ -1,9 +1,10 @@
 # Every coord (method, path) backend/app calls. Written by scripts/ci/check_coord_call_paths.py refresh; do not hand-edit.
 # format: 1
-# coord build: 5d236c018447c9f4c418f7b6b9d4ec13682dd72f
+# coord build: a9d12d027efca0c2df88da435273a0986b03fbbc
 # kind	method	web template	coord route	mark	owner	date	reason
+dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient._load_jwks::self._jwks_url	-	non_url	-	-	label passed to JWKS validation; _fetch_jwks makes the request
 dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.coord_url::self._coord_url	-	non_url	-	-	property that reports the base for error messages
-dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.get_jwks::self._jwks_url	-	non_url	-	-	label passed to JWKS validation; _fetch_jwks makes the request
+dynamic	-	backend/app/services/coord_jwks.py::CoordJWKSClient.verify_token::self._jwks_url	-	non_url	-	-	label for the key reads' wait bound; _fetch_jwks makes the request
 dynamic	-	backend/app/services/coord_jwks.py::CoordTokenForeignIssuerError.__init__::coord_url	-	non_url	-	-	fact carried on an exception
 dynamic	-	backend/app/services/coord_jwks.py::CoordTokenForeignIssuerError.__init__::message	-	non_url	-	-	exception message text
 dynamic	-	backend/app/services/coord_jwks.py::jwks_failure_log_fields::coord_jwks_client.coord_url	-	non_url	-	-	log field
@@ -20,10 +21,10 @@ pending	GET	/coord/spawns/stats	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-f
 pending	GET	/coord/spawns/{}	-	-	2026-10-21-spawns-outrank-ci-and-builds-in-fleet-capacity-arbitration	2026-12-29	Phase 2 spawn ledger; qontinui/qontinui-coord#4076 closed unlanded
 pending	GET	/coord/tenants/policy-source	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
 pending	GET	/coord/verification/label-sample	-	-	2026-10-11-reverify-verdicts-are-source-bound-tree-checked-and-judge-agreement-is-measured	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3851 closed unlanded
-pending	GET	/pr-merge/cross-tenant-repos	-	-	qontinui/qontinui-coord#5299	2026-12-29	coord half is that open pull request
 pending	GET	/pr-merge/plan-of-attack	-	-	2026-12-21-coord-derives-each-prs-next-step-and-a-plan-of-attack	2026-12-29	coord half is qontinui/qontinui-coord#5318 (open)
 pending	POST	/coord/fleet/worktree-cap	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
 pending	POST	/coord/fleet/worktree-cap/clear	-	-	2026-09-18-coord-allocation-budgets-ignore-the-machine-they-gate	2026-12-29	coord half is open in the plan; qontinui/qontinui-coord#2772 closed unlanded
+pending	POST	/coord/lands/outcome	-	-	2026-12-27-observer-verdicts-are-not-kept-beside-the-real-user-outcomes-that-could-test-them	2027-01-02	coord route is built in Phase 3 of the plan and not deployed yet
 pending	POST	/coord/operator-action-items/resolve	-	-	2026-10-12-operator-action-items-pushed-to-the-phone	2026-12-29	to be re-implemented; qontinui/qontinui-coord#3172 closed unlanded
 pending	POST	/coord/prompt-document-owner-copy	-	-	2026-12-29-a-new-project-starts-with-the-owners-current-policies	2026-12-29	coord half is released into lane qontinui/qontinui-coord/auto-14 batch 2
 pending	POST	/coord/sessions/{}/control	-	-	2026-09-13-drained-runner-never-reaches-idle	2026-12-29	to be re-implemented; qontinui/qontinui-coord#2493 closed unlanded
@@ -221,6 +222,7 @@ served	GET	/coord/work-units/{}/history	/coord/work-units/:slug/history	-	-	-	-
 served	GET	/merge/queue	/merge/queue	-	-	-	-
 served	GET	/merge/{}	/merge/:proposal_id	-	-	-	-
 served	GET	/pr-merge/blast-radius-blocks	/pr-merge/blast-radius-blocks	-	-	-	-
+served	GET	/pr-merge/cross-tenant-repos	/pr-merge/cross-tenant-repos	-	-	-	-
 served	GET	/pr-merge/decisions/{}/{}/{}	/pr-merge/decisions/:owner/:name/:pr_number	-	-	-	-
 served	GET	/pr-merge/economics	/pr-merge/economics	-	-	-	-
 served	GET	/pr-merge/graph	/pr-merge/graph	-	-	-	-

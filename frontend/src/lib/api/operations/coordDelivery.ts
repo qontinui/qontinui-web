@@ -1,6 +1,6 @@
 /**
- * `/operations` delivery-history reads: lands (list, preview, precision,
- * cross-repo verifications), deploys (list, rollback proposal), primary trees,
+ * `/operations` delivery history: lands (list, preview, precision, cross-repo
+ * verifications, and the one write: an outcome report), deploys (list, rollback proposal), primary trees,
  * git-ops, federation reports, pull decisions, and the domain cost ledger.
  *
  * Part of the typed `/operations` client (plan
@@ -19,8 +19,8 @@
  *
  * A polled read takes `options` — the caller's retry budget, which the
  * dashboards set to `COORD_DASHBOARD_POLL_OPTIONS` so a failed tick is retried
- * by the next tick, never by `httpClient`'s 5xx backoff chain. All are reads,
- * so all are `idempotent: true`.
+ * by the next tick, never by `httpClient`'s 5xx backoff chain. Every read is
+ * `idempotent: true`.
  */
 
 import type { PrecisionResponse } from "@/components/admin/coord/LandPrecisionPanel";
@@ -32,7 +32,11 @@ import type {
 import type { LandRow } from "@/components/admin/coord/landTypes";
 import type { PullDecisionRow } from "@/components/admin/coord/pullDecisionStatus";
 import type { PrimaryTreeRow } from "@/components/admin/coord/treeStatus";
-import type { HttpOptions } from "@/services/http-client";
+import {
+  pinned,
+  type HttpOptions,
+  type TenantPin,
+} from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
@@ -124,6 +128,49 @@ export async function fetchLandVerifications(
   const url = `${OPERATIONS_BASE}/lands/verifications?${qs.toString()}`;
   const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
   return readJson<CrossRepoVerifications>(res, `GET ${url}`);
+}
+
+/** What a signed-in user says about a landed change; `withdrawn` takes it back. */
+export type LandOutcome = "failed" | "held" | "withdrawn";
+
+/** A change, as coord's outcome door names one. */
+export interface LandedChange {
+  repo: string;
+  pr_number: number;
+}
+
+/**
+ * `POST /lands/outcome` (handler `post_lands_outcome`) — record the user's own
+ * report on a landed change. Resolves only when coord said it was recorded.
+ *
+ * One request per call (`maxRetries: 0`): the user decides whether to send
+ * again. `sha` is never sent: a row's `to_sha` can be a batch's tip, which coord
+ * refuses as no land of this change. `pin` holds the report to the project whose
+ * page it was made on.
+ */
+export async function reportLandOutcome(
+  change: LandedChange,
+  outcome: LandOutcome,
+  pin: TenantPin
+): Promise<void> {
+  const url = `${OPERATIONS_BASE}/lands/outcome`;
+  const res = await httpClient.fetch(url, {
+    ...pinned(pin),
+    method: "POST",
+    maxRetries: 0,
+    body: JSON.stringify({
+      repo: change.repo,
+      pr_number: change.pr_number,
+      outcome,
+    }),
+  });
+  const answer = await readJson<{ recorded?: unknown } | null>(
+    res,
+    `POST ${url}`
+  );
+  if (answer?.recorded !== true) {
+    throw new Error("the answer does not say the report was recorded");
+  }
 }
 
 // ---- Deploys --------------------------------------------------------------

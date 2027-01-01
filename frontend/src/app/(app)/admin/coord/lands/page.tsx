@@ -113,6 +113,7 @@ import {
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import { useSingleFlightPoll } from "@/components/operations/useSingleFlightPoll";
 import { LandRow } from "@/components/admin/coord/LandRow";
+import { useLandOutcomeReports } from "@/components/admin/coord/LandOutcomeControl";
 import type { LandRow as LandRowData } from "@/components/admin/coord/landTypes";
 import {
   VERIFICATION_ATTENTION_BY_KIND,
@@ -342,6 +343,9 @@ export default function CoordLandsPage() {
   const [landsSettled, setLandsSettled] = useState(false);
   const [landsError, setLandsError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabId>("all");
+  // Held here, not in the row: collapsing or filtering a row out must not lose
+  // its Undo, or let a report still on its way be sent a second time.
+  const outcomeReports = useLandOutcomeReports();
 
   // ---- Calibration state ----
   //
@@ -619,7 +623,12 @@ export default function CoordLandsPage() {
         loaded={landsSettled || lands.length > 0}
         skeletonRows={6}
         renderRow={(row, ctx) => (
-          <LandRow row={row} expanded={ctx.expanded} onToggle={ctx.onToggle} />
+          <LandRow
+            row={row}
+            expanded={ctx.expanded}
+            onToggle={ctx.onToggle}
+            outcomeReports={outcomeReports}
+          />
         )}
         empty={
           landsError ? null : (

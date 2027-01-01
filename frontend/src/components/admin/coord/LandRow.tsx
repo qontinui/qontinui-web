@@ -71,6 +71,10 @@ import {
   type LandRow as LandRowData,
 } from "@/components/admin/coord/landTypes";
 import {
+  LandOutcomeControl,
+  type LandOutcomeReports,
+} from "@/components/admin/coord/LandOutcomeControl";
+import {
   OWED_REVIEW,
   VERIFICATION_PALETTE,
   deriveVerificationStatus,
@@ -212,10 +216,12 @@ export function LandRow({
   row,
   expanded,
   onToggle,
+  outcomeReports,
 }: {
   row: LandRowData;
   expanded: boolean;
   onToggle: () => void;
+  outcomeReports: LandOutcomeReports;
 }) {
   const { signature: sig, verification: ver } = row;
   const action = (sig.action ?? "land") as string;
@@ -347,9 +353,20 @@ export function LandRow({
           />
         }
         actions={
-          correlationId ? (
-            <CrossRepoVerdictPanel correlationId={correlationId} />
-          ) : undefined
+          <>
+            {correlationId && (
+              <CrossRepoVerdictPanel correlationId={correlationId} />
+            )}
+            {/* Only a change coord says landed: null or absent is unknown. */}
+            {row.landed === true &&
+              sig.repo &&
+              typeof sig.pr_number === "number" && (
+                <LandOutcomeControl
+                  change={{ repo: sig.repo, pr_number: sig.pr_number }}
+                  reports={outcomeReports}
+                />
+              )}
+          </>
         }
         history={
           <p className="text-xs text-muted-foreground flex flex-wrap gap-x-3">

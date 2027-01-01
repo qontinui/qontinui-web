@@ -9927,12 +9927,14 @@ async def get_git_ops_branches(
 # ---- Push/Land effect-signatures proxy ----------------------------------
 #
 # Plan `2026-05-31-push-land-action-effect-signatures-plan.md` Phase 4 —
-# the `/admin/coord/lands` operator dashboard backend. Three read-only
-# proxy endpoints that forward to coord's land-signatures surface:
+# the `/admin/coord/lands` operator dashboard backend. Read-only proxy
+# endpoints that forward to coord's land-signatures surface, and one write
+# (`/lands/outcome`, described at its handler):
 #
 # - `/operations/lands`           → coord `/coord/lands`           (recent declared lands + verifications)
 # - `/operations/lands/preview`   → coord `/coord/lands/preview`   (pre-land PredictedLandEffect + risk verdict)
 # - `/operations/lands/precision` → coord `/coord/lands/precision` (per-dimension TP/FP/TN/FN + precision/recall)
+# - `/operations/lands/outcome`   → coord `/coord/lands/outcome`   (POST: what a signed-in user says happened)
 #
 # Land signatures are declared/verified entirely server-side by the merge
 # scheduler + cascade observer; these proxies only serve the dashboard
@@ -10001,6 +10003,33 @@ async def get_lands_precision(
 ) -> Any:
     """Return per-dimension land-predictor precision/recall from coord."""
     return await _proxy_coord_get("/coord/lands/precision", tenant_id=tenant_id)
+
+
+# coord bounds each of this write's database steps (tenant, role, land read,
+# insert) at 5s on its own. The default 5s budget would call a slow success lost.
+_COORD_LAND_OUTCOME_TIMEOUT = httpx.Timeout(25.0, connect=5.0)
+
+
+@router.post("/lands/outcome")
+async def post_lands_outcome(
+    body: dict[str, Any],
+    tenant_id: UUID = Depends(get_tenant_id),
+) -> JSONResponse:
+    """Record what a signed-in user says happened with a landed change.
+
+    Forwards ``{repo, pr_number, outcome}`` to coord's ``POST
+    /coord/lands/outcome`` unread. coord decides whose report it is from the
+    credential, so this must carry the caller's OWN bearer: never swap it for a
+    service, device or acting-user token, which coord records as an agent's
+    report. coord also owns the validation: its status and ``{error, message}``
+    come back as it sent them. Sending a report again is safe."""
+    return await _proxy_coord_verbatim(
+        "POST",
+        "/coord/lands/outcome",
+        tenant_id=tenant_id,
+        json_body=body,
+        timeout=_COORD_LAND_OUTCOME_TIMEOUT,
+    )
 
 
 # ---- Deploy effect-signatures proxy --------------------------------------
