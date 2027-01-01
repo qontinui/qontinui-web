@@ -70,11 +70,16 @@ describe("agentQuestions", () => {
 
   it("fetchPendingPolicyGapQuestions GETs the pending inbox with the gap hint and limit", async () => {
     answer({ questions: [] });
-    await fetchPendingPolicyGapQuestions(200, POLL);
+    await fetchPendingPolicyGapQuestions(200, null, POLL);
     expect(fetchMock.mock.calls[0]).toEqual([
       "/api/v1/operations/agent-questions/pending?gap=true&limit=200",
       { maxRetries: 0, method: "GET", idempotent: true },
     ]);
+    answer({ questions: [] });
+    await fetchPendingPolicyGapQuestions(200, "operator", POLL);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      "/api/v1/operations/agent-questions/pending?gap=true&limit=200&audience=operator"
+    );
   });
 
   it("fetchAnsweredAgentQuestions GETs /agent-questions/answered with the limit", async () => {

@@ -114,6 +114,7 @@ import { GapRow } from "@/components/admin/coord/GapRow";
 import { ReportGroups } from "@/components/admin/coord/ReportGroups";
 import {
   LEFT_BEHIND_KIND,
+  audienceWasIgnored,
   inboxHeadline,
   isReadableGap,
   oldestAskedAt,
@@ -272,20 +273,6 @@ function formatCount(n: number): string {
 
 function numberOrNull(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
-
-/**
- * A row's `audience`, read defensively off the wire.
- *
- * The column exists in `coord.agent_questions` and rides the row, but
- * `AgentQuestionRow` (`components/admin/coord/questionStatus.ts`) does not
- * declare it and that file is being rewritten by an open PR — so this reads the
- * field rather than widening a type someone else owns. `null` is "this build
- * does not send it", which is UNKNOWN and never "no audience".
- */
-function rowAudience(q: AgentQuestionRow): string | null {
-  const v = (q as unknown as Record<string, unknown>).audience;
-  return typeof v === "string" && v ? v : null;
 }
 
 /**
@@ -451,6 +438,8 @@ export default function CoordQuestionsPage() {
   // verdict would be whatever the last state-driven render happened to sample
   // — the same discipline the `pendingOffsetRef` comment above states.
   const [pendingInFlight, setPendingInFlight] = useState(0);
+  // The same for the gap read, which an audience change can supersede too.
+  const [gapsInFlight, setGapsInFlight] = useState(0);
 
   // `polled` is true for reads the timer issues: exactly one request each
   // (`COORD_DASHBOARD_POLL_OPTIONS`). A read an operator's click issues keeps
@@ -523,10 +512,8 @@ export default function CoordQuestionsPage() {
       // at all prove nothing either way, so the flag is left where it was.
       const wanted = audienceRef.current;
       if (wanted) {
-        const seen = rows
-          .map(rowAudience)
-          .filter((a): a is string => a !== null);
-        if (seen.length > 0) setAudienceIgnored(seen.some((a) => a !== wanted));
+        const ignored = audienceWasIgnored(rows, wanted);
+        if (ignored !== null) setAudienceIgnored(ignored);
       } else {
         setAudienceIgnored(false);
       }
@@ -573,16 +560,22 @@ export default function CoordQuestionsPage() {
   const fetchGaps = useCallback(async (polled = false) => {
     const seq = ++gapsSeq.current;
     const options = polled ? COORD_DASHBOARD_POLL_OPTIONS : undefined;
+    setGapsInFlight((n) => n + 1);
     try {
       const [pendingBody, answeredBody] = await Promise.all([
         // The pending leg carries an EXPLICIT limit now. It used to carry
         // none, so coord applied its default of 100 and the tab rendered that
         // page length as `blockingGaps` — the number behind the strip's amber
         // and the "N policy gaps still blocking" headline — with nothing
-        // saying it was a page. No `audience` here is deliberate and not an
-        // oversight: a policy gap blocks whoever hit it, so narrowing the gap
-        // queue to one audience would hide gaps rather than sort them.
-        fetchPendingPolicyGapQuestions(GAPS_LIMIT, options),
+        // saying it was a page.
+        // It follows the page's audience choice: the headline says how many
+        // "wait for your decision", and Home counts the operator's only. The
+        // gaps of agents are under that choice and under "all".
+        fetchPendingPolicyGapQuestions(
+          GAPS_LIMIT,
+          audienceRef.current,
+          options
+        ),
         fetchAnsweredPolicyGapQuestions(GAPS_LIMIT, options),
       ]);
       const pendingGapRows = extractQuestions(pendingBody);
@@ -611,6 +604,8 @@ export default function CoordQuestionsPage() {
       // happened must never produce the all-clear.
       console.warn("[coord/questions] fetchGaps failed", e);
       setGapsError(true);
+    } finally {
+      setGapsInFlight((n) => n - 1);
     }
   }, []);
 
@@ -701,6 +696,23 @@ export default function CoordQuestionsPage() {
   }, [fetchAll, fetchPending]);
   const { refresh: pollNow, tick: pollTick } = useSingleFlight(poll);
 
+  // Back from the answer page: the same tab, order, search and row.
+  // Before the first read below, which then asks for that page and audience.
+  useEffect(() => {
+    const place = takeReturnPlace();
+    if (!place) return;
+    const back = QUESTION_TABS.find((t) => t === place.tab);
+    if (back) setTab(back);
+    setOldestFirst(place.oldestFirst === true);
+    setQuery(place.query ?? "");
+    setToolsOpen(Boolean(place.query));
+    pendingOffsetRef.current = place.offset ?? 0;
+    audienceRef.current = place.audience ?? null;
+    setPendingOffset(pendingOffsetRef.current);
+    setAudience(audienceRef.current);
+    setReturnTo(place);
+  }, []);
+
   useEffect(() => {
     setLoading(true);
     firstReadRef.current = true;
@@ -709,26 +721,29 @@ export default function CoordQuestionsPage() {
     return () => clearInterval(id);
   }, [poll, pollNow, pollTick]);
 
-  // Paging and the audience filter re-read PENDING only — the answered and gap
-  // inboxes are unaffected by either, and re-reading all three would put the
-  // whole page back into skeletons to turn one page.
+  // Paging re-reads PENDING only, and the audience filter pending and the gaps:
+  // re-reading all three would put the whole page back into skeletons to turn
+  // one page.
   //
-  // Skipped on mount: the effect above already issued the first read, and the
-  // refs are initialised to the same defaults this effect would write.
+  // Skipped on mount, and when the refs already hold these values: the effect
+  // above issued that read (`takeReturnPlace` sets the refs before it).
   const pendingParamsSettled = useRef(false);
   useEffect(() => {
-    pendingOffsetRef.current = pendingOffset;
-    audienceRef.current = audience;
     if (!pendingParamsSettled.current) {
       pendingParamsSettled.current = true;
       return;
     }
+    const audienceMoved = audienceRef.current !== audience;
+    if (!audienceMoved && pendingOffsetRef.current === pendingOffset) return;
+    pendingOffsetRef.current = pendingOffset;
+    audienceRef.current = audience;
     // A clamp inherits the posture of the read that caused it; an operator's
     // own navigation is an unpolled read and keeps the client's retries.
     const inheritedPolled = clampWasPolled.current;
     clampWasPolled.current = false;
     void fetchPending(inheritedPolled);
-  }, [pendingOffset, audience, fetchPending]);
+    if (audienceMoved) void fetchGaps();
+  }, [pendingOffset, audience, fetchPending, fetchGaps]);
 
   // Every OPERATOR-initiated move of the pending window. It retires the
   // past-end recovery notice, which otherwise persists deliberately — the
@@ -741,6 +756,17 @@ export default function CoordQuestionsPage() {
   }, []);
 
   const changeAudience = (next: QuestionAudience | null) => {
+    if (next === audience) return;
+    // The rows held answer for the OLD audience. They are not a last good
+    // reading of this one, so nothing is counted until its own reads land.
+    setPending([]);
+    setPendingMeta(UNREPORTED_META);
+    setPendingLoaded(false);
+    setPendingPastEnd(null);
+    setError(null);
+    setGaps([]);
+    setGapsLoaded(false);
+    setGapsError(false);
     goToPendingOffset(0);
     // A verdict about the OLD audience must not outlive it: rows with no
     // `audience` field would never clear it.
@@ -933,7 +959,9 @@ export default function CoordQuestionsPage() {
   // Once a pending read HAS landed the extra term is inert forever, so a poll
   // tick never flashes skeletons.
   const loading =
-    loadingState || (!pendingLoaded && error === null && pendingInFlight > 0);
+    loadingState ||
+    (!pendingLoaded && error === null && pendingInFlight > 0) ||
+    (!gapsLoaded && !gapsError && gapsInFlight > 0);
 
   const neverAnswered = (loadedFlag: boolean) => !loading && !loadedFlag;
   const pendingUnknown =
@@ -1035,9 +1063,8 @@ export default function CoordQuestionsPage() {
     pastEnd ||
     (waitingNotCurrent && pendingCount === 0 && blockingGaps === 0)
       ? "amber"
-      : blockingGaps > 0 ||
-          ownHand > 0 ||
-          (split.questions.length > 0 && audience !== "agent")
+      : ownHand > 0 ||
+          (blockingGaps + split.questions.length > 0 && audience !== "agent")
         ? "red"
         : pendingCount > 0 || audience === "agent"
           ? "amber"
@@ -1164,19 +1191,6 @@ export default function CoordQuestionsPage() {
           ? `coord's count of everything pending: questions, automatic reports and policy gaps together. ${formatCount(pendingOnPage)} of them are read here`
           : "coord did not report a total, so this is the number of rows read";
 
-  // Back from the answer page: the same tab, order, search and row.
-  useEffect(() => {
-    const place = takeReturnPlace();
-    if (!place) return;
-    const back = QUESTION_TABS.find((t) => t === place.tab);
-    if (back) setTab(back);
-    setOldestFirst(place.oldestFirst === true);
-    setQuery(place.query ?? "");
-    setToolsOpen(Boolean(place.query));
-    setPendingOffset(place.offset ?? 0);
-    setAudience(place.audience ?? null);
-    setReturnTo(place);
-  }, []);
   const scrolledBack = useRef(false);
   useEffect(() => {
     if (!returnTo || loading || scrolledBack.current) return;
@@ -1313,7 +1327,7 @@ export default function CoordQuestionsPage() {
               label: "Gaps",
               count: loading || gapsUnknown ? null : blockingGaps,
               countIsFloor: gapsPendingHasMore,
-              attention: !loading && blockingGaps > 0,
+              attention: !loading && blockingGaps > 0 && audience !== "agent",
               title: gapsUnknown
                 ? "the policy gaps could not be read — count unknown"
                 : `policy gaps that still block an agent; ${

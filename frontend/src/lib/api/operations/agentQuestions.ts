@@ -76,15 +76,17 @@ export async function fetchPendingAgentQuestions(
  * coord-side hint; the caller still filters on the POLICY_GAP marker.
  *
  * The limit is EXPLICIT: with none, coord applies its default page size and
- * the page length would read as the size of the gap queue. No `audience` is
- * sent, deliberately — a policy gap blocks whoever hit it, so narrowing the
- * queue to one audience would hide gaps rather than sort them.
+ * the page length would read as the size of the gap queue. `audience` narrows
+ * as in {@link fetchPendingAgentQuestions}; `null` means every audience.
  */
 export async function fetchPendingPolicyGapQuestions(
   limit: number,
+  audience: AgentQuestionAudience | null,
   options: HttpOptions = {}
 ): Promise<unknown> {
-  const url = `${OPERATIONS_BASE}/agent-questions/pending?gap=true&limit=${limit}`;
+  const qs = new URLSearchParams({ gap: "true", limit: String(limit) });
+  if (audience) qs.set("audience", audience);
+  const url = `${OPERATIONS_BASE}/agent-questions/pending?${qs.toString()}`;
   const res = await httpClient.fetch(url, {
     ...options,
     method: "GET",

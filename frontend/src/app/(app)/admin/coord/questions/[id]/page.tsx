@@ -146,9 +146,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { useReturnToQuestions } from "../_components/returnPlace";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -267,7 +268,6 @@ function normalizeOptions(
 
 export default function CoordQuestionDetailPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const { user } = useAuth();
 
   const id = useMemo(() => {
@@ -275,6 +275,7 @@ export default function CoordQuestionDetailPage() {
     if (!raw) return "";
     return Array.isArray(raw) ? raw[0] : raw;
   }, [params]);
+  const returnToQuestions = useReturnToQuestions(id);
 
   const [question, setQuestion] = useState<AgentQuestionRow | null>(null);
   const [loading, setLoading] = useState(true);
@@ -408,7 +409,7 @@ export default function CoordQuestionDetailPage() {
           return;
         }
         toast.success("Response sent to agent");
-        router.push("/admin/coord/questions");
+        returnToQuestions();
       } catch (e) {
         toast.error(
           e instanceof Error ? e.message : "Failed to submit response"
@@ -417,7 +418,7 @@ export default function CoordQuestionDetailPage() {
         setSubmitting(false);
       }
     },
-    [id, user?.email, router, question, fetchOne, sentAnswer, voidAnsweredLocally]
+    [id, user?.email, returnToQuestions, question, fetchOne, sentAnswer, voidAnsweredLocally]
   );
 
   // The effect below resets `question` on an `[id]` change, but an effect
@@ -561,7 +562,7 @@ export default function CoordQuestionDetailPage() {
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => router.push("/admin/coord/questions")}
+          onClick={returnToQuestions}
           data-testid="coord-question-back-btn"
         >
           <ArrowLeft className="h-3.5 w-3.5 mr-1" />

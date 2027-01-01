@@ -25,6 +25,7 @@ import {
   screen,
   waitFor,
   act,
+  cleanup,
   fireEvent,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -105,6 +106,13 @@ vi.mock("@/components/admin/coord/GapRow", () => ({
   ),
 }));
 
+const push = vi.fn();
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push }),
+}));
+
+import { useReturnToQuestions } from "./_components/returnPlace";
 import CoordQuestionsPage from "./page";
 
 const PENDING = [
@@ -1785,6 +1793,91 @@ describe("/admin/coord/questions — questions, reports and gaps apart", () => {
     ).toHaveTextContent("close the old door");
   });
 
+  /** The part of the answer page that goes back to the list. */
+  function AnswerPage({ id }: { id: string }) {
+    const back = useReturnToQuestions(id);
+    return <button onClick={back}>back</button>;
+  }
+
+  /** Leave the list, searched for "price", by opening question "old". */
+  async function openOldFromASearch() {
+    const user = userEvent.setup();
+    const list = render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await user.type(screen.getByTestId("coord-questions-query"), "price");
+    const link = screen.getByTestId("coord-question-answer");
+    link.addEventListener("click", (e) => e.preventDefault());
+    await user.click(link);
+    list.unmount();
+  }
+
+  async function expectQuery(value: string) {
+    render(<CoordQuestionsPage />);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("coord-question-card")).not.toHaveLength(0)
+    );
+    expect(screen.getByTestId("coord-questions-query")).toHaveValue(value);
+  }
+
+  it("starts fresh on a visit that does not come from the answer page", async () => {
+    await openOldFromASearch();
+    // The answer page was left for another page.
+    render(<AnswerPage id="old" />).unmount();
+    await expectQuery("");
+  });
+
+  it("starts fresh after the answer page of another question", async () => {
+    await openOldFromASearch();
+    const answer = render(<AnswerPage id="new" />);
+    await userEvent.click(screen.getByText("back"));
+    expect(push).toHaveBeenCalledWith("/admin/coord/questions");
+    answer.unmount();
+    await expectQuery("");
+  });
+
+  it("comes back to its place with the browser's Back, only when that leads to the list", async () => {
+    await openOldFromASearch();
+    const answer = render(<AnswerPage id="old" />);
+    window.history.replaceState(null, "", "/admin/coord/questions");
+    fireEvent.popState(window);
+    answer.unmount();
+    await expectQuery("price");
+    cleanup();
+
+    await openOldFromASearch();
+    const again = render(<AnswerPage id="old" />);
+    window.history.replaceState(null, "", "/admin/coord/home");
+    fireEvent.popState(window);
+    again.unmount();
+    await expectQuery("");
+  });
+
+  it("asks for the place's own page and audience with its first read", async () => {
+    window.sessionStorage.setItem(
+      "coord-questions-return",
+      JSON.stringify({
+        tab: "pending",
+        oldestFirst: false,
+        query: "",
+        offset: 50,
+        audience: "agent",
+        questionId: "old",
+        index: 1,
+        reportKind: null,
+        returning: true,
+      })
+    );
+    render(<CoordQuestionsPage />);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    const asked = get.mock.calls
+      .map((c) => String(c[0]))
+      .filter((u) => u.includes("/pending?"));
+    expect(asked).toEqual([
+      "/api/v1/operations/agent-questions/pending?limit=500&offset=50&audience=agent",
+      "/api/v1/operations/agent-questions/pending?gap=true&limit=200&audience=agent",
+    ]);
+  });
+
   it("comes back to the same order and search once, then starts fresh", async () => {
     const user = userEvent.setup();
     const first = render(<CoordQuestionsPage />);
@@ -1795,6 +1888,9 @@ describe("/admin/coord/questions — questions, reports and gaps apart", () => {
     link.addEventListener("click", (e) => e.preventDefault());
     await user.click(link);
     first.unmount();
+    const answer = render(<AnswerPage id="old" />);
+    await user.click(screen.getByText("back"));
+    answer.unmount();
 
     const second = render(<CoordQuestionsPage />);
     await waitFor(() =>
@@ -1853,6 +1949,35 @@ describe("/admin/coord/questions — questions, reports and gaps apart", () => {
     expect(screen.queryByTestId("coord-questions-audience-notice")).toBeNull();
   });
 
+  it("says nothing of my queue until it is read, after the queue of other agents", async () => {
+    let answerMine: ((v: unknown) => void) | null = null;
+    get.mockImplementation(async () => ({ questions: [], total: 0 }));
+    const user = userEvent.setup();
+    render(<CoordQuestionsPage />);
+    const strip = await screen.findByTestId("coord-questions-health");
+    await user.click(screen.getByTestId("coord-questions-audience-agent"));
+    await waitFor(() =>
+      expect(strip).toHaveTextContent("No question put to other agents")
+    );
+    get.mockClear();
+    get.mockImplementation((url: string) =>
+      url.includes("/pending?limit=")
+        ? new Promise((resolve) => {
+            answerMine = resolve;
+          })
+        : Promise.resolve({ questions: [], total: 0 })
+    );
+    await user.click(screen.getByText("Show mine"));
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(strip).toHaveAttribute("data-health-level", "amber");
+    expect(strip).not.toHaveTextContent("No agent is waiting");
+    await act(async () => answerMine!({ questions: MIXED, total: 5 }));
+    await waitFor(() => expect(strip).toHaveTextContent("2 questions"));
+  });
+
   it("says its counts and its order are about the rows read when there are more", async () => {
     get.mockImplementation(async (url: string) =>
       url.includes("/pending?limit=")
@@ -1908,6 +2033,9 @@ describe("/admin/coord/questions — questions, reports and gaps apart", () => {
     link.addEventListener("click", (e) => e.preventDefault());
     await user.click(link);
     first.unmount();
+    const answer = render(<AnswerPage id="m4" />);
+    await user.click(screen.getByText("back"));
+    answer.unmount();
 
     render(<CoordQuestionsPage />);
     await waitFor(() =>

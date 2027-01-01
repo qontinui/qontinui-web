@@ -67,6 +67,28 @@ export function isReadableGap(q: Pick<AgentQuestionRow, "context">): boolean {
   return parseGapContext(q.context) !== null;
 }
 
+/**
+ * A row's `audience`, which `AgentQuestionRow` does not declare. `null` is
+ * "this build does not send it": unknown, never "no audience".
+ */
+function rowAudience(row: unknown): string | null {
+  if (row === null || typeof row !== "object") return null;
+  const v = (row as Record<string, unknown>).audience;
+  return typeof v === "string" && v ? v : null;
+}
+
+/**
+ * Whether coord served rows put to someone other than `wanted`, so its filter
+ * did not apply. Null when no row carries an audience: that proves nothing.
+ */
+export function audienceWasIgnored(
+  rows: readonly unknown[],
+  wanted: string
+): boolean | null {
+  const seen = rows.map(rowAudience).filter((a) => a !== null);
+  return seen.length > 0 ? seen.some((a) => a !== wanted) : null;
+}
+
 export interface SplitInbox {
   /** Written by an agent, for the operator to decide. */
   questions: AgentQuestionRow[];

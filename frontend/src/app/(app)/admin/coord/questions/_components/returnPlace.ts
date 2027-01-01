@@ -3,9 +3,16 @@
  *
  * The answer page comes back with a plain `push` to the list, which would
  * start at the first tab and the first row for every one of 83 questions. The
- * place is written only when a question is opened and is used once, so an
- * ordinary visit never starts with an old search.
+ * place is written when a question is opened. It is used only when the answer
+ * page of that same question says that it goes back to the list
+ * (`useReturnToQuestions`): its own way back, or the browser's Back. Any other
+ * visit to the list drops it and starts fresh.
  */
+
+import { useCallback, useEffect } from "react";
+import { useRouter } from "next/navigation";
+
+export const QUESTIONS_PATH = "/admin/coord/questions";
 
 const KEY = "coord-questions-return";
 
@@ -30,14 +37,60 @@ export function saveReturnPlace(place: ReturnPlace): void {
   }
 }
 
+type StoredPlace = ReturnPlace & { returning?: boolean };
+
+function readStored(): StoredPlace | null {
+  const raw = window.sessionStorage.getItem(KEY);
+  return raw ? (JSON.parse(raw) as StoredPlace | null) : null;
+}
+
+/** The answer page of `questionId` is on its way back to the list. */
+function markReturning(questionId: string): void {
+  try {
+    const place = readStored();
+    if (place?.questionId !== questionId) return;
+    window.sessionStorage.setItem(
+      KEY,
+      JSON.stringify({ ...place, returning: true })
+    );
+  } catch {
+    // As above: the list opens at its start.
+  }
+}
+
+/** The place to go back to, or null on an ordinary visit. Either way it is
+ *  gone afterwards. */
 export function takeReturnPlace(): ReturnPlace | null {
   try {
-    const raw = window.sessionStorage.getItem(KEY);
+    const place = readStored();
     window.sessionStorage.removeItem(KEY);
-    return raw ? (JSON.parse(raw) as ReturnPlace) : null;
+    return place?.returning === true ? place : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * For the answer page: the way back to the list at the place it was left. The
+ * browser's Back is the same return, so it is marked too.
+ */
+export function useReturnToQuestions(questionId: string | undefined) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!questionId) return;
+    const onPopState = () => {
+      if (window.location.pathname.replace(/\/$/, "") === QUESTIONS_PATH) {
+        markReturning(questionId);
+      }
+    };
+    // Capture: before Next's own listener, which may show the list at once.
+    window.addEventListener("popstate", onPopState, true);
+    return () => window.removeEventListener("popstate", onPopState, true);
+  }, [questionId]);
+  return useCallback(() => {
+    if (questionId) markReturning(questionId);
+    router.push(QUESTIONS_PATH);
+  }, [questionId, router]);
 }
 
 const rows = () =>
