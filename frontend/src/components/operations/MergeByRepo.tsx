@@ -7,6 +7,7 @@
  * below to it; pressing it again shows all.
  */
 
+import { ChevronDown } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -93,7 +94,11 @@ export function MergeByRepo({
               >
                 {showAll
                   ? "Show fewer repositories"
-                  : `${hidden.length} more repositor${hidden.length === 1 ? "y" : "ies"}, ${hiddenStuck} need${hiddenStuck === 1 ? "s" : ""} someone`}
+                  : `${hidden.length} more repositor${hidden.length === 1 ? "y" : "ies"}, ${hiddenStuck} change${hiddenStuck === 1 ? " needs" : "s need"} someone`}
+                <ChevronDown
+                  aria-hidden
+                  className={showAll ? "size-4 rotate-180" : "size-4"}
+                />
               </Button>
             )}
             {selected !== null && (

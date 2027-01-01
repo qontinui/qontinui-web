@@ -2605,6 +2605,18 @@ describe("MergePipeline as it opens", () => {
     );
   });
 
+  it("says what the hidden repositories hold", () => {
+    hookData.current.prs = Array.from({ length: 6 }, (_, i) =>
+      conflicted(i + 1, `o/r${i}`, i + 1)
+    );
+    render(<MergePipeline />);
+    expect(screen.getAllByTestId("merge-by-repo-row")).toHaveLength(5);
+    const more = screen.getByTestId("merge-by-repo-more");
+    expect(more).toHaveTextContent("1 more repository, 1 change needs someone");
+    fireEvent.click(more);
+    expect(screen.getAllByTestId("merge-by-repo-row")).toHaveLength(6);
+  });
+
   it("names the change, not the ids of the agent's branch", () => {
     render(<MergePipeline />);
     const row = screen.getAllByTestId("pipeline-row")[0]!;
