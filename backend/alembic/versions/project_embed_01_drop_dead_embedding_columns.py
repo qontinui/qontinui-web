@@ -12,7 +12,7 @@ and ``ix_domain_knowledge_content_embedding``.
 downgrade() restores the columns, comments and indexes, but not the vectors.
 
 Revision ID: project_embed_01
-Revises: project_proposals_01
+Revises: coord_tenant_fk_02_restrict_and_offboarding_purge
 Create Date: 2026-12-31
 """
 
@@ -21,7 +21,9 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "project_embed_01"
-down_revision: str | Sequence[str] | None = "project_proposals_01"
+down_revision: str | Sequence[str] | None = (
+    "coord_tenant_fk_02_restrict_and_offboarding_purge"
+)
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
