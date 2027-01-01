@@ -72,8 +72,8 @@ async def list_bridged_records(
     Rows held by :func:`_not_lifecycle_held` are excluded, and THIS is the
     bridge's lifecycle-hold gate. ``bridge_sync_once`` is fully automatic
     (15-minute cadence) and this selector is the sole source of the ids it
-    hands to :func:`mark_superseded` (a version bump on an existing name)
-    and :func:`tombstone_record` (a name that vanished upstream) — both of
+    hands to :func:`~app.services.memory_store.records.mark_superseded` (a version bump on an existing name)
+    and :func:`~app.services.memory_store.records.tombstone_record` (a name that vanished upstream) — both of
     which deliberately honour no hold, because the explicit API path uses
     them to LAND an adjudication. Gating them would break that; gating
     this selector closes both automatic writes at once.

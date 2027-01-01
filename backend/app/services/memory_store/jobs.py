@@ -250,8 +250,8 @@ async def claim_jobs(
     ``visibility`` (the endpoint's ``scope_visibility`` answer) skips any
     job with a target it hides — its ``target_ids`` and
     ``input_texts`` would hand the claimer a withheld row's id and content.
-    Defense in depth: the enqueuers (:func:`fetch_cluster_candidates`,
-    :func:`fetch_reindex_batch`) already never target a ``session`` row,
+    Defense in depth: the enqueuers (:func:`~app.services.memory_store.lifecycle.fetch_cluster_candidates`,
+    :func:`~app.services.memory_store.corruption.fetch_reindex_batch`) already never target a ``session`` row,
     and never put two devices' ``agent`` rows in one job.
 
     ``FOR UPDATE SKIP LOCKED`` is mandatory: two runners polling the same

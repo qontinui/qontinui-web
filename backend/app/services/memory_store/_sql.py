@@ -43,7 +43,7 @@ from app.services.memory_lifecycle import DECAY_ACCESS_CAP, DECAY_BASE_HORIZON_D
 # the unprefixed form an ``ON CONFLICT ... WHERE`` arbiter clause needs — and
 # empty is what :data:`_LIVE_DEDUP_PREDICATE` below is built from, so the
 # flat-``AND``-chain contract `_live_predicate_for` depends on is unchanged.
-# The prefixed form exists for :func:`anchor_gone_sweep`'s live-twin probe,
+# The prefixed form exists for :func:`~app.services.memory_store.lifecycle.anchor_gone_sweep`'s live-twin probe,
 # which correlates two references to this same table and therefore cannot rely
 # on unqualified names resolving to the one it means.
 def _live_dedup_predicate(prefix: str = "") -> str:
@@ -91,7 +91,7 @@ _LIVE_JOB_INPUT_DEDUP_PREDICATE = (
 # ``valid_from`` and ``valid_until`` are stamped EXCLUSIVELY by the
 # database, never by a caller: ``valid_from`` takes the column DEFAULT
 # ``now()``, and the two writers that end validity
-# (:func:`supersede_record`, :func:`tombstone_record`) both
+# (:func:`~app.api.v1.endpoints.memory.supersede_record`, :func:`~app.services.memory_store.records.tombstone_record`) both
 # ``SET valid_until = now(), updated_at = now()`` in one statement. No
 # request schema exposes either column. So every boundary a row carries
 # was produced by the SAME transaction that stamped that row's
@@ -135,7 +135,7 @@ _EFFECTIVE_NOW_SQL = f"COALESCE(CAST(:as_of AS timestamptz), {_EFFECTIVE_NOW_ROW
 # can actually return, as opposed to the DEDUP-liveness of
 # :data:`_LIVE_DEDUP_PREDICATE`. The difference is ``valid_until``: dedup
 # demands it be NULL, retrieval admits any boundary still in the future.
-# That gap is load-bearing — :func:`expire_closed_session_records` stamps
+# That gap is load-bearing — :func:`~app.services.memory_store.lifecycle.expire_closed_session_records` stamps
 # ``valid_until = closed_at + interval '7 days'`` on session-scoped rows, so
 # for up to a week those rows are retrievable while dedup counts them dead.
 #
@@ -195,19 +195,19 @@ def _not_lifecycle_held(prefix: str = "") -> str:
     than supersession — every scheduled writer that can end, hide or
     delete a record must honour it, or the hold protects nothing:
 
-    * consolidation — :func:`find_near_duplicate_pairs` (1 supersede per
-      pair), :func:`fetch_cluster_candidates` (N-1 per cluster) and
-      :func:`supersede_many` (the in-flight-job apply gate),
-    * decay — :func:`decay_invalidate` and :func:`decay_prune`,
-    * session expiry — :func:`expire_closed_session_records`,
-    * the MEMORY.md bridge — :func:`list_bridged_records`.
+    * consolidation — :func:`~app.services.memory_store.lifecycle.find_near_duplicate_pairs` (1 supersede per
+      pair), :func:`~app.services.memory_store.lifecycle.fetch_cluster_candidates` (N-1 per cluster) and
+      :func:`~app.services.memory_store.lifecycle.supersede_many` (the in-flight-job apply gate),
+    * decay — :func:`~app.services.memory_store.lifecycle.decay_invalidate` and :func:`~app.services.memory_store.lifecycle.decay_prune`,
+    * session expiry — :func:`~app.services.memory_store.lifecycle.expire_closed_session_records`,
+    * the MEMORY.md bridge — :func:`~app.services.memory_store.bridge.list_bridged_records`.
 
     Honouring only some leaves the record reachable by the rest.
 
     The comparison is on TEXT (``->>``), deliberately never a
     ``::boolean`` cast. A cast raises on a malformed value
     (``"lifecycle_hold": "yes"``) and that error aborts the ENTIRE sweep
-    for EVERY tenant — the same failure class :data:`_UUID_TEXT_RE`
+    for EVERY tenant — the same failure class :data:`~app.services.memory_store.lifecycle._UUID_TEXT_RE`
     exists to keep away from ``scope_ref::uuid``. Text comparison cannot
     throw. It fails OPEN (a malformed value leaves that record eligible),
     which is the correct trade: a mis-set flag on one record is
@@ -216,7 +216,7 @@ def _not_lifecycle_held(prefix: str = "") -> str:
     ``lower(...)`` keeps that no-cast/never-throws property while still
     catching a hand-typed ``"True"``/``"TRUE"``, and a case mismatch would
     silently leave the record fully collectable while reading as
-    protected. :func:`set_lifecycle_hold` is now the supported writer and
+    protected. :func:`~app.services.memory_store.lifecycle.set_lifecycle_hold` is now the supported writer and
     emits a real JSON boolean, so nothing this predicate reads from the
     API path can be mis-cased or malformed — but holds applied by raw SQL
     before it existed are still out there, and raw SQL remains available,
