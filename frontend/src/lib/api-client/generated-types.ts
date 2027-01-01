@@ -36448,6 +36448,27 @@ export interface components {
             revoked_at?: string | null;
         };
         /**
+         * DevicePrimaryConnection
+         * @description The latest connection of a device's primary runner, open or closed.
+         */
+        DevicePrimaryConnection: {
+            /**
+             * Connected
+             * @description True while this connection is the device's live one.
+             */
+            connected: boolean;
+            /**
+             * Last Seen At
+             * @description When the runner was last seen on this connection (UTC).
+             */
+            last_seen_at: string;
+            /**
+             * Runner Version
+             * @description Version the runner reported when it connected. ``null`` means no usable version is recorded, and says nothing about the runner's age.
+             */
+            runner_version: string | null;
+        };
+        /**
          * DeviceResolveRequest
          * @description The body the browser (and the dispatcher) sends; forwarded verbatim.
          */
@@ -36489,6 +36510,9 @@ export interface components {
          *       Never render this as "no tenants".
          *     * ``[]`` — coord measured ZERO bindings for this device.
          *     * a non-empty list — the tenants the device is paired to.
+         *
+         *     ``last_primary_connection`` comes from this backend's own connection log.
+         *     ``null`` means no primary runner of the caller has ever connected.
          */
         DeviceResponse: {
             /**
@@ -36538,6 +36562,8 @@ export interface components {
              *     runner, if any.
              */
             lastHeartbeat?: string | null;
+            /** @description The latest connection of this device's primary runner under the calling user. ``null`` means none has ever connected. */
+            last_primary_connection?: components["schemas"]["DevicePrimaryConnection"] | null;
             /**
              * Name
              * @description Human-readable runner name.
