@@ -4,24 +4,26 @@
   "groups": {
     "color": {
       "state": "mixed",
-      "leaves": 75,
+      "leaves": 86,
       "counts": {
-        "declared": 23,
+        "declared": 30,
         "resolved": 52,
         "authored": 0,
         "derived": 0,
-        "undeclared": 0
+        "undeclared": 0,
+        "in_use": 4
       }
     },
     "type": {
       "state": "mixed",
-      "leaves": 25,
+      "leaves": 27,
       "counts": {
         "declared": 0,
         "resolved": 19,
         "authored": 5,
         "derived": 0,
-        "undeclared": 1
+        "undeclared": 0,
+        "in_use": 3
       }
     },
     "space": {
@@ -114,28 +116,8 @@
     }
   },
   "identity": {
-    "state": "undeclared",
-    "system_fallbacks": [
-      "color.role.accent",
-      "color.role.accent-active",
-      "color.role.accent-hover",
-      "color.role.accent-text",
-      "color.role.border",
-      "color.role.control",
-      "color.role.control-active",
-      "color.role.control-hover",
-      "color.role.control-text",
-      "color.role.field",
-      "color.role.field-text",
-      "color.role.link",
-      "color.role.muted",
-      "color.role.surface",
-      "color.role.surface-active",
-      "color.role.surface-hover",
-      "color.role.text",
-      "type.family.mono",
-      "type.family.sans"
-    ]
+    "state": "in_use",
+    "system_fallbacks": []
   },
   "undeclared": [
     {
@@ -143,60 +125,8 @@
       "reason": "the kit's `short` condition needs it; conditions.css emits no `short` rule"
     },
     {
-      "path": "color.role.accent",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.accent-text",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.border",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.control",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.control-text",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.field",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.field-text",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.link",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.muted",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.surface",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "color.role.text",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
       "path": "layout.shell.bar",
       "reason": "the kit's `short` condition needs it; conditions.css emits no `short` rule"
-    },
-    {
-      "path": "type.family.mono",
-      "reason": "identity role not stated or imported; renders as a platform keyword"
-    },
-    {
-      "path": "type.family.sans",
-      "reason": "stated undeclared in the source"
     }
   ],
   "unverified_provenance": [],
@@ -765,5 +695,73 @@
         "budgets.shell.max_pinned_share"
       ]
     }
-  }
+  },
+  "in_use": [
+    {
+      "path": "color.role.accent",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    },
+    {
+      "path": "color.role.accent-text",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    },
+    {
+      "path": "color.role.control",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    },
+    {
+      "path": "color.role.field",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    },
+    {
+      "path": "type.family.mono",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    },
+    {
+      "path": "type.family.sans",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    },
+    {
+      "path": "type.family.serif",
+      "source": "in_use(qontinui-web@c44d493569b1)"
+    }
+  ],
+  "main_colours": [
+    {
+      "path": "color.brand.primary",
+      "name": "App blue",
+      "used_for": "Links, switches and highlights inside the app.",
+      "value": "#4A90D9"
+    },
+    {
+      "path": "color.logo.cyan",
+      "name": "Cyan",
+      "used_for": "Where the logo's colours begin, and marks on the public website.",
+      "value": "#2dc1ec"
+    },
+    {
+      "path": "color.logo.blue",
+      "name": "Blue",
+      "used_for": "The main buttons, lines and underlines of the public website, and the logo.",
+      "value": "#256eba"
+    },
+    {
+      "path": "color.logo.indigo",
+      "name": "Indigo",
+      "used_for": "Lines, frames and numbered marks on the public website, and the logo.",
+      "value": "#6647c1"
+    },
+    {
+      "path": "color.logo.violet",
+      "name": "Violet",
+      "used_for": "Numbered marks on the public website, and the logo.",
+      "value": "#8c18b3"
+    },
+    {
+      "path": "color.logo.magenta",
+      "name": "Magenta",
+      "used_for": "Where the logo's colours end, and marks on the public website.",
+      "value": "#c92cc6"
+    }
+  ]
 }

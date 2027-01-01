@@ -17,6 +17,38 @@
             "reducedMotion"
           ]
         }
+      ],
+      "main_colours": [
+        {
+          "path": "color.brand.primary",
+          "name": "App blue",
+          "used_for": "Links, switches and highlights inside the app."
+        },
+        {
+          "path": "color.logo.cyan",
+          "name": "Cyan",
+          "used_for": "Where the logo's colours begin, and marks on the public website."
+        },
+        {
+          "path": "color.logo.blue",
+          "name": "Blue",
+          "used_for": "The main buttons, lines and underlines of the public website, and the logo."
+        },
+        {
+          "path": "color.logo.indigo",
+          "name": "Indigo",
+          "used_for": "Lines, frames and numbered marks on the public website, and the logo."
+        },
+        {
+          "path": "color.logo.violet",
+          "name": "Violet",
+          "used_for": "Numbered marks on the public website, and the logo."
+        },
+        {
+          "path": "color.logo.magenta",
+          "name": "Magenta",
+          "used_for": "Where the logo's colours end, and marks on the public website."
+        }
       ]
     }
   },
@@ -47,7 +79,7 @@
       "cyan": {
         "$type": "color",
         "$value": "#2dc1ec",
-        "$description": "Approximated from the Q logo's cyan (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$description": "Approximated from the Q logo's cyan (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
         "$extensions": {
           "qontinui": {
             "source": "declared"
@@ -67,7 +99,7 @@
       "blue": {
         "$type": "color",
         "$value": "#256eba",
-        "$description": "Approximated from the Q logo's blue (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$description": "Approximated from the Q logo's blue (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
         "$extensions": {
           "qontinui": {
             "source": "declared"
@@ -87,7 +119,7 @@
       "indigo": {
         "$type": "color",
         "$value": "#6647c1",
-        "$description": "Approximated from the Q logo's indigo (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$description": "Approximated from the Q logo's indigo (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
         "$extensions": {
           "qontinui": {
             "source": "declared"
@@ -107,7 +139,7 @@
       "violet": {
         "$type": "color",
         "$value": "#8c18b3",
-        "$description": "Approximated from the Q logo's violet (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$description": "Approximated from the Q logo's violet (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
         "$extensions": {
           "qontinui": {
             "source": "declared"
@@ -127,7 +159,7 @@
       "magenta": {
         "$type": "color",
         "$value": "#c92cc6",
-        "$description": "Approximated from the Q logo's magenta (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value.45 and value at least 120/255 whose hue rounds to this colour's 15-degree step. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
+        "$description": "Approximated from the Q logo's magenta (public/media/brand/q-logo.png): a hue-band average of its saturated pixels, adjusted by eye; not an exact pixel value. For fills and rules. Operator direction 2026-12-08 (session 3e68a4fb): 'use lighter, happier colors', then two follow-up messages sent while that change was being made, 'use the qontinui colors' and 'from the logo'. Plan 2026-12-08-qontinui-io-landing-page-shows-the-factorys-built-products D7.",
         "$extensions": {
           "qontinui": {
             "source": "declared"
@@ -256,6 +288,118 @@
           }
         }
       }
+    },
+    "role": {
+      "surface": {
+        "$type": "color",
+        "$value": "{color.surface.canvas}",
+        "$description": "The app's page background. src/app/globals.css --background ships #111115, which is the package's surface.canvas. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "text": {
+        "$type": "color",
+        "$value": "{color.text.primary}",
+        "$description": "The app's text. globals.css --foreground ships #ffffff, which is the package's text.primary. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "muted": {
+        "$type": "color",
+        "$value": "{color.text.muted}",
+        "$description": "Quiet text. globals.css --muted-foreground ships #8a8a8a, which is the package's text.muted. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "link": {
+        "$type": "color",
+        "$value": "{color.brand.primary}",
+        "$description": "A link in the app. globals.css --primary (the class text-primary) ships #4a90d9, which is the package's brand.primary. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "{color.border.subtle}",
+        "$description": "The default border: globals.css puts --border on every element and ships #2a2a30, which is the package's border.subtle. The edge of a text field or an outline button is --input, #1e1e22, instead. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "#3573bd",
+        "$description": "The fill of the app's main button (components/ui/button.tsx, variant default: bg-primary-strong; globals.css --primary-strong). It differs from the declared mapping, brand.primary #4a90d9 (domain_spec/visual-system, 'Decided by policy 2026-12-04'): white text on #4a90d9 reads 3.34:1, so a darker blue ships. Switches, checked boxes and focus rings ship brand.primary. Which of the two is right is the operator's decision. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "in_use(qontinui-web@c44d493569b1)"
+          }
+        }
+      },
+      "accent-text": {
+        "$type": "color",
+        "$value": "#ffffff",
+        "$description": "The text on the app's main button (globals.css --primary-foreground). It differs from the declared mapping, text.inverse #111115 (the same section). Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "in_use(qontinui-web@c44d493569b1)"
+          }
+        }
+      },
+      "control": {
+        "$type": "color",
+        "$value": "rgba(30, 30, 34, 0.3)",
+        "$description": "The fill of the app's ordinary button (components/ui/button.tsx, variant outline: dark:bg-input/30). The package has the colour, surface.raised #1E1E22, but not at 30%. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "in_use(qontinui-web@c44d493569b1)"
+          }
+        }
+      },
+      "control-text": {
+        "$type": "color",
+        "$value": "{color.text.primary}",
+        "$description": "The text on an ordinary button: it inherits the app's text colour, #ffffff. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      },
+      "field": {
+        "$type": "color",
+        "$value": "rgba(30, 30, 34, 0.3)",
+        "$description": "The fill of a text field (components/ui/input.tsx: dark:bg-input/30). The package has the colour, surface.raised #1E1E22, but not at 30%. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "in_use(qontinui-web@c44d493569b1)"
+          }
+        }
+      },
+      "field-text": {
+        "$type": "color",
+        "$value": "{color.text.primary}",
+        "$description": "The text in a field: it inherits the app's text colour, #ffffff. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "declared"
+          }
+        }
+      }
     }
   },
   "type": {
@@ -293,9 +437,31 @@
     "family": {
       "sans": {
         "$type": "fontFamily",
+        "$value": "\"Geist\", \"Geist Fallback\"",
+        "$description": "The typeface src/app/layout.tsx loads for all text. It shows on the public pages built in src/app/_landing/ (/, /work, /signup and /impressum). In the app and on the other public pages the text shows in the device's own typeface today: Tailwind puts the font on <html>, and layout.tsx defines its variable on <body>. The package declares Inter. Which is right is the operator's decision. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
         "$extensions": {
           "qontinui": {
-            "source": "undeclared"
+            "source": "in_use(qontinui-web@c44d493569b1)"
+          }
+        }
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": "\"Geist Mono\", \"Geist Mono Fallback\"",
+        "$description": "The typeface src/app/layout.tsx loads for code, shown wherever the class font-mono is set. The package declares ui-monospace. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "in_use(qontinui-web@c44d493569b1)"
+          }
+        }
+      },
+      "serif": {
+        "$type": "fontFamily",
+        "$value": "\"Newsreader\", \"Newsreader Fallback\"",
+        "$description": "The headings of the Project Overview (src/app/(app)/overview/layout.tsx). The package declares no serif. Recorded by plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it D7.",
+        "$extensions": {
+          "qontinui": {
+            "source": "in_use(qontinui-web@c44d493569b1)"
           }
         }
       }

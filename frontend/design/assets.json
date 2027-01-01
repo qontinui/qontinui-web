@@ -1,0 +1,384 @@
+{
+  "schema_version": 1,
+  "title": "Qontinui",
+  "framework": "next",
+  "identity": {
+    "logo": "public/media/brand/q-logo.png"
+  },
+  "files": [
+    {
+      "path": "public/media/brand/q-logo.png",
+      "category": "brand",
+      "role": "logo",
+      "title": "Qontinui logo",
+      "used_for": "Shown at the top of the app and of the public pages, and given to search engines as our logo.",
+      "alt": "The letter Q as a ring, with a tree of circuit lines inside, running from cyan to magenta.",
+      "sha256": "e7a9a90e93b502457c111b228918ed6f9c41ec171e00c342dada647a1a125fb8",
+      "bytes": 49245,
+      "origin": "unknown",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/fonts/studio/fonts/Inter-Bold.woff2",
+      "category": "fonts",
+      "title": "Inter, bold",
+      "family": "Inter",
+      "used_for": "The text inside the animations on the How it works page.",
+      "sha256": "fa888127b6da015b65569f0351f3b5c391ad928904951f1c20e9f8462a8d95ea",
+      "bytes": 114840,
+      "origin": "vendored",
+      "licence": "OFL-1.1",
+      "licence_file": "public/media/fonts/studio/fonts/OFL.txt",
+      "ai_generated": false,
+      "source": "https://github.com/rsms/inter, by way of https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/fonts/studio/fonts/Inter-Regular.woff2",
+      "category": "fonts",
+      "title": "Inter, regular",
+      "family": "Inter",
+      "used_for": "The text inside the animations on the How it works page.",
+      "sha256": "e06f6b1bc553aaea4e4668023ed0ab0a147129c3107f511bc7d03d361b0ae085",
+      "bytes": 111268,
+      "origin": "vendored",
+      "licence": "OFL-1.1",
+      "licence_file": "public/media/fonts/studio/fonts/OFL.txt",
+      "ai_generated": false,
+      "source": "https://github.com/rsms/inter, by way of https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/fonts/studio/fonts/Inter-SemiBold.woff2",
+      "category": "fonts",
+      "title": "Inter, semi-bold",
+      "family": "Inter",
+      "used_for": "The text inside the animations on the How it works page.",
+      "sha256": "5cb7103e4e605989afebc03d989c79201e54b21b5183db33981f70db9178a301",
+      "bytes": 114812,
+      "origin": "vendored",
+      "licence": "OFL-1.1",
+      "licence_file": "public/media/fonts/studio/fonts/OFL.txt",
+      "ai_generated": false,
+      "source": "https://github.com/rsms/inter, by way of https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/early-access.svg",
+      "category": "images",
+      "title": "Early access picture",
+      "used_for": "Not shown on any page today. It stood beside the early access notice, and the address still works for anyone who linked to it.",
+      "alt": "A green ring inside a purple ring of circuit lines, on a dark ground.",
+      "sha256": "604dcf28a5113ac97b7ff5257cb2ed5f89e541247499a2d40591181d4e8ceeba",
+      "bytes": 778566,
+      "origin": "unknown",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/landing/b2b-analytics.webp",
+      "category": "images",
+      "title": "Trade portal: figures",
+      "used_for": "Shown on the Work page, in the story of the trade portal.",
+      "alt": "The trade portal's figures: amounts invoiced per month, then per project and month.",
+      "sha256": "d8aff9a0403b98f51964049dd5207893b6bf38a9499f21d7e17cb5c49d71e671",
+      "bytes": 68984,
+      "origin": "created",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/landing/b2b-documents.webp",
+      "category": "images",
+      "title": "Trade portal: invoices",
+      "used_for": "Shown on the Work page, in the story of the trade portal.",
+      "alt": "The trade portal's list of invoices, delivery notes and credit notes, with what is paid.",
+      "sha256": "f1b9bd85510863b644759be5be536fbec38056aa1bcfec5e37e4644d0ebae1d4",
+      "bytes": 120276,
+      "origin": "created",
+      "licence": "own",
+      "ai_generated": false
+    },
+    {
+      "path": "public/media/images/landing/b2b-hero.webp",
+      "category": "images",
+      "title": "Trade portal: overview",
+      "used_for": "Shown on the home page and the Work page, as an example of a product we built.",
+      "alt": "The trade portal's overview for a sample building firm: open invoices, and what each building site still needs.",
+      "sha256": "7cb22782dc8bff461822654290fb54bac1630174a7d7937beca1125fe49bb66e",
+      "bytes": 80384,
+      "origin": "created",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/landing/b2b-phone.webp",
+      "category": "images",
+      "title": "Trade portal: overview on a phone",
+      "used_for": "Shown on the home page when it is read on a phone.",
+      "alt": "The trade portal's overview on a phone: open invoices, and what each building site still needs.",
+      "sha256": "1ebcee512c4d26b8991455ec8475425c1e5d40615e92f8ad1da09e601be28b52",
+      "bytes": 52554,
+      "origin": "created",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/landing/film-still-tall.webp",
+      "category": "images",
+      "title": "Project film: opening picture for phones",
+      "used_for": "Shown on the home page on a phone, in place of the film about an example project, until the film starts.",
+      "decorative": true,
+      "sha256": "ee82bf3324e5ee8fecbed663938e229c6fc74f96f58d1624671930a28799d2e9",
+      "bytes": 30352,
+      "origin": "created",
+      "licence": "own",
+      "ai_generated": false
+    },
+    {
+      "path": "public/media/images/landing/film-still.webp",
+      "category": "images",
+      "title": "Project film: opening picture",
+      "used_for": "Shown on the home page in place of the film about an example project, until the film starts.",
+      "decorative": true,
+      "sha256": "e6e23ecf90a96147325c632c4a6174c39430bd7299c64ffef578e2441bceb63f",
+      "bytes": 35070,
+      "origin": "created",
+      "licence": "own",
+      "ai_generated": false
+    },
+    {
+      "path": "public/media/images/landing/portofino-desktop-menu.webp",
+      "category": "images",
+      "title": "Portofino: menu",
+      "used_for": "Shown on the Work page, in the story of the Portofino ordering site.",
+      "alt": "Portofino's menu on a large screen: pizzas with photos, allergen labels and a button for each size and price.",
+      "sha256": "62693c4c026cc9bb3c1d2dd4d91d35033c61afbe06ca8e5b00e5f32da83f29fb",
+      "bytes": 43944,
+      "origin": "created",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/landing/portofino-desktop.webp",
+      "category": "images",
+      "title": "Portofino: home page",
+      "used_for": "Shown on the home page and the Work page, as an example of a product we built.",
+      "alt": "The home page of the Portofino pizzeria's ordering site: a welcome, a drawn pizza figure and the start of the menu.",
+      "sha256": "c9e759a08d5a613f4a686421b15ae72e18f22a18c2d91c1b5ee28e17e90f4cf4",
+      "bytes": 81220,
+      "origin": "created",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/landing/portofino-phone-menu.webp",
+      "category": "images",
+      "title": "Portofino: menu on a phone",
+      "used_for": "Shown on the home page and the Work page, as the same ordering site on a phone.",
+      "alt": "Portofino's menu on a phone: two pizzas with photos, and a button for each size and price.",
+      "sha256": "aaee4521e8214e455fff2b7e155a9863dd4a6bffb0536f7da660a2cd1cfde8dd",
+      "bytes": 63462,
+      "origin": "created",
+      "licence": "unknown",
+      "ai_generated": null
+    },
+    {
+      "path": "public/media/images/studio/s1-plan-lifecycle-16x9.png",
+      "category": "images",
+      "title": "Animation: from plan to finished work",
+      "used_for": "Shown on the How it works page before its animation starts. The animation shows how a plan becomes finished work.",
+      "alt": "A plan passes through eight steps, from draft to shipped. It is marked as an illustration.",
+      "sha256": "d0aa227bdccd5c182b19aa9d10e9bd75478e3be72796755935df3ef37eb81651",
+      "bytes": 159940,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/studio/s2-digital-twin-16x9.png",
+      "category": "images",
+      "title": "Animation: the digital twin",
+      "used_for": "Shown on the How it works page before its animation starts. The animation shows how agents look things up instead of guessing.",
+      "alt": "Facts from four sources flow into one model, and decisions come out of it. It is marked as an illustration.",
+      "sha256": "528f8ecb466fba20f63e16a2a92f93864a97cb969151128266f07491274ce11b",
+      "bytes": 239753,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/studio/s3-gates-continuations-16x9.png",
+      "category": "images",
+      "title": "Animation: waiting work",
+      "used_for": "Shown on the How it works page before its animation starts. The animation shows how blocked work waits and goes on by itself.",
+      "alt": "One working session ends at a gate, and a second one goes on after it. It is marked as an illustration.",
+      "sha256": "3821b1bcb0f4db5beebcf2109932788c21325112a7e78a28a53fdc0f9fd1bf70",
+      "bytes": 176526,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/studio/s4-merge-train-16x9.png",
+      "category": "images",
+      "title": "Animation: changes in order",
+      "used_for": "Shown on the How it works page before its animation starts. The animation shows how finished changes go in one after another.",
+      "alt": "Changes stand in a queue, and two of four have gone in. It is marked as an illustration.",
+      "sha256": "ecd960c4f90dd373556f7b43cd0a00d1b50a0570895b2476fcfd3b2fd052fdd5",
+      "bytes": 163720,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/studio/s5-fleet-16x9.png",
+      "category": "images",
+      "title": "Animation: many computers",
+      "used_for": "Shown on the How it works page before its animation starts. The animation shows how many sessions work on many computers.",
+      "alt": "Four working sessions on three computers, each with the files it has claimed. It is marked as an illustration.",
+      "sha256": "bd51283dc35e525de5d33036c206fb99f56680e9ce01998223323528ca131ccc",
+      "bytes": 179014,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/studio/s6-self-correction-16x9.png",
+      "category": "images",
+      "title": "Animation: fixing its own mistakes",
+      "used_for": "Shown on the How it works page before its animation starts. The animation shows how a failed check is found and fixed.",
+      "alt": "A loop from a failed check through a diagnosis and a fix to a passed check. It is marked as an illustration.",
+      "sha256": "eccf95b71adb655d0476d47cc4f34717efd48e1447c01fe4d1a05715e96218e2",
+      "bytes": 179647,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    },
+    {
+      "path": "public/media/images/studio/s7-gui-automation-16x9.png",
+      "category": "images",
+      "title": "Animation: operating a screen",
+      "used_for": "Not shown on any page today. It came with the other animations.",
+      "alt": "A map of the screens of a shop, from signing in to the checkout. It is marked as an illustration.",
+      "sha256": "099077441635fd7701d1b738e640ef6511355a9398555256e67f4818085975a5",
+      "bytes": 177697,
+      "origin": "vendored",
+      "licence": "MIT",
+      "ai_generated": false,
+      "source": "https://github.com/qontinui/qontinui-studio, commit afe0e8db2455"
+    }
+  ],
+  "framework_placed": [
+    {
+      "path": "src/app/apple-icon.png",
+      "category": "icons",
+      "title": "Home screen icon",
+      "used_for": "Shown when someone puts the site on the home screen of an iPhone or iPad.",
+      "alt": "The Qontinui logo.",
+      "required_by": "Next.js serves the icon for Apple devices from this path.",
+      "sha256": "797fa04e769bdd77eb997ac7be820ea63c77021cecd732498c4142467b72d68f",
+      "bytes": 37656,
+      "origin": "unknown",
+      "licence": "unknown",
+      "ai_generated": null,
+      "source": "public/media/brand/q-logo.png"
+    },
+    {
+      "path": "src/app/favicon.ico",
+      "category": "icons",
+      "title": "Browser tab icon",
+      "used_for": "Shown in the browser tab and in bookmarks.",
+      "alt": "The Qontinui logo.",
+      "required_by": "Next.js serves the icon of the browser tab from this path.",
+      "sha256": "4ec4c797ce861581b73577477d6b9ac1704b0e16407d5d62ddabfbbf72655aec",
+      "bytes": 9031,
+      "origin": "unknown",
+      "licence": "unknown",
+      "ai_generated": null,
+      "source": "public/media/brand/q-logo.png"
+    },
+    {
+      "path": "src/app/icon1.png",
+      "category": "icons",
+      "title": "Small browser icon",
+      "used_for": "Shown in the browser tab at a small size.",
+      "alt": "The Qontinui logo.",
+      "required_by": "Next.js serves the icon of the browser tab from this path.",
+      "sha256": "716a2f1115f07f0b2ee78c1cc7232fc962e5f460574779c8a368e40c994df522",
+      "bytes": 3016,
+      "origin": "unknown",
+      "licence": "unknown",
+      "ai_generated": null,
+      "source": "public/media/brand/q-logo.png"
+    },
+    {
+      "path": "src/app/icon2.png",
+      "category": "icons",
+      "title": "Larger browser icon",
+      "used_for": "Shown in the browser tab at a larger size.",
+      "alt": "The Qontinui logo.",
+      "required_by": "Next.js serves the icon of the browser tab from this path.",
+      "sha256": "e8d6d7bc7a281944e9678ed80e8e2a506658056323b54d16b9d075daf2f84607",
+      "bytes": 6013,
+      "origin": "unknown",
+      "licence": "unknown",
+      "ai_generated": null,
+      "source": "public/media/brand/q-logo.png"
+    }
+  ],
+  "managed_elsewhere": [
+    {
+      "directory": "public/image-slots",
+      "manifest": "public/image-slots/studio-manifest.json",
+      "format": "qontinui-studio"
+    }
+  ],
+  "libraries": [
+    {
+      "kind": "icons",
+      "name": "Lucide",
+      "used_for": "The small line icons in menus, buttons and lists.",
+      "origin": "vendored",
+      "licence": "ISC",
+      "ai_generated": false
+    },
+    {
+      "kind": "font",
+      "origin": "vendored",
+      "licence": "OFL-1.1",
+      "ai_generated": false,
+      "name": "Geist",
+      "used_for": "The text of the home page, the Work page and the sign-up page, and of the picture shown when a link is shared.",
+      "family": "Geist"
+    },
+    {
+      "kind": "font",
+      "origin": "vendored",
+      "licence": "OFL-1.1",
+      "ai_generated": false,
+      "name": "Geist Mono",
+      "used_for": "Numbers, codes and other technical text.",
+      "family": "Geist Mono"
+    },
+    {
+      "kind": "font",
+      "origin": "vendored",
+      "licence": "OFL-1.1",
+      "ai_generated": false,
+      "name": "Newsreader",
+      "used_for": "The headings of the Project Overview.",
+      "family": "Newsreader"
+    }
+  ],
+  "excluded": [
+    {
+      "glob": "test-fixtures/image-slots/**",
+      "reason": "test_fixture"
+    }
+  ]
+}
