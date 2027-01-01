@@ -60,6 +60,7 @@ from app.middleware.rate_limit import (
     log_trusted_proxy_ranges,
     rate_limit_exceeded_handler,
 )
+from app.middleware.read_only_sign_in import ReadOnlySignInMiddleware
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.middleware.upstream_refusal import RouteScopeMiddleware
@@ -163,6 +164,14 @@ app.add_middleware(
             message="A project proposal can be at most 128 KiB.",
         ),
     },
+)
+
+# The read-only test sign-in may look and change nothing. One ring outside the body
+# caps, so a refused upload is not read either, and inside every layer that logs the
+# answer, names its request or adds the CORS headers a browser needs to read it.
+app.add_middleware(
+    ReadOnlySignInMiddleware,
+    read_only_audiences=settings.cognito_read_only_audiences_list,
 )
 
 # Add rate limiting. The 429 handler is registered whatever RATE_LIMIT_ENABLED

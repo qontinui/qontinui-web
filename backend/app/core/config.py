@@ -418,6 +418,19 @@ class Settings(BaseSettings):
         ),
     )
 
+    COGNITO_READ_ONLY_AUDIENCES: str = Field(
+        # The `coord-verify` app client: the test user that agents look at the
+        # live site's signed-in pages with.
+        default="6k0mt7h1gk4raam66bpkcnlo9f",
+        description=(
+            "Comma-separated Cognito app-client ids whose tokens may only look. "
+            "They are accepted like those in COGNITO_ALLOWED_AUDIENCES, and every "
+            "change they ask for is refused (app.middleware.read_only_sign_in). "
+            "Each of them belongs in coord's COORD_OIDC_NONINTERACTIVE_AUDIENCES "
+            "too, which is the same rule there."
+        ),
+    )
+
     @field_validator("COGNITO_ISSUER", mode="before")
     @classmethod
     def derive_cognito_issuer(cls, v: str | None, info: Any) -> str:
@@ -435,13 +448,28 @@ class Settings(BaseSettings):
         )
 
     @property
-    def cognito_allowed_audiences_list(self) -> list[str]:
-        """Parse COGNITO_ALLOWED_AUDIENCES into a trimmed, non-empty list."""
+    def cognito_read_only_audiences_list(self) -> list[str]:
+        """Parse COGNITO_READ_ONLY_AUDIENCES into a trimmed, non-empty list."""
         return [
+            a.strip()
+            for a in (self.COGNITO_READ_ONLY_AUDIENCES or "").split(",")
+            if a.strip()
+        ]
+
+    @property
+    def cognito_allowed_audiences_list(self) -> list[str]:
+        """Every app client whose tokens are accepted, trimmed and non-empty.
+
+        COGNITO_ALLOWED_AUDIENCES, and the read-only clients after it: they are
+        listed once, in COGNITO_READ_ONLY_AUDIENCES, so that none of them can be
+        accepted without also being refused every change.
+        """
+        allowed = [
             a.strip()
             for a in (self.COGNITO_ALLOWED_AUDIENCES or "").split(",")
             if a.strip()
         ]
+        return [*allowed, *self.cognito_read_only_audiences_list]
 
     # Dev-local-auth on-ramp (local web UI-Bridge verification on-ramp, Phase 1).
     # Master gate for the hermetic local-IdP login flow. When set, the backend is
