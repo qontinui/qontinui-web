@@ -1,7 +1,7 @@
 """coord.register_flow_{hourly,daily,hours} — each register's stock and flows, kept
 
 Revision ID: coord_regflow_01_register_flow_tables
-Revises: project_proposals_01
+Revises: coord_ci_runs_head_sha_idx_02
 Create Date: 2026-12-24
 
 Phase 3a of plan
@@ -89,7 +89,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "coord_regflow_01_register_flow_tables"
-down_revision: str | Sequence[str] | None = "project_proposals_01"
+down_revision: str | Sequence[str] | None = "coord_ci_runs_head_sha_idx_02"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
