@@ -5,6 +5,8 @@ import { Label } from "@/components/ui/label";
 import { Trash2, Info, Link2 } from "lucide-react";
 import { MonitorSelector } from "@/components/monitor-selector";
 import { TabsContent } from "@/components/ui/tabs";
+import { useKnownMonitors } from "@/hooks/useKnownMonitors";
+import { describePlaceFrame } from "@/lib/state-place-monitors";
 import type { State, StateRegion } from "@/stores/automation";
 
 interface RegionsTabProps {
@@ -24,6 +26,8 @@ export function RegionsTab({
   updateRegion,
   removeRegion,
 }: RegionsTabProps) {
+  const knownMonitors = useKnownMonitors();
+
   return (
     <TabsContent value="regions" className="flex-1 flex flex-col min-h-0 p-4">
       <div className="flex items-center justify-between mb-2">
@@ -89,6 +93,9 @@ export function RegionsTab({
                           <div className="text-xs text-text-muted mt-1">
                             ↖ {region.x},{region.y} ↔ {region.width} ↕{" "}
                             {region.height}
+                            <div>
+                              {describePlaceFrame(region, knownMonitors)}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -102,7 +109,7 @@ export function RegionsTab({
                       </Button>
                     </div>
                     <MonitorSelector
-                      monitors={region.monitors || [0]}
+                      monitors={region.monitors ?? []}
                       onChange={(monitors) =>
                         updateRegion(index, "monitors", monitors)
                       }

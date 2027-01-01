@@ -10,6 +10,12 @@ import {
   type MonitorRect,
 } from "./extraction-placement";
 
+/** Parts of the messages that state-place-monitors.ts uses too. */
+export const SAME_PLACE = "The place on the desktop is the same as before.";
+export const DISPLAYS_UNKNOWN =
+  "It is not known where the displays are, because the runner is not " +
+  "connected or does not have them.";
+
 /** What became of the search regions when StateImages got other monitors. */
 export interface RegionChanges {
   /** Converted, and still on a monitor of their StateImage */
@@ -102,7 +108,7 @@ export function reportRegionChanges(changes: RegionChanges): void {
   if (changes.converted > 0) {
     toast.success(
       `${regions(changes.converted)} converted to the new display setting`,
-      { description: "The place on the desktop is the same as before." }
+      { description: SAME_PLACE }
     );
   }
   if (changes.elsewhere > 0) {
@@ -114,8 +120,7 @@ export function reportRegionChanges(changes: RegionChanges): void {
   if (changes.unconverted > 0) {
     toast.warning(`${regions(changes.unconverted)} not converted`, {
       description:
-        "It is not known where the displays are, because the runner is not " +
-        "connected or does not have them. Set the search regions again: " +
+        `${DISPLAYS_UNKNOWN} Set the search regions again: ` +
         "their numbers now mean another place.",
     });
   }

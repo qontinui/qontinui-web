@@ -29,6 +29,7 @@ import type {
 } from "@/lib/action-schema/action-types";
 import type { Monitor } from "@/lib/schemas/geometry";
 import { EASING_FUNCTIONS } from "@/components/workflow-canvas/layout-animation";
+import { onDesktop } from "@/lib/extraction-placement";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("TransitionAnimation");
@@ -975,9 +976,9 @@ export class TransitionAnimationController {
     for (const state of states) {
       for (const location of state.locations || []) {
         if (location.id === locationId) {
-          // Location coordinates are absolute (no monitor offset needed for locations)
           if (location.x !== undefined && location.y !== undefined) {
-            return { x: location.x, y: location.y };
+            const { x, y } = onDesktop(location, this.monitors);
+            return { x, y };
           }
         }
       }

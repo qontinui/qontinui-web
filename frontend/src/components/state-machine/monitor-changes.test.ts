@@ -1,6 +1,6 @@
 /**
  * A monitor change in the state editor converts the search regions of the
- * StateImage, or says that it did not.
+ * StateImage, or the region or location itself, or says that it did not.
  */
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -98,6 +98,62 @@ it("updateStateImage leaves other changes alone", () => {
   expect(after).toEqual(image({ monitors: [0], name: "New" }));
   expect(toast.success).not.toHaveBeenCalled();
 });
+
+function editPlace(
+  kind: "regions" | "locations",
+  before: object,
+  field: string,
+  value: unknown
+) {
+  const updateSelectedState = vi.fn();
+  const { result } = renderHook(() =>
+    useStateElementCrud({
+      selectedNode: "s",
+      states: [{ ...stateOf("s"), [kind]: [before] } as State],
+      updateSelectedState,
+      updateState: vi.fn(),
+    })
+  );
+  act(() =>
+    kind === "regions"
+      ? result.current.updateRegion(0, field as "name", value)
+      : result.current.updateLocation(0, field as "name", value)
+  );
+  return updateSelectedState.mock.calls[0]![0][kind][0];
+}
+
+it.each(["regions", "locations"] as const)(
+  "a display change converts one of the %s, or says that it did not",
+  (kind) => {
+    const place = region(1930, 120, { monitors: [0] });
+    expect(editPlace(kind, place, "monitors", [1])).toEqual(
+      region(10, 20, { monitors: [1] })
+    );
+    expect(toast.success).toHaveBeenCalledTimes(1);
+
+    runner.isRunnerConnected = false;
+    expect(editPlace(kind, place, "monitors", [1])).toEqual(
+      region(1930, 120, { monitors: [1] })
+    );
+    expect(toast.warning).toHaveBeenCalledWith(
+      expect.stringContaining("was not converted"),
+      expect.anything()
+    );
+  }
+);
+
+it.each(["regions", "locations"] as const)(
+  "another field of one of the %s is set as it is",
+  (kind) => {
+    const place = region(1930, 120, { monitors: [0] });
+    expect(editPlace(kind, place, "name", "New")).toEqual({
+      ...place,
+      name: "New",
+    });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+  }
+);
 
 it("handleApplyMonitors converts all states and reports once", async () => {
   const updateState = vi.fn();

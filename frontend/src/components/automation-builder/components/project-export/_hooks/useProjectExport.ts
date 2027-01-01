@@ -5,6 +5,11 @@ import {
   noRegionChanges,
   reportRegionChanges,
 } from "@/lib/state-image-monitors";
+import {
+  assignPlaceMonitors,
+  noPlaceChanges,
+  reportPlaceChanges,
+} from "@/lib/state-place-monitors";
 import { toast } from "sonner";
 import { useAutomation } from "@/contexts/automation-context";
 import { ConfigExporter } from "@/lib/config-exporter";
@@ -248,6 +253,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
   const handleApplyMonitorUpdates = useCallback(
     (updates: MonitorUpdate[]) => {
       const regionChanges = noRegionChanges();
+      const placeChanges = noPlaceChanges();
       const updatesByState = new Map<string, MonitorUpdate[]>();
       updates.forEach((update) => {
         const existing = updatesByState.get(update.stateId) || [];
@@ -281,7 +287,12 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
               if (updatedState.regions) {
                 updatedState.regions = updatedState.regions.map((reg) =>
                   reg.id === update.elementId
-                    ? { ...reg, monitors: update.monitors }
+                    ? assignPlaceMonitors(
+                        reg,
+                        update.monitors,
+                        knownMonitors,
+                        placeChanges
+                      )
                     : reg
                 );
               }
@@ -290,7 +301,12 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
               if (updatedState.locations) {
                 updatedState.locations = updatedState.locations.map((loc) =>
                   loc.id === update.elementId
-                    ? { ...loc, monitors: update.monitors }
+                    ? assignPlaceMonitors(
+                        loc,
+                        update.monitors,
+                        knownMonitors,
+                        placeChanges
+                      )
                     : loc
                 );
               }
@@ -310,6 +326,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
         updateState(updatedState);
       });
       reportRegionChanges(regionChanges);
+      reportPlaceChanges(placeChanges);
 
       const validationResult = validateProject({
         workflows,

@@ -1,5 +1,6 @@
 /**
- * Giving a StateImage a monitor before an export converts its search regions.
+ * Giving a StateImage, a region or a location a monitor before an export
+ * converts its coordinates.
  */
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -112,6 +113,54 @@ it("says so when it cannot convert them", () => {
   expect(image!.patterns[0]!.searchRegions).toEqual([region(1930, 120)]);
   expect(toast.warning).toHaveBeenCalledWith(
     "1 search region was not converted",
+    expect.anything()
+  );
+});
+
+it("converts regions and locations, and makes one report for all", () => {
+  automation.states = ["a", "b"].map((id) => ({
+    id,
+    regions: [{ ...region(1930, 120), monitors: [] }],
+    locations: [{ ...region(1940, 130), monitors: [-1] }],
+  }));
+  const { result } = renderHook(() => useProjectExport(true));
+  act(() =>
+    result.current.handleApplyMonitorUpdates(
+      ["a", "b"].flatMap((stateId) =>
+        (["region", "location"] as const).map((elementType) => ({
+          stateId,
+          elementType,
+          elementId: "r",
+          monitors: [1],
+        }))
+      )
+    )
+  );
+  const written = automation.updateState.mock.calls.map(([s]) => s as State);
+  expect(written.map((s) => s.regions[0])).toEqual([
+    { ...region(10, 20), monitors: [1] },
+    { ...region(10, 20), monitors: [1] },
+  ]);
+  expect(written.map((s) => s.locations[0])).toEqual([
+    { ...region(20, 30), monitors: [1] },
+    { ...region(20, 30), monitors: [1] },
+  ]);
+  expect(toast.success).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the numbers of a region that never had a display", () => {
+  automation.states = [{ id: "s", regions: [region(100, 100)] }];
+  const { result } = renderHook(() => useProjectExport(true));
+  act(() =>
+    result.current.handleApplyMonitorUpdates([
+      { stateId: "s", elementType: "region", elementId: "r", monitors: [1] },
+    ])
+  );
+  expect(automation.updateState.mock.calls[0]![0].regions).toEqual([
+    { ...region(100, 100), monitors: [1] },
+  ]);
+  expect(toast.warning).toHaveBeenCalledWith(
+    "1 region was given a display for the first time",
     expect.anything()
   );
 });

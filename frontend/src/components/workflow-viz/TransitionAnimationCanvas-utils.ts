@@ -6,6 +6,7 @@ import type {
   ActionAnimationConfig,
 } from "@/types/transition-animation";
 import type { MonitorCanvasBounds } from "./useMonitorCanvas";
+import { onDesktop } from "@/lib/extraction-placement";
 import { STATE_COLORS } from "./TransitionAnimationCanvas-types";
 
 export function getStateColor(index: number): { border: string; bg: string } {
@@ -205,8 +206,9 @@ function drawState(
   }
 
   for (const region of state.regions || []) {
-    const x = (region.x || 0) - bounds.minX;
-    const y = (region.y || 0) - bounds.minY;
+    const place = onDesktop(region, monitors);
+    const x = (place.x || 0) - bounds.minX;
+    const y = (place.y || 0) - bounds.minY;
     const width = region.width || 100;
     const height = region.height || 100;
 
@@ -221,8 +223,9 @@ function drawState(
   }
 
   for (const location of state.locations || []) {
-    const x = (location.x || 0) - bounds.minX;
-    const y = (location.y || 0) - bounds.minY;
+    const place = onDesktop(location, monitors);
+    const x = (place.x || 0) - bounds.minX;
+    const y = (place.y || 0) - bounds.minY;
 
     ctx.beginPath();
     ctx.arc(x, y, 6, 0, Math.PI * 2);

@@ -5,6 +5,8 @@ import { Label } from "@/components/ui/label";
 import { Trash2, Image as ImageIcon, Info } from "lucide-react";
 import { MonitorSelector } from "@/components/monitor-selector";
 import { TabsContent } from "@/components/ui/tabs";
+import { useKnownMonitors } from "@/hooks/useKnownMonitors";
+import { describePlaceFrame, isLinkedPlace } from "@/lib/state-place-monitors";
 import type { State, StateLocation } from "@/stores/automation";
 
 interface LocationsTabProps {
@@ -24,6 +26,8 @@ export function LocationsTab({
   updateLocation,
   removeLocation,
 }: LocationsTabProps) {
+  const knownMonitors = useKnownMonitors();
+
   return (
     <TabsContent value="locations" className="flex-1 flex flex-col min-h-0 p-4">
       <div className="flex items-center justify-between mb-2">
@@ -66,11 +70,12 @@ export function LocationsTab({
                 </div>
                 <div className="p-3 space-y-2">
                   <div className="flex items-center gap-2">
-                    {!location.referenceImageId && (
+                    {!isLinkedPlace(location) && (
                       <div className="text-xs text-text-muted">
                         <span>
                           ↖ {location.x},{location.y}
                         </span>
+                        <div>{describePlaceFrame(location, knownMonitors)}</div>
                       </div>
                     )}
                   </div>
@@ -155,7 +160,7 @@ export function LocationsTab({
                     </details>
                   )}
                   <MonitorSelector
-                    monitors={location.monitors || [0]}
+                    monitors={location.monitors ?? []}
                     onChange={(monitors) =>
                       updateLocation(index, "monitors", monitors)
                     }

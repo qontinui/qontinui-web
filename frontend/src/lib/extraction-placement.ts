@@ -121,6 +121,16 @@ export function convertFrame<T extends { x: number; y: number }>(
 }
 
 /**
+ * A place with its desktop coordinates. They are the ones that it has if it is
+ * not known where its first monitor is.
+ */
+export function onDesktop<
+  T extends { x: number; y: number; monitors?: number[] },
+>(place: T, known: MonitorRect[]): T {
+  return convertFrame(place, place.monitors, ALL_MONITORS, known) ?? place;
+}
+
+/**
  * Whether an area is at least partly on one of the monitors in the list that
  * its coordinates belong to. A list without a single first monitor is on all.
  */
@@ -132,12 +142,12 @@ export function isOnMonitors(
   if (frameOf(monitors) === null || monitors?.some((index) => index < 0)) {
     return true;
   }
-  const onDesktop = convertFrame(area, monitors, ALL_MONITORS, known);
+  const absolute = convertFrame(area, monitors, ALL_MONITORS, known);
   // A monitor that is not known cannot show that the area is elsewhere
-  if (!onDesktop) return true;
+  if (!absolute) return true;
   return monitors!.some((index) => {
     const monitor = known.find((m) => m.index === index);
-    return !monitor || overlap(onDesktop, monitor);
+    return !monitor || overlap(absolute, monitor);
   });
 }
 

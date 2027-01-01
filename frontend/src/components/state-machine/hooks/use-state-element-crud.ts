@@ -20,6 +20,11 @@ import {
   noRegionChanges,
   reportRegionChanges,
 } from "@/lib/state-image-monitors";
+import {
+  assignPlaceMonitors,
+  noPlaceChanges,
+  reportPlaceChanges,
+} from "@/lib/state-place-monitors";
 
 interface UseStateElementCrudOptions {
   selectedNode: string | null;
@@ -174,13 +179,21 @@ export function useStateElementCrud({
 
       const regions = currentState.regions || [];
       const updatedRegions = [...regions];
-      updatedRegions[index] = {
-        ...updatedRegions[index],
-        [field]: value,
-      } as StateRegion;
+      const region = updatedRegions[index] as StateRegion;
+      const changes = noPlaceChanges();
+      updatedRegions[index] =
+        field === "monitors"
+          ? assignPlaceMonitors(
+              region,
+              value as number[],
+              knownMonitors,
+              changes
+            )
+          : { ...region, [field]: value };
       updateSelectedState({ regions: updatedRegions });
+      reportPlaceChanges(changes);
     },
-    [selectedNode, states, updateSelectedState]
+    [selectedNode, states, updateSelectedState, knownMonitors]
   );
 
   const removeRegion = useCallback(
@@ -228,13 +241,21 @@ export function useStateElementCrud({
 
       const locations = currentState.locations || [];
       const updatedLocations = [...locations];
-      updatedLocations[index] = {
-        ...updatedLocations[index],
-        [field]: value,
-      } as StateLocation;
+      const location = updatedLocations[index] as StateLocation;
+      const changes = noPlaceChanges();
+      updatedLocations[index] =
+        field === "monitors"
+          ? assignPlaceMonitors(
+              location,
+              value as number[],
+              knownMonitors,
+              changes
+            )
+          : { ...location, [field]: value };
       updateSelectedState({ locations: updatedLocations });
+      reportPlaceChanges(changes);
     },
-    [selectedNode, states, updateSelectedState]
+    [selectedNode, states, updateSelectedState, knownMonitors]
   );
 
   const removeLocation = useCallback(
