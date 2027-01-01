@@ -53,8 +53,9 @@ export interface ReadClaims {
   unapplied: string[];
   /** The server did not confirm the filters, or cannot page. */
   skew: boolean;
-  /** The table need not search these rows itself: outside `skew` always, and
-   *  under it only when coord searched them for the text now typed. */
+  /** False only under `skew`, when coord did not search these rows for the text
+   *  now typed: the table then searches them. True is no proof of a server
+   *  search: a chip view sends none and searches its loaded rows. */
   qOnServer: boolean;
   /** The rows the table may show: narrowed here under skew. */
   tableRows: GateOverviewRow[];
