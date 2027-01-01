@@ -86,7 +86,7 @@ describe.each([
   it("keeps the numbers of a place that had no display, and says so", () => {
     const { after, changes } = assign(make({ name: "Spot" }), [1]);
     expect(after).toEqual(make({ name: "Spot", monitors: [1] }));
-    expect(placesToCheck(changes)).toHaveLength(1);
+    expect(placesToCheck(changes)).toBe(1);
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(
       `1 ${kind} was given a display for the first time`,
@@ -101,7 +101,7 @@ describe.each([
   it("says that a converted place is where it was", () => {
     const { after, changes } = assign(make({ monitors: [0] }), [1]);
     expect(after).toMatchObject({ x: 10, y: 20, monitors: [1] });
-    expect(placesToCheck(changes)).toEqual([]);
+    expect(placesToCheck(changes)).toBe(0);
     expect(toast.warning).not.toHaveBeenCalled();
     expect(toast.success).toHaveBeenCalledWith(
       `1 ${kind} was converted to the new display setting`,
@@ -112,7 +112,7 @@ describe.each([
   it("warns if a converted place is not on the new display", () => {
     const { after, changes } = assign(make({ x: 5, y: 5, monitors: [0] }), [1]);
     expect(after).toMatchObject({ x: -1915, y: -95 });
-    expect(placesToCheck(changes)).toHaveLength(1);
+    expect(placesToCheck(changes)).toBe(1);
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.warning).toHaveBeenCalledWith(
       `1 ${kind} was not on the new display`,
@@ -127,7 +127,7 @@ describe.each([
   it("keeps the numbers and warns if it is not known where a display is", () => {
     const { after, changes } = assign(make({ monitors: [0] }), [1], []);
     expect(after).toEqual(make({ monitors: [1] }));
-    expect(placesToCheck(changes)).toHaveLength(1);
+    expect(placesToCheck(changes)).toBe(1);
     expect(toast.warning).toHaveBeenCalledWith(`1 ${kind} was not converted`, {
       description: expect.stringMatching(
         /not known where the displays are.*now mean another place.*Set again in Create Regions & Locations/

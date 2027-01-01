@@ -38,10 +38,10 @@ export const noPlaceChanges = (): PlaceChanges => ({
   unconverted: [],
 });
 
-/** The names of the places that the user has to look at again. */
-export function placesToCheck(changes: PlaceChanges): string[] {
-  return [...changes.first, ...changes.elsewhere, ...changes.unconverted].map(
-    (place) => place.name
+/** How many of the places the user has to look at again. */
+export function placesToCheck(changes: PlaceChanges): number {
+  return (
+    changes.first.length + changes.elsewhere.length + changes.unconverted.length
   );
 }
 
@@ -166,9 +166,9 @@ function count(places: ChangedPlace[]): string {
   return `${places.length} ${noun} were`;
 }
 
-/** The first three places by name, and how many more there are. */
-export function listNames(places: string[]): string {
-  const shown = places.slice(0, 3);
+/** The first places by name, and how many more there are. */
+export function listNames(places: string[], max = 3): string {
+  const shown = places.slice(0, max);
   const more = places.length - shown.length;
   return shown.join(", ") + (more > 0 ? `, and ${more} more` : "");
 }

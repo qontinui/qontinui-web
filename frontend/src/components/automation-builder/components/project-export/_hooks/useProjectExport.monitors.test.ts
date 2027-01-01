@@ -17,6 +17,7 @@ vi.mock("@/hooks/useRunnerMonitors", () => ({
 const toast = vi.hoisted(() => ({
   success: vi.fn(),
   warning: vi.fn(),
+  dismiss: vi.fn(),
   error: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast }));

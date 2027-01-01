@@ -29,6 +29,7 @@ const toast = vi.hoisted(() => ({
   warning: vi.fn(),
   error: vi.fn(),
   info: vi.fn(),
+  dismiss: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast }));
 
@@ -207,6 +208,7 @@ describe("a place that is to be checked first", () => {
     expect(toast.warning).toHaveBeenLastCalledWith(
       "Displays set. Not exported yet",
       {
+        id: "displays-set-not-exported",
         description: `Check ${named}, then export.`,
         duration: Infinity,
         closeButton: true,
@@ -223,22 +225,49 @@ describe("a place that is to be checked first", () => {
 
   it("is named and not exported after its first display", async () => {
     project({ regions: [region()] });
-    const result = await notExported([[assign("region", "menu")]], "Menu");
+    const result = await notExported(
+      [[assign("region", "menu")]],
+      "Menu (State)"
+    );
     expect(toast.warning).toHaveBeenCalledWith(
       "1 region was given a display for the first time",
       { description: expect.stringContaining("Check the place of Menu.") }
     );
 
     // The user has checked it and exports again
+    toast.dismiss.mockClear();
     await act(() => result.current.handleExport());
+    expect(toast.dismiss).toHaveBeenCalledWith("displays-set-not-exported");
     expect(exporter.exportConfiguration).toHaveBeenCalledTimes(1);
+  });
+
+  it("is told apart from one of the same name in another state", async () => {
+    const regions = [region({ name: "Region 1" })];
+    useProject.setState({
+      workflows: [],
+      states: ["Login", "Home"].map((name) => ({
+        id: name,
+        name,
+        stateImages: [],
+        regions,
+      })) as unknown as State[],
+    });
+    await notExported(
+      [
+        ["Login", "Home"].map((stateId) => ({
+          ...assign("region", "menu"),
+          stateId,
+        })),
+      ],
+      "Region 1 (Login), Region 1 (Home)"
+    );
   });
 
   it("is not forgotten when another display is given last", async () => {
     project({ regions: [region()], strings: [text("a")] });
     await notExported(
       [[assign("region", "menu")], [assign("string", "a")]],
-      "Menu"
+      "Menu (State)"
     );
   });
 
@@ -250,7 +279,7 @@ describe("a place that is to be checked first", () => {
     await act(async () =>
       result.current.handleApplyMonitorUpdates([assign("string", "a")])
     );
-    expectHeldBack("Menu");
+    expectHeldBack("Menu (State)");
 
     await act(() => result.current.handleExport());
     expect(exporter.exportConfiguration).toHaveBeenCalledTimes(1);
@@ -267,7 +296,7 @@ describe("a place that is to be checked first", () => {
         },
       ],
     });
-    await notExported([[assign("image", "image")]], "Image");
+    await notExported([[assign("image", "image")]], "Image (State)");
   });
 
   it("does not hold back a place that was converted", async () => {

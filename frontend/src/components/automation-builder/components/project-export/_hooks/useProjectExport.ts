@@ -4,7 +4,6 @@ import {
   assignMonitors,
   noRegionChanges,
   reportRegionChanges,
-  type RegionChanges,
 } from "@/lib/state-image-monitors";
 import {
   assignPlaceMonitors,
@@ -38,8 +37,8 @@ import type {
   UseProjectExportReturn,
 } from "../project-export-types";
 
-const regionsToCheck = (changes: RegionChanges) =>
-  changes.elsewhere + changes.unconverted;
+/** The id of the message that stays until the project is exported. */
+const NOT_EXPORTED = "displays-set-not-exported";
 
 export function useProjectExport(open: boolean): UseProjectExportReturn {
   const ragSetupService = useRAGSetupService();
@@ -78,10 +77,14 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
   const [showMonitorDialog, setShowMonitorDialog] = useState(false);
   // What the user asked for with the export that opened the monitor dialog
   const loadAfterMonitors = useRef(true);
-  // The names of what is to be checked because of a display that was given in
-  // the dialog. Kept when the user cancels, until they were told all of them.
-  const toCheck = useRef(new Set<string>());
-  useEffect(() => toCheck.current.clear(), [projectName]);
+  // What is to be checked because of a display that was given in the dialog:
+  // its name by its id. Kept when the user cancels, until they were told.
+  const toCheck = useRef(new Map<string, string>());
+  const forgetToCheck = useCallback(() => {
+    toCheck.current.clear();
+    toast.dismiss(NOT_EXPORTED);
+  }, []);
+  useEffect(forgetToCheck, [forgetToCheck, projectName]);
 
   // RAG processing state
   const [ragStatus, setRagStatus] = useState<RagStatus>("idle");
@@ -343,7 +346,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
         return;
       }
 
-      toCheck.current.clear();
+      forgetToCheck();
       setIsExporting(true);
       setValidationErrors([]);
       setRagStatus("idle");
@@ -410,6 +413,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       settings,
       screenshots,
       triggerRagProcessing,
+      forgetToCheck,
     ]
   );
 
@@ -422,6 +426,10 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
     (updates: MonitorUpdate[]) => {
       const regionChanges = noRegionChanges();
       const placeChanges = noPlaceChanges();
+      const countToCheck = () =>
+        regionChanges.elsewhere +
+        regionChanges.unconverted +
+        placesToCheck(placeChanges);
       const updatesByState = new Map<string, MonitorUpdate[]>();
       updates.forEach((update) => {
         const existing = updatesByState.get(update.stateId) || [];
@@ -435,24 +443,20 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
         const updatedState = { ...state };
 
         stateUpdates.forEach((update) => {
+          const before = countToCheck();
           switch (update.elementType) {
             case "image":
               if (updatedState.stateImages) {
                 updatedState.stateImages = updatedState.stateImages.map(
-                  (img) => {
-                    if (img.id !== update.elementId) return img;
-                    const before = regionsToCheck(regionChanges);
-                    const assigned = assignMonitors(
-                      img,
-                      update.monitors,
-                      knownMonitors,
-                      regionChanges
-                    );
-                    if (regionsToCheck(regionChanges) > before) {
-                      toCheck.current.add(img.name);
-                    }
-                    return assigned;
-                  }
+                  (img) =>
+                    img.id === update.elementId
+                      ? assignMonitors(
+                          img,
+                          update.monitors,
+                          knownMonitors,
+                          regionChanges
+                        )
+                      : img
                 );
               }
               break;
@@ -494,6 +498,18 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
               }
               break;
           }
+          if (countToCheck() > before) {
+            const element = [
+              ...(state.stateImages ?? []),
+              ...(state.regions ?? []),
+              ...(state.locations ?? []),
+            ].find(({ id }) => id === update.elementId);
+            // States can have places of the same name, such as "Region 1"
+            toCheck.current.set(
+              `${state.id}/${update.elementId}`,
+              `${element?.name || "Unnamed"} (${state.name})`
+            );
+          }
         });
 
         updateState(updatedState);
@@ -501,8 +517,6 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       });
       reportRegionChanges(regionChanges);
       reportPlaceChanges(placeChanges);
-
-      placesToCheck(placeChanges).forEach((name) => toCheck.current.add(name));
 
       // `states` is still the list from before these updates
       const { monitorErrors } = validateProject({
@@ -522,7 +536,8 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       setShowMonitorDialog(false);
       if (toCheck.current.size > 0) {
         toast.warning("Displays set. Not exported yet", {
-          description: `Check ${listNames([...toCheck.current])}, then export.`,
+          id: NOT_EXPORTED,
+          description: `Check ${listNames([...toCheck.current.values()], 10)}, then export.`,
           duration: Infinity,
           closeButton: true,
         });
