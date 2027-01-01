@@ -1022,6 +1022,24 @@ class TestOwnerPolicyCopy:
             assert instance.post.call_args.kwargs["json"] == {"preview_token": "t"}
             assert auth_client.post(url, json={}).status_code == 422
 
+    def test_a_copy_waits_at_least_45_seconds(self, auth_client: TestClient):
+        """Coord answers once the whole corpus is written. A proxy that gives up
+        before that leaves the operator not knowing whether it was. A coord that
+        cannot be reached still fails after 5 s."""
+        with _patch_httpx() as MockClient:
+            instance = AsyncMock()
+            instance.post.return_value = _mock_response(json_data={"written": 3})
+            _configure_mock_client(MockClient, instance)
+            resp = auth_client.post(
+                f"{API_PREFIX}/coord/prompt-document-owner-copy",
+                json={"preview_token": "t"},
+            )
+        assert resp.status_code == 200
+        assert MockClient.call_count == 1
+        timeout = MockClient.call_args.kwargs["timeout"]
+        assert timeout.read >= 45
+        assert timeout.connect == 5.0
+
     def test_copying_needs_an_admin_and_reading_does_not(self):
         client = TestClient(TestUpstreamDecisionsAuthSplit._app_with_admin_refused())
         url = f"{API_PREFIX}/coord/prompt-document-owner-copy"

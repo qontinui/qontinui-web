@@ -1285,6 +1285,10 @@ async def _proxy_coord_get(
     project-state door, :data:`_COORD_PROJECT_STATE_TIMEOUT`). Default ``None``
     keeps the 5s fail-fast for every other proxy: coord answering a small JSON
     read slower than that means something is wrong, and that is worth surfacing.
+    The list is not complete: other callers pass a limit of their own too, such
+    as the subproject list (:data:`_COORD_SUBPROJECTS_TIMEOUT`) and, a shorter
+    one, the cross-tenant census (:data:`_COORD_CROSS_TENANT_CENSUS_TIMEOUT`).
+    The 5s hold for a call that passes none.
 
     ``structured_errors`` — when True, a coord ≥400 body that parses to a JSON
     OBJECT becomes the ``HTTPException.detail`` verbatim (via
