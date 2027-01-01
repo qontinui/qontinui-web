@@ -398,28 +398,59 @@ describe("sessionGroup", () => {
 // ---------------------------------------------------------------------------
 
 describe("compareSessionRows", () => {
-  it("sorts by group first, recency second", () => {
-    const rows = [
-      linked({ id: "calm-old", last_heartbeat_at: ago(10_000) }),
-      linked({ id: "calm-new", last_heartbeat_at: ago(1_000) }),
-      linked({ id: "loud", state: "pending_resolution" }),
-    ];
-    const sorted = [...rows].sort((a, b) =>
-      compareSessionRows(a, b, { now: NOW })
-    );
-    expect(sorted.map((r) => r.id)).toEqual(["loud", "calm-new", "calm-old"]);
+  const order = (rows: ConsolidatedSessionRow[]) =>
+    [...rows]
+      .sort((a, b) => compareSessionRows(a, b, { now: NOW }))
+      .map((r) => r.id);
+
+  it("sorts by group first, then a stopped session by its last report", () => {
+    expect(
+      order([
+        linked({ id: "old", state: "stale", last_heartbeat_at: ago(90_000) }),
+        linked({ id: "new", state: "stale", last_heartbeat_at: ago(70_000) }),
+        linked({ id: "loud", state: "pending_resolution" }),
+      ])
+    ).toEqual(["loud", "new", "old"]);
   });
 
-  it("a working session comes before one that stopped, and the longest wait leads", () => {
+  it.each([
+    ["working", {}, ["b", "a"]],
+    ["stuck", { session_status: "blocked" }, ["b", "a"]],
+    ["finished", { session_status: "finished" }, ["b", "a"]],
+    ["needs-you", { session_status: "waiting_human" }, ["a", "b"]],
+  ] as const)(
+    "open %s sessions keep their places when they report",
+    (_group, over, expected) => {
+      const rows = (a: number, b: number) => [
+        linked({
+          id: "a",
+          started_at: ago(900_000),
+          last_heartbeat_at: ago(a),
+          ...over,
+        }),
+        linked({
+          id: "b",
+          started_at: ago(300_000),
+          last_heartbeat_at: ago(b),
+          ...over,
+        }),
+      ];
+      expect(order(rows(1_000, 50_000))).toEqual(expected);
+      expect(order(rows(50_000, 1_000))).toEqual(expected);
+    }
+  );
+
+  it("a working session comes before one that stopped, and the one that asked and started first leads", () => {
     const rows = [
       linked({ id: "ended", state: "closed", session_status: "finished" }),
       linked({ id: "stopped", state: "stale" }),
       linked({ id: "working" }),
       linked({ id: "stuck", session_status: "blocked" }),
-      linked({ id: "asked-now", session_status: "waiting_human" }),
+      linked({ id: "a-started-later", session_status: "waiting_human" }),
       linked({
-        id: "asked-long-ago",
+        id: "started-long-ago",
         session_status: "waiting_human",
+        started_at: ago(86_400_000),
         last_heartbeat_at: ago(3_600_000),
       }),
     ];
@@ -428,8 +459,8 @@ describe("compareSessionRows", () => {
         .sort((a, b) => compareSessionRows(a, b, { now: NOW }))
         .map((r) => r.id)
     ).toEqual([
-      "asked-long-ago",
-      "asked-now",
+      "started-long-ago",
+      "a-started-later",
       "stuck",
       "working",
       "stopped",
@@ -437,17 +468,14 @@ describe("compareSessionRows", () => {
     ]);
   });
 
-  it("a row with no timestamp sorts LAST in its band, not first", () => {
-    const withTime = agentOnly({ id: "timed" });
-    const noTime = agentOnly({
-      id: "timeless",
-      agent_session: { id: "timeless", status: "live" },
-    });
-    expect(rowTimestamp(noTime)).toBeNull();
-    const sorted = [noTime, withTime].sort((a, b) =>
-      compareSessionRows(a, b, { now: NOW })
-    );
-    expect(sorted.map((r) => r.id)).toEqual(["timed", "timeless"]);
+  it("a row with no timestamp sorts LAST in its group, not first", () => {
+    const gone = (id: string, last_seen?: string) =>
+      agentOnly({ id, agent_session: { id, status: "stale", last_seen } });
+    expect(rowTimestamp(gone("timeless"))).toBeNull();
+    expect(order([gone("timeless"), gone("timed", ago(20_000))])).toEqual([
+      "timed",
+      "timeless",
+    ]);
   });
 });
 

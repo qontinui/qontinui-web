@@ -60,23 +60,6 @@ export default function SessionsPage() {
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 sm:px-6 py-2 border-b border-border shrink-0">
         <h1 className="mr-auto text-lg font-semibold">Sessions</h1>
-        {/*
-         * Tenant switcher only renders when the operator belongs to
-         * >1 tenant (plan §D12). Single-tenant operators see nothing
-         * — the choice is structurally hidden.
-         */}
-        <div className="order-last flex flex-wrap items-center gap-2 sm:order-none">
-          {tenant.error && (
-            <span
-              className="text-xs text-red-300"
-              data-ui-bridge-id="sessions.tenant-error"
-              title={tenant.error}
-            >
-              workspace not loaded
-            </span>
-          )}
-          <TenantSwitcher />
-        </div>
         <Button
           {...NAVIGATION_ONLY_PROPS}
           type="button"
@@ -89,6 +72,23 @@ export default function SessionsPage() {
         >
           Saved tab lists
         </Button>
+        {/*
+         * Tenant switcher only renders when the operator belongs to
+         * >1 tenant (plan §D12). Single-tenant operators see nothing
+         * — the choice is structurally hidden.
+         */}
+        <div className="flex flex-wrap items-center gap-2">
+          {tenant.error && (
+            <span
+              className="text-xs text-red-300"
+              data-ui-bridge-id="sessions.tenant-error"
+              title={tenant.error}
+            >
+              workspace not loaded
+            </span>
+          )}
+          <TenantSwitcher />
+        </div>
       </header>
 
       <ScrollArea className="flex-1 min-h-0" fitWidth>

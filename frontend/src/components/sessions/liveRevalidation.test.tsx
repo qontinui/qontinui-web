@@ -322,7 +322,7 @@ describe("an open row, refreshed over its own SSE stream", () => {
     // panel does not now say this session holds no claims.
     const after = screen.getByTestId("sessions-console-detail-claims");
     expect(after).toHaveTextContent("frontend/src/**");
-    expect(after).not.toHaveTextContent("holds no claims");
+    expect(after).not.toHaveTextContent("No locks found");
     expect(
       screen.getByTestId("sessions-console-detail-claims-stale")
     ).toHaveTextContent(/last refresh failed/i);
@@ -378,7 +378,7 @@ describe("an open row, refreshed over its own SSE stream", () => {
     });
 
     const after = screen.getByTestId("sessions-console-detail-claims");
-    expect(after).toHaveTextContent("No record of claims");
+    expect(after).toHaveTextContent("Locks not read: coord's session list");
     expect(after).not.toHaveTextContent("frontend/src/**");
   });
 

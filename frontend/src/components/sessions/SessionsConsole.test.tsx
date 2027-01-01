@@ -722,6 +722,41 @@ describe("D3 — the expansion", () => {
     expect(stubs.listArtifacts).not.toHaveBeenCalled();
   });
 
+  it("says the locks are those of every session on the computer, with no made-up age", async () => {
+    const stubs = stubReaders();
+    stubs.coordinationReaders.claims = vi.fn(async () => ({
+      claims: [
+        {
+          id: "branch_name:agent/a-neighbour",
+          kind: "branch_name",
+          resource_key: "agent/a-neighbour",
+          machine_id: LINKED.device_id,
+          // The backend puts the time of the READ here, not of the lock.
+          acquired_at: new Date(NOW).toISOString(),
+        },
+      ],
+      count: 1,
+    })) as never;
+    render(
+      <SessionsConsole
+        pollEnabled={false}
+        now={NOW}
+        fetcher={(async () => envelope([LINKED])) as never}
+        {...(stubs as never)}
+      />
+    );
+    const row = await rowFor(LINKED.id);
+    await userEvent.click(within(row).getByRole("button"));
+
+    const block = await screen.findByTestId(
+      "sessions-console-detail-coordination"
+    );
+    await waitFor(() => expect(block).toHaveTextContent("1 lock found"));
+    expect(block).toHaveTextContent(/All sessions on /);
+    expect(block).toHaveTextContent("agent/a-neighbour");
+    expect(block).not.toHaveTextContent(/held .* ago/);
+  });
+
   it("distinguishes 'coord answered none' from 'the read did not land'", async () => {
     const stubs = stubReaders();
     stubs.coordinationReaders.agents = vi.fn(async () => {
@@ -740,13 +775,13 @@ describe("D3 — the expansion", () => {
 
     // The claims read ANSWERED with an empty list — that is data.
     const claims = await screen.findByTestId("sessions-console-detail-claims");
-    await waitFor(() =>
-      expect(claims).toHaveTextContent("It holds no claims.")
-    );
+    await waitFor(() => expect(claims).toHaveTextContent("No locks found."));
     // The status read did NOT land, and says so.
     const agents = screen.getByTestId("sessions-console-detail-agent-status");
     await waitFor(() =>
-      expect(agents).toHaveTextContent("Its reported status could not be read.")
+      expect(agents).toHaveTextContent(
+        "The reported statuses could not be read."
+      )
     );
     expect(agents.textContent).not.toMatch(/^0$|\bfalse\b/i);
   });

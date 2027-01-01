@@ -1041,7 +1041,7 @@ function SessionConsoleRow({
       }
       // Narrow: the name takes a line of its own above the rest. Beside the
       // computer, the state and the time a phone leaves it some 30 px.
-      className="@max-[36rem]/record-row:[&>button]:flex-wrap @max-[36rem]/record-row:[&>button]:gap-y-1 @max-[36rem]/record-row:[&>button>.grow]:order-first @max-[36rem]/record-row:[&>button>.grow]:basis-full @max-[36rem]/record-row:[&>button>svg]:ml-auto"
+      className="@max-[36rem]/record-row:[&>button]:flex-wrap @max-[36rem]/record-row:[&>button]:gap-y-1 @max-[36rem]/record-row:[&>button>.grow]:order-first @max-[36rem]/record-row:[&>button>.grow]:basis-[calc(100%-2rem)] @max-[36rem]/record-row:[&>button>svg]:-order-1"
       rowKey={rowKey}
       attention={status.attention}
       expanded={expanded}
@@ -1077,11 +1077,12 @@ function SessionConsoleRow({
           <StatusBadge status={status} palette={SESSION_STATUS_PALETTE} />
         </>
       }
-      // Only where it adds to the badge: what is wanted, or what is missing.
+      // Only where it adds to the badge: what is wanted, or that the work was
+      // left. The open row gives every reason.
       reason={
         status.kind === "needs-you" ||
         status.kind === "unknown" ||
-        status.kind === "ended"
+        (status.kind === "ended" && sessionGroup(row, { now }) === "stopped")
           ? status.reason
           : undefined
       }

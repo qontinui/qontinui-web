@@ -967,7 +967,12 @@ export function rowTimestamp(row: ConsolidatedSessionRow): string | null {
 
 /**
  * Sort: by group ({@link SESSION_GROUPS}), then newest first — except among
- * sessions that need a person, where the one that has waited longest leads.
+ * sessions that need a person, where the one that started first leads (coord
+ * does not serve since when a session has waited).
+ *
+ * "Newest" is the last report for a session that stopped, but the START for any
+ * that is still open: those report every minute, so sorting them by it would
+ * move the row an operator is reading at every poll.
  *
  * A stable total order, so a poll that returns the same rows re-renders them
  * in the same places. A row with no timestamp sorts last in its group: an
@@ -984,7 +989,10 @@ export function compareSessionRows(
     SESSION_GROUPS.indexOf(sessionGroup(b, options));
   if (byGroup !== 0) return byGroup;
   const at = (r: ConsolidatedSessionRow) => {
-    const iso = rowTimestamp(r);
+    const iso =
+      group === "stopped" || group === "ended"
+        ? rowTimestamp(r)
+        : (r.started_at ?? r.agent_session?.first_seen);
     const time = iso ? new Date(iso).getTime() : Number.NaN;
     return Number.isNaN(time) ? null : time;
   };

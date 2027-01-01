@@ -11,7 +11,7 @@
  * | slot | what this surface puts in it |
  * |---|---|
  * | `why` | the link to the full view, the row's identity (computer, account, kind, last heartbeat), and what could not be found, if anything |
- * | `problems` | the coordination answer: claims held, agent status, what is blocked |
+ * | `problems` | what the session's COMPUTER reports: locks and statuses of all its sessions |
  * | `actions` | the two transcript stores |
  * | `history` | the coord lineage timeline (worktree / claim / build / merge) |
  * | `raw` | the ids, mono, last |
@@ -19,7 +19,7 @@
  * ## Every read is asked for itself (D2)
  *
  * Three coordination reads run in parallel and each is classified on its own:
- * a **404 is an answer** (this session holds no claims), any other failure is
+ * a **404 is an answer** (coord's list does not have this session), any other failure is
  * **unknown** (we could not ask). `Promise.allSettled` with a shared "loaded"
  * flag — the shape `SessionDetail` uses — cannot tell those apart, and a page
  * that renders the second as the first reports an outage as an all-clear.
@@ -329,64 +329,81 @@ export function SessionRowExpansion({
           className="space-y-2"
           data-testid="sessions-console-detail-coordination"
         >
+          {/* Both routes answer for the session's device, not for the session:
+              coord's claim and status rows carry no session id. Said here, or
+              an open row would credit this session with its neighbours' work.
+              The claims route skips a lock kind it could not read and still
+              answers 200, so neither a count nor a none is complete. */}
           <p className="text-xs font-medium text-muted-foreground">
-            Claims and reported status
+            All sessions on {machineLabel(row.device_id) ?? "its computer"}
           </p>
           <HalfBlock
             half={coordination.claims}
             testId="sessions-console-detail-claims"
-            unknownWhy="Its claims could not be read. It may hold some."
-            absentWhy="No record of claims for this session."
-            empty="It holds no claims."
+            unknownWhy="The locks could not be read. There may be some."
+            absentWhy="Locks not read: coord's session list does not have this session."
+            empty="No locks found. Some kinds may not have been read."
             render={(claims) => (
-              <ul className="space-y-1">
-                {claims.map((claim) => (
-                  <li
-                    key={claim.id}
-                    className="flex flex-wrap items-center gap-x-2 text-xs"
-                  >
-                    <Lock className="size-3 text-muted-foreground" />
-                    <Badge variant="outline" className="font-mono text-[10px]">
-                      {claim.kind}
-                    </Badge>
-                    <span
-                      className="font-mono truncate max-w-[28rem]"
-                      title={claim.resource_key}
+              <details>
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  {claims.length} {claims.length === 1 ? "lock" : "locks"}{" "}
+                  found. Some kinds may not have been read.
+                </summary>
+                <ul className="mt-1 space-y-1">
+                  {claims.map((claim) => (
+                    <li
+                      key={claim.id}
+                      className="flex flex-wrap items-center gap-x-2 text-xs"
                     >
-                      {claim.resource_key}
-                    </span>
-                    <span className="text-muted-foreground">
-                      held {relativeTime(claim.acquired_at, { now })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                      <Lock className="size-3 text-muted-foreground" />
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[10px]"
+                      >
+                        {claim.kind}
+                      </Badge>
+                      <span
+                        className="font-mono truncate max-w-[28rem]"
+                        title={claim.resource_key}
+                      >
+                        {claim.resource_key}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           />
           <HalfBlock
             half={coordination.agents}
             testId="sessions-console-detail-agent-status"
-            unknownWhy="Its reported status could not be read."
-            absentWhy="No record of a status for this session."
-            empty="It has reported no status."
+            unknownWhy="The reported statuses could not be read."
+            absentWhy="Statuses not read: coord's session list does not have this session."
+            empty="No status reported."
             render={(agents) => (
-              <ul className="space-y-1">
-                {agents.map((agent) => (
-                  <li key={agent.id} className="text-xs">
-                    <span className="font-medium">
-                      {agent.status_text ?? "no status text"}
-                    </span>
-                    {agent.blocked_on && (
-                      <span className="ml-2 text-amber-300">
-                        blocked on {agent.blocked_on}
+              <details>
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  {agents.length} reported{" "}
+                  {agents.length === 1 ? "status" : "statuses"}
+                </summary>
+                <ul className="mt-1 space-y-1">
+                  {agents.map((agent) => (
+                    <li key={agent.id} className="text-xs">
+                      <span className="font-medium">
+                        {agent.status_text ?? "no status text"}
                       </span>
-                    )}
-                    <span className="ml-2 text-muted-foreground">
-                      {relativeTime(agent.updated_at, { now })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                      {agent.blocked_on && (
+                        <span className="ml-2 text-amber-300">
+                          blocked on {agent.blocked_on}
+                        </span>
+                      )}
+                      <span className="ml-2 text-muted-foreground">
+                        {relativeTime(agent.updated_at, { now })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           />
         </div>
