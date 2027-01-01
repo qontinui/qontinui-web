@@ -82,8 +82,14 @@ export default function PrivacyPolicy() {
             <p className="mt-4">
               Google Analytics, from Google, runs on all of these pages. It
               stores identifiers on your device in cookies whose names begin
-              with <code>_ga</code>, and it sends the page address and the
-              referring page to Google.
+              with <code>_ga</code>. It sends Google these identifiers and how
+              many visits you have made, the address and the title of the page,
+              the referring page, how long you look at the page, whether you
+              scroll down nearly to its end, which links to other sites you
+              click, and that you start or submit a form on the home page, but
+              not what you write in it. It also sends your browser, operating
+              system, screen size and language. From your IP address, Google
+              works out an approximate location.
             </p>
             <p className="mt-4">
               The game keeps your decisions in this browser tab. They are not

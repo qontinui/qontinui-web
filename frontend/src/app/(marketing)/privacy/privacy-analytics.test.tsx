@@ -19,6 +19,17 @@ describe("/privacy analytics notice", () => {
     expect(markup).toContain("Google Analytics");
   });
 
+  // What Google's own script sent from these pages, with the site's measurement
+  // id, when every message was caught on the way, also while somebody typed in
+  // the home page's two forms. The location is not in a message: Google derives it.
+  it("the privacy page names what Google Analytics was seen to send, and the location it derives", () => {
+    render(<PrivacyPolicy />);
+    const text = (document.body.textContent ?? "").replace(/\s+/g, " ");
+    expect(text).toContain(
+      "It sends Google these identifiers and how many visits you have made, the address and the title of the page, the referring page, how long you look at the page, whether you scroll down nearly to its end, which links to other sites you click, and that you start or submit a form on the home page, but not what you write in it. It also sends your browser, operating system, screen size and language. From your IP address, Google works out an approximate location."
+    );
+  });
+
   // The marketing header's Sign In opens the dialog on every public page
   // (`components/marketing/header.tsx`), not only on the home page.
   it("the privacy page says Sign In opens over any public page, not only the home page", () => {
