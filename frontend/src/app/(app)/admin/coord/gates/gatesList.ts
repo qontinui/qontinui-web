@@ -6,8 +6,9 @@
  * filters over those rows only, so 95% of open gates — the OLDEST, where an
  * operator decision left waiting sits — could not be seen, searched or acted
  * on. The list is now read from coord page by page, with the search and the
- * filters applied on the server, and every rule that decides what the page may
- * CLAIM about that read lives here so it is tested without rendering.
+ * filters applied on the server. This file holds the filters, what counts as
+ * coord confirming them, and the cursor; what the page may CLAIM about a read
+ * is decided from them in `_components/GatesReadClaims.tsx`.
  *
  * The rules all follow one reading: a filter or a cursor counts as applied only
  * when coord ECHOES it (`filters_applied`, `cursor_applied`). An older coord or

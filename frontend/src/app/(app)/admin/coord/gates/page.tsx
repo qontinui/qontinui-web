@@ -41,7 +41,8 @@
  * while one page is loaded and is PAUSED while more are (re-walking the loaded
  * depth every 45s would cost one request per page); the chip counts and the
  * Linked gate are re-read on every tick either way. While coord is reconnecting
- * the poll runs every ~5s until a fresh answer returns.
+ * and the list poll is not paused, it runs every ~5s until a fresh answer
+ * returns.
  *
  * ## The one gates surface
  *

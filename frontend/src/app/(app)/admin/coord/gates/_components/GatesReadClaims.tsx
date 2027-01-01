@@ -53,7 +53,8 @@ export interface ReadClaims {
   unapplied: string[];
   /** The server did not confirm the filters, or cannot page. */
   skew: boolean;
-  /** Coord searched these rows for the text now typed. */
+  /** The table need not search these rows itself: outside `skew` always, and
+   *  under it only when coord searched them for the text now typed. */
   qOnServer: boolean;
   /** The rows the table may show: narrowed here under skew. */
   tableRows: GateOverviewRow[];

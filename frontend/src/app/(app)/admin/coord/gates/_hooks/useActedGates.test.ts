@@ -147,12 +147,20 @@ describe("useActedGates", () => {
   });
 
   it("falls back to a full reload when the server cannot read one gate", async () => {
-    // Break: keep the gate withheld on an answer without the gate_id echo.
+    // Break: keep the gate withheld on an answer without the gate_id echo; or
+    // reload without trying again the re-reads the page had given up on.
+    getOverview.mockRejectedValue(new Error("GET overview failed: 502 - x"));
+    const { result } = mount();
+    const OTHER = gate(2).gate_id;
+    await act(() => result.current.act(OTHER));
+    for (let i = 0; i < 30; i++) await pass(ACTED_REREAD_MS);
+    expect(result.current.disabledReason(OTHER)).toBe(AWAITING_GAVE_UP_REASON);
+
     getOverview.mockImplementation(async () =>
       answer([DECIDED], {}, { filters_applied: undefined })
     );
-    const { result } = mount();
     await actOn(result);
+    expect(result.current.disabledReason(OTHER)).toBe(AWAITING_REASON);
     expect(refreshReads).toHaveBeenCalledOnce();
     expect(result.current.disabledReason(ID)).toBeUndefined();
     expect(confirm).not.toHaveBeenCalled();
