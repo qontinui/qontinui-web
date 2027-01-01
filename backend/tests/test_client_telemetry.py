@@ -47,6 +47,7 @@ from uuid import uuid4
 
 import httpx
 import jwt as pyjwt
+import limits
 import pytest
 import pytest_asyncio
 import structlog
@@ -67,7 +68,11 @@ from app.api.v1.endpoints import memory as memory_ep
 from app.core import sentry_config
 from app.core.log_sanitizer import CLIENT_TELEMETRY_INGEST_PATH
 from app.middleware import logging_middleware
-from app.middleware.rate_limit import user_limiter
+from app.middleware.rate_limit import (
+    CLIENT_TELEMETRY_GLOBAL_KEY,
+    _module_limiters,
+    user_limiter,
+)
 from app.services import client_telemetry_store as store
 from app.services.coord_jwks import CoordJWKSClient, CoordJWKSUnavailableError
 from tests._alembic_harness import backend_root, load_revision_module
@@ -158,9 +163,11 @@ def _fresh_ingest_bucket() -> Iterator[None]:
     """The limiter's test harness (as in
     ``tests/middleware/test_rate_limit_refusal_names_its_lane.py``): every
     bucket starts empty, so one test's posts never spend another's limit."""
-    user_limiter.reset()
+    for _, _, limiter in _module_limiters():
+        limiter.reset()
     yield
-    user_limiter.reset()
+    for _, _, limiter in _module_limiters():
+        limiter.reset()
 
 
 def _event(**overrides: Any) -> dict[str, Any]:
@@ -598,18 +605,39 @@ async def test_a_text_plain_json_body_is_accepted(
 # 6: the constant-key rate limit
 # ---------------------------------------------------------------------------
 
+_LIMIT = limits.parse(ct.CLIENT_TELEMETRY_INGEST_LIMIT)
+#: What the limiter files the ingest's one bucket under: the key and the path.
+_BUCKET = (CLIENT_TELEMETRY_GLOBAL_KEY, INGEST)
+
+
+def _spend_bucket(posts: int) -> None:
+    """Charge ``posts`` to the ingest's bucket at the limiter itself.
+
+    The limit counts one minute of real time, and sending 1,000 posts can take
+    a busy machine longer than that: the bucket is then empty again before the
+    post that should be refused. A charge that missed the route's own bucket
+    would let that post in, so a test that expects the refusal notices."""
+    assert user_limiter.limiter.hit(_LIMIT, *_BUCKET, cost=posts)
+
 
 @pytest.mark.asyncio
 async def test_the_1001st_post_in_a_minute_is_refused_on_the_global_bucket(
     client: httpx.AsyncClient, telemetry_db: AsyncSession
 ) -> None:
     assert ct.CLIENT_TELEMETRY_INGEST_LIMIT == "1000 per minute"
-    # Opted-out events pass the limit like any other and store nothing, so the
-    # bucket fills without writing a row.
-    opted_out = json.dumps(_event(opt_out=True))
-    for sent in range(1000):
-        admitted = await _post(client, opted_out.encode())
-        assert admitted.status_code == 204, (sent, admitted.text)
+    # Opted-out events pass the limit like any other and store nothing, so they
+    # spend the bucket without writing a row.
+    opted_out = _event(opt_out=True)
+    first = await _post(client, opted_out)
+    assert first.status_code == 204, first.text
+    # One post is one charge, and this bucket's is the only one that any limiter
+    # of the app holds: none of their limits refuses a post before this one does.
+    held = [limiter.limiter.storage.storage for _, _, limiter in _module_limiters()]
+    assert [charges for charges in held if charges] == [{_LIMIT.key_for(*_BUCKET): 1}]
+
+    _spend_bucket(998)
+    thousandth = await _post(client, opted_out)
+    assert thousandth.status_code == 204, thousandth.text
 
     refused = await _post(client, _event())
     assert refused.status_code == 429, refused.text
@@ -708,7 +736,7 @@ class _Outcome:
     status: int
     body: Any = None
     headers: dict[str, str] | None = None
-    #: Spend the whole bucket first, so this request is the 1001st.
+    #: Charge the whole bucket first, so this request is one over the limit.
     fill_bucket: bool = False
 
 
@@ -736,9 +764,7 @@ async def test_no_address_leaves_an_ingest_request(
     caller's own request id with it."""
     expected = _OUTCOMES[outcome]
     if expected.fill_bucket:
-        opted_out = json.dumps(_event(opt_out=True)).encode()
-        for _ in range(1000):
-            assert (await _post(client, opted_out)).status_code == 204
+        _spend_bucket(1000)
     velocity: list[dict[str, Any]] = []
     monkeypatch.setattr(logging_middleware, "_write_velocity_entry", velocity.append)
     caplog.set_level(logging.DEBUG)
