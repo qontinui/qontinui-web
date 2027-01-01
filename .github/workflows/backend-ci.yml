@@ -1486,6 +1486,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+          # On a pull request HEAD is its merge commit. Depth 2 also fetches the
+          # parents, because the base scan below reads HEAD^1. A `ref:` would
+          # check out another commit, one without the base as its first parent.
+          fetch-depth: 2
 
       # Trivy's binary goes under runner.temp: on the self-hosted light lane
       # every runner shares one HOME. It used to come from setup-trivy, which
@@ -1527,12 +1531,40 @@ jobs:
           # scanner (master defaulted to v0.75.0 when this was pinned).
           version: v0.75.0
 
+      # What the base already has is not news: the next step leaves it out.
+      - name: Scan the pull request's base with Trivy
+        id: trivy_base
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: ${{ github.workspace }}
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -o pipefail
+          # HEAD is the pull request's merge commit: HEAD^1 is the base it was built
+          # from, HEAD^2 the head commit. Any other checkout has no base to scan.
+          base="$(git rev-parse --verify -q 'HEAD^1^{commit}' || true)"
+          head="$(git rev-parse --verify -q 'HEAD^2^{commit}' || true)"
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ || -z "$head" || "$head" != "$PR_HEAD_SHA" ]]; then
+            echo "::warning title=No base scan::the checkout is not the pull request's merge commit (HEAD^1=${base:-none} HEAD^2=${head:-none})"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/trivy-base"
+          git archive "$base" backend | tar -x -C "$RUNNER_TEMP/trivy-base"
+          trivy fs --cache-dir .cache/trivy --skip-db-update --skip-version-check --quiet \
+            --scanners vuln --format sarif \
+            --output "$RUNNER_TEMP/trivy-base.sarif" "$RUNNER_TEMP/trivy-base/backend"
+          echo "scanned the base $base"
+
       # Trivy's paths are relative to backend/ and its lock findings all sit on
       # line 1, so code scanning showed them on the ROOT poetry.lock and called
       # old alerts new when that file's header changed (#2661).
       - name: Make Trivy's alert locations repo-relative
         working-directory: ${{ github.workspace }}
-        run: python3 -B .github/scripts/relocate-trivy-sarif.py trivy-results.sarif backend
+        env:
+          BASE_SARIF: ${{ github.event_name == 'pull_request' && format('{0}/trivy-base.sarif', runner.temp) || '' }}
+        run: python3 -B .github/scripts/relocate-trivy-sarif.py --base "$BASE_SARIF" trivy-results.sarif backend
 
       - name: Upload Trivy results to GitHub Security
         uses: github/codeql-action/upload-sarif@1190a975f95ce23525efb6a3fc21ea29567c1b52 # v3.38.2
