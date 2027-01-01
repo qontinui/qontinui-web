@@ -1,0 +1,173 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "",
+  ""
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "5aee019156148a189be565a136ba007204299c26",
+ "head": "5ec68e7f84a607f8295ea04575e710dcac93dfd4",
+ "released_head": "e43f8f72923d3afdc6d8491302774240a24baee3",
+ "commits": [
+  {
+   "released": "0cb47e67995e763117c155b1b84ad5763c1bf52a",
+   "stem": "2026-12-31-followup-qontinui-web-pr-2858",
+   "resolved": "ad7f8a565da4db51d4793d65ffbd4c4be857bc1a"
+  },
+  {
+   "released": "34d80ac71174878b887794f6cd4fd0a235268f6d",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "20297bc6011a11b3c8cf6c8b6ca8fa1a6348361c"
+  },
+  {
+   "released": "39740a734ee8c01ccbbf865cca3fc40f1e5ab281",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "8294f4ab4b0397963b809e4c53a252b7675d4643"
+  },
+  {
+   "released": "7b0ff2971b1a0dddcb2d61bc0697ae610a80eedc",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "7543cf10fdda6ba4fbd9505c1994f9bc79a6b5b6"
+  },
+  {
+   "released": "7ede4003398eb73c04c339b4242f5df8b219b514",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "aa7f69a326ef3c6bcc166f879915621c569f5484"
+  },
+  {
+   "released": "1bac9a431d36e459932c0b634e5912398116d406",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "a8e66376f702f70ad8fa3e434445cac989e78b02"
+  },
+  {
+   "released": "fec80a1f7d37a22fadacff61a65ced2d5dae6e6c",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "536fad12cfebd601d9a74df6f705f93afb3c83e6"
+  },
+  {
+   "released": "625097b4f55ab70a0cc4b047a4555f05a40550f1",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "6796b9ca9ccd35e0167f5f0e99f6c1a64e76614b"
+  },
+  {
+   "released": "b00642520ac61b8a0d676601c44b06e13bc899eb",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "af1d24c13578abacb96ed4ed59d32b5e4a046192"
+  },
+  {
+   "released": "2e8bf5be15b40ef956b0850235ceaa368dbcf1ec",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "0049e83dac595f09fcb3f901ea8f044987287aa5"
+  },
+  {
+   "released": "ad9f91363fda426fd75311c94618d688a012a766",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "f57fdc7e1dbc75484b3a3838ec78f26c1eadaa2c"
+  },
+  {
+   "released": "7f88fad5cc5d9ff0a1f254537d931c9a9414c220",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "b48f07eb8da44b0b7833688c8925c42ad89b5d2f"
+  },
+  {
+   "released": "b918cd5b12ea9bb4634204c7c7d130215d39831d",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "fcc2d3fe66a1ffafc00336a01d808381ed2d4ab5"
+  },
+  {
+   "released": "61da0a7a309b171695dc360fb0a3ddff0cebff70",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "72a9bec275cb0859bbe685efa6d78ae1b1e98d09"
+  },
+  {
+   "released": "fdf9528323b5f745c4318c810cb21c4cbf5d4402",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "0c82260cf059d0ed1a3bde82ca17478c13499fd2"
+  },
+  {
+   "released": "3a029286532e8ac1131a26c95bcfc20979d180a7",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "5bed3989732f00d6645eff597a9752567ed30bc8"
+  },
+  {
+   "released": "b4b06656f8137c58cf579b3a372e934a0bf6e403",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "194176c51c516e25729ec23694e94f2a08e8a30d"
+  },
+  {
+   "released": "b68e04d6007c406e6aed7d5f838f928f5763553b",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "resolved": "b8fd144cacca3421a4a3f694a75cbc578bde0644"
+  },
+  {
+   "released": "1377f10e0f959673dead188a9a2a412601a4db7a",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2884",
+   "resolved": "83ab4c5416c21b7808733a7a47ce262361852341"
+  },
+  {
+   "released": "42f116aa722ff4911aca0e7f48369255701fea79",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "33442b395c7c60fd9b2dbea35c2bada660826a3b"
+  },
+  {
+   "released": "cb64739aa9894af6b832097a52564d54e4736ca8",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "de83a36099ee3cd07f09c02cc5f969a2e76c2fd9"
+  },
+  {
+   "released": "2964d6b2185ecbbfcddaeb719dad7930d56f6eb7",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "0b32512533fa9bb39fd80fd30715ac9a7d6dc4a2"
+  },
+  {
+   "released": "c761e45cd72a65019b1174e5e49fc5029e4d1a1c",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "resolved": "98af97d951cc5628fa1404b75a713c7776af5232"
+  },
+  {
+   "released": "e43f8f72923d3afdc6d8491302774240a24baee3",
+   "stem": "2026-10-11-local-cloud-as-twin-substrate",
+   "resolved": "5ec68e7f84a607f8295ea04575e710dcac93dfd4"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "unknown",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "f08121e315c232d7",
+   "kind": "conflict",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "path": "backend/tests/test_models_match_migrations.py",
+   "released_commit": "b68e04d6007c406e6aed7d5f838f928f5763553b",
+   "resolved_commit": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
+   "line": 85,
+   "above": "        \"foreign key (tenant_id) -> coord.tenants.tenant_id ON DELETE RESTRICT: only \"\n        \"in the migrations\",\n    ),\n",
+   "below": "}\n_DECLARES_A_TABLE = re.compile(\n    r\"^\\s+(def )?__table(name)?__\\s*[:=(]|^\\w.*=\\s*(\\w+\\.)?Table\\(\", re.MULTILINE\n",
+   "before": "    # Nothing reads or writes these since semantic search was removed (#2838). The\n    # model stops mapping them first, so the deployed code never selects a column\n    # that is gone. The migration that drops them deletes these entries.\n    *(\n        (table, f\"column {column} vector(384): only in the migrations\")\n        for table, column in (\n            (\"project.domain_knowledge\", \"content_embedding\"),\n            (\"project.execution_issues\", \"description_embedding\"),\n            (\"project.execution_issues\", \"resolution_embedding\"),\n            (\"project.execution_issues\", \"title_embedding\"),\n        )\n    ),\n",
+   "landed": "",
+   "lane": "    # Nothing reads or writes these since semantic search was removed (#2838). The\n    # model stops mapping them first, so the deployed code never selects a column\n    # that is gone. The migration that drops them deletes these entries.\n    *(\n        (table, f\"column {column} vector(384): only in the migrations\")\n        for table, column in (\n            (\"project.domain_knowledge\", \"content_embedding\"),\n            (\"project.execution_issues\", \"description_embedding\"),\n            (\"project.execution_issues\", \"resolution_embedding\"),\n            (\"project.execution_issues\", \"title_embedding\"),\n        )\n    ),\n    # Nothing reads or writes it: Cognito verifies addresses. The migration that\n    # drops it, Phase 10 of plan\n    # 2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups,\n    # deletes this entry.\n    (\n        \"auth.users\",\n        \"column email_verification_token character varying: only in the migrations\",\n    ),\n",
+   "resolved": "    # Nothing reads or writes it: Cognito verifies addresses. The migration that\n    # drops it, Phase 10 of plan\n    # 2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups,\n    # deletes this entry.\n    (\n        \"auth.users\",\n        \"column email_verification_token character varying: only in the migrations\",\n    ),\n",
+   "other_side": [
+    {
+     "commit": "94c9a3044e412295f7dd8195ae8dd61717723a8e",
+     "subject": "feat: drop four embedding columns nothing reads or writes",
+     "pull_request": null,
+     "plans": [],
+     "side": "landed"
+    }
+   ]
+  }
+ ],
+ "hints": {
+  "missing_lines": [],
+  "test_guard": {
+   "state": "unknown",
+   "why": "guard_test_weakening.py is not there",
+   "hits": []
+  }
+ }
+}

@@ -1,15 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "code-reviewer-auto-14-2-round-1",
- "arm": "code-reviewer",
+ "reviewer": "",
+ "arm": "",
  "answers": {
-  "91617162912f34ce": {
-   "verdict": "accept",
-   "landed_needs": "327e1f750 moved the marketplace package refusals to refusal_error and corrected the history comment above BASELINE to say so, with the count unchanged at 723; b68e04d60 (earlier in the batch) lowered it to 721 for the two refusals of the deleted auth/devices.py.",
-   "lane_needs": "9215154500 replaces the single BASELINE number and its history comment by exact per-file rows in .bare-refusals-allowlist, with reasons left to commit messages, so that two changes never edit one number.",
-   "landed_kept": "yes",
-   "lane_kept": "yes",
-   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
+  "f08121e315c232d7": {
+   "verdict": "",
+   "landed_needs": "",
+   "lane_needs": "",
+   "landed_kept": "",
+   "lane_kept": "",
+   "test": ""
   }
  }
 }
