@@ -848,6 +848,15 @@ function withHostedCi(opts: { canEdit: boolean }) {
   });
 }
 
+/** The settings panels start folded; open the hosted-CI one. */
+async function openHostedCiPanel(): Promise<HTMLElement> {
+  const panel = await screen.findByTestId("github-hosted-ci-panel");
+  fireEvent.click(
+    within(panel).getByRole("button", { name: /^GitHub-hosted CI/ })
+  );
+  return panel;
+}
+
 describe("/admin/coord/ci — GitHub-hosted CI (Phase 6)", () => {
   it("mounts the panel directly under the strip; a coord without the read renders it UNKNOWN", async () => {
     // `route()` rejects every hosted-CI route — a build that serves neither the
@@ -855,7 +864,7 @@ describe("/admin/coord/ci — GitHub-hosted CI (Phase 6)", () => {
     route(overviewBody([measuredPool()]));
     render(<CoordCiPage />);
 
-    const panel = await screen.findByTestId("github-hosted-ci-panel");
+    const panel = await openHostedCiPanel();
     expect(
       await within(panel).findByTestId("github-hosted-ci-repos-error")
     ).toBeInTheDocument();
@@ -881,7 +890,7 @@ describe("/admin/coord/ci — GitHub-hosted CI (Phase 6)", () => {
     withHostedCi({ canEdit: true });
     render(<CoordCiPage />);
 
-    const panel = await screen.findByTestId("github-hosted-ci-panel");
+    const panel = await openHostedCiPanel();
     await waitFor(() =>
       expect(
         within(panel).getByTestId("github-hosted-ci-tenant-effective")
@@ -907,7 +916,7 @@ describe("/admin/coord/ci — GitHub-hosted CI (Phase 6)", () => {
     withHostedCi({ canEdit: true });
     render(<CoordCiPage />);
 
-    const panel = await screen.findByTestId("github-hosted-ci-panel");
+    const panel = await openHostedCiPanel();
     await waitFor(() =>
       expect(
         within(panel).getByTestId("github-hosted-ci-tenant-effective")
@@ -923,5 +932,197 @@ describe("/admin/coord/ci — GitHub-hosted CI (Phase 6)", () => {
     expect(
       await within(panel).findByTestId("github-hosted-ci-readonly")
     ).toBeInTheDocument();
+  });
+});
+
+describe("/admin/coord/ci — room in CI", () => {
+  const COORD = "qontinui/qontinui-coord";
+  const RUNNER = "qontinui/qontinui-runner";
+  const ago = (hours: number) =>
+    new Date(Date.now() - hours * 3_600_000).toISOString();
+  const known = (value: unknown) => ({ state: "known", value });
+  const unknown = (reason: string) => ({ state: "unknown", reason });
+
+  function roomRepo(repo: string, over: Record<string, unknown> = {}) {
+    return {
+      repo,
+      read_at: NOW_ISO,
+      heads_in_ci: known(3),
+      finished_per_hour: known(4.25),
+      wait_hours: known(0.7),
+      places: known({ taken: 5, limit: 6, prs: [12, 15], unopened_groups: [] }),
+      next: known({
+        state: "after_landing",
+        at: null,
+        waits_for: "landing",
+        could_open_since: null,
+      }),
+      waiting: known({ plans: 16, oldest_at: ago(90) }),
+      fit: known({
+        fits: 11,
+        conflicts: 2,
+        not_checked: 3,
+        main_sha: "abc",
+        worked_out_at: NOW_ISO,
+      }),
+      days: known(
+        Array.from({ length: 7 }, (_, i) => ({
+          day: `2026-12-2${i}`,
+          opened_in_turn: 2,
+          opened_without: 1,
+          landed_prs: 3,
+          changes_arrived: 9,
+          changes_landed: 8,
+        }))
+      ),
+      changes_not_on_main: known(40),
+      alarms: known([]),
+      ...over,
+    };
+  }
+
+  const nowSince = (hours: number) =>
+    known({
+      state: "now",
+      at: null,
+      waits_for: "nothing",
+      could_open_since: ago(hours),
+    });
+
+  function routeRoom(repos: unknown[]) {
+    route({
+      ...overviewBody([measuredPool()]),
+      ci_room: {
+        as_of: NOW_ISO,
+        stale_after_secs: 900,
+        repos,
+        servers: known([]),
+      },
+    });
+  }
+
+  const strip = () => screen.getByTestId("ci-health-strip");
+  const badge = (repo: string) =>
+    screen.findByTestId(`ci-health-badge-room-${repo}`);
+
+  it("names each repo where plans wait in the health line, the longest wait first", async () => {
+    routeRoom([
+      roomRepo(WEB, { waiting: known({ plans: 1, oldest_at: ago(5) }) }),
+      roomRepo(COORD),
+      roomRepo(RUNNER, { waiting: known({ plans: 0, oldest_at: null }) }),
+    ]);
+    render(<CoordCiPage />);
+    expect((await badge(COORD)).textContent).toBe(
+      `coord: 16 plans since ${ago(90).slice(5, 10)}, next pull request after the next landing`
+    );
+    const ids = Array.from(
+      strip().querySelectorAll('[data-testid^="ci-health-badge-room"]')
+    ).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual([
+      `ci-health-badge-room-${COORD}`,
+      `ci-health-badge-room-${WEB}`,
+    ]);
+  });
+
+  it("is red, and says nobody opens it, only after more than three hours", async () => {
+    routeRoom([
+      roomRepo(COORD, { next: nowSince(14) }),
+      roomRepo(WEB, { next: nowSince(1) }),
+    ]);
+    render(<CoordCiPage />);
+    const late = await badge(COORD);
+    expect(late.textContent).toContain("can open now, nobody opens it");
+    expect(late.className).toContain("text-red-200");
+    const fresh = await badge(WEB);
+    expect(fresh.textContent).toMatch(/can open now$/);
+    expect(fresh.className).not.toContain("text-red-200");
+    // The same in the Repos rows.
+    expect(
+      screen.getByTestId(`ci-repo-room-next-${COORD}`).innerHTML
+    ).toContain("text-red-200");
+    expect(
+      screen.getByTestId(`ci-repo-room-next-${WEB}`).innerHTML
+    ).not.toContain("text-red-200");
+  });
+
+  it("a coord that does not send ci_room is an amber dash with its reason, in the line and on the row", async () => {
+    route(overviewBody([measuredPool()]));
+    render(<CoordCiPage />);
+    await screen.findByTestId(`ci-repo-row-${WEB}`);
+    const b = screen.getByTestId("ci-health-badge-room");
+    expect(b.textContent).toBe("room in CI –");
+    expect(b.className).toContain("amber");
+    expect(b.getAttribute("title")).toContain("does not serve it yet");
+    const cell = screen.getByTestId(`ci-repo-room-waiting-${WEB}`);
+    expect(cell.getAttribute("data-known")).toBe("false");
+    expect(cell.getAttribute("title")).toContain("does not serve it yet");
+  });
+
+  it("an unread repo is an amber dash, and a repo where nothing waits has no badge", async () => {
+    routeRoom([
+      roomRepo(COORD, { waiting: unknown("the lane ledger was not read") }),
+      roomRepo(WEB, { waiting: known({ plans: 0, oldest_at: null }) }),
+    ]);
+    render(<CoordCiPage />);
+    const b = await badge(COORD);
+    expect(b.textContent).toBe("coord: plans waiting –");
+    expect(b.className).toContain("amber");
+    expect(b.getAttribute("title")).toContain("the lane ledger was not read");
+    expect(screen.queryByTestId(`ci-health-badge-room-${WEB}`)).toBeNull();
+    expect(screen.getByTestId(`ci-repo-room-waiting-${WEB}`).textContent).toBe(
+      "plans waiting 0"
+    );
+  });
+
+  it("names a standing alarm in the health line while the headline says healthy", async () => {
+    routeRoom([
+      roomRepo(WEB, {
+        waiting: known({ plans: 0, oldest_at: null }),
+        alarms: known([
+          {
+            kind: "ci_room_something_new",
+            since: "2026-12-31T22:00:00Z",
+            text: "the backlog grew on three days in a row",
+          },
+        ]),
+      }),
+    ]);
+    render(<CoordCiPage />);
+    const alarm = await screen.findByTestId(`ci-room-alarm-${WEB}`);
+    expect(strip()).toContainElement(alarm);
+    expect(strip().textContent).toContain("CI healthy");
+    expect(alarm.textContent?.trim()).toBe(
+      `${WEB}: the backlog grew on three days in a row (since 12-31 22:00 UTC).`
+    );
+  });
+
+  it("answers in the opened row whether pull requests open faster than CI lands them", async () => {
+    routeRoom([roomRepo(WEB)]);
+    render(<CoordCiPage />);
+    const row = await screen.findByTestId(`ci-repo-row-${WEB}`);
+    expect(screen.queryByTestId(`ci-repo-room-rate-${WEB}`)).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { expanded: false }));
+    const text = (id: string) =>
+      screen.getByTestId(`ci-repo-room-${id}-${WEB}`).textContent;
+    expect(text("rate")).toBe("4.3");
+    expect(text("places")).toBe("5 of 6 taken");
+    expect(text("week")).toBe(
+      "opened in their turn 14opened without one 7landed 21"
+    );
+    expect(text("conflicts")).toBe("2, 3 not checked");
+    expect(text("opens")).toBe("after the next landing");
+  });
+
+  it("starts both settings panels folded, above Pools and Repos, which are open", async () => {
+    route(overviewBody([measuredPool()]));
+    withHostedCi({ canEdit: true });
+    render(<CoordCiPage />);
+    await screen.findByTestId(`ci-repo-row-${WEB}`);
+    const open = (id: string) =>
+      screen.getByTestId(id).getAttribute("data-state");
+    expect(open("github-hosted-ci-panel")).toBe("closed");
+    expect(open("ci-model-access-panel")).toBe("closed");
+    expect(open("ci-pools-panel")).toBe("open");
+    expect(open("ci-repos-panel")).toBe("open");
   });
 });

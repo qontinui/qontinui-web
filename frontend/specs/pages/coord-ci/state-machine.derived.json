@@ -982,16 +982,17 @@
         },
         {
           "id": "coord-ci-settings-elem-3",
-          "description": "Unknown model-access note (data-testid ci-model-access-tenant-unknown).",
+          "description": "Unknown tenant value on the folded model-access panel's header (data-testid ci-model-access-summary-tenant). Changed by hand when the panel began to start folded; see notes.md.",
           "category": "element-presence",
           "severity": "warning",
           "assertionType": "exists",
           "target": {
             "type": "search",
             "criteria": {
-              "id": "ci-model-access-tenant-unknown"
+              "id": "ci-model-access-summary-tenant",
+              "textContains": "tenant –"
             },
-            "label": "Unknown model-access note"
+            "label": "Unknown model-access value"
           },
           "source": "ai-generated",
           "reviewed": false,

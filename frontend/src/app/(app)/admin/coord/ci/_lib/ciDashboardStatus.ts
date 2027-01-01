@@ -48,6 +48,11 @@
  *    billing / spending limit") whatever the state; without it the cause is
  *    "not stored", never guessed.
  *
+ * 5. **Room in CI never moves the strip's level either.** Whether finished
+ *    work waits (`ci_room`, `ciRoom.ts`) is its own question: its badges come
+ *    first in the strip, red included, and its alarms are named whatever the
+ *    headline says.
+ *
  * ## Colour means who must act (R3)
  *
  * - **Red** — on a CURRENT, measured reading only: a REQUIRED pool with no
@@ -89,6 +94,13 @@ import {
   mainVerdictWording,
   unknownVerdictReason,
 } from "@/components/operations/ciVerdictStatus";
+import {
+  deriveCiRoom,
+  unknownRoom,
+  type CiRoomView,
+  type CiRoomWire,
+  type RoomCells,
+} from "./ciRoom";
 
 // ---------------------------------------------------------------------------
 // Wire — coord `GET /coord/ci/overview`, field for field (plan Phase 2)
@@ -232,6 +244,11 @@ export interface CiOverviewWire {
   repos: CiRepoOverviewWire[];
   /** Absent from a coord predating it — read as `[]` by {@link unattachedAlerts}. */
   unattached_alerts?: CiUnattachedAlertWire[] | null;
+  /**
+   * Whether finished work waits for room in CI. Absent from a coord predating
+   * it, and read only through `deriveCiRoom`, which trusts no field of it.
+   */
+  ci_room?: CiRoomWire | null;
 }
 
 /** The overview's unattached alerts, `[]` when coord sent none. */
@@ -286,9 +303,10 @@ export interface CellReading {
   note?: string | null;
   /**
    * `infra` paints a KNOWN figure amber: an infrastructure signal (hosted
-   * job refused), never content red. Absent = the calm default.
+   * job refused), never content red. `attention` paints it red: someone must
+   * act (nobody opens the next pull request). Absent = the calm default.
    */
-  tone?: "infra";
+  tone?: "infra" | "attention";
 }
 
 export const DASH = "–";
@@ -1091,6 +1109,8 @@ export interface RepoRowModel {
   poolsWatched: boolean | null;
   /** The pipeline Train tab, filtered to this repo — train blockers live there (D2). */
   trainHref: string;
+  /** Room in CI; `null` when coord's answer does not name this repo. */
+  room: RoomCells | null;
 }
 
 export function trainHref(repo: string): string {
@@ -1294,7 +1314,8 @@ function candidateP90(repo: string, economics: EconomicsRead): CellReading {
 export function buildRepoRows(
   overview: CiOverviewWire | null,
   ciRows: RepoCiRow[],
-  economics: EconomicsRead
+  economics: EconomicsRead,
+  roomCells: RoomCells[] = []
 ): RepoRowModel[] {
   const ciByRepo = new Map(ciRows.map((r) => [r.repo.toLowerCase(), r]));
   const ovByRepo = new Map(
@@ -1305,6 +1326,10 @@ export function buildRepoRows(
   for (const r of overview?.repos ?? []) {
     if (!names.has(r.repo.toLowerCase()))
       names.set(r.repo.toLowerCase(), r.repo);
+  }
+  const roomByRepo = new Map(roomCells.map((r) => [r.repo.toLowerCase(), r]));
+  for (const [key, r] of roomByRepo) {
+    if (!names.has(key)) names.set(key, r.repo);
   }
   const rows: RepoRowModel[] = [];
   for (const [key, repo] of names) {
@@ -1350,6 +1375,7 @@ export function buildRepoRows(
       outcomesObservedAt: ov?.last_observed_at ?? null,
       poolsWatched: ov?.pools_watched ?? null,
       trainHref: trainHref(repo),
+      room: roomByRepo.get(key) ?? null,
     });
   }
   rows.sort(
@@ -1393,6 +1419,11 @@ export interface CiHealth {
   badges: HealthBadge[];
   /** Pool groups, derived once and shared with the Pools panel. */
   pools: PoolGroup[];
+  /**
+   * Room in CI, derived once and shared with the Repos panel. Its badges are
+   * already in `badges`; the page names its alarms in the strip.
+   */
+  room: CiRoomView;
 }
 
 /**
@@ -1553,8 +1584,18 @@ function hostedDetail(h: HostedSummary): string | null {
   return null;
 }
 
+/** Why the overview read is not current, or that it is. */
+function overviewReadAge(overview: OverviewRead, now: number) {
+  const asOf = overview.data?.as_of;
+  const asOfMs = asOf ? Date.parse(asOf) : NaN;
+  const ageSecs = Number.isFinite(asOfMs) ? (now - asOfMs) / 1000 : null;
+  const tooOld = ageSecs === null || ageSecs > CI_OVERVIEW_STALE_AFTER_SECS;
+  return { ageSecs, tooOld, stale: overview.failed || tooOld };
+}
+
 /**
- * The strip verdict. Hosted refusals (rule 4) never move the LEVEL and never
+ * The strip verdict. Room in CI puts its badges first and moves nothing else.
+ * Hosted refusals (rule 4) never move the LEVEL and never
  * touch the content counts: they add their sentence (naming the billing cause
  * when an alert proves it) to the detail of whatever arm fired, green
  * included — R3's third case, see {@link hostedBadge} for why.
@@ -1564,7 +1605,24 @@ export function deriveCiHealth(
   ciStatus: CiStatusRead,
   now: number
 ): CiHealth {
-  const base = deriveCiHealthCore(overview, ciStatus, now);
+  const room =
+    overview.data === null
+      ? unknownRoom(
+          overview.failed
+            ? "coord's CI overview could not be read"
+            : "coord's CI overview has not been read yet"
+        )
+      : deriveCiRoom(
+          overview.data.ci_room,
+          now,
+          overviewReadAge(overview, now).stale
+        );
+  const core = deriveCiHealthCore(overview, ciStatus, now);
+  const base: CiHealth = {
+    ...core,
+    badges: [...room.badges, ...core.badges],
+    room,
+  };
   const h = hostedSummary(overview.data);
   const sentence = hostedDetail(h);
   if (sentence === null) return base;
@@ -1580,7 +1638,7 @@ function deriveCiHealthCore(
   // The page clock (ms). The row verdicts are coord's (`state` is computed
   // server-side against `stale_after_secs`); `now` only ages the read itself.
   now: number
-): CiHealth {
+): Omit<CiHealth, "room"> {
   const data = overview.data;
   if (data === null) {
     return {
@@ -1687,11 +1745,11 @@ function deriveCiHealthCore(
   // The read itself ages by the page clock: a failed refresh, an as_of older
   // than three polls, or no as_of at all (undatable) each make the rows a
   // last-known reading rather than a current one.
-  const asOfMs = data.as_of ? Date.parse(data.as_of) : NaN;
-  const readAgeSecs = Number.isFinite(asOfMs) ? (now - asOfMs) / 1000 : null;
-  const readTooOld =
-    readAgeSecs === null || readAgeSecs > CI_OVERVIEW_STALE_AFTER_SECS;
-  const staleRead = overview.failed || readTooOld;
+  const {
+    ageSecs: readAgeSecs,
+    tooOld: readTooOld,
+    stale: staleRead,
+  } = overviewReadAge(overview, now);
   const readQualifier = overview.failed
     ? `Last overview refresh failed${overview.failureText ? ` (${overview.failureText})` : ""} — rows are from the read at ${data.as_of ?? "an unknown time"}, not current.`
     : readTooOld

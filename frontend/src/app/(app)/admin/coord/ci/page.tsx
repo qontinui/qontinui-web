@@ -12,12 +12,17 @@
  *  1. **Health strip** (R1) — derived from the reads already on the page,
  *     never a second fetch (`deriveCiHealth`). It is never green while any
  *     pool is not measured, any pool's `required` is unknown, or either read
- *     failed or never landed: UNKNOWN renders UNKNOWN.
+ *     failed or never landed: UNKNOWN renders UNKNOWN. Its first badges say
+ *     where finished work waits for room in CI (`ciRoom.ts`, questions
+ *     `ci.operator.7` and `.8` in `specs/pages/coord-ci/notes.md`), and a
+ *     standing alarm about it is named there whatever the headline says.
  *  1a. **GitHub-hosted CI** — the per-tenant setting with per-repo overrides
  *     (`GithubHostedCiPanel`, plan
  *     `2026-10-04-github-hosted-ci-is-a-per-tenant-dev-ops-setting`), moved
  *     here from the Overview by Phase 6: a control belongs with what it
- *     governs, and turning hosted CI off moves load onto these pools. The page
+ *     governs, and turning hosted CI off moves load onto these pools. Both
+ *     settings panels start FOLDED: they read the same on every visit, and
+ *     open they push the repositories off the first screen. The page
  *     is member-visible; the panel's WRITES are offered to an admin of the
  *     ACTIVE tenant only, the predicate `require_coord_tenant_admin` applies.
  *     Its reads are its own and live inside its `CollapsiblePanel`, so a closed
@@ -99,6 +104,7 @@ import {
   type PoolGroup,
   type RepoRowModel,
 } from "./_lib/ciDashboardStatus";
+import type { CiRoomView, RoomCells } from "./_lib/ciRoom";
 import { useCiEconomics, useCiOverview } from "./_lib/useCiReads";
 import { GithubHostedCiPanel } from "./_components/GithubHostedCiPanel";
 import { CiModelAccessPanel } from "./_components/CiModelAccessPanel";
@@ -126,8 +132,14 @@ function CellText({
         data-tone={reading.tone}
       >
         {label ? <span className="text-muted-foreground">{label} </span> : null}
-        {reading.tone === "infra" ? (
-          <span className="text-amber-300">{reading.text}</span>
+        {reading.tone ? (
+          <span
+            className={
+              reading.tone === "attention" ? "text-red-200" : "text-amber-300"
+            }
+          >
+            {reading.text}
+          </span>
         ) : (
           reading.text
         )}
@@ -426,16 +438,117 @@ function PoolRow({
   );
 }
 
+/**
+ * Whether finished plans wait here, and when the next pull request opens.
+ * A repo coord's answer does not name does not pace its pull requests, and
+ * shows nothing; when the whole answer is missing, every repo shows a dash.
+ */
+function RoomFigures({
+  repo,
+  room,
+  unknownReason,
+}: {
+  repo: string;
+  room: RoomCells | null;
+  unknownReason: string | null;
+}) {
+  if (unknownReason !== null) {
+    return (
+      <CellText
+        reading={{ text: DASH, known: false, reason: unknownReason }}
+        label="plans waiting"
+        data-testid={`ci-repo-room-waiting-${repo}`}
+      />
+    );
+  }
+  if (room === null) return null;
+  return (
+    <FigureGroup>
+      <CellText
+        reading={room.waiting}
+        label="plans waiting"
+        data-testid={`ci-repo-room-waiting-${repo}`}
+      />
+      {room.next ? (
+        <CellText
+          reading={room.next}
+          label="next PR"
+          data-testid={`ci-repo-room-next-${repo}`}
+        />
+      ) : null}
+      <Freshness
+        at={room.readAt}
+        verb="Room in CI read"
+        testId={`ci-freshness-room-row-${repo}`}
+      />
+    </FigureGroup>
+  );
+}
+
+/** The opened row's answer to "do pull requests open faster than CI lands them?" */
+function RoomDetail({ room }: { room: RoomCells }) {
+  const line = (
+    id: string,
+    term: string,
+    figures: { reading: CellReading; label?: string }[],
+    at: string | null = room.readAt
+  ) => (
+    <>
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd
+        className="m-0 inline-flex flex-wrap gap-3"
+        data-testid={`ci-repo-room-${id}-${room.repo}`}
+      >
+        {figures.map((f) => (
+          <CellText key={f.label ?? id} reading={f.reading} label={f.label} />
+        ))}
+      </dd>
+      <dd className="m-0">
+        <Freshness
+          at={at}
+          verb={`${term}: read`}
+          testId={`ci-freshness-room-${id}-${room.repo}`}
+        />
+      </dd>
+    </>
+  );
+  return (
+    <>
+      {line("plans", "Finished plans waiting", [{ reading: room.waiting }])}
+      {line("opens", "Next pull request", [{ reading: room.nextDetail }])}
+      {line("rate", "Pull requests CI finishes per hour of work", [
+        { reading: room.finishedPerHour },
+      ])}
+      {line("places", "Places for open pull requests", [
+        { reading: room.places },
+      ])}
+      {line("week", "Pull requests, last 7 days", [
+        { reading: room.openedInTurn, label: "opened in their turn" },
+        { reading: room.openedWithout, label: "opened without one" },
+        { reading: room.landed, label: "landed" },
+      ])}
+      {line(
+        "conflicts",
+        "Waiting plans that conflict with main",
+        [{ reading: room.conflicts }],
+        room.conflictsWorkedOutAt
+      )}
+    </>
+  );
+}
+
 function RepoRow({
   row,
   expanded,
   onToggle,
   economicsAsOf,
+  roomUnknownReason,
 }: {
   row: RepoRowModel;
   expanded: boolean;
   onToggle: () => void;
   economicsAsOf: string | null;
+  roomUnknownReason: string | null;
 }) {
   const { status, outcomes } = row;
   return (
@@ -453,6 +566,11 @@ function RepoRow({
       }
       label={
         <RowFigures>
+          <RoomFigures
+            repo={row.repo}
+            room={row.room}
+            unknownReason={roomUnknownReason}
+          />
           <CellText
             reading={row.mainVerdict}
             label={row.mainVerdictSubject ?? undefined}
@@ -533,6 +651,7 @@ function RepoRow({
         }
         problems={
           <dl className="grid grid-cols-[auto_1fr_auto] gap-x-3 gap-y-1 text-xs m-0">
+            {row.room ? <RoomDetail room={row.room} /> : null}
             <dt className="text-muted-foreground">Main verdict</dt>
             <dd className="m-0">
               <CellText reading={row.mainVerdict} />
@@ -628,11 +747,13 @@ function ReposSection({
   overviewLoaded,
   ciRows,
   ciSeeded,
+  room,
 }: {
   overview: CiOverviewWire | null;
   overviewLoaded: boolean;
   ciRows: RepoCiRow[];
   ciSeeded: boolean;
+  room: CiRoomView;
 }) {
   const economics = useCiEconomics();
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -641,12 +762,13 @@ function ReposSection({
   const { byRepo: econByRepo, asOf: econAsOf, failed: econFailed } = economics;
   const rows = useMemo(
     () =>
-      buildRepoRows(overview, ciRows, {
-        byRepo: econByRepo,
-        asOf: econAsOf,
-        failed: econFailed,
-      }),
-    [overview, ciRows, econByRepo, econAsOf, econFailed]
+      buildRepoRows(
+        overview,
+        ciRows,
+        { byRepo: econByRepo, asOf: econAsOf, failed: econFailed },
+        room.cells
+      ),
+    [overview, ciRows, econByRepo, econAsOf, econFailed, room.cells]
   );
   return (
     <RecordList
@@ -671,6 +793,7 @@ function ReposSection({
           expanded={ctx.expanded}
           onToggle={ctx.onToggle}
           economicsAsOf={economics.asOf}
+          roomUnknownReason={room.unknownReason}
         />
       )}
     />
@@ -751,8 +874,9 @@ export default function CoordCiPage() {
     if (!ciStatus.seeded && overview.data === null) return null;
     const keys = new Set(ciRows.map((r) => r.repo.toLowerCase()));
     for (const r of overview.data?.repos ?? []) keys.add(r.repo.toLowerCase());
+    for (const r of health.room.cells) keys.add(r.repo.toLowerCase());
     return keys.size;
-  }, [ciStatus.seeded, ciRows, overview.data]);
+  }, [ciStatus.seeded, ciRows, overview.data, health.room.cells]);
 
   return (
     <div
@@ -765,7 +889,25 @@ export default function CoordCiPage() {
         data-testid="ci-health-strip"
         level={stripLevel(health.level)}
         headline={health.headline}
-        detail={health.detail ?? undefined}
+        detail={
+          health.room.alarms.length > 0 ? (
+            <>
+              {health.room.alarms.map((a, i) => (
+                <span
+                  key={`${a.repo}:${a.kind}:${i}`}
+                  className={a.current ? "text-red-200" : "text-amber-200"}
+                  data-testid={`ci-room-alarm-${a.repo}`}
+                  data-alarm-kind={a.kind}
+                >
+                  {a.text}{" "}
+                </span>
+              ))}
+              {health.detail}
+            </>
+          ) : (
+            (health.detail ?? undefined)
+          )
+        }
         badges={health.badges}
       />
 
@@ -911,6 +1053,7 @@ export default function CoordCiPage() {
           overviewLoaded={overview.data !== null}
           ciRows={ciRows}
           ciSeeded={ciStatus.seeded}
+          room={health.room}
         />
       </CollapsiblePanel>
 

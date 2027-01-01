@@ -163,11 +163,10 @@ function rowFor(repo: string): HTMLElement {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  try {
-    window.localStorage.clear();
-  } catch {
-    // jsdom without storage — the panel defaults open either way.
-  }
+  // The panel starts folded; these tests read its body, so they start as an
+  // operator who opened it before.
+  window.localStorage.clear();
+  window.localStorage.setItem("coord-ci-github-hosted-ci-open", "1");
 });
 
 describe("GithubHostedCiPanel — tenant row", () => {
@@ -1045,5 +1044,67 @@ describe("GithubHostedCiPanel — before the first read answers", () => {
     expect(
       screen.getByTestId("github-hosted-ci-summary-repos")
     ).not.toHaveAttribute("title");
+  });
+});
+
+describe("GithubHostedCiPanel — folded", () => {
+  const folded = () => window.localStorage.clear();
+
+  it("starts folded, with the tenant value and the repo counts on its header", async () => {
+    folded();
+    route({});
+    render(<GithubHostedCiPanel isAdmin />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("github-hosted-ci-summary-tenant")
+      ).toHaveTextContent("tenant On")
+    );
+    expect(
+      screen.getByTestId("github-hosted-ci-summary-repos")
+    ).toHaveTextContent("on 1 · off 1 · unknown 2");
+    expect(screen.queryByTestId("github-hosted-ci-tenant")).toBeNull();
+    expect(screen.queryByTestId("github-hosted-ci-repo-row")).toBeNull();
+    // Nothing is off and unwatched here, so the header does not claim it.
+    expect(
+      screen.queryByTestId("github-hosted-ci-summary-not-watched")
+    ).toBeNull();
+  });
+
+  it("names a repo nobody watches on the folded header", async () => {
+    folded();
+    route({
+      ci: {
+        ...CI_VIEW,
+        repos: CI_VIEW.repos.map((r) => ({ ...r, watched: false })),
+      },
+    });
+    render(<GithubHostedCiPanel isAdmin />);
+    // Four unwatched, but only the one that is off is a gap.
+    const badge = await screen.findByTestId(
+      "github-hosted-ci-summary-not-watched"
+    );
+    expect(badge).toHaveTextContent("not watched 1");
+    expect(badge.className).toMatch(/amber/);
+    expect(screen.queryByTestId("github-hosted-ci-repo-row")).toBeNull();
+  });
+
+  it("keeps a refused change visible once the panel is folded", async () => {
+    route({});
+    httpPut.mockRejectedValue(new Error("PUT failed: 502"));
+    render(<GithubHostedCiPanel isAdmin />);
+    await screen.findAllByTestId("github-hosted-ci-repo-row");
+    const row = rowFor("qontinui/multistate");
+    fireEvent.click(within(row).getByRole("button", { expanded: false }));
+    fireEvent.click(
+      within(rowFor("qontinui/multistate")).getByTestId(
+        "github-hosted-ci-repo-off"
+      )
+    );
+    await screen.findByTestId("github-hosted-ci-repo-write-error");
+    fireEvent.click(screen.getByRole("button", { name: /^GitHub-hosted CI/ }));
+    expect(screen.queryByTestId("github-hosted-ci-repo-row")).toBeNull();
+    expect(
+      screen.getByTestId("github-hosted-ci-summary-unconfirmed")
+    ).toHaveTextContent("change not confirmed 1");
   });
 });

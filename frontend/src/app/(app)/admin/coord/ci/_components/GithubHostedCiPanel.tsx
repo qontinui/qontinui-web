@@ -190,6 +190,12 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
 
   const repos = ci.view?.repos ?? [];
   const summary = summarizeRepos(repos);
+  // Shown on the folded header too: the rows that say it are unmounted there.
+  const unwatched = repos.filter(isNotWatched).length;
+  const unconfirmed = new Set([
+    ...Object.keys(repoWrite.readbackErrors),
+    ...Object.keys(repoWrite.writeErrors),
+  ]).size;
   // Coord could not LIST the tenant's repos: the empty list is UNKNOWN, never
   // "this tenant has no repos".
   const listUnknownReason = ci.view?.repos_unknown_reason ?? null;
@@ -208,7 +214,7 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
     <CollapsiblePanel
       data-testid="github-hosted-ci-panel"
       storageKey="coord-ci-github-hosted-ci-open"
-      defaultOpen
+      defaultOpen={false}
       icon={<Cloud className="h-4 w-4" />}
       title={LABEL}
       summary={
@@ -242,6 +248,26 @@ export function GithubHostedCiPanel({ isAdmin }: { isAdmin: boolean }) {
                 (summary.unknown > 0 ? ` · unknown ${summary.unknown}` : "")}
             {staleSuffix}
           </Badge>
+          {unwatched > 0 && (
+            <Badge
+              variant="outline"
+              className={`text-[10px] ${UNKNOWN_AMBER}`}
+              title={NOT_WATCHED_REASON}
+              data-testid="github-hosted-ci-summary-not-watched"
+            >
+              not watched {unwatched}
+            </Badge>
+          )}
+          {unconfirmed > 0 && (
+            <Badge
+              variant="outline"
+              className={`text-[10px] ${UNKNOWN_AMBER}`}
+              title="A change to a repo was not applied, or reading it back failed. Open the panel to see which."
+              data-testid="github-hosted-ci-summary-unconfirmed"
+            >
+              change not confirmed {unconfirmed}
+            </Badge>
+          )}
         </>
       }
       headerActions={

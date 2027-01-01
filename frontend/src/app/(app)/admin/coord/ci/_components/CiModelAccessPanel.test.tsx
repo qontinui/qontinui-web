@@ -150,11 +150,10 @@ function statusOf(repo: string): string | null {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  try {
-    window.localStorage.clear();
-  } catch {
-    // jsdom without storage — the panel defaults open either way.
-  }
+  // The panel starts folded; these tests read its body, so they start as an
+  // operator who opened it before.
+  window.localStorage.clear();
+  window.localStorage.setItem("coord-ci-model-access-open", "1");
 });
 
 describe("CiModelAccessPanel — copy", () => {
@@ -616,5 +615,39 @@ describe("CiModelAccessPanel — read-only", () => {
       await screen.findByTestId("ci-model-access-readonly")
     ).toBeInTheDocument();
     expect(screen.getByTestId("ci-model-access-tenant-on")).toBeDisabled();
+  });
+});
+
+describe("CiModelAccessPanel — folded", () => {
+  it("starts folded, and an unknown tenant value stays visible on its header", async () => {
+    window.localStorage.clear();
+    route({ tenant: policy("off", "none") });
+    render(<CiModelAccessPanel isAdmin />);
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("ci-model-access-summary-repos")
+      ).toHaveTextContent("repos on 2 · off 0")
+    );
+    const tenant = screen.getByTestId("ci-model-access-summary-tenant");
+    expect(tenant).toHaveTextContent("tenant –");
+    expect(tenant.className).toMatch(/amber/);
+    expect(screen.queryByTestId("ci-model-access-tenant")).toBeNull();
+    expect(screen.queryByTestId("ci-model-access-repo-row")).toBeNull();
+  });
+
+  it("keeps a refused change visible once the panel is folded", async () => {
+    route({});
+    httpPut.mockRejectedValue(new Error("PUT failed: 502"));
+    render(<CiModelAccessPanel isAdmin />);
+    const row = await expand(WEB);
+    fireEvent.click(within(row).getByTestId("ci-model-access-repo-off"));
+    await screen.findByTestId("ci-model-access-repo-write-error");
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Model access for CI steps tenant/ })
+    );
+    expect(screen.queryByTestId("ci-model-access-repo-row")).toBeNull();
+    expect(
+      screen.getByTestId("ci-model-access-summary-unconfirmed")
+    ).toHaveTextContent("change not confirmed 1");
   });
 });

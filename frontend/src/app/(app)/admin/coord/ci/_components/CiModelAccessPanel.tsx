@@ -123,6 +123,11 @@ export function CiModelAccessPanel({ isAdmin }: { isAdmin: boolean }) {
 
   const repos = repoRead.repos ?? [];
   const summary = summarizeModelAccess(repos);
+  // Shown on the folded header too: the rows that say it are unmounted there.
+  const unconfirmed = new Set([
+    ...Object.keys(repoWrite.readbackErrors),
+    ...Object.keys(repoWrite.writeErrors),
+  ]).size;
   const reposUnknown = repoRead.repos === null && repoRead.error !== null;
   const staleSuffix = (s: boolean) => (s ? " (stale)" : "");
 
@@ -130,7 +135,7 @@ export function CiModelAccessPanel({ isAdmin }: { isAdmin: boolean }) {
     <CollapsiblePanel
       data-testid="ci-model-access-panel"
       storageKey="coord-ci-model-access-open"
-      defaultOpen
+      defaultOpen={false}
       icon={<Sparkles className="h-4 w-4" />}
       title={LABEL}
       summary={
@@ -158,6 +163,16 @@ export function CiModelAccessPanel({ isAdmin }: { isAdmin: boolean }) {
                 (summary.unknown > 0 ? ` · unknown ${summary.unknown}` : "")}
             {staleSuffix(repoRead.stale)}
           </Badge>
+          {unconfirmed > 0 && (
+            <Badge
+              variant="outline"
+              className={`text-[10px] ${UNKNOWN_AMBER}`}
+              title="A change to a repo was not applied, or reading it back failed. Open the panel to see which."
+              data-testid="ci-model-access-summary-unconfirmed"
+            >
+              change not confirmed {unconfirmed}
+            </Badge>
+          )}
         </>
       }
       headerActions={

@@ -1595,6 +1595,15 @@ returns `unknown` beside red/amber/green, and the page paints it amber
 know" and "waiting" look alike to the eye (R3's ignorance floor) and stay
 distinct to a UI Bridge reader.
 
+The strip's first badges say where finished plans wait for room in CI
+(`ci/_lib/ciRoom.ts`, plan
+`2026-12-29-pull-requests-open-only-as-fast-as-ci-lands-them` Phase 6). They do
+not move the strip's level: a red badge, or an alarm named in the detail, can
+stand beside a green dot, because "is CI healthy" and "does finished work wait
+for it" are two questions. No badge means nothing waits, so an unread answer
+always has one. `CellReading.tone: "attention"` paints the same red on the
+repo's row.
+
 ### 3.7 The share primitives — recorded under §6.4
 
 Plan `2026-08-27-operator-touch-read-and-surface` Phase C3 built
