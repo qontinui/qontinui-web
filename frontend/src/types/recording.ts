@@ -42,7 +42,7 @@ export interface RecordingStats {
 export interface Recording {
   id: string;
   project_id: string;
-  created_by_id: string;
+  created_by_id: string | null;
   name: string;
   description?: string;
   tags: string[];

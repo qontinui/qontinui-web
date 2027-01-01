@@ -128,7 +128,7 @@ export class RecordingService {
     logger.debug("Listing recordings:", Object.fromEntries(params));
 
     const response = await this.httpClient.fetch(
-      `${this.apiUrl}/api/v1/recordings/?${params.toString()}`
+      `${this.apiUrl}/api/v1/recordings?${params.toString()}`
     );
 
     if (!response.ok) {

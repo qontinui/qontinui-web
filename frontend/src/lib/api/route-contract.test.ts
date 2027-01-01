@@ -1,7 +1,8 @@
 /**
  * Route contract for the call sites plan
  * `2026-09-12-four-frontend-routes-the-retry-sweep-found-dead-or-mismatched`
- * repointed, pinned against the backend's OpenAPI snapshot.
+ * repointed, and for the recordings list, pinned against the backend's OpenAPI
+ * snapshot.
  *
  * Each case drives the REAL client function and captures the method and URL it
  * actually emits, then asserts that `(method, path template)` is served by
@@ -46,6 +47,7 @@ vi.mock("@/services/service-factory", () => ({
 
 import { HttpClient } from "@/services/http-client";
 import { DiscoveriesService } from "@/services/discoveries-service";
+import { RecordingService } from "@/services/recording-service";
 import { loadSnapshotPaths } from "./route-walker";
 import {
   deleteSavedSessionList,
@@ -136,6 +138,13 @@ describe("route contract: discoveries-service", () => {
     expectServed(
       await captureOne(() => service.rejectDiscovery(DISCOVERY_ID, "no"))
     );
+  });
+});
+
+describe("route contract: recording-service", () => {
+  it("listRecordings hits a served (method, path)", async () => {
+    const service = new RecordingService(recordingHttpClient());
+    expectServed(await captureOne(() => service.listRecordings("p")));
   });
 });
 

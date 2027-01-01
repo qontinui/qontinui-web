@@ -9,7 +9,17 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, String, text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,8 +37,13 @@ class UIBridgeTransition(Base):
     including the actions to execute and the cost for pathfinding.
     """
 
-    __tablename__ = "ui_bridge_transitions"
-    __table_args__ = {"schema": "project"}
+    # Not ``ui_bridge_transitions``: that table belongs to the runner and has another
+    # shape.
+    __tablename__ = "ui_bridge_config_transitions"
+    __table_args__ = (
+        Index("ix_ui_bridge_config_transitions_config_id", "config_id"),
+        {"schema": "project"},
+    )
 
     id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
@@ -39,11 +54,10 @@ class UIBridgeTransition(Base):
         PGUUID(as_uuid=True),
         ForeignKey("project.ui_bridge_state_configs.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
 
     # Transition identifier (user-defined or auto-generated)
-    transition_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    transition_id: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Human-readable name
     name: Mapped[str] = mapped_column(String(255), nullable=False)
