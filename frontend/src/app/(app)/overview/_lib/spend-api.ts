@@ -31,7 +31,7 @@ export type SpendAlert = Schemas["AlertOut"];
 export type Renewal = Schemas["Renewal"];
 type RenewalsRead = Schemas["RenewalsRead"];
 
-export type SpendGroupBy = "day" | "month" | "scope" | "sku";
+export type SpendGroupBy = "day" | "month" | "scope" | "sku" | "product";
 
 const SPEND_API = `${OVERVIEW_API}/spend`;
 

@@ -48,7 +48,7 @@ from app.spend.ledger import (
     vendor_index,
 )
 
-GroupBy = Literal["day", "month", "scope", "sku"]
+GroupBy = Literal["day", "month", "scope", "sku", "product"]
 
 __all__ = [
     "SUMMARY_CURRENCY",
@@ -132,6 +132,8 @@ def _group_key(row: SpendRow, group_by: GroupBy) -> str:
         return row.day.strftime("%Y-%m")
     if group_by == "scope":
         return row.scope_label or row.description or "(unscoped)"
+    if group_by == "product":
+        return row.product or "(no product)"
     return row.sku or row.description or "(no sku)"
 
 
@@ -458,6 +460,8 @@ async def _series(
                 func.nullif(SpendLineItem.description, ""),
                 "(unscoped)",
             )
+        elif group_by == "product":
+            key = func.coalesce(func.nullif(SpendLineItem.product, ""), "(no product)")
         else:
             key = func.coalesce(
                 func.nullif(SpendLineItem.sku, ""),

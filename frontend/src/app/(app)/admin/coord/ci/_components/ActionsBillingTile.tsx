@@ -44,7 +44,7 @@ export function ActionsBillingTile({
       if (hold) return;
       try {
         const summary = await fetchSpendSummary({
-          groupBy: "sku",
+          groupBy: "product",
           from: monthStart(new Date()),
         });
         if (!isCurrent()) return;

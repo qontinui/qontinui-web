@@ -208,7 +208,7 @@ const spendSummary = () =>
   baseSpendSummary({
     series: [
       {
-        key: "Actions Linux",
+        key: "actions",
         vendor_id: "gh",
         net_micros: 997_790_000,
         gross_micros: null,
@@ -276,13 +276,13 @@ describe("/admin/coord/ci — Actions spend tile", () => {
     expect(
       screen.getByTestId("ci-actions-spend-link").getAttribute("href")
     ).toBe("/overview/financials");
-    // The month's read, by SKU, from the first of the month.
+    // The month's read, by product, from the first of the month.
     const url = String(
       httpGet.mock.calls.find((c) =>
         String(c[0]).includes("/spend/summary")
       )![0]
     );
-    expect(url).toMatch(/group_by=sku/);
+    expect(url).toMatch(/group_by=product/);
     expect(url).toMatch(/from=\d{4}-\d{2}-01/);
   });
 

@@ -5,9 +5,9 @@
  * Plan `2026-10-04-ci-dashboard-in-the-dev-ops-console` Phase 5b. The source
  * of record is `/overview/financials` (`success_metric/github-actions-monthly-spend`),
  * and the ceiling is the GitHub rule's own, never a constant here. The amount
- * is the sum of the Actions lines in the SKU series, so it is the Actions share
- * whatever products the rule counts. Amounts leave this module as numbers for
- * `BilledFigure` to render.
+ * is the server's subtotal for the Actions product, so it is the Actions share
+ * whatever products the rule counts and whatever a charge's SKU is called.
+ * Amounts leave this module as numbers for `BilledFigure` to render.
  *
  * **A ceiling of zero is a ceiling**: any spend is over it, and $0 is not.
  *
@@ -66,8 +66,8 @@ function ceilingScope(vendor: SpendVendor): CeilingScope {
   return products.every((p) => p === ACTIONS_PRODUCT) ? "actions" : "wider";
 }
 
-/** The Actions lines GitHub reported in the read's window. The read is grouped
- *  by SKU (`Actions Linux`); an `actions_linux` spelling matches too. */
+/** What GitHub reported under the Actions product in the read's window. The
+ *  read is grouped by product, so this is the server's own subtotal. */
 function actionsLines(
   summary: SpendSummary,
   vendor: SpendVendor
@@ -76,7 +76,7 @@ function actionsLines(
     (row) =>
       row.vendor_id === vendor.id &&
       row.source === "connector" &&
-      /^actions(?![a-z])/i.test(row.key)
+      row.key === ACTIONS_PRODUCT
   );
 }
 
@@ -117,15 +117,6 @@ function unknownReason(
   }
   if (lines.length === 0) {
     return "GitHub has reported no Actions usage for this month yet";
-  }
-  // The server counts Actions by product, this by SKU name. Where both state
-  // the same thing they must agree, or one of them missed a line.
-  if (
-    ceilingScope(vendor) === "actions" &&
-    vendor.ceiling_basis_micros !== null &&
-    vendor.ceiling_basis_micros !== sumNet(lines)
-  ) {
-    return "the Actions lines GitHub reported do not come to what the ceiling counted";
   }
   return null;
 }
@@ -177,7 +168,7 @@ export function deriveActionsBilling(read: BillingRead): ActionsBilling {
 
   const amount = sumNet(lines);
   const notes = [
-    "Net GitHub Actions spend this month, as GitHub billing reports it: every charge whose SKU is named Actions.",
+    "Net GitHub Actions spend this month, as GitHub billing reports it: every charge GitHub files under the Actions product.",
     limit === null
       ? "No monthly ceiling is known to cover it."
       : scope === "wider"

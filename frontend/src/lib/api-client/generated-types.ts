@@ -92622,7 +92622,7 @@ export interface operations {
                 from?: string | null;
                 to?: string | null;
                 vendor?: string | null;
-                group_by?: "day" | "month" | "scope" | "sku";
+                group_by?: "day" | "month" | "scope" | "sku" | "product";
                 view?: "charged" | "amortized";
             };
             header?: never;
