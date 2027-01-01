@@ -128,6 +128,21 @@ describe("readJson", () => {
   });
 });
 
+describe("a gateway's web page", () => {
+  const page = "<!DOCTYPE html>\n<html><body>Gateway time-out</body></html>";
+
+  it("is named, not printed, in the rejection", async () => {
+    const err = await rejection(
+      readJson(new Response(page, { status: 504 }), REQUEST)
+    );
+    expect(err).toEqual(
+      new Error(`${REQUEST} failed: 504 - <a web page instead of an answer>`)
+    );
+    expect(httpStatusOf(err)).toBe(504);
+    expect(operationsErrorMessage(err)).toBe("HTTP 504");
+  });
+});
+
 describe("operationsErrorMessage", () => {
   it.each([
     ['{"detail":"Only admins may do that."}', 403],

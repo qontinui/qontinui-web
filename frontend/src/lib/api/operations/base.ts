@@ -37,6 +37,7 @@
 
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { ApiConfig } from "@/services/api-config";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 import { readAnswerJson } from "@/services/http-client";
 import {
   BackendError,
@@ -106,7 +107,7 @@ export interface ReadJsonOptions {
  * `<METHOD> <url>`, e.g. `GET /api/v1/operations/fleet/health`. That is the
  * shape `httpClient.get` / `post` / … throw (`services/http-client.ts`, one
  * line per verb, including its `"Unknown error"` stand-in for a body that
- * cannot be read), so `httpStatusOf` / `httpBodyOf` and
+ * cannot be read, and its stand-in for a web page), so `httpStatusOf` / `httpBodyOf` and
  * `describeCoordPollError` read a rejection from here exactly as they read
  * one from the helpers. A 2xx resolves the parsed JSON body.
  *
@@ -129,7 +130,9 @@ export async function readJson<T>(
   options?: ReadJsonOptions
 ): Promise<T | null> {
   if (!res.ok) {
-    const errorText = await res.text().catch(() => "Unknown error");
+    const errorText = withoutWebPage(
+      await res.text().catch(() => "Unknown error")
+    );
     throw new Error(`${request} failed: ${res.status} - ${errorText}`);
   }
   if (options?.unparseable === "null") {

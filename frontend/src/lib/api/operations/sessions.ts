@@ -51,6 +51,7 @@ import type {
   SessionRow,
 } from "@/components/sessions/types";
 import { ApiConfig } from "@/services/api-config";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE } from "./base";
 
@@ -142,7 +143,7 @@ export async function listConsolidatedSessions(
     // can recover a status from. The older helpers in this file stop at the
     // status, so a 404 through them is indistinguishable from a dead socket;
     // this path does not inherit that.
-    const body = await res.text().catch(() => "");
+    const body = withoutWebPage(await res.text().catch(() => ""));
     throw new SessionsApiError(
       `GET ${url} failed: ${res.status} - ${body}`,
       res.status

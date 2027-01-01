@@ -19,6 +19,7 @@ import {
   type HttpOptions,
 } from "./http-client";
 import { csrfService } from "./csrf-service";
+import { WEB_PAGE_BODY } from "@/lib/errors/web-page-body";
 import type { TokenManager } from "./auth/token-manager";
 import {
   TokenRefreshService,
@@ -1613,5 +1614,46 @@ describe("HttpClient request bodies", () => {
       maxRetries: 0,
     });
     expect(stub.headers().get("content-type")).toBe("application/json");
+  });
+});
+
+describe("HttpClient error text", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const clientAnswering = (status: number, body: string) => {
+    vi.spyOn(csrfService, "getToken").mockReturnValue("token");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(body, { status }))
+    );
+    return new HttpClient(makeTokenManager() as unknown as TokenManager);
+  };
+
+  const URL_A = "https://api.test/a";
+  const once = { maxRetries: 0 };
+  it.each([
+    ["GET", (c: HttpClient) => c.get(URL_A, once)],
+    ["POST", (c: HttpClient) => c.post(URL_A, {}, once)],
+    ["PUT", (c: HttpClient) => c.put(URL_A, {}, once)],
+    ["PATCH", (c: HttpClient) => c.patch(URL_A, {}, once)],
+    ["DELETE", (c: HttpClient) => c.delete(URL_A, once)],
+  ])(
+    "%s names a gateway's web page and keeps the status",
+    async (verb, call) => {
+      const client = clientAnswering(504, "<!DOCTYPE html>\n<html>504</html>");
+      await expect(call(client)).rejects.toThrow(
+        new Error(`${verb} ${URL_A} failed: 504 - ${WEB_PAGE_BODY}`)
+      );
+    }
+  );
+
+  it("passes every other body through unchanged", async () => {
+    const body = '{"detail":"<html> is not allowed here"}';
+    await expect(clientAnswering(422, body).get(URL_A, once)).rejects.toThrow(
+      new Error(`GET ${URL_A} failed: 422 - ${body}`)
+    );
   });
 });

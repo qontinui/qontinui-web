@@ -26,6 +26,7 @@
 import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 
 /** `GET /coord/verification/metrics?window=…` — one metrics answer. */
 export async function fetchVerificationMetrics(
@@ -181,7 +182,7 @@ async function readBody(
   try {
     return { text, body: text ? JSON.parse(text) : null };
   } catch {
-    return { text, body: null };
+    return { text: withoutWebPage(text), body: null };
   }
 }
 

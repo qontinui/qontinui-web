@@ -38,6 +38,7 @@ import {
   NON_IDEMPOTENT_POST_NO_RETRY_STATUSES,
   SessionsApiError,
 } from "./sessions";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 
 /**
  * The caller's tenants. A refusal throws {@link SessionsApiError} whose
@@ -344,7 +345,7 @@ export async function createTenant(
     noRetryStatuses: NON_IDEMPOTENT_POST_NO_RETRY_STATUSES,
   });
   if (!res.ok) {
-    const raw = await res.text().catch(() => "");
+    const raw = withoutWebPage(await res.text().catch(() => ""));
     const { code, detail, ...fields } = parseTenantCreateError(raw);
     throw new TenantCreateError(res.status, code, detail, fields);
   }
@@ -402,7 +403,7 @@ export async function renameTenant(
     timeoutMs: 120_000,
   });
   if (!res.ok) {
-    const raw = await res.text().catch(() => "");
+    const raw = withoutWebPage(await res.text().catch(() => ""));
     const { code, reason, detail, slug, envelopeCode } =
       parseTenantRenameError(raw);
     throw new TenantRenameError(

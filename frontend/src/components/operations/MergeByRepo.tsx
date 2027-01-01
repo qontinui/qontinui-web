@@ -30,8 +30,11 @@ import {
 /** Enough for the repositories that matter without pushing the list away. */
 const TOP_REPOS = 5;
 
-const HEAD = "h-auto px-1.5 py-1.5 text-right text-xs font-medium align-bottom";
-const CELL = "px-1.5 py-1 text-right text-xs tabular-nums";
+const HEAD =
+  "h-auto px-1.5 max-[360px]:px-1 py-1.5 text-right text-xs font-medium align-bottom";
+const CELL = "px-1.5 max-[360px]:px-1 py-1 text-right text-xs tabular-nums";
+/** Six columns do not fit a 320 px screen. What is being tested is also the "In flight" list. */
+const TESTING_COLUMN = "max-[360px]:hidden";
 
 /**
  * "394 open PRs: 253 need someone, 70 held back, 17 unknown, 54 moving, plus 456 drafts" — the figures of `/admin/coord/prs`, and what this page counts more.
@@ -123,13 +126,14 @@ export function MergeByRepo({
           </span>
         )}
         {(hidden.length > 0 || showAll || selected !== null) && (
-          <div className="ml-auto flex flex-wrap gap-1.5">
+          <div className="ml-auto flex max-w-full flex-wrap gap-1.5">
             {(hidden.length > 0 || showAll) && (
               <Button
                 {...NAVIGATION_ONLY_PROPS}
                 type="button"
                 size="sm"
                 variant="ghost"
+                className="h-auto min-h-8 max-w-full shrink whitespace-normal text-left"
                 aria-expanded={showAll}
                 onClick={() => setShowAll((v) => !v)}
                 data-testid="merge-by-repo-more"
@@ -175,13 +179,13 @@ export function MergeByRepo({
               Open
             </TableHead>
             <TableHead
-              className={HEAD}
+              className={`${HEAD} max-[360px]:w-[20%]`}
               title="Changes that do not land without somebody's work, as listed below. One that spans repositories counts in each"
             >
               Need someone
             </TableHead>
             <TableHead
-              className={HEAD}
+              className={`${HEAD} ${TESTING_COLUMN}`}
               title="Merge attempts being tested or landing now"
             >
               In test
@@ -228,7 +232,9 @@ export function MergeByRepo({
                 >
                   {r.stuck}
                 </TableCell>
-                <TableCell className={CELL}>{r.testing}</TableCell>
+                <TableCell className={`${CELL} ${TESTING_COLUMN}`}>
+                  {r.testing}
+                </TableCell>
                 <TableCell className={CELL}>
                   {r.oldestOpenedMs === null
                     ? r.open === 0

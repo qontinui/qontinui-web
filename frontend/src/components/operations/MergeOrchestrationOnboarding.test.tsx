@@ -56,6 +56,7 @@ import {
   ClaudeCodeStep,
   PairDeviceStep,
 } from "./MergeOrchestrationOnboarding";
+import { WEB_PAGE_BODY } from "@/lib/errors/web-page-body";
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -596,16 +597,25 @@ describe("<AuditStep> accept — typed refusals", () => {
     expect(failure.textContent).toContain("some_new_code");
   });
 
-  it("falls back to the raw body when it is not coord's contract", async () => {
-    installAuditFlow(errorAccept(502, "<html>bad gateway</html>"));
-    await reachStarterProfileCards();
-    fireEvent.click(screen.getByRole("button", { name: "Accept & save" }));
+  it.each([
+    ["shows a plain body as it is", "bad gateway", "bad gateway"],
+    [
+      "names a gateway's web page instead of printing it",
+      "<html>bad gateway</html>",
+      WEB_PAGE_BODY,
+    ],
+  ])(
+    "falls back to the body when it is not coord's contract: %s",
+    async (_name, body, shown) => {
+      installAuditFlow(errorAccept(502, body));
+      await reachStarterProfileCards();
+      fireEvent.click(screen.getByRole("button", { name: "Accept & save" }));
 
-    const failure = await screen.findByTestId("accept-failure");
-    expect(failure.getAttribute("data-accept-error")).toBe("unknown");
-    expect(failure.textContent).toContain("HTTP 502");
-    expect(failure.textContent).toContain("bad gateway");
-  });
+      const failure = await screen.findByTestId("accept-failure");
+      expect(failure.getAttribute("data-accept-error")).toBe("unknown");
+      expect(failure.textContent).toContain(`HTTP 502: ${shown}`);
+    }
+  );
 
   it("keeps the profile editable after a refusal so accept can be retried", async () => {
     installAuditFlow(

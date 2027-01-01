@@ -57,9 +57,10 @@
  * Plan `2027-01-01-ux-operator-pages-batch-1` phase 5. `notificationLine`
  * drops the wording every row repeats, so the opened row leads with coord's
  * whole sentence. Below 45rem of ROW width the line wraps to at most three
- * lines and the kind label goes away: on a phone the label used to take the
+ * lines, and down to 36rem the kind label goes away: it used to take the
  * whole row and the sentence had no width at all (served policy
- * `ux-priorities` `no-widget-may-hide-identifying-text`).
+ * `ux-priorities` `no-widget-may-hide-identifying-text`). Under 36rem
+ * `<RecordRow>` puts the kind on a line below the sentence, so it is back.
  *
  * Every authored `data-testid` is carried across unchanged (D4a):
  * `coord-notification-row`, `-unread-dot`, `-summary`, `-mark-read`,
@@ -272,7 +273,7 @@ export function NotificationRow({
                   unread ? "bg-primary" : "bg-transparent"
                 )}
               />
-              <span className="hidden @min-[45rem]/record-row:inline">
+              <span className="hidden @max-[36rem]/record-row:inline @min-[45rem]/record-row:inline">
                 {humanKind(notification.kind)}
               </span>
             </span>

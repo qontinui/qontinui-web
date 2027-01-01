@@ -56,6 +56,7 @@ import { useSpawnRoster } from "@/components/admin/coord/useSpawnRoster";
 import { outcomeUnknownRefusal } from "@/components/admin/coord/spawnPlacement";
 import { fetchPromptDocument } from "@/lib/api/operations/coordPromptDocuments";
 import { operationsErrorMessage } from "@/lib/api/operations/base";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 import {
   continueSubproject,
   type SubprojectEffort,
@@ -205,7 +206,7 @@ export function ContinueDialog({
       if (!res.ok) {
         let text = "";
         try {
-          text = await res.text();
+          text = withoutWebPage(await res.text());
         } catch {
           // An unreadable refusal body still has a status to go on.
         }

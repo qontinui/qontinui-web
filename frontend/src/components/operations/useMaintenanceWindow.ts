@@ -30,6 +30,7 @@ import {
   windowReadinessUrl,
   windowUrl,
 } from "@/lib/api/operations/coordMaintenance";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "./coordPollError";
 import { useSingleFlightPoll } from "./useSingleFlightPoll";
 import { RUNNER_POLL_MS } from "./useRunnerWindDown";
@@ -232,7 +233,7 @@ async function sendWindowWrite(
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
+      const text = withoutWebPage(await res.text().catch(() => ""));
       return {
         ok: false,
         status: res.status,
@@ -321,7 +322,7 @@ async function sendLinkWrite(
   try {
     const res = await httpClient.fetch(url, init);
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
+      const text = withoutWebPage(await res.text().catch(() => ""));
       return {
         ok: false,
         status: res.status,

@@ -7,6 +7,7 @@ import { ApiConfig } from "./api-config";
 import { csrfService } from "./csrf-service";
 import { RetryStrategy } from "./retry-strategy";
 import { createLogger } from "@/lib/logger";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 import { isAbortOrTimeout, timeoutAbortReason } from "@/lib/abort-reasons";
 
 const log = createLogger("HttpClient");
@@ -448,6 +449,11 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
  * a single racing/late-propagating token through while still terminating.
  */
 const MAX_POST_REFRESH_UNAUTHORIZED = 2;
+
+/** The body of a failed answer, for an error message. */
+async function readErrorText(response: Response): Promise<string> {
+  return withoutWebPage(await response.text().catch(() => "Unknown error"));
+}
 
 export class HttpClient {
   private tokenManager: TokenManager;
@@ -1074,7 +1080,7 @@ export class HttpClient {
     const response = await this.fetch(fullUrl, { ...options, method: "GET" });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
+      const errorText = await readErrorText(response);
       throw new Error(`GET ${url} failed: ${response.status} - ${errorText}`);
     }
 
@@ -1099,7 +1105,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
+      const errorText = await readErrorText(response);
       throw new Error(`POST ${url} failed: ${response.status} - ${errorText}`);
     }
 
@@ -1120,7 +1126,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
+      const errorText = await readErrorText(response);
       throw new Error(`PUT ${url} failed: ${response.status} - ${errorText}`);
     }
 
@@ -1145,7 +1151,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
+      const errorText = await readErrorText(response);
       throw new Error(`PATCH ${url} failed: ${response.status} - ${errorText}`);
     }
 
@@ -1165,7 +1171,7 @@ export class HttpClient {
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error");
+      const errorText = await readErrorText(response);
       throw new Error(
         `DELETE ${url} failed: ${response.status} - ${errorText}`
       );

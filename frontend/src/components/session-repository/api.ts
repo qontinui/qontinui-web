@@ -19,6 +19,7 @@
 
 import { httpClient } from "@/services/service-factory";
 import { ApiConfig } from "@/services/api-config";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 import type {
   RelaunchRequest,
   RelaunchResponse,
@@ -49,12 +50,14 @@ export class SessionRepositoryApiError extends Error {
 }
 
 /** Read an error response body as JSON where possible, text otherwise. */
-async function errorBody(res: Response): Promise<{ parsed: unknown; text: string }> {
+async function errorBody(
+  res: Response
+): Promise<{ parsed: unknown; text: string }> {
   const text = await res.text().catch(() => "");
   try {
     return { parsed: JSON.parse(text) as unknown, text };
   } catch {
-    return { parsed: null, text };
+    return { parsed: null, text: withoutWebPage(text) };
   }
 }
 
@@ -152,7 +155,10 @@ function toQuery(query: SessionRepositoryQuery): string {
   // widened to the start of that day in UTC rather than left ambiguous.
   const since = query.since?.trim();
   if (since) {
-    qs.set("since", /^\d{4}-\d{2}-\d{2}$/.test(since) ? `${since}T00:00:00Z` : since);
+    qs.set(
+      "since",
+      /^\d{4}-\d{2}-\d{2}$/.test(since) ? `${since}T00:00:00Z` : since
+    );
   }
   if (query.q?.trim()) qs.set("q", query.q.trim());
   if (query.offset !== undefined) qs.set("offset", String(query.offset));
@@ -164,10 +170,7 @@ export async function listSessionArtifacts(
   query: SessionRepositoryQuery = {}
 ): Promise<SessionArtifactListResponse> {
   const qs = toQuery(query);
-  return getJson<SessionArtifactListResponse>(
-    qs ? `?${qs}` : "",
-    query.signal
-  );
+  return getJson<SessionArtifactListResponse>(qs ? `?${qs}` : "", query.signal);
 }
 
 /**

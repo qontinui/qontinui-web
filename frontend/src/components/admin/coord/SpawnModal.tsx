@@ -145,6 +145,7 @@ import {
 } from "@/components/admin/coord/spawnModel";
 import { useSpawnRoster } from "@/components/admin/coord/useSpawnRoster";
 import { spawnAgent } from "@/lib/api/operations/agents";
+import { withoutWebPage } from "@/lib/errors/web-page-body";
 
 export interface SpawnModalProps {
   /** Whether the modal is open. */
@@ -383,7 +384,7 @@ export function SpawnModal({
         if (!res.ok) {
           let text = "";
           try {
-            text = await res.text();
+            text = withoutWebPage(await res.text());
           } catch {
             // An unreadable refusal body still has a status to go on.
           }
@@ -655,22 +656,23 @@ export function SpawnModal({
             {/* Only offer the return trip when there is something to return
                 to: switching back to a zero-item Select is the dead end this
                 change exists to remove. */}
-            {!devicesLoading && (!manualDevice || pickableDevices(devices).shown.length > 0) && (
-              <button
-                type="button"
-                className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                data-testid="coord-spawn-device-toggle"
-                disabled={submitting}
-                onClick={() => {
-                  setManualDevice((v) => !v);
-                  setDeviceId("");
-                }}
-              >
-                {manualDevice
-                  ? `Choose from the roster (${pickableDevices(devices).shown.length})`
-                  : "Enter a device id instead"}
-              </button>
-            )}
+            {!devicesLoading &&
+              (!manualDevice || pickableDevices(devices).shown.length > 0) && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  data-testid="coord-spawn-device-toggle"
+                  disabled={submitting}
+                  onClick={() => {
+                    setManualDevice((v) => !v);
+                    setDeviceId("");
+                  }}
+                >
+                  {manualDevice
+                    ? `Choose from the roster (${pickableDevices(devices).shown.length})`
+                    : "Enter a device id instead"}
+                </button>
+              )}
             {/* Say which arm this spawn is on BEFORE submit. Calm hue on both:
                 neither is waiting on anyone (style guide R3); the difference
                 is stated in words. `data-placement` carries the arm for a
