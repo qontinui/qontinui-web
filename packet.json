@@ -6,8 +6,8 @@
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "0643acf5d19d503d6b153235fefea60d760b0910",
- "head": "a5d82381479fa98f3279089bdcf703d7d145e8b0",
- "released_head": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
+ "head": "58c7b22d7d19457bdc2c8023017231eb392cfaf4",
+ "released_head": "e7a4b6d84f17d222ade8353a968a069dba3fc924",
  "commits": [
   {
    "released": "4042bd74f5e6d3872cfeee337f647a22cb083f83",
@@ -197,16 +197,21 @@
   {
    "released": "da5d3d11b2715fdba9e947541d6c333f584a7dbe",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "502dae0e2abf0164344c6da48c039d72e6164d46"
+   "resolved": "73d28a5a03c4a11f5c4c220960821f5bd7080d1b"
   },
   {
    "released": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
    "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "resolved": "a5d82381479fa98f3279089bdcf703d7d145e8b0"
+   "resolved": "61199dea11e4c4148950bbcc352f4bc36fa03d8a"
+  },
+  {
+   "released": "e7a4b6d84f17d222ade8353a968a069dba3fc924",
+   "stem": "2027-01-01-followup-qontinui-web-lane-auto-15-batch-1",
+   "resolved": "58c7b22d7d19457bdc2c8023017231eb392cfaf4"
   }
  ],
  "merges": [],
- "tools_commit": "f660300cc0cbaaa1a0ee3d1dda631b3a587da921",
+ "tools_commit": "31b8d79e462f920d716719532bce64d3c38b2f38",
  "markers": [],
  "generated": {},
  "read_beside": {},
@@ -386,102 +391,6 @@
      "side": "landed"
     }
    ]
-  },
-  {
-   "id": "e69cc5b0132bc265",
-   "kind": "outside",
-   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "path": "backend/tests/test_session_archiver.py",
-   "released_commit": "da5d3d11b2715fdba9e947541d6c333f584a7dbe",
-   "resolved_commit": "502dae0e2abf0164344c6da48c039d72e6164d46",
-   "line": 67,
-   "above": "    tenant_source_for,\n    transcript_bytes,\n)\n",
-   "below": "\nNOW = datetime(2026, 8, 26, 12, 0, 0, tzinfo=UTC)\nTENANT = UUID(\"11111111-1111-4111-8111-111111111111\")\n",
-   "before": "",
-   "landed": "",
-   "lane": "",
-   "resolved": "from tests._ops_patch import setattr_ops\n",
-   "other_side": [
-    {
-     "commit": "9765ba0b44a1e656b057bb12d287b8df6f3a5bd9",
-     "subject": "fix: commit session metadata before fetching last-chance transcripts",
-     "pull_request": null,
-     "plans": [
-      "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota"
-     ],
-     "side": "earlier commit of this batch"
-    },
-    {
-     "commit": "551490548b2c52c7135aa06af3df3d996d9f9299",
-     "subject": "fix: archive a closed session's transcript from coord's archive too",
-     "pull_request": null,
-     "plans": [
-      "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
-  },
-  {
-   "id": "a2365666081d125b",
-   "kind": "outside",
-   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "path": "backend/tests/test_session_archiver.py",
-   "released_commit": "da5d3d11b2715fdba9e947541d6c333f584a7dbe",
-   "resolved_commit": "502dae0e2abf0164344c6da48c039d72e6164d46",
-   "line": 1117,
-   "above": "            )\n            return {}\n\n",
-   "below": "        before = operations._caller_bearer.get()\n        reader = archiver.ProxyCoordReader(TENANT, \"mine\")\n        for tier in (\"cold\", \"warm\"):\n",
-   "before": "",
-   "landed": "",
-   "lane": "        monkeypatch.setattr(operations, \"_proxy_coord_get\", proxy)\n",
-   "resolved": "        setattr_ops(monkeypatch, \"_proxy_coord_get\", proxy)\n",
-   "other_side": [
-    {
-     "commit": "9765ba0b44a1e656b057bb12d287b8df6f3a5bd9",
-     "subject": "fix: commit session metadata before fetching last-chance transcripts",
-     "pull_request": null,
-     "plans": [
-      "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota"
-     ],
-     "side": "earlier commit of this batch"
-    },
-    {
-     "commit": "551490548b2c52c7135aa06af3df3d996d9f9299",
-     "subject": "fix: archive a closed session's transcript from coord's archive too",
-     "pull_request": null,
-     "plans": [
-      "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
-  },
-  {
-   "id": "335d70255ca073f3",
-   "kind": "conflict",
-   "stem": "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota",
-   "path": "backend/tests/test_session_archiver.py",
-   "released_commit": "e3cee339e0c105fa89b202548cfd6d0dd1f54ada",
-   "resolved_commit": "a5d82381479fa98f3279089bdcf703d7d145e8b0",
-   "line": 1232,
-   "above": "            )\n            return {}\n\n",
-   "below": "        before = operations._caller_bearer.get()\n        reader = archiver.ProxyCoordReader(TENANT, \"mine\")\n        for tier in (\"cold\", \"warm\"):\n",
-   "before": "        monkeypatch.setattr(operations, \"_proxy_coord_get\", proxy)\n",
-   "landed": "        setattr_ops(monkeypatch, \"_proxy_coord_get\", proxy)\n",
-   "lane": "        async def restore(**_: Any) -> dict[str, Any]:\n            calls.append((operations._caller_bearer.get(), None))\n            return {\"restore_record\": {\"payload\": {\"cwd\": \"/x\"}}}\n\n        monkeypatch.setattr(operations, \"_proxy_coord_get\", proxy)\n        monkeypatch.setattr(operations, \"get_coord_session_restore_record\", restore)\n",
-   "resolved": "        async def restore(**_: Any) -> dict[str, Any]:\n            calls.append((operations._caller_bearer.get(), None))\n            return {\"restore_record\": {\"payload\": {\"cwd\": \"/x\"}}}\n\n        setattr_ops(monkeypatch, \"_proxy_coord_get\", proxy)\n        setattr_ops(monkeypatch, \"get_coord_session_restore_record\", restore)\n",
-   "other_side": [
-    {
-     "commit": "502dae0e2abf0164344c6da48c039d72e6164d46",
-     "subject": "fix: save every tenant's sessions first and the most urgent transcripts next",
-     "pull_request": null,
-     "plans": [
-      "2026-12-10-closed-session-warm-output-outlives-its-cold-copy-and-pins-the-tenant-at-quota"
-     ],
-     "side": "earlier commit of this batch"
-    }
-   ]
   }
  ],
  "hints": {
@@ -564,20 +473,6 @@
     "have": 0
    },
    {
-    "file": "backend/tests/test_session_archiver.py",
-    "side": "original",
-    "line": "        monkeypatch.setattr(operations, \"_proxy_coord_get\", proxy)",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_session_archiver.py",
-    "side": "original",
-    "line": "        monkeypatch.setattr(operations, \"get_coord_session_restore_record\", restore)",
-    "need": 1,
-    "have": 0
-   },
-   {
     "file": "backend/app/api/v1/endpoints/runner_command_ws.py",
     "side": "main",
     "line": "                )",
@@ -589,24 +484,6 @@
     "file": "backend/tests/test_refusal_ratchet.py",
     "side": "successor",
     "line": "BASELINE = 720",
-    "why": "glue: a line neither side wrote"
-   },
-   {
-    "file": "backend/tests/test_session_archiver.py",
-    "side": "successor",
-    "line": "        setattr_ops(monkeypatch, \"_proxy_coord_get\", proxy)",
-    "why": "glue: a line neither side wrote"
-   },
-   {
-    "file": "backend/tests/test_session_archiver.py",
-    "side": "successor",
-    "line": "        setattr_ops(monkeypatch, \"get_coord_session_restore_record\", restore)",
-    "why": "glue: a line neither side wrote"
-   },
-   {
-    "file": "backend/tests/test_session_archiver.py",
-    "side": "successor",
-    "line": "from tests._ops_patch import setattr_ops",
     "why": "glue: a line neither side wrote"
    }
   ],

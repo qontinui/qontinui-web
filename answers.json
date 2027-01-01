@@ -42,30 +42,6 @@
    "landed_kept": "yes",
    "lane_kept": "yes",
    "test": "tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
-  },
-  "e69cc5b0132bc265": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
-  },
-  "a2365666081d125b": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
-  },
-  "335d70255ca073f3": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
   }
  }
 }

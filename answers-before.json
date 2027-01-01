@@ -42,6 +42,30 @@
    "landed_kept": "yes",
    "lane_kept": "yes",
    "test": "tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
+  },
+  "e69cc5b0132bc265": {
+   "verdict": "reject",
+   "landed_needs": "Nothing on main asks for this: the patch-target guard and its helper are from October (8781361b6, 27ce540b8), are the same on the merge base and on main, and the released head e3cee339e already broke the guard before the rebase; this import only serves that repair.",
+   "lane_needs": "da5d3d11b tests that the coord reader sends its own tenant's bearer with each read, which needs the coord call replaced.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_operations_patch_targets.py::test_operations_patch_targets_go_through_patch_ops"
+  },
+  "a2365666081d125b": {
+   "verdict": "reject",
+   "landed_needs": "Nothing on main asks for this: the patch-target guard and its helper are from October (8781361b6, 27ce540b8), are the same on the merge base and on main, and the released head e3cee339e already broke the guard before the rebase, so this is a repair of the lane's own defect and not a consequence of the landed side.",
+   "lane_needs": "da5d3d11b replaces _proxy_coord_get to record the bearer and the timeout of each read; setattr_ops still replaces the binding the reader imports.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_operations_patch_targets.py::test_operations_patch_targets_go_through_patch_ops"
+  },
+  "335d70255ca073f3": {
+   "verdict": "accept",
+   "landed_needs": "The other side is the lane's own earlier commit 502dae0e2, as changed by hand, which replaces _proxy_coord_get through setattr_ops in every module that binds it.",
+   "lane_needs": "e3cee339e adds a replaced get_coord_session_restore_record, so that the bearer of the restore-record read is checked too.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "tests/test_session_archiver.py::TestConsent::test_the_reader_sends_its_own_bearer_and_waits_for_the_archive"
   }
  }
 }
