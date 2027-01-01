@@ -48,6 +48,10 @@ export const PUBLIC_PREFIXES = [
   // first <source> is redirected to /login shows NOTHING: the browser does
   // not fall back to the next source on an error.
   "/image-slots",
+  // The site's own pictures, fonts and videos (`public/media/`), which public
+  // pages load. The middleware's matcher already skips most of their
+  // extensions, but not `.mp4`, `.webm` or a font's `.txt` licence.
+  "/media",
 ];
 
 // The social cards Next serves for the public trees

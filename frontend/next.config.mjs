@@ -91,6 +91,13 @@ const CLOUD_ALIAS_TARGET = path.resolve(
 // occlusions. Unset, dev keeps both overlays; a production build has neither.
 const hideDevOverlays = process.env.NEXT_PUBLIC_HIDE_DEV_OVERLAYS === '1';
 
+// What a picture, font or video answers with, so that one opened directly as a
+// document runs no script and is not read as another type. Used by `headers()`.
+const SANDBOXED_FILE_HEADERS = [
+  { key: 'Content-Security-Policy', value: "script-src 'none'; sandbox" },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
@@ -422,10 +429,15 @@ const nextConfig = {
         // are also checked against the SVG allowlist in CI
         // (src/lib/image-slots/inventory.ci.test.tsx).
         source: '/image-slots/:path*',
-        headers: [
-          { key: 'Content-Security-Policy', value: "script-src 'none'; sandbox" },
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-        ],
+        headers: SANDBOXED_FILE_HEADERS,
+      },
+      {
+        // The site's own media (`public/media/`), for the same reason: an SVG
+        // opened directly runs no script. A page that needs this origin's
+        // storage or cookies cannot use one of these files as its document,
+        // because `sandbox` gives it an opaque origin.
+        source: '/media/:path*',
+        headers: SANDBOXED_FILE_HEADERS,
       },
       {
         // Service worker must never be cached by the browser or any

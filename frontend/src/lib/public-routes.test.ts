@@ -10,6 +10,26 @@ import {
 } from "@/test/social-card-routes";
 import { isPublic, SOCIAL_CARD_PATHS } from "./public-routes";
 
+describe("isPublic — the site's own media (public/media/)", () => {
+  // The middleware's matcher does not skip these three extensions, so this
+  // entry is all that keeps a signed-out visitor from the login page.
+  it.each([
+    "/media/video/factory/opening.mp4",
+    "/media/video/factory/opening.webm",
+    "/media/fonts/studio/fonts/OFL.txt",
+    "/media/brand/q-logo.png",
+  ])("treats %s as public", (path) => {
+    expect(isPublic(path)).toBe(true);
+  });
+
+  it.each(["/media-library", "/mediator", "/app/media/opening.mp4"])(
+    "keeps %s gated",
+    (path) => {
+      expect(isPublic(path)).toBe(false);
+    }
+  );
+});
+
 const APP_DIR = join(__dirname, "..", "app");
 const PAGE_FILE = /^page\.(?:tsx|ts|jsx|js|mdx)$/;
 

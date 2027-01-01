@@ -125,6 +125,8 @@ logs/
 # Uploads
 uploads/
 media/
+# The site's own pictures, fonts and videos are source, not uploads.
+!/frontend/public/media/
 static/collected/
 temp-notes-tests/
 

@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 
-/** An inert same-origin document (frontend/public). */
-const INERT_DOCUMENT = "/q-logo.png";
+/**
+ * An inert same-origin document: an icon that Next serves from `src/app/`. Not
+ * a file under `/media/` or `/image-slots/`, whose `sandbox` header gives the
+ * document an opaque origin: localStorage throws there, and a fetch of `origin`
+ * is cross-origin.
+ */
+export const INERT_DOCUMENT = "/icon1.png";
 const LOAD_TIMEOUT_MS = 15_000;
 
 /**

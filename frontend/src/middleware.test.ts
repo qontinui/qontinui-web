@@ -225,6 +225,19 @@ describe("middleware — image-slot files", () => {
   );
 });
 
+describe("middleware — the site's own media", () => {
+  it.each([
+    "/media/brand/q-logo.png",
+    "/media/video/factory/opening.mp4",
+    "/media/video/factory/opening.webm",
+    "/media/fonts/studio/fonts/OFL.txt",
+  ])("lets an anonymous request for %s through", async (path) => {
+    const res = await anonymous(path);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+});
+
 describe("middleware — the login bounce's next", () => {
   it("never emits a next that begins with more than one slash", async () => {
     const res = await anonymous("//elsewhere.example/build/workflows?x=1");
