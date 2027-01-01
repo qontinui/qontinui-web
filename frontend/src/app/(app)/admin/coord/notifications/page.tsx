@@ -384,6 +384,8 @@ export default function CoordNotificationsPage() {
     ids: string[] | null;
     count: number | null;
     notLoaded: number | null;
+    /** The routine section's button asked, not the one above the list. */
+    routine?: boolean;
   }>({ ids: null, count: null, notLoaded: null });
   const [marking, setMarking] = useState<string | null>(null);
   const [vocabulary, setVocabulary] = useState<string[]>([]);
@@ -1260,9 +1262,11 @@ export default function CoordNotificationsPage() {
         title={
           markAsk.count === null
             ? "Mark everything unread as read?"
-            : markAsk.ids
-              ? `Mark the ${markAsk.count.toLocaleString("en-US")} shown as read?`
-              : `Mark all ${markAsk.count.toLocaleString("en-US")} unread as read?`
+            : markAsk.routine
+              ? `Mark ${markAsk.count.toLocaleString("en-US")} routine ${markAsk.count === 1 ? "event" : "events"} as read?`
+              : markAsk.ids
+                ? `Mark the ${markAsk.count.toLocaleString("en-US")} shown as read?`
+                : `Mark all ${markAsk.count.toLocaleString("en-US")} unread as read?`
         }
         description={
           <>
@@ -1388,7 +1392,15 @@ export default function CoordNotificationsPage() {
                       variant="outline"
                       size="sm"
                       className="ml-auto"
-                      onClick={() => markRead({ notification_ids: ids }, true)}
+                      onClick={() => {
+                        setMarkAsk({
+                          ids,
+                          count: ids.length,
+                          notLoaded: null,
+                          routine: true,
+                        });
+                        setConfirmMarkAll(true);
+                      }}
                       // While older pages load this set is still growing.
                       disabled={marking !== null || loadingMore !== null}
                       data-testid="coord-notifications-mark-routine-read"

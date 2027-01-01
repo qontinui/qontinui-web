@@ -97,6 +97,14 @@ async function pickFilter(
   await user.click(await screen.findByRole("option", { name }));
 }
 
+/** Answer the question the routine section's button asks. */
+async function confirmRoutine(user: ReturnType<typeof userEvent.setup>) {
+  const dialog = await screen.findByTestId(
+    "coord-notifications-mark-all-confirm"
+  );
+  await user.click(within(dialog).getByRole("button", { name: /^Mark \d/ }));
+}
+
 describe("CoordNotificationsPage", () => {
   beforeEach(() => {
     httpGet.mockReset();
@@ -1753,6 +1761,7 @@ describe("CoordNotificationsPage — sorted and folded", () => {
     await user.click(
       await screen.findByTestId("coord-notifications-mark-routine-read")
     );
+    await confirmRoutine(user);
     await waitFor(() =>
       expect(
         screen.queryByTestId("coord-notifications-section-routine")
@@ -1944,6 +1953,7 @@ describe("CoordNotificationsPage — sorted and folded", () => {
     await user.click(
       await screen.findByTestId("coord-notifications-mark-routine-read")
     );
+    await confirmRoutine(user);
     await pickFilter(user, "Sensitive agent action");
     await waitFor(() => expect(httpGet).toHaveBeenCalledTimes(2));
     await screen.findByTestId("coord-notification-row");
@@ -2244,6 +2254,7 @@ describe("CoordNotificationsPage — sorted and folded", () => {
       await user.click(
         screen.getByTestId("coord-notifications-mark-routine-read")
       );
+      await confirmRoutine(user);
       await waitFor(() =>
         expect(
           screen.queryByTestId("coord-notifications-section-routine")
@@ -2256,6 +2267,36 @@ describe("CoordNotificationsPage — sorted and folded", () => {
       expect(
         screen.queryByTestId("coord-notifications-section-routine")
       ).toBeNull();
+    });
+
+    it("marks the routine events it asked about, not one that came in since", async () => {
+      const feed = (...rows: unknown[]) => ({
+        notifications: rows,
+        next_cursor: null,
+        total: rows.length,
+        unread_count: rows.length,
+      });
+      httpGet
+        .mockResolvedValueOnce(feed(hold(1), hold(2)))
+        .mockResolvedValue(feed(hold(3), hold(1), hold(2)));
+      httpPost.mockResolvedValue({ marked: 2, unread_count: 1 });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<CoordNotificationsPage />);
+      const button = await screen.findByTestId(
+        "coord-notifications-mark-routine-read"
+      );
+      await user.click(button);
+      await nextPoll();
+      await waitFor(() => expect(button).toHaveTextContent("Mark 3 routine"));
+      expect(
+        screen.getByTestId("coord-notifications-mark-all-confirm")
+      ).toHaveTextContent("Mark 2 routine events as read?");
+      await confirmRoutine(user);
+      await waitFor(() => expect(httpPost).toHaveBeenCalledTimes(1));
+      expect(httpPost.mock.calls[0][1]).toEqual({
+        notification_ids: [id(1), id(2)],
+      });
+      await waitFor(() => expect(button).toHaveTextContent("Mark 1 routine"));
     });
   });
 });
