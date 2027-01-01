@@ -1,6 +1,5 @@
 import { FileText, Code, GitBranch, Package } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@/components/markdown/Markdown";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -60,9 +59,7 @@ export function PackageContentTabs({
           <CardContent className="p-6">
             {pkg.long_description ? (
               <div className="prose prose-invert prose-cyan max-w-none">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {pkg.long_description}
-                </ReactMarkdown>
+                <Markdown>{pkg.long_description}</Markdown>
               </div>
             ) : (
               <div className="text-center py-12 text-muted-foreground">
