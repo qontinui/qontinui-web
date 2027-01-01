@@ -68,9 +68,9 @@ import re
 import tempfile
 from collections import defaultdict
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Annotated, Any, BinaryIO, Final, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import structlog
 from fastapi import (
@@ -85,7 +85,7 @@ from fastapi import (
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api import deps as api_deps
@@ -124,7 +124,6 @@ from app.schemas.design_refs import (
     CaptureCreate,
     CaptureJobBatchCreate,
     CaptureJobBatchOut,
-    CaptureJobBatchRefused,
     CaptureJobClaim,
     CaptureJobClaimOut,
     CaptureJobComplete,
@@ -203,6 +202,14 @@ from app.schemas.design_refs import (
     UploadVerify,
     VocabOut,
 )
+from app.services.design_refs.access import (
+    _actor_id,
+    _correction,
+    _not_found,
+    _refusal,
+    is_operator,
+    require_operator,
+)
 from app.services.design_refs.blobs import (
     ParsedKey,
     blob_key,
@@ -210,10 +217,13 @@ from app.services.design_refs.blobs import (
     parse_blob_key,
 )
 from app.services.design_refs.capture_jobs import (
-    DO_NOT_CAPTURE_JOB_ERROR,
-    INVALID_URL_JOB_ERROR,
     blocked_by_do_not_capture,
-    is_capturable_url,
+    claim_job,
+    complete_job,
+    create_job,
+    create_jobs,
+    patch_job,
+    retry_job,
 )
 from app.services.design_refs.examples import (
     _DROPPED,
@@ -248,7 +258,6 @@ from app.services.design_refs.sites import (
     site_labels,
     site_splits,
     target_sites,
-    url_domain_and_path,
 )
 from app.services.design_refs.takedown import (
     takedown as run_takedown,
@@ -287,35 +296,6 @@ Storage = Annotated[ObjectStorageService, Depends(get_design_refs_storage)]
 # ═════════════════════════════ refusals and gates ═════════════════════════════
 
 
-def _refusal(status_code: int, error: str, message: str, **extra: Any) -> HTTPException:
-    return HTTPException(
-        status_code=status_code, detail={"error": error, "message": message, **extra}
-    )
-
-
-def _not_found(what: str) -> HTTPException:
-    return _refusal(
-        status.HTTP_404_NOT_FOUND,
-        f"{what}_not_found",
-        f"This tenant has no {what.replace('_', ' ')} with that id.",
-    )
-
-
-def is_operator(principal: MemoryPrincipal) -> bool:
-    return principal.actor == "operator"
-
-
-def require_operator(principal: MemoryPrincipal, action: str) -> None:
-    """The operator gate: a human session of the owning tenant."""
-    if not is_operator(principal):
-        raise _refusal(
-            status.HTTP_403_FORBIDDEN,
-            "operator_required",
-            f"Only an operator's session may {action}; a device or service "
-            "credential cannot.",
-        )
-
-
 def gate_include_holdout(principal: MemoryPrincipal, include_holdout: bool) -> bool:
     if include_holdout and not is_operator(principal):
         raise _refusal(
@@ -337,64 +317,6 @@ def derive_rater(
         f"device:{principal.device_id}" if principal.device_id else principal.actor
     )
     return "ai", f"{who}@{prompt_version}" if prompt_version else who
-
-
-def _actor_id(principal: MemoryPrincipal) -> str:
-    if principal.user_id is not None:
-        return f"{principal.actor}:{principal.user_id}"
-    if principal.device_id is not None:
-        return f"{principal.actor}:device:{principal.device_id}"
-    return principal.actor
-
-
-def _claimant_key(principal: MemoryPrincipal) -> str:
-    """Who holds a capture job, for authorization — NOT ``_actor_id``.
-
-    ``_actor_id`` prefers ``user_id``, and every device of one user carries
-    that user's id, so it would make all of a user's devices one claimant. A
-    claim belongs to the DEVICE that made it: any principal carrying a device
-    id is keyed ``device:<device_id>``, whatever its actor, so the device's own
-    JWT and a coord_service token naming the same device are one claimant,
-    while another device is not. The user id is used only for an ``operator``
-    (a human session, which has no device). Any other principal without a
-    device id — a device, or a service, carrying only a user id — is refused
-    rather than keyed by that user, which would make it every credential of
-    that user (403 ``unattributable``).
-    """
-    if principal.device_id is not None:
-        return f"device:{principal.device_id}"
-    if principal.actor == "operator" and principal.user_id is not None:
-        return f"{principal.actor}:{principal.user_id}"
-    raise _refusal(
-        status.HTTP_403_FORBIDDEN,
-        "unattributable",
-        "This credential carries no device id, so a capture job it held could "
-        "not be told apart from its user's other credentials'.",
-    )
-
-
-def _require_claimant(
-    principal: MemoryPrincipal,
-    job: CaptureJob,
-    claim_token: UUID | None,
-    action: str,
-) -> None:
-    """Refuse (403) a non-operator whose claimant key or claim token is not the
-    job's."""
-    if is_operator(principal):
-        return
-    if (
-        job.claimed_by_actor is None
-        or job.claimed_by_actor != _claimant_key(principal)
-        or job.claim_token is None
-        or job.claim_token != claim_token
-    ):
-        raise _refusal(
-            status.HTTP_403_FORBIDDEN,
-            "not_the_claimant",
-            f"Only the claim that holds this capture job may {action}.",
-            claimed_by=job.claimed_by,
-        )
 
 
 class PrincipleApprover:
@@ -509,27 +431,6 @@ async def _require_blobs(
                 f"{field} names a blob that was never uploaded and verified.",
                 key=key,
             )
-
-
-def _correction(
-    tenant_id: UUID,
-    principal: MemoryPrincipal,
-    target_kind: str,
-    target_id: UUID,
-    field: str,
-    before: Any,
-    after: Any,
-) -> Correction:
-    return Correction(
-        tenant_id=tenant_id,
-        target_kind=target_kind,
-        target_id=target_id,
-        field=field,
-        from_value=before,
-        to_value=after,
-        actor_kind="operator" if is_operator(principal) else "ai",
-        actor_id=_actor_id(principal),
-    )
 
 
 def _apply_edits(
@@ -1725,150 +1626,6 @@ async def list_corrections(
 
 # ═════════════════════════════ capture jobs ═════════════════════════════
 
-#: ``(from, to) -> who may move it``: ``operator`` or ``any``.
-_JOB_TRANSITIONS: Final[dict[tuple[str, str], str]] = {
-    ("proposed", "queued"): "operator",
-    ("proposed", "rejected"): "operator",
-    ("proposed", "cancelled"): "operator",
-    ("queued", "cancelled"): "operator",
-    ("running", "cancelled"): "operator",
-}
-# Not here, on purpose: a running job is finished (``done`` / ``failed``) only
-# through ``POST /capture-jobs/{id}/complete`` (claimant or operator), and a
-# failed job is re-queued only through ``POST /capture-jobs/{id}/retry``
-# (operator). PATCH offering either move would be a second door around those
-# rules. The one deliberate exception is ``running -> cancelled`` above: an
-# operator may stop a running job through PATCH without completing it.
-
-#: States a job does not leave through PATCH: its fields are no longer written.
-#: (``failed`` leaves only through ``/retry``, which clears them itself.)
-_JOB_TERMINAL_STATES: Final[frozenset[str]] = frozenset(
-    {"done", "failed", "cancelled", "rejected"}
-)
-
-
-def _locked_job_query(tenant_id: UUID, job_id: UUID) -> Any:
-    """One capture job of the tenant, ``FOR UPDATE``: the authorization check
-    and the write that follows it see the same row version, so a concurrent
-    re-claim cannot slip between them. ``populate_existing`` refreshes a row
-    the session already holds, rather than trusting the identity map's copy."""
-    return (
-        select(CaptureJob)
-        .where(CaptureJob.tenant_id == tenant_id, CaptureJob.id == job_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-
-
-async def _locked_job(
-    db: AsyncSession, tenant_id: UUID, job_id: UUID
-) -> CaptureJob | None:
-    job: CaptureJob | None = (
-        await db.execute(_locked_job_query(tenant_id, job_id))
-    ).scalar_one_or_none()
-    return job
-
-
-def _log_job_field_writes(
-    db: AsyncSession,
-    principal: MemoryPrincipal,
-    job: CaptureJob,
-    body: CaptureJobUpdate,
-    lease_until: datetime | None,
-) -> None:
-    """One correction row per job field this PATCH changes (call before the
-    write, so ``from_value`` is the stored value)."""
-    changes: list[tuple[str, Any, Any]] = []
-    if body.derived_tier is not None and body.derived_tier != job.derived_tier:
-        changes.append(("derived_tier", job.derived_tier, body.derived_tier))
-    if body.tier_reason is not None and body.tier_reason != job.tier_reason:
-        changes.append(("tier_reason", job.tier_reason, body.tier_reason))
-    if body.error is not None and body.error != job.error:
-        changes.append(("error", job.error, body.error))
-    if lease_until is not None:
-        # Logged as the lease END it sets (timestamp -> timestamp): the same
-        # value the PATCH then writes.
-        changes.append(
-            (
-                "claimed_until",
-                job.claimed_until.isoformat() if job.claimed_until else None,
-                lease_until.isoformat(),
-            )
-        )
-    for field, before, after in changes:
-        db.add(
-            _correction(
-                principal.tenant_id,
-                principal,
-                "capture_job",
-                job.id,
-                field,
-                before,
-                after,
-            )
-        )
-
-
-def _check_job_source(principal: MemoryPrincipal, source: str) -> None:
-    if source == "operator" and not is_operator(principal):
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "source_operator_requires_operator",
-            "source=operator is recorded only for an operator's session.",
-        )
-
-
-async def _require_capturable(db: AsyncSession, tenant_id: UUID, url: str) -> None:
-    """Refuse a URL that is not http(s) with a host (422) or that the tenant's
-    do-not-capture list covers (409). Every door that puts a job in the queue
-    asks: a takedown can come after the job was made, and a stored job can
-    predate the URL check."""
-    if not is_capturable_url(url):
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "invalid_url",
-            "A capture URL starts with http:// or https:// and names a host.",
-        )
-    blocked = await blocked_by_do_not_capture(db, tenant_id, url)
-    if blocked is not None:
-        raise _refusal(
-            status.HTTP_409_CONFLICT,
-            "do_not_capture",
-            "This URL is on the tenant's do-not-capture list.",
-            entry=blocked.domain + blocked.path_prefix,
-        )
-
-
-async def _new_job(
-    db: AsyncSession,
-    principal: MemoryPrincipal,
-    *,
-    url: str,
-    body: CaptureJobCreate | CaptureJobBatchCreate,
-) -> CaptureJob:
-    """Validate one URL (http(s) with a host, not on the do-not-capture list)
-    and add its job (no commit). The tier is NOT set here: the worker's
-    pre-check derives it."""
-    await _require_capturable(db, principal.tenant_id, url)
-    domain, _path = url_domain_and_path(url)
-    job = CaptureJob(
-        tenant_id=principal.tenant_id,
-        url=url,
-        domain=domain,
-        scope_kind=body.scope_kind,
-        crawl_depth=body.crawl_depth,
-        flow_goal=body.flow_goal,
-        notes=body.notes,
-        source=body.source,
-        submitter_kind=principal.actor,
-        submitter_id=_actor_id(principal),
-        is_reproduction=body.is_reproduction,
-        browser=body.browser,
-        state="proposed" if body.source == "discovery" else "queued",
-    )
-    db.add(job)
-    return job
-
 
 @router.post(
     "/capture-jobs", response_model=CaptureJobOut, status_code=status.HTTP_201_CREATED
@@ -1879,8 +1636,7 @@ async def create_capture_job(
     """Queue a capture. A discovery proposal waits as ``proposed`` for the
     operator; anything else is ``queued``. The tier is NOT a field: the
     worker's pre-check derives it and writes it back."""
-    _check_job_source(principal, body.source)
-    job = await _new_job(db, principal, url=body.url, body=body)
+    job = await create_job(db, principal, body)
     await db.commit()
     await db.refresh(job)
     return CaptureJobOut.model_validate(job)
@@ -1901,32 +1657,7 @@ async def create_capture_jobs_batch(
     schema, so the whole list is a 422; only whitespace-only entries are
     skipped, as are repeats, and a list with nothing left is a 422
     ``no_urls``."""
-    _check_job_source(principal, body.source)
-    urls: list[str] = []
-    for raw in body.urls:
-        url = raw.strip()
-        if url and url not in urls:
-            urls.append(url)
-    if not urls:
-        raise _refusal(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "no_urls",
-            "Every entry of the list is blank; send at least one URL.",
-        )
-    created: list[CaptureJob] = []
-    refused: list[CaptureJobBatchRefused] = []
-    for url in urls:
-        try:
-            created.append(await _new_job(db, principal, url=url, body=body))
-        except HTTPException as exc:
-            detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
-            refused.append(
-                CaptureJobBatchRefused(
-                    url=url,
-                    error=str(detail.get("error", "refused")),
-                    message=str(detail.get("message", exc.detail)),
-                )
-            )
+    created, refused = await create_jobs(db, principal, body)
     await db.commit()
     for job in created:
         await db.refresh(job)
@@ -1972,49 +1703,10 @@ async def claim_capture_job(
     dead worker's job is re-queued this way). ``null`` when none waits. A job
     whose URL is invalid, or has joined the do-not-capture list since it was
     queued, is cancelled here instead of being handed out."""
-    # Resolved before anything is selected or written: a principal with no
-    # device or user id cannot claim (403), since its claim could not be told
-    # apart from anyone else's.
-    claimant = _claimant_key(principal)
-    now = datetime.now(UTC)
-    while True:
-        job = (
-            await db.execute(
-                select(CaptureJob)
-                .where(
-                    CaptureJob.tenant_id == principal.tenant_id,
-                    or_(
-                        CaptureJob.state == "queued",
-                        and_(
-                            CaptureJob.state == "running",
-                            CaptureJob.claimed_until < now,
-                        ),
-                    ),
-                )
-                .order_by(CaptureJob.created_at)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-        ).scalar_one_or_none()
-        if job is None:
-            await db.commit()
-            return None
-        if not is_capturable_url(job.url):
-            error = INVALID_URL_JOB_ERROR
-        elif await blocked_by_do_not_capture(db, principal.tenant_id, job.url):
-            error = DO_NOT_CAPTURE_JOB_ERROR
-        else:
-            break
-        job.state = "cancelled"
-        job.error = error
-        job.claimed_until = None
-        await db.flush()
-    job.state = "running"
-    job.claimed_by = body.worker
-    job.claimed_by_actor = claimant
-    job.claim_token = uuid4()
-    job.claimed_until = now + timedelta(seconds=body.lease_seconds)
+    job = await claim_job(db, principal, body)
     await db.commit()
+    if job is None:
+        return None
     await db.refresh(job)
     return CaptureJobClaimOut.model_validate(job)
 
@@ -2023,93 +1715,7 @@ async def claim_capture_job(
 async def update_capture_job(
     job_id: UUID, body: CaptureJobUpdate, principal: Principal, db: Db
 ) -> CaptureJobOut:
-    job = await _locked_job(db, principal.tenant_id, job_id)
-    if job is None:
-        raise _not_found("capture_job")
-    writes_fields = any(
-        v is not None
-        for v in (body.derived_tier, body.tier_reason, body.error, body.lease_seconds)
-    )
-    # Who may write a job's pre-check result, error and lease depends on the
-    # state it is in when the write arrives (read under the row lock above):
-    #   - a finished job (done/failed/cancelled/rejected): nobody (409);
-    #   - a running job: its claimant, or an operator (logged when the
-    #     operator is not the claimant — a claimant's own writes are the worker
-    #     path and are not corrections; by contrast EVERY operator /complete is
-    #     logged, since an operator completion always overrides that path);
-    #   - a queued or proposed job: an operator only (logged).
-    lease_until = (
-        datetime.now(UTC) + timedelta(seconds=body.lease_seconds)
-        if body.lease_seconds is not None
-        else None
-    )
-    log_field_writes = False
-    if writes_fields:
-        if job.state in _JOB_TERMINAL_STATES:
-            raise _refusal(
-                status.HTTP_409_CONFLICT,
-                "invalid_state",
-                f"A {job.state} capture job's fields are not written any more.",
-            )
-        if job.state == "running":
-            _require_claimant(
-                principal, job, body.claim_token, "write to it while it runs"
-            )
-            log_field_writes = is_operator(principal) and (
-                job.claimed_by_actor != _claimant_key(principal)
-            )
-        else:
-            require_operator(principal, f"write to a {job.state} capture job")
-            log_field_writes = True
-    if log_field_writes:
-        _log_job_field_writes(db, principal, job, body, lease_until)
-    if body.state is not None and body.state != job.state:
-        who = _JOB_TRANSITIONS.get((job.state, body.state))
-        if who is None:
-            raise _refusal(
-                status.HTTP_409_CONFLICT,
-                "invalid_transition",
-                f"A capture job cannot move from {job.state} to {body.state}.",
-            )
-        if who == "operator":
-            require_operator(principal, f"move a capture job to {body.state}")
-        if body.state == "queued":
-            await _require_capturable(db, principal.tenant_id, job.url)
-        if is_operator(principal):
-            db.add(
-                _correction(
-                    principal.tenant_id,
-                    principal,
-                    "capture_job",
-                    job.id,
-                    "state",
-                    job.state,
-                    body.state,
-                )
-            )
-        job.state = body.state
-        if body.state != "running":
-            job.claimed_until = None
-    if body.derived_tier is not None:
-        if job.is_reproduction and body.derived_tier == "public":
-            raise _refusal(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "reproduction_is_private",
-                "A reproduction's capture is always private (public rule (h)).",
-            )
-        job.derived_tier = body.derived_tier
-    if body.tier_reason is not None:
-        job.tier_reason = body.tier_reason
-    if body.error is not None:
-        job.error = body.error
-    if body.lease_seconds is not None:
-        if job.state != "running":
-            raise _refusal(
-                status.HTTP_409_CONFLICT,
-                "not_running",
-                "Only a running job's lease is extended.",
-            )
-        job.claimed_until = lease_until
+    job = await patch_job(db, principal, job_id, body)
     await db.commit()
     await db.refresh(job)
     return CaptureJobOut.model_validate(job)
@@ -2121,68 +1727,7 @@ async def retry_capture_job(
 ) -> CaptureJobOut:
     """Re-queue a failed job (operator only), optionally as ``attached``. The
     derived tier is cleared so the worker's pre-check derives it afresh."""
-    require_operator(principal, "retry a capture job")
-    job = await _locked_job(db, principal.tenant_id, job_id)
-    if job is None:
-        raise _not_found("capture_job")
-    if job.state != "failed":
-        raise _refusal(
-            status.HTTP_409_CONFLICT,
-            "invalid_transition",
-            f"Only a failed capture job is retried; this one is {job.state}.",
-        )
-    await _require_capturable(db, principal.tenant_id, job.url)
-    db.add(
-        _correction(
-            principal.tenant_id,
-            principal,
-            "capture_job",
-            job.id,
-            "state",
-            "failed",
-            "queued",
-        )
-    )
-    if body.browser is not None and body.browser != job.browser:
-        db.add(
-            _correction(
-                principal.tenant_id,
-                principal,
-                "capture_job",
-                job.id,
-                "browser",
-                job.browser,
-                body.browser,
-            )
-        )
-        job.browser = body.browser
-    # The retry clears what the failed attempt left; each cleared value is
-    # logged so the correction log shows what the operator wiped.
-    for field, before in (
-        ("error", job.error),
-        ("derived_tier", job.derived_tier),
-        ("tier_reason", job.tier_reason),
-    ):
-        if before is not None:
-            db.add(
-                _correction(
-                    principal.tenant_id,
-                    principal,
-                    "capture_job",
-                    job.id,
-                    field,
-                    before,
-                    None,
-                )
-            )
-    job.state = "queued"
-    job.error = None
-    job.derived_tier = None
-    job.tier_reason = None
-    job.claimed_by = None
-    job.claimed_by_actor = None
-    job.claim_token = None
-    job.claimed_until = None
+    job = await retry_job(db, principal, job_id, body)
     await db.commit()
     await db.refresh(job)
     return CaptureJobOut.model_validate(job)
@@ -2206,45 +1751,7 @@ async def complete_capture_job(
     ``claim_token``, so no worker can complete it here: it finishes when its
     lease lapses and a worker re-claims it (which records both), or an
     operator completes it."""
-    job = await _locked_job(db, principal.tenant_id, job_id)
-    if job is None:
-        raise _not_found("capture_job")
-    if job.state != "running":
-        raise _refusal(
-            status.HTTP_409_CONFLICT,
-            "invalid_transition",
-            f"Only a running capture job is completed; this one is {job.state}.",
-        )
-    if is_operator(principal):
-        db.add(
-            _correction(
-                principal.tenant_id,
-                principal,
-                "capture_job",
-                job.id,
-                "state",
-                job.state,
-                body.outcome,
-            )
-        )
-        new_error = body.error if body.outcome == "failed" else None
-        if new_error != job.error:
-            db.add(
-                _correction(
-                    principal.tenant_id,
-                    principal,
-                    "capture_job",
-                    job.id,
-                    "error",
-                    job.error,
-                    new_error,
-                )
-            )
-    else:
-        _require_claimant(principal, job, body.claim_token, "complete it")
-    job.state = body.outcome
-    job.error = body.error if body.outcome == "failed" else None
-    job.claimed_until = None
+    job = await complete_job(db, principal, job_id, body)
     await db.commit()
     await db.refresh(job)
     return CaptureJobOut.model_validate(job)
