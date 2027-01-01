@@ -226,7 +226,7 @@ const POLLS: PollCase[] = [
     // Four reads on the first load, and on every degraded tick.
     name: "/admin/coord/questions",
     mount: () => render(<CoordQuestionsPage />),
-    intervalMs: 10_000,
+    intervalMs: 30_000,
   },
   {
     name: "/admin/coord/notifications",

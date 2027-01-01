@@ -60,7 +60,7 @@ function usePlanDocument(item: PlanListItem): DocumentReading {
           return;
         }
         const detail = await httpClient.get<WorkArtifactDetail>(
-          `${LIBRARY_API}/${id}`
+          `/api/v1/plan-library/${id}`
         );
         if (live) setReading({ state: "loaded", detail });
       } catch {
