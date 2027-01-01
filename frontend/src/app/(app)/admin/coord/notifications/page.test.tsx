@@ -16,12 +16,22 @@
  *    coord PR lands AFTER this one by design
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const httpGet = vi.fn();
 const httpPost = vi.fn();
+// The confirm dialog's `DestructiveButton` refuses untrusted clicks, and jsdom
+// cannot produce a trusted one. The gate itself is pinned in
+// `components/ui/destructive-button.test.tsx`.
+vi.mock("@/components/ui/destructive-button", () => ({
+  isSyntheticClick: () => false,
+  DestructiveButton: (props: Record<string, unknown>) => (
+    <button type="button" {...props} />
+  ),
+}));
+
 vi.mock("@/services/service-factory", () => ({
   httpClient: {
     // The page reads and marks through `lib/api/operations/notifications.ts`,
@@ -68,6 +78,25 @@ function notification(over: Record<string, unknown> = {}) {
   };
 }
 
+/** Mark-all asks first: open the question, then answer it. */
+async function markAll(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByTestId("coord-notifications-mark-all-read"));
+  await user.click(
+    within(
+      await screen.findByTestId("coord-notifications-mark-all-confirm")
+    ).getByRole("button", { name: /^Mark/ })
+  );
+}
+
+/** Pick one entry of the filter list. */
+async function pickFilter(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string
+) {
+  await user.click(screen.getByTestId("coord-notifications-kind-select"));
+  await user.click(await screen.findByRole("option", { name }));
+}
+
 describe("CoordNotificationsPage", () => {
   beforeEach(() => {
     httpGet.mockReset();
@@ -94,6 +123,12 @@ describe("CoordNotificationsPage", () => {
     });
     render(<CoordNotificationsPage />);
 
+    // While only unread rows are asked for, `total` counts those: not shown.
+    expect(screen.queryByTestId("coord-notifications-total")).toBeNull();
+    await userEvent
+      .setup()
+      .click(screen.getByTestId("coord-notifications-unread-only"));
+
     // `waitFor` on the CONTENT: both badges are rendered unconditionally and
     // read `– unread` / `– total` until the head read lands, so `findBy`
     // resolves immediately and a chained assertion races the read.
@@ -117,7 +152,9 @@ describe("CoordNotificationsPage", () => {
     await waitFor(() => expect(httpGet).toHaveBeenCalled());
     const url = String(httpGet.mock.calls[0][0]);
     expect(url).toContain("/api/v1/operations/notifications?");
-    expect(url).toContain("limit=50");
+    expect(url).toContain("limit=200");
+    // The page opens on what has not been seen.
+    expect(url).toContain("unread_only=true");
   });
 
   it("renders no UUID in the default view, and the id only once expanded", async () => {
@@ -273,7 +310,14 @@ describe("CoordNotificationsPage", () => {
       expect(button).toHaveAttribute("data-mark-all-scope", "everything")
     );
     expect(button).toHaveTextContent("Mark all read");
+    // One click asks; it marks nothing. There is no mark-unread in the API.
     await user.click(button);
+    expect(
+      await screen.findByTestId("coord-notifications-mark-all-confirm")
+    ).toHaveTextContent("Mark all 1 unread as read?");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(httpPost).not.toHaveBeenCalled();
+    await markAll(user);
 
     await waitFor(() =>
       expect(httpPost).toHaveBeenCalledWith(
@@ -308,9 +352,7 @@ describe("CoordNotificationsPage", () => {
     expect(String(httpGet.mock.calls[0][0])).not.toContain("via=");
 
     httpGet.mockClear();
-    await user.click(
-      screen.getByTestId("coord-notifications-agent-clearances-only")
-    );
+    await pickFilter(user, "Review holds agents released");
     await waitFor(() => expect(httpGet).toHaveBeenCalled());
     expect(String(httpGet.mock.calls[0][0])).toContain("via=agent_evidence");
   });
@@ -333,7 +375,11 @@ describe("CoordNotificationsPage", () => {
     render(<CoordNotificationsPage />);
 
     await screen.findAllByTestId("coord-notification-row");
-    await user.click(screen.getByTestId("coord-notifications-unread-only"));
+    // `unread only` is on and is not such a filter: it hides no unread row.
+    expect(
+      screen.getByTestId("coord-notifications-mark-all-read")
+    ).toHaveAttribute("data-mark-all-scope", "everything");
+    await pickFilter(user, "Policy change");
 
     const button = await screen.findByTestId(
       "coord-notifications-mark-all-read"
@@ -343,7 +389,7 @@ describe("CoordNotificationsPage", () => {
       expect(button).toHaveAttribute("data-mark-all-scope", "loaded")
     );
     expect(button).toHaveTextContent("Mark 2 shown read");
-    await user.click(button);
+    await markAll(user);
 
     await waitFor(() =>
       expect(httpPost).toHaveBeenCalledWith(
@@ -635,9 +681,7 @@ describe("CoordNotificationsPage", () => {
     });
     render(<CoordNotificationsPage />);
 
-    expect(
-      await screen.findByText("No notifications matching filters.")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Nothing unread.")).toBeInTheDocument();
     expect(
       screen.queryByTestId("coord-notifications-unknown")
     ).not.toBeInTheDocument();
@@ -661,7 +705,7 @@ describe("CoordNotificationsPage", () => {
     const user = userEvent.setup();
     render(<CoordNotificationsPage />);
 
-    await screen.findByText("No notifications matching filters.");
+    await screen.findByText("Nothing unread.");
     await user.click(screen.getByTestId("coord-notifications-refresh"));
 
     // The strip goes amber-stale — that IS its job — while the list holds the
@@ -674,9 +718,7 @@ describe("CoordNotificationsPage", () => {
     expect(
       screen.queryByTestId("coord-notifications-unknown")
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByText("No notifications matching filters.")
-    ).toBeInTheDocument();
+    expect(screen.getByText("Nothing unread.")).toBeInTheDocument();
   });
 
   it("a filter change whose read fails does not inherit the old filter's answer", async () => {
@@ -864,7 +906,7 @@ describe("CoordNotificationsPage", () => {
     expect(button).not.toHaveAttribute("title", expect.stringMatching(/\d/));
 
     // Clicked, not merely inspected: the point is that the request goes out.
-    await user.click(button);
+    await markAll(user);
     await waitFor(() =>
       expect(httpPost).toHaveBeenCalledWith(
         "/api/v1/operations/notifications/mark-read",
@@ -967,7 +1009,7 @@ describe("CoordNotificationsPage", () => {
     // chained assertion then races the head read. It passes only because a
     // mocked GET resolves in a microtask, and loses that race under load.
     const strip = await screen.findByTestId("coord-notifications-health");
-    await waitFor(() => expect(strip).toHaveTextContent("7 unread events"));
+    await waitFor(() => expect(strip).toHaveTextContent("7 unread"));
     expect(
       screen.getByTestId("coord-notifications-mark-all-read")
     ).toHaveAttribute("title", expect.stringContaining("ALL 7 unread"));
@@ -1042,6 +1084,9 @@ describe("CoordNotificationsPage", () => {
       total: 900,
     });
     render(<CoordNotificationsPage />);
+    await userEvent
+      .setup()
+      .click(screen.getByTestId("coord-notifications-unread-only"));
 
     const strip = await screen.findByTestId("coord-notifications-health");
     await waitFor(() =>
@@ -1085,7 +1130,7 @@ describe("CoordNotificationsPage", () => {
     // chained assertion then races the head read. It passes only because a
     // mocked GET resolves in a microtask, and loses that race under load.
     const strip = await screen.findByTestId("coord-notifications-health");
-    await waitFor(() => expect(strip).toHaveTextContent("7 unread events"));
+    await waitFor(() => expect(strip).toHaveTextContent("7 unread"));
 
     await user.click(screen.getByTestId("coord-notifications-load-more"));
     await waitFor(() =>
@@ -1097,7 +1142,7 @@ describe("CoordNotificationsPage", () => {
     // The page landed and appended; the HEAD counts are the poller's business
     // and are untouched.
     expect(screen.getByTestId("coord-notifications-health")).toHaveTextContent(
-      "7 unread events"
+      "7 unread"
     );
     expect(
       screen.getByTestId("coord-notifications-mark-all-read")
@@ -1129,7 +1174,7 @@ describe("CoordNotificationsPage", () => {
       expect(strip).toHaveTextContent("The unread count did not come back")
     );
 
-    await user.click(screen.getByTestId("coord-notifications-mark-all-read"));
+    await markAll(user);
     // coord computed this for the principal just now — it IS current, and the
     // strip is allowed to say so.
     await waitFor(() => expect(strip).toHaveTextContent("Nothing unread"));
@@ -1168,14 +1213,14 @@ describe("CoordNotificationsPage", () => {
     render(<CoordNotificationsPage />);
 
     const strip = await screen.findByTestId("coord-notifications-health");
-    await waitFor(() => expect(strip).toHaveTextContent("7 unread events"));
+    await waitFor(() => expect(strip).toHaveTextContent("7 unread"));
 
     await user.click(screen.getByTestId("coord-notifications-refresh"));
     await waitFor(() =>
       expect(strip).toHaveTextContent("These counts stopped updating")
     );
 
-    await user.click(screen.getByTestId("coord-notifications-mark-all-read"));
+    await markAll(user);
     await waitFor(() => expect(strip).toHaveTextContent("Nothing unread"));
     // A genuine, current zero — so the affirmative-zero disable works again.
     expect(
@@ -1202,13 +1247,13 @@ describe("CoordNotificationsPage", () => {
     render(<CoordNotificationsPage />);
 
     const strip = await screen.findByTestId("coord-notifications-health");
-    await waitFor(() => expect(strip).toHaveTextContent("7 unread events"));
+    await waitFor(() => expect(strip).toHaveTextContent("7 unread"));
 
-    await user.click(screen.getByTestId("coord-notifications-mark-all-read"));
+    await markAll(user);
     await waitFor(() => expect(httpPost).toHaveBeenCalled());
 
     expect(strip).not.toHaveTextContent("no longer being refreshed");
-    expect(strip).toHaveTextContent("7 unread events");
+    expect(strip).toHaveTextContent("7 unread");
   });
 
   it("does not let a slow mark-read un-stale a newer read that answered without the scalar", async () => {
@@ -1242,10 +1287,10 @@ describe("CoordNotificationsPage", () => {
     render(<CoordNotificationsPage />);
 
     const strip = await screen.findByTestId("coord-notifications-health");
-    await waitFor(() => expect(strip).toHaveTextContent("7 unread events"));
+    await waitFor(() => expect(strip).toHaveTextContent("7 unread"));
 
     // The POST goes out and hangs.
-    await user.click(screen.getByTestId("coord-notifications-mark-all-read"));
+    await markAll(user);
     await waitFor(() => expect(httpPost).toHaveBeenCalled());
 
     // A newer head read lands, carrying no scalar.
@@ -1468,7 +1513,9 @@ describe("CoordNotificationsPage — agent actions", () => {
       total: 3,
       unread_count: 2,
     });
+    const user = userEvent.setup();
     render(<CoordNotificationsPage />);
+    await user.click(screen.getByTestId("coord-notifications-unread-only"));
 
     await waitFor(() =>
       expect(screen.getAllByTestId("coord-notification-summary")).toHaveLength(
@@ -1484,6 +1531,8 @@ describe("CoordNotificationsPage — agent actions", () => {
 
   it("keeps unread before read across a Load more, walking page 1's cursor", async () => {
     httpGet
+      // The unread-only read the page opens with.
+      .mockResolvedValueOnce({ notifications: [], total: 3, unread_count: 2 })
       .mockResolvedValueOnce({
         notifications: [
           notification({
@@ -1513,6 +1562,7 @@ describe("CoordNotificationsPage — agent actions", () => {
       });
     const user = userEvent.setup();
     render(<CoordNotificationsPage />);
+    await user.click(screen.getByTestId("coord-notifications-unread-only"));
 
     await user.click(
       await screen.findByTestId("coord-notifications-load-more")
@@ -1528,8 +1578,8 @@ describe("CoordNotificationsPage — agent actions", () => {
         .getAllByTestId("coord-notification-summary")
         .map((el) => el.textContent)
     ).toEqual(["B — page 1, unread", "C — page 2, unread", "A — page 1, read"]);
-    expect(httpGet).toHaveBeenCalledTimes(2);
-    expect(String(httpGet.mock.calls[1][0])).toContain("cursor=page-1-cursor");
+    expect(httpGet).toHaveBeenCalledTimes(3);
+    expect(String(httpGet.mock.calls[2][0])).toContain("cursor=page-1-cursor");
   });
 
   it("says how a sensitive agent action can be undone", async () => {
@@ -1552,25 +1602,26 @@ describe("CoordNotificationsPage — agent actions", () => {
     const user = userEvent.setup();
     render(<CoordNotificationsPage />);
 
-    // Reversibility is on the scan line; the kind has a hand-written label.
-    const reversible = await screen.findByTestId(
-      "coord-notification-reversible"
-    );
-    expect(reversible).toHaveTextContent("restore");
-    expect(screen.getByText("Sensitive agent action")).toBeInTheDocument();
+    // An ordinary way back is on most rows, so it waits in the opened row; the
+    // kind has a hand-written label.
+    expect(
+      await screen.findByText("Sensitive agent action")
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("coord-notification-reversible")).toBeNull();
     // The undo handle is expanded-only.
     expect(screen.queryByTestId("coord-notification-undo")).toBeNull();
 
     await user.click(screen.getByTestId("coord-notification-summary"));
     const undo = await screen.findByTestId("coord-notification-undo");
     expect(undo).toHaveTextContent("git_write_ledger:4821");
+    expect(undo).toHaveTextContent("Can be restored.");
     // Not repeated in the raw detail list beside it.
     const detail = screen.getByTestId("coord-notification-detail");
     expect(detail.textContent?.match(/git_write_ledger:4821/g)).toHaveLength(1);
     expect(detail).toHaveTextContent("force_push");
   });
 
-  it("renders 'not reversible' for reversible: no", async () => {
+  it("says 'cannot be undone' on the line for reversible: no", async () => {
     httpGet.mockResolvedValue({
       notifications: [
         notification({
@@ -1587,7 +1638,7 @@ describe("CoordNotificationsPage — agent actions", () => {
 
     expect(
       await screen.findByTestId("coord-notification-reversible")
-    ).toHaveTextContent("not reversible");
+    ).toHaveTextContent("cannot be undone");
   });
 
   it("claims nothing about reversibility when the row states none", async () => {
@@ -1622,5 +1673,589 @@ describe("CoordNotificationsPage — agent actions", () => {
 
     await screen.findByTestId("coord-notification-row");
     expect(screen.queryByTestId("coord-notification-reversible")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Plan `2027-01-01-ux-operator-pages-batch-1` phase 5 — sections and folds.
+// ---------------------------------------------------------------------------
+
+describe("CoordNotificationsPage — sorted and folded", () => {
+  const id = (n: number) =>
+    `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  /** A review hold an agent released on evidence: the commonest event. */
+  const hold = (n: number, over: Record<string, unknown> = {}) =>
+    notification({
+      notification_id: id(n),
+      kind: "agent_took_sensitive_action",
+      summary: `A device took a sensitive action on qontinui/qontinui-web#${n}@abc (roll-forward reversible)`,
+      detail: {
+        action: "other",
+        via: "agent_evidence",
+        reversible: "roll-forward",
+      },
+      pr_number: n,
+      ...over,
+    });
+  const published = notification({
+    notification_id: id(900),
+    kind: "agent_took_sensitive_action",
+    summary:
+      "A device published the price on qontinui.io (roll-forward reversible)",
+    detail: { action: "publish", reversible: "roll-forward" },
+    repo: null,
+    pr_number: null,
+  });
+
+  beforeEach(() => {
+    httpGet.mockReset();
+    httpPost.mockReset();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("puts the unusual event first and folds the repeats", async () => {
+    httpGet.mockResolvedValue({
+      notifications: [hold(1), hold(2), published, hold(3)],
+      next_cursor: "older",
+      total: 5900,
+      unread_count: 5800,
+    });
+    render(<CoordNotificationsPage />);
+
+    const look = await screen.findByTestId("coord-notifications-section-look");
+    expect(look).toHaveTextContent("Published the price on qontinui.io");
+    const routine = screen.getByTestId("coord-notifications-section-routine");
+    expect(
+      within(routine).getByTestId("coord-notification-group-title")
+    ).toHaveTextContent("Released a review hold 3 times");
+    expect(within(routine).queryByTestId("coord-notification-row")).toBeNull();
+    expect(
+      look.compareDocumentPosition(routine) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    // The strip says what its number covers.
+    const strip = screen.getByTestId("coord-notifications-health");
+    expect(strip).toHaveTextContent("1 to look at first in the newest 4");
+    expect(strip).toHaveTextContent("5,796 older not sorted yet");
+  });
+
+  it("marks exactly the routine rows, and keeps the unusual one", async () => {
+    httpGet.mockResolvedValue({
+      notifications: [hold(1), published, hold(2)],
+      next_cursor: null,
+      total: 3,
+      unread_count: 3,
+    });
+    httpPost.mockResolvedValue({ marked: 2, unread_count: 1 });
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+
+    await user.click(
+      await screen.findByTestId("coord-notifications-mark-routine-read")
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("coord-notifications-section-routine")
+      ).toBeNull()
+    );
+    expect(httpPost).toHaveBeenCalledTimes(1);
+    expect(httpPost.mock.calls[0][1]).toEqual({
+      notification_ids: [id(1), id(2)],
+    });
+    expect(
+      screen.getByTestId("coord-notifications-section-look")
+    ).toHaveTextContent("Published the price");
+  });
+
+  it("opens a fold to its events, in steps", async () => {
+    httpGet.mockResolvedValue({
+      notifications: Array.from({ length: 25 }, (_, i) => hold(i + 1)),
+      next_cursor: null,
+      total: 25,
+      unread_count: 25,
+    });
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+
+    await user.click(
+      await screen.findByTestId("coord-notification-group-title")
+    );
+    expect(screen.getAllByTestId("coord-notification-row")).toHaveLength(20);
+    await user.click(screen.getByTestId("coord-notification-group-more"));
+    expect(screen.getAllByTestId("coord-notification-row")).toHaveLength(25);
+  });
+
+  it("opens the fold a ?ref= link points into, past the first step", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      `/admin/coord/notifications?ref=${id(24)}`
+    );
+    httpGet.mockResolvedValue({
+      notifications: Array.from({ length: 25 }, (_, i) =>
+        hold(i + 1, { read_at: "2026-12-30T10:00:00Z" })
+      ),
+      next_cursor: null,
+      total: 25,
+      unread_count: 0,
+    });
+    render(<CoordNotificationsPage />);
+
+    expect(
+      await screen.findByTestId("coord-notification-detail")
+    ).toHaveTextContent(id(24));
+    // Its target had been read, so the page must not ask for unread rows only.
+    expect(String(httpGet.mock.calls.at(-1)?.[0])).not.toContain("unread_only");
+  });
+
+  it("walks every older page on one click", async () => {
+    const page = (n: number, cursor: string | null) => ({
+      notifications: [hold(n)],
+      next_cursor: cursor,
+      total: 3,
+      unread_count: 3,
+    });
+    httpGet
+      .mockResolvedValueOnce(page(1, "c1"))
+      .mockResolvedValueOnce(page(2, "c2"))
+      .mockResolvedValueOnce(page(3, null));
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+
+    await user.click(await screen.findByTestId("coord-notifications-load-all"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-notification-group-title")
+      ).toHaveTextContent("3 times")
+    );
+    expect(String(httpGet.mock.calls[2][0])).toContain("cursor=c2");
+    expect(screen.queryByTestId("coord-notifications-load-all")).toBeNull();
+  });
+
+  it("shows the whole sentence and the document link in an opened row", async () => {
+    httpGet.mockResolvedValue({
+      notifications: [
+        notification({
+          kind: "policy_document_changed",
+          summary: "Policy document git-operations was changed by a session",
+          detail: {
+            document: "git-operations",
+            document_kind: "policy",
+            from_version: 3,
+            to_version: 4,
+          },
+          repo: null,
+          pr_number: null,
+        }),
+      ],
+      next_cursor: null,
+      total: 1,
+      unread_count: 1,
+    });
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+
+    const line = await screen.findByTestId("coord-notification-summary");
+    expect(line).toHaveTextContent(/^Policy git-operations changed$/);
+    await user.click(line);
+    expect(
+      screen.getByTestId("coord-notification-full-sentence")
+    ).toHaveTextContent(
+      "Policy document git-operations was changed by a session"
+    );
+    expect(
+      screen.getByTestId("coord-notification-document-link")
+    ).toHaveAttribute(
+      "href",
+      "/admin/coord/prompt-documents?kind=policy&name=git-operations"
+    );
+  });
+
+  it("ends a walk that Refresh has overtaken, so no page goes missing", async () => {
+    let answerWalk: ((v: unknown) => void) | null = null;
+    const head = {
+      notifications: [hold(1)],
+      next_cursor: "c1",
+      total: 9,
+      unread_count: 9,
+    };
+    httpGet
+      .mockResolvedValueOnce(head)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerWalk = resolve;
+          })
+      )
+      .mockResolvedValue(head);
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+    await user.click(await screen.findByTestId("coord-notifications-load-all"));
+    await user.click(screen.getByTestId("coord-notifications-refresh"));
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-notifications-load-all")).toBeEnabled()
+    );
+    await act(async () => {
+      answerWalk!({ ...head, notifications: [hold(6)], next_cursor: "c6" });
+      await Promise.resolve();
+    });
+    expect(screen.getAllByTestId("coord-notification-row")).toHaveLength(1);
+
+    await user.click(screen.getByTestId("coord-notifications-load-more"));
+    await waitFor(() => expect(httpGet).toHaveBeenCalledTimes(4));
+    expect(String(httpGet.mock.calls[3][0])).toContain("cursor=c1");
+  });
+
+  it("does not offer a bulk mark while the set is still growing", async () => {
+    httpGet
+      .mockResolvedValueOnce({
+        notifications: [hold(1), hold(2)],
+        next_cursor: "c1",
+        total: 9,
+        unread_count: 9,
+      })
+      .mockImplementation(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+    const routine = await screen.findByTestId(
+      "coord-notifications-mark-routine-read"
+    );
+    expect(routine).toBeEnabled();
+    await user.click(screen.getByTestId("coord-notifications-load-all"));
+    expect(routine).toBeDisabled();
+  });
+
+  it("shows a mark that lands after the filter was changed", async () => {
+    let answerMark: ((v: unknown) => void) | null = null;
+    httpGet.mockResolvedValue({
+      notifications: [hold(1)],
+      next_cursor: null,
+      total: 1,
+      unread_count: 1,
+    });
+    httpPost.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answerMark = resolve;
+        })
+    );
+    const user = userEvent.setup();
+    render(<CoordNotificationsPage />);
+    await user.click(
+      await screen.findByTestId("coord-notifications-mark-routine-read")
+    );
+    await pickFilter(user, "Sensitive agent action");
+    await waitFor(() => expect(httpGet).toHaveBeenCalledTimes(2));
+    await screen.findByTestId("coord-notification-row");
+    await act(async () => {
+      answerMark!({ marked: 1, unread_count: 0 });
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("coord-notification-row")).toBeNull()
+    );
+  });
+
+  describe("on a later poll", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const nextPoll = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+    it("offers the older pages when the first read failed and a poll recovers", async () => {
+      httpGet.mockRejectedValueOnce(new Error("HTTP 500")).mockResolvedValue({
+        notifications: [hold(1)],
+        next_cursor: "c1",
+        total: 5900,
+        unread_count: 5900,
+      });
+      render(<CoordNotificationsPage />);
+      await screen.findByTestId("coord-notifications-unknown");
+      await nextPoll();
+      expect(
+        await screen.findByTestId("coord-notifications-load-more")
+      ).toBeInTheDocument();
+    });
+
+    it("drops a row that was read somewhere else, and keeps older pages", async () => {
+      const page = (ns: unknown[], cursor: string | null) => ({
+        notifications: ns,
+        next_cursor: cursor,
+        total: 9,
+        unread_count: 9,
+      });
+      const named = (n: number, summary: string) =>
+        notification({ notification_id: id(n), summary });
+      httpGet
+        .mockResolvedValueOnce(
+          page([named(1, "one"), named(2, "two"), named(3, "three")], "c")
+        )
+        // The poll covers down to `two`; `one` was read in another tab.
+        .mockResolvedValue(page([named(0, "zero"), named(2, "two")], "p"));
+      render(<CoordNotificationsPage />);
+      await screen.findByText("one");
+      await nextPoll();
+      await screen.findByText("zero");
+      expect(screen.queryByText("one")).toBeNull();
+      expect(
+        screen
+          .getAllByTestId("coord-notification-summary")
+          .map((el) => el.textContent)
+      ).toEqual(["zero", "two", "three"]);
+    });
+
+    const answer = (ns: unknown[], cursor: string | null, unread: number) => ({
+      notifications: ns,
+      next_cursor: cursor,
+      total: unread,
+      unread_count: unread,
+    });
+    const named = (n: number, summary: string) =>
+      notification({ notification_id: id(n), summary });
+
+    it("starts again when rows below the poll were read somewhere else", async () => {
+      httpGet
+        .mockResolvedValueOnce(
+          answer([named(1, "one"), named(2, "two"), named(3, "three")], "c", 9)
+        )
+        .mockResolvedValue(answer([named(1, "one")], "p", 2));
+      render(<CoordNotificationsPage />);
+      await screen.findByText("three");
+      await nextPoll();
+      await waitFor(() => expect(screen.queryByText("three")).toBeNull());
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByTestId("coord-notifications-load-more"));
+      expect(
+        httpGet.mock.calls.some(([url]) => String(url).includes("cursor=p"))
+      ).toBe(true);
+    });
+
+    it("keeps a walk going when a poll only reaches past the list", async () => {
+      let answerWalk: ((v: unknown) => void) | null = null;
+      httpGet
+        .mockResolvedValueOnce(answer([named(1, "one")], "c", 9))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              answerWalk = resolve;
+            })
+        )
+        .mockResolvedValue(answer([named(1, "one"), named(2, "two")], "p", 9));
+      render(<CoordNotificationsPage />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(
+        await screen.findByTestId("coord-notifications-load-all")
+      );
+      await nextPoll();
+      await screen.findByText("two");
+      await act(async () => {
+        answerWalk!(answer([named(2, "two"), named(3, "three")], null, 9));
+        await Promise.resolve();
+      });
+      expect(
+        screen
+          .getAllByTestId("coord-notification-summary")
+          .map((el) => el.textContent)
+      ).toEqual(["one", "two", "three"]);
+    });
+
+    it("keeps the loaded list when the lower count is this page's own mark", async () => {
+      httpGet
+        .mockResolvedValueOnce(
+          answer([named(1, "one"), named(2, "two"), named(3, "three")], "c", 3)
+        )
+        // coord has committed the mark; its answer has not arrived here.
+        .mockResolvedValue(answer([named(1, "one")], "p", 2));
+      httpPost.mockImplementation(() => new Promise(() => {}));
+      render(<CoordNotificationsPage />);
+      await screen.findByText("three");
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getAllByTestId("coord-notification-mark-read")[1]!);
+      await nextPoll();
+      expect(httpGet).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("three")).toBeInTheDocument();
+    });
+
+    it("does not report a failure that a Refresh has already answered over", async () => {
+      let failPoll: ((e: Error) => void) | null = null;
+      httpGet
+        .mockResolvedValueOnce(answer([named(1, "one")], "c", 9))
+        .mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              failPoll = reject;
+            })
+        )
+        .mockResolvedValue(
+          answer([named(2, "newer"), named(1, "one")], "c", 9)
+        );
+      render(<CoordNotificationsPage />);
+      await screen.findByText("one");
+      await nextPoll();
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByTestId("coord-notifications-refresh"));
+      await screen.findByText("newer");
+      await act(async () => {
+        failPoll!(new Error("timeout"));
+        await Promise.resolve();
+      });
+      expect(screen.queryByText(/Failed to load/)).toBeNull();
+      expect(
+        screen.getByTestId("coord-notifications-health")
+      ).not.toHaveTextContent("stopped updating");
+    });
+
+    it("ignores a poll that a Refresh has overtaken", async () => {
+      let answerPoll: ((v: unknown) => void) | null = null;
+      httpGet
+        .mockResolvedValueOnce(answer([named(1, "one")], "c", 9))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              answerPoll = resolve;
+            })
+        )
+        .mockResolvedValue(
+          answer([named(2, "newer"), named(1, "one")], "c", 9)
+        );
+      render(<CoordNotificationsPage />);
+      await screen.findByText("one");
+      await nextPoll();
+      await userEvent
+        .setup({ advanceTimers: vi.advanceTimersByTime })
+        .click(screen.getByTestId("coord-notifications-refresh"));
+      await screen.findByText("newer");
+      await act(async () => {
+        answerPoll!(answer([named(1, "one")], "c", 8));
+        await Promise.resolve();
+      });
+      expect(screen.getByText("newer")).toBeInTheDocument();
+    });
+
+    it("marks what the question named, not what arrived behind it", async () => {
+      const feed = (ns: unknown[]) => ({
+        notifications: ns,
+        next_cursor: null,
+        total: 9,
+        unread_count: 9,
+      });
+      httpGet.mockResolvedValue(feed([hold(1)]));
+      httpPost.mockResolvedValue({ marked: 1, unread_count: 8 });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<CoordNotificationsPage />);
+      await screen.findByTestId("coord-notification-row");
+      await pickFilter(user, "Sensitive agent action");
+      await screen.findByTestId("coord-notification-row");
+      await user.click(screen.getByTestId("coord-notifications-mark-all-read"));
+      const ask = await screen.findByTestId(
+        "coord-notifications-mark-all-confirm"
+      );
+      httpGet.mockResolvedValue(feed([hold(2), hold(1)]));
+      await nextPoll();
+      await screen.findByTestId("coord-notification-group-title");
+      expect(ask).toHaveTextContent("Mark the 1 shown as read?");
+      await user.click(
+        within(ask).getByRole("button", { name: "Mark 1 read" })
+      );
+      await waitFor(() => expect(httpPost).toHaveBeenCalledTimes(1));
+      expect(httpPost.mock.calls[0][1]).toEqual({ notification_ids: [id(1)] });
+    });
+
+    it("keeps an opened event open when a second one folds with it", async () => {
+      const feed = (ns: unknown[]) => ({
+        notifications: ns,
+        next_cursor: null,
+        total: 9,
+        unread_count: 9,
+      });
+      httpGet.mockResolvedValue(feed([hold(1)]));
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<CoordNotificationsPage />);
+      await user.click(await screen.findByTestId("coord-notification-summary"));
+      expect(
+        screen.getByTestId("coord-notification-detail")
+      ).toBeInTheDocument();
+      httpGet.mockResolvedValue(feed([hold(2), hold(1)]));
+      await nextPoll();
+      await screen.findByTestId("coord-notification-group-title");
+      expect(screen.getByTestId("coord-notification-detail")).toHaveTextContent(
+        id(1)
+      );
+    });
+
+    it("starts the list again when the poll does not reach the rows held", async () => {
+      // A laptop slept: more than a poll's page arrived. Joining the new page
+      // to the old rows would hide every event between them.
+      httpGet
+        .mockResolvedValueOnce({
+          notifications: [published],
+          next_cursor: null,
+          total: 1,
+          unread_count: 1,
+        })
+        .mockResolvedValue({
+          notifications: [hold(1), hold(2)],
+          next_cursor: "gap",
+          total: 300,
+          unread_count: 300,
+        });
+      render(<CoordNotificationsPage />);
+      await screen.findByText(/Published the price/);
+
+      await nextPoll();
+      await screen.findByTestId("coord-notification-group-title");
+      expect(screen.queryByText(/Published the price/)).toBeNull();
+      // The cursor of the new head, so "Load older" walks through the gap.
+      expect(
+        screen.getByTestId("coord-notifications-load-more")
+      ).toBeInTheDocument();
+    });
+
+    it("does not bring back a marked row from a poll sent before the mark", async () => {
+      let answerPoll: ((v: unknown) => void) | null = null;
+      const feed = {
+        notifications: [published, hold(1)],
+        next_cursor: null,
+        total: 2,
+        unread_count: 2,
+      };
+      httpGet.mockResolvedValueOnce(feed).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answerPoll = resolve;
+          })
+      );
+      httpPost.mockResolvedValue({ marked: 1, unread_count: 1 });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<CoordNotificationsPage />);
+      await screen.findByText(/Published the price/);
+      await nextPoll();
+      expect(answerPoll).not.toBeNull();
+
+      await user.click(
+        screen.getByTestId("coord-notifications-mark-routine-read")
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("coord-notifications-section-routine")
+        ).toBeNull()
+      );
+      await act(async () => {
+        answerPoll!(feed);
+        await Promise.resolve();
+      });
+      expect(
+        screen.queryByTestId("coord-notifications-section-routine")
+      ).toBeNull();
+    });
   });
 });

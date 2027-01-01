@@ -98,10 +98,44 @@ describe("deriveNotificationsHealth — a backlog is not an emergency", () => {
   it("stays GREEN with a large unread backlog", () => {
     // The whole point of the module. An event nobody is blocked on does not get
     // to spend amber, however many of them there are.
-    const h = deriveNotificationsHealth(input({ unreadCount: 137, total: 900 }));
+    const h = deriveNotificationsHealth(
+      input({ unreadCount: 137, total: 900 })
+    );
     expect(h.level).toBe("green");
     expect(h.headline).toBe("137 unread events");
     expect(h.detail).toMatch(/nothing is blocked by these/);
+  });
+
+  it("puts what the count covers in the headline once rows are sorted", () => {
+    const sorted = { look: 12, loaded: 200, since: "Dec 30, 10:12 PM" };
+    const h = deriveNotificationsHealth(
+      input({ unreadCount: 5923, total: 5924, sorted })
+    );
+    expect(h.headline).toBe("12 to look at first in the newest 200");
+    expect(h.detail).toBe(
+      "back to Dec 30, 10:12 PM; 5,723 older not sorted yet"
+    );
+    expect(badgesOf(h)).toEqual({
+      unread: "5,923 unread",
+      total: "5,924 total",
+    });
+    // Everything loaded: the scope is all of it.
+    expect(
+      deriveNotificationsHealth(
+        input({ unreadCount: 200, sorted: { ...sorted, look: 0 } })
+      ).headline
+    ).toBe("Nothing to look at first in 200 unread");
+  });
+
+  it("does not let the sorted counts hide a stale or missing scalar", () => {
+    const sorted = { look: 0, loaded: 5, since: null };
+    expect(
+      deriveNotificationsHealth(input({ unreadCount: 9, failed: true, sorted }))
+        .headline
+    ).toBe("These counts stopped updating");
+    expect(
+      deriveNotificationsHealth(input({ unreadCount: null, sorted })).headline
+    ).toBe("The unread count did not come back");
   });
 
   it("says 'event' not 'events' for exactly one", () => {
@@ -299,7 +333,10 @@ describe("the strip's contract with the page", () => {
     expect(health.detail).not.toContain("could not be re-read");
     // The number is real, so it is still shown — and not quotable elsewhere.
     expect(health.readIsCurrent).toBe(false);
-    expect(badgesOf(health)).toEqual({ unread: "7 unread", total: "900 total" });
+    expect(badgesOf(health)).toEqual({
+      unread: "7 unread",
+      total: "900 total",
+    });
   });
 
   it("keeps the first scalar-less read CURRENT, which is what the name promises", () => {
@@ -315,7 +352,10 @@ describe("the strip's contract with the page", () => {
     expect(health.readIsCurrent).toBe(true);
     expect(health.headline).toBe("The unread count did not come back");
     // One missing scalar does not make the other unknown.
-    expect(badgesOf(health)).toEqual({ unread: "– unread", total: "900 total" });
+    expect(badgesOf(health)).toEqual({
+      unread: "– unread",
+      total: "900 total",
+    });
   });
 
   it("ranks a FAILED read above a scalar-less one when both are true", () => {
@@ -365,7 +405,9 @@ describe("the strip's contract with the page", () => {
     // `coord-notifications-health` is the handle the page hangs on the strip;
     // nothing asserted it before. `data-health-level` is what makes the
     // green/amber decisions above observable from a page or e2e test.
-    const h = deriveNotificationsHealth(input({ unreadCount: 137, total: 900 }));
+    const h = deriveNotificationsHealth(
+      input({ unreadCount: 137, total: 900 })
+    );
     render(
       <HealthStrip
         level={h.level}

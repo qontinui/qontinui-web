@@ -16,11 +16,23 @@
  * two have different AUDIENCES as well: alerts are agents' work (their
  * operator page is gone; the Dev Ops page's Conditions panel is the rollup),
  * and this feed is the operator's record of what agents DID — sensitive
- * agent actions and agent-authored policy changes. Phase 8 made the page
- * serve that job: unread rows are listed before read ones (the rows he has
- * not seen are the ones the feed exists to show him), and an
+ * agent actions and agent-authored policy changes. An
  * `agent_took_sensitive_action` row says whether and how it can be undone
  * (`NotificationRow`).
+ *
+ * ## Sorted and folded, because the feed outgrew a flat list
+ *
+ * Plan `2027-01-01-ux-operator-pages-batch-1` phase 5. Measured 2027-01-01:
+ * 5,923 unread, about 125 new a day, most of them three routine events, with
+ * the few worth reversing between them. So `groupNotifications` sorts the
+ * loaded rows into Look first / Documents / Routine and folds repeats into one
+ * line. The page opens on UNREAD rows (a `?ref=` link opens on all, since its
+ * target may be read), reads coord's largest page (200), and can walk the
+ * whole backlog in one click. Nothing is sorted that is not loaded, and the
+ * strip says how much that is.
+ *
+ * Marking ALL read asks first: it cannot be undone and reaches rows that are
+ * not loaded. Marking one fold or the routine section sends explicit ids.
  *
  * Conventions follow the sibling plan's SHARED UI CONVENTIONS section: one row
  * per event, one plain-language line (coord pre-renders `summary`), detail
@@ -39,6 +51,7 @@
  * API, so sending it from a filtered view would irreversibly mark hundreds of
  * events the operator cannot see. With any filter active the request carries
  * explicit ids instead, and the button says what it will do before the click.
+ * `unread only` is not such a filter: it hides no unread row.
  * (Coord's earlier "absent body = mark all" spelling is gone: it made a
  * camelCase typo destroy a tenant's entire read state.)
  *
@@ -149,6 +162,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { ConfirmDestructiveDialog } from "@/components/ui/confirm-destructive-dialog";
 import {
   Select,
   SelectContent,
@@ -160,14 +174,22 @@ import { Switch } from "@/components/ui/switch";
 import { CheckCheck, Filter, RefreshCw } from "lucide-react";
 import {
   HealthStrip,
+  NAVIGATION_ONLY_PROPS,
   RecordList,
   createReadSequence,
   readIsUnknown,
 } from "@/components/console";
+import { NotificationGroupRow } from "@/components/admin/coord/NotificationGroupRow";
 import { NotificationRow } from "@/components/admin/coord/NotificationRow";
+import {
+  AGENT_CLEARANCE_VIA,
+  type NotificationSectionId,
+  groupNotifications,
+} from "@/components/admin/coord/notificationGroups";
 import { deriveNotificationsHealth } from "@/components/admin/coord/notificationsHealth";
 import {
   type CoordNotificationRow,
+  type MarkReadResponse,
   type MarkReadSelection,
   type NotificationsResponse,
   MARK_ALL,
@@ -182,7 +204,6 @@ import {
   linkedRefNotice,
   matchesNotificationRef,
   mergeKindVocabulary,
-  orderUnreadFirst,
   selectionIds,
 } from "@/components/admin/coord/notificationStatus";
 import {
@@ -204,26 +225,58 @@ const NOTIFICATIONS_POLL_OPTIONS = {
   ...NOTIFICATIONS_REQUEST_OPTIONS,
   ...COORD_DASHBOARD_POLL_OPTIONS,
 };
-/** Page size asked of coord. Coord owns the clamp; this is a request. */
-const PAGE_SIZE = 50;
+/**
+ * Page size asked of coord: its maximum, since sorting needs rows to sort.
+ * Coord owns the clamp; this is a request.
+ */
+const PAGE_SIZE = 200;
+/** A timer's head read only has to reach back to the rows already held. */
+const POLL_PAGE_SIZE = 50;
+/** Ids per mark-read request; a fold can hold thousands. */
+const MARK_CHUNK = 500;
 
 /**
- * `via` of an agent escalate clearance — coord stamps `detail.via` on the
- * notification its evidence door records, and `?via=` filters on it (plan
- * `2026-09-13-escalate-path-block-is-agent-clearable-on-evidence` 4.3). This is
- * the feed `notification-not-permission` depends on: the operator reads what
- * agents cleared rather than approving it first.
+ * The filter entry for agent escalate clearances — coord stamps `detail.via` on
+ * the notification its evidence door records, and `?via=` filters on it (plan
+ * `2026-09-13-escalate-path-block-is-agent-clearable-on-evidence` 4.3). Not a
+ * kind, so it cannot collide with one: kinds carry no colon.
  */
-const AGENT_CLEARANCE_VIA = "agent_evidence";
+const CLEARANCES_FILTER = `via:${AGENT_CLEARANCE_VIA}`;
+
+const SECTION_TEXT: Readonly<
+  Record<NotificationSectionId, { title: string; hint?: string }>
+> = {
+  look: {
+    title: "Look first",
+    hint: "cannot be undone, skipped a check, or not a known routine event",
+  },
+  documents: { title: "Documents that direct the fleet" },
+  routine: { title: "Routine" },
+  read: { title: "Already read" },
+};
+
+/** `Dec 30, 10:12 PM`, or `null` for a time that is absent or unreadable. */
+function shortTime(iso: string | null | undefined): string | null {
+  const d = new Date(iso ?? "");
+  return Number.isNaN(d.getTime())
+    ? null
+    : d.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+}
 
 function buildQuery(params: {
   kind: string;
   unreadOnly: boolean;
   agentClearancesOnly?: boolean;
   cursor?: string | null;
+  limit?: number;
 }): NotificationsQuery {
   return {
-    limit: PAGE_SIZE,
+    limit: params.limit ?? PAGE_SIZE,
     kind: params.kind !== "any" ? params.kind : undefined,
     unreadOnly: params.unreadOnly,
     via: params.agentClearancesOnly ? AGENT_CLEARANCE_VIA : undefined,
@@ -232,9 +285,10 @@ function buildQuery(params: {
 }
 
 export default function CoordNotificationsPage() {
-  const [kind, setKind] = useState("any");
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [agentClearancesOnly, setAgentClearancesOnly] = useState(false);
+  const [filter, setFilter] = useState("any");
+  const agentClearancesOnly = filter === CLEARANCES_FILTER;
+  const kind = agentClearancesOnly ? "any" : filter;
+  const [unreadOnly, setUnreadOnly] = useState(true);
 
   const [rows, setRows] = useState<CoordNotificationRow[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -315,10 +369,22 @@ export default function CoordNotificationsPage() {
    * page, briefly, the LESS careful of two surfaces reading one scalar.
    */
   const [scalarStale, setScalarStale] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState<"page" | "all" | null>(null);
   const [migrationPending, setMigrationPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [confirmMarkAll, setConfirmMarkAll] = useState(false);
+  /**
+   * What the open question is about, taken when it was asked. The list goes on
+   * growing behind the dialog, and the answer must cover exactly what was asked.
+   */
+  const [markAsk, setMarkAsk] = useState<{
+    /** `null`: everything unread, whatever is loaded. */
+    ids: string[] | null;
+    count: number | null;
+    notLoaded: number | null;
+  }>({ ids: null, count: null, notLoaded: null });
   const [marking, setMarking] = useState<string | null>(null);
   const [vocabulary, setVocabulary] = useState<string[]>([]);
 
@@ -338,11 +404,18 @@ export default function CoordNotificationsPage() {
    */
   const [linkedRef, setLinkedRef] = useState<string | null>(null);
   const linkedApplied = useRef(false);
+  /** False until the URL is read: it decides which rows the first read asks for. */
+  const [urlRead, setUrlRead] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const ref = new URLSearchParams(window.location.search).get("ref");
-    if (ref) setLinkedRef(ref);
+    if (ref) {
+      setLinkedRef(ref);
+      // The linked event may have been read already.
+      setUnreadOnly(false);
+    }
+    setUrlRead(true);
   }, []);
 
   /**
@@ -358,6 +431,52 @@ export default function CoordNotificationsPage() {
    * request open for ~15s), but narrowing a race is not closing it.
    */
   const queryGenRef = useRef(0);
+
+  /**
+   * Generation counter for the LIST the "load older" walk extends. A head read
+   * can replace the list without the query changing (Refresh, or a poll that
+   * could not be joined on); a walk that went on after that would append page 6
+   * to page 1 and no button could reach the pages between.
+   */
+  const walkGenRef = useRef(0);
+  const retireWalk = useCallback(() => {
+    walkGenRef.current += 1;
+    setLoadingMore(null);
+  }, []);
+
+  /** The rows on screen, for a settling poll to compare with. */
+  const rowsRef = useRef<CoordNotificationRow[]>([]);
+  const nextCursorRef = useRef<string | null>(null);
+  useEffect(() => {
+    rowsRef.current = rows;
+    nextCursorRef.current = nextCursor;
+  }, [rows, nextCursor]);
+
+  /** Head reads in the order they were sent; one overtaken is not applied. */
+  const headSentRef = useRef(0);
+  const headAppliedRef = useRef(0);
+  /**
+   * Mark requests still open, and the newest head read sent by the time the
+   * last one ended. A read that overlapped a mark may count rows as read that
+   * this page does not know about yet.
+   */
+  const marksOpenRef = useRef(0);
+  const headSentAtMarkEndRef = useRef(0);
+
+  /**
+   * Events marked read here, by id. A poll sent before the mark landed answers
+   * with them still unread; without this it would bring them back, and no later
+   * unread-only poll would correct it.
+   */
+  const markedRef = useRef(new Map<string, string>());
+  const applyMarks = useCallback(
+    (page: CoordNotificationRow[]) =>
+      page.map((n) => {
+        const at = markedRef.current.get(n.notification_id);
+        return at && isUnread(n) ? { ...n, read_at: at } : n;
+      }),
+    []
+  );
 
   /**
    * Whether `unread_count` on screen came from the most recent read that could
@@ -435,23 +554,68 @@ export default function CoordNotificationsPage() {
   const fetchHead = useCallback(
     async (merge: boolean, polled = false) => {
       const gen = queryGenRef.current;
+      const sent = (headSentRef.current += 1);
       // Taken BEFORE the request goes out, so the ticket orders reads by when
       // they were issued rather than by when they happened to come back.
       const scalarSeq = scalarSeqRef.current!.issue();
       try {
         const body = await fetchNotifications(
-          buildQuery({ kind, unreadOnly, agentClearancesOnly }),
+          buildQuery({
+            kind,
+            unreadOnly,
+            agentClearancesOnly,
+            limit: merge ? POLL_PAGE_SIZE : PAGE_SIZE,
+          }),
           polled ? NOTIFICATIONS_POLL_OPTIONS : NOTIFICATIONS_REQUEST_OPTIONS
         );
         if (queryGenRef.current !== gen) return;
-        const page = body.notifications ?? [];
-        setRows((prev) => {
-          if (!merge) return page;
-          const seen = new Set(page.map((n) => n.notification_id));
-          return [...page, ...prev.filter((n) => !seen.has(n.notification_id))];
-        });
+        // A poll that a Refresh has overtaken would take newer rows away.
+        if (sent < headAppliedRef.current) return;
+        headAppliedRef.current = sent;
+        const page = applyMarks(body.notifications ?? []);
+        // A poll is joined on at its LAST row: everything the list holds from
+        // there up is what the poll just answered for, so a row it left out was
+        // read somewhere else and goes. When the list does not hold that row,
+        // events arrived that neither has (a laptop that slept), and joining
+        // would hide them: the list starts again. Two answers need no join: one
+        // with nothing behind it is the whole list, and one that reaches past
+        // the oldest row held only extends it, so paging goes on as it was.
+        const last = page[page.length - 1]?.notification_id;
+        const indexOfLast = (held: readonly CoordNotificationRow[]) =>
+          held.findIndex((n) => n.notification_id === last);
+        const listed = (n: CoordNotificationRow) => !unreadOnly || isUnread(n);
+        const held = rowsRef.current;
+        const oldest = held.filter(listed).pop()?.notification_id;
+        const extendsList =
+          nextCursorRef.current !== null &&
+          page.some((n) => n.notification_id === oldest);
+        const at = indexOfLast(held);
+        // More unread rows held than coord counts: some below the poll's reach
+        // were read somewhere else, and only reading again says which.
+        const overlappedMark =
+          marksOpenRef.current > 0 || sent <= headSentAtMarkEndRef.current;
+        const holdsReadRows =
+          !overlappedMark &&
+          unreadOnly &&
+          kind === "any" &&
+          !agentClearancesOnly &&
+          typeof body.unread_count === "number" &&
+          [...page, ...held.slice(at + 1)].filter(isUnread).length >
+            body.unread_count;
+        const startOver =
+          !merge ||
+          body.next_cursor == null ||
+          (at === -1 && !extendsList) ||
+          (at !== -1 && holdsReadRows);
+        // A walk still running belongs to the list being replaced.
+        if (startOver) retireWalk();
+        setRows((prev) =>
+          startOver || indexOfLast(prev) === -1
+            ? page
+            : [...page, ...prev.slice(indexOfLast(prev) + 1)]
+        );
         setVocabulary((prev) => mergeKindVocabulary(prev, page));
-        if (!merge) {
+        if (startOver) {
           // A head read that does not merge THROWS THE WALK AWAY and starts a
           // new one, so the old walk's failure goes with it. The filter effect
           // already resets this before calling us; Refresh calls the same
@@ -475,6 +639,8 @@ export default function CoordNotificationsPage() {
         // new query's view to "not available yet", and a stale 500 must not
         // stamp an error over a query that is fine.
         if (queryGenRef.current !== gen) return;
+        // Nor may a read that a newer one has already answered over.
+        if (sent < headAppliedRef.current) return;
         if (isMigrationPending(e)) {
           // Expected until the coord migration deploys — not an error, and not
           // a stale-counts state either: `migrationPending` is checked first by
@@ -492,58 +658,80 @@ export default function CoordNotificationsPage() {
         if (queryGenRef.current === gen) setLoading(false);
       }
     },
-    [kind, unreadOnly, agentClearancesOnly, applyEnvelope]
+    [
+      kind,
+      unreadOnly,
+      agentClearancesOnly,
+      applyEnvelope,
+      applyMarks,
+      retireWalk,
+    ]
   );
 
   // Keyset paging: `next_cursor` is opaque and only meaningful for the query
   // that produced it, which is why a filter change resets the walk below.
-  const loadMore = useCallback(async () => {
-    const cursor = nextCursor;
-    if (!cursor) return;
-    const gen = queryGenRef.current;
-    const scalarSeq = scalarSeqRef.current!.issue();
-    setLoadingMore(true);
-    try {
-      const body = await fetchNotifications(
-        buildQuery({
-          kind,
-          unreadOnly,
-          agentClearancesOnly,
-          cursor,
-        }),
-        NOTIFICATIONS_REQUEST_OPTIONS
-      );
-      if (queryGenRef.current !== gen) return;
-      const page = body.notifications ?? [];
-      setRows((prev) => {
-        const seen = new Set(prev.map((n) => n.notification_id));
-        return [...prev, ...page.filter((n) => !seen.has(n.notification_id))];
-      });
-      setVocabulary((prev) => mergeKindVocabulary(prev, page));
-      // An empty page ends the walk even if coord still hands back a cursor —
-      // otherwise a fully-deduped page leaves an enabled button that does
-      // nothing when clicked.
-      setNextCursor(page.length === 0 ? null : (body.next_cursor ?? null));
-      applyEnvelope(body, scalarSeq, false);
-      setError(null);
-      setPagingFailed(false);
-    } catch (e) {
-      if (queryGenRef.current !== gen) return;
-      if (isMigrationPending(e)) setMigrationPending(true);
-      else {
-        setError(
-          `Failed to load: ${e instanceof Error ? e.message : String(e)}`
-        );
-        // NOT `setReadFailed` — the head counts are still being refreshed by
-        // the poller, so staling the strip for a failed page would be a claim
-        // of its own. What this does invalidate is "we looked at everything
-        // that is loadable".
-        setPagingFailed(true);
+  // `all` walks to the end, one page at a time, so the whole backlog is sorted.
+  const loadOlder = useCallback(
+    async (all: boolean) => {
+      let cursor = nextCursor;
+      if (!cursor) return;
+      const gen = queryGenRef.current;
+      const walk = walkGenRef.current;
+      const retired = () =>
+        queryGenRef.current !== gen || walkGenRef.current !== walk;
+      setLoadingMore(all ? "all" : "page");
+      try {
+        do {
+          const scalarSeq = scalarSeqRef.current!.issue();
+          const body: NotificationsResponse = await fetchNotifications(
+            buildQuery({ kind, unreadOnly, agentClearancesOnly, cursor }),
+            NOTIFICATIONS_REQUEST_OPTIONS
+          );
+          if (retired()) return;
+          const page = applyMarks(body.notifications ?? []);
+          setRows((prev) => {
+            const seen = new Set(prev.map((n) => n.notification_id));
+            return [
+              ...prev,
+              ...page.filter((n) => !seen.has(n.notification_id)),
+            ];
+          });
+          setVocabulary((prev) => mergeKindVocabulary(prev, page));
+          // An empty page ends the walk even if coord still hands back a
+          // cursor — otherwise a fully-deduped page leaves an enabled button
+          // that does nothing when clicked.
+          cursor = page.length === 0 ? null : (body.next_cursor ?? null);
+          setNextCursor(cursor);
+          applyEnvelope(body, scalarSeq, false);
+          setError(null);
+          setPagingFailed(false);
+        } while (all && cursor);
+      } catch (e) {
+        if (retired()) return;
+        if (isMigrationPending(e)) setMigrationPending(true);
+        else {
+          setError(
+            `Failed to load: ${e instanceof Error ? e.message : String(e)}`
+          );
+          // NOT `setReadFailed` — the head counts are still being refreshed by
+          // the poller, so staling the strip for a failed page would be a claim
+          // of its own. What this does invalidate is "we looked at everything
+          // that is loadable".
+          setPagingFailed(true);
+        }
+      } finally {
+        if (!retired()) setLoadingMore(null);
       }
-    } finally {
-      if (queryGenRef.current === gen) setLoadingMore(false);
-    }
-  }, [kind, unreadOnly, agentClearancesOnly, nextCursor, applyEnvelope]);
+    },
+    [
+      kind,
+      unreadOnly,
+      agentClearancesOnly,
+      nextCursor,
+      applyEnvelope,
+      applyMarks,
+    ]
+  );
 
   // Filter change resets the page walk — a cursor is only meaningful within
   // the query that produced it — and retires every response still in flight
@@ -577,6 +765,7 @@ export default function CoordNotificationsPage() {
   );
 
   useEffect(() => {
+    if (!urlRead) return;
     queryGenRef.current += 1;
     setLoading(true);
     setRows([]);
@@ -585,14 +774,16 @@ export default function CoordNotificationsPage() {
     setQueryLoaded(false);
     setPagingFailed(false);
     setNextCursor(null);
-    setExpanded(null);
+    retireWalk();
+    setOpenRow(null);
+    setOpenGroup(null);
     void readHead(false);
     const id = setInterval(() => {
       if (headReadsOutstanding.current > 0) return;
       void readHead(true);
     }, POLL_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [readHead]);
+  }, [readHead, urlRead, retireWalk]);
 
   const markRead = useCallback(
     async (selection: MarkReadSelection, bulk = false) => {
@@ -600,24 +791,41 @@ export default function CoordNotificationsPage() {
       const scalarSeq = scalarSeqRef.current!.issue();
       const ids = selectionIds(selection);
       setMarking(bulk || ids === null ? "all" : (ids[0] ?? "all"));
+      marksOpenRef.current += 1;
       try {
         // The selection object IS the wire body — `{notification_ids: [...]}`
         // or `{all: true}`, snake_case, never both keys. Coord rejects
         // anything else with a 400 rather than falling back to mark-all.
-        const body = await markNotificationsRead(
-          selection,
-          NOTIFICATIONS_MARK_READ_OPTIONS
-        );
-        if (queryGenRef.current !== gen) return;
+        const requests: MarkReadSelection[] =
+          ids === null || ids.length <= MARK_CHUNK
+            ? [selection]
+            : Array.from(
+                { length: Math.ceil(ids.length / MARK_CHUNK) },
+                (_, i) => ({
+                  notification_ids: ids.slice(
+                    i * MARK_CHUNK,
+                    (i + 1) * MARK_CHUNK
+                  ),
+                })
+              );
         const now = new Date().toISOString();
-        const target = ids === null ? null : new Set(ids);
-        setRows((prev) =>
-          prev.map((n) =>
-            !isUnread(n) || (target && !target.has(n.notification_id))
-              ? n
-              : { ...n, read_at: now }
-          )
-        );
+        // Taken before the request: an event that arrives while mark-all is
+        // open was not marked by it.
+        const heldIds = rowsRef.current.map((n) => n.notification_id);
+        let body: MarkReadResponse = {};
+        for (const request of requests) {
+          body = await markNotificationsRead(
+            request,
+            NOTIFICATIONS_MARK_READ_OPTIONS
+          );
+          // Recorded per request: a later one failing does not undo this one.
+          for (const id of selectionIds(request) ?? heldIds) {
+            markedRef.current.set(id, now);
+          }
+          // By event id, so it holds for whatever query is on screen by now.
+          setRows(applyMarks);
+        }
+        if (queryGenRef.current !== gen) return;
         // The mark-read door is a DELIVERY of this scalar — coord computed it
         // for this principal just now — and the bookkeeping has to say so. It
         // was left out when `applyEnvelope` became the sole author of the
@@ -641,8 +849,21 @@ export default function CoordNotificationsPage() {
         }
         setScalarStale(sequence.isStale());
         setError(null);
-        // `unread_only` view: marked rows no longer match the filter.
-        if (unreadOnly) fetchHead(false);
+        const nothingUnreadHeld = rowsRef.current.every(
+          (n) => !isUnread(n) || markedRef.current.has(n.notification_id)
+        );
+        if (ids === null) {
+          // Every read still open was asked before the mark and would bring
+          // rows back as unread. Nothing unread is left behind the cursor; the
+          // next poll brings what has arrived since.
+          queryGenRef.current += 1;
+          setLoading(false);
+          retireWalk();
+          if (unreadOnly) setNextCursor(null);
+        } else if (unreadOnly && nothingUnreadHeld && nextCursor) {
+          // Everything loaded is read and more unread rows lie behind it.
+          void fetchHead(false);
+        }
       } catch (e) {
         if (queryGenRef.current !== gen) return;
         const message = e instanceof Error ? e.message : String(e);
@@ -659,10 +880,12 @@ export default function CoordNotificationsPage() {
           setError(`Could not mark read: ${message}`);
         }
       } finally {
+        marksOpenRef.current -= 1;
+        headSentAtMarkEndRef.current = headSentRef.current;
         setMarking(null);
       }
     },
-    [unreadOnly, fetchHead]
+    [unreadOnly, nextCursor, fetchHead, applyMarks, retireWalk]
   );
 
   const kinds = useMemo(
@@ -671,13 +894,14 @@ export default function CoordNotificationsPage() {
   );
 
   /**
-   * The rows as listed: unread before read, each group in coord's order
-   * (newest first). Display order only — `rows` stays in fetch order, which
-   * is what paging and the merge in `fetchHead` are written against. Marking
-   * a row read moves it into the read group on the next render, which is the
-   * point: the top of the list is always what has not been seen.
+   * The rows as listed: sorted into sections, repeats folded. Display only —
+   * `rows` stays in fetch order, which is what paging and the merge in
+   * `fetchHead` are written against.
    */
-  const listedRows = useMemo(() => orderUnreadFirst(rows), [rows]);
+  const sections = useMemo(
+    () => groupNotifications(unreadOnly ? rows.filter(isUnread) : rows),
+    [rows, unreadOnly]
+  );
 
   /**
    * The linked row, if it is on the page that is loaded.
@@ -699,13 +923,40 @@ export default function CoordNotificationsPage() {
   // poll cannot re-open a row the operator has since collapsed.
   useEffect(() => {
     if (!linkedMatch || linkedApplied.current) return;
+    const group = sections
+      .flatMap((s) => s.groups)
+      .find((g) => g.rows.some((n) => n.notification_id === linkedMatch));
+    if (!group) return;
     linkedApplied.current = true;
-    setExpanded(linkedMatch);
-  }, [linkedMatch]);
+    setOpenGroup(group.key);
+    setOpenRow(linkedMatch);
+    // After the fold has opened: the row may be far below the first screen.
+    requestAnimationFrame(() =>
+      document
+        .querySelector(`[data-row-key="${linkedMatch}"]`)
+        ?.scrollIntoView?.({ block: "center" })
+    );
+  }, [linkedMatch, sections]);
 
+  /**
+   * The fold to show open. The one the opened event is in comes first: an event
+   * read on its own line stays open when a second one folds with it.
+   */
+  const shownGroup = useMemo(
+    () =>
+      sections
+        .flatMap((s) => s.groups)
+        .find((g) => g.rows.some((n) => n.notification_id === openRow))?.key ??
+      openGroup,
+    [sections, openRow, openGroup]
+  );
+
+  const unreadRows = useMemo(() => rows.filter(isUnread), [rows]);
+
+  const narrowed = filter !== "any";
   const health = deriveNotificationsHealth({
     unreadCount,
-    total,
+    total: unreadOnly ? undefined : total,
     loaded,
     migrationPending,
     // `readFailed`, not `error !== null && !loaded`. The old expression could
@@ -718,6 +969,15 @@ export default function CoordNotificationsPage() {
     // ...and the third way they stop being current, which neither of the two
     // above can express: a read that LANDED carrying no scalar.
     scalarStale,
+    // Under a filter the loaded rows are not the newest of everything unread,
+    // so the strip stays with the plain count.
+    sorted: narrowed
+      ? undefined
+      : {
+          look: sections.find((s) => s.id === "look")?.count ?? 0,
+          loaded: unreadRows.length,
+          since: shortTime(unreadRows[unreadRows.length - 1]?.occurred_at),
+        },
   });
 
   /**
@@ -732,7 +992,7 @@ export default function CoordNotificationsPage() {
    * carries the explicit ids of the loaded unread rows, and the label says so
    * BEFORE the click rather than the toast saying so after.
    */
-  const filterActive = kind !== "any" || unreadOnly || agentClearancesOnly;
+  const filterActive = narrowed;
   /**
    * Through the module's `isUnread`, not a fourth `!n.read_at`.
    *
@@ -747,8 +1007,8 @@ export default function CoordNotificationsPage() {
    * one place for the same reason `readIsUnknown` does.
    */
   const loadedUnreadIds = useMemo(
-    () => rows.filter(isUnread).map((n) => n.notification_id),
-    [rows]
+    () => unreadRows.map((n) => n.notification_id),
+    [unreadRows]
   );
   /**
    * The number the tooltip is allowed to promise — the FOURTH consumer of that
@@ -835,7 +1095,14 @@ export default function CoordNotificationsPage() {
     health.readIsCurrent && unreadCount === 0 && !rows.some(isUnread);
   const markAllDisabled =
     migrationPending ||
-    (filterActive ? loadedUnreadIds.length === 0 : knownNothingUnread);
+    (filterActive
+      ? loadedUnreadIds.length === 0 || loadingMore !== null
+      : knownNothingUnread);
+  /** How many unread rows mark-all would reach that are not on this page. */
+  const notLoadedCount =
+    markAllCount === null
+      ? null
+      : Math.max(0, markAllCount - unreadRows.length);
   const markAllLabel = filterActive
     ? `Mark ${loadedUnreadIds.length} shown read`
     : "Mark all read";
@@ -883,10 +1150,10 @@ export default function CoordNotificationsPage() {
     // loaded perfectly well.
     error: readFailed,
     // The paging arm needs this to keep the filter clause it would
-    // otherwise drop — see `linkedRefNotice`. Deliberately the SAME
-    // `filterActive` that scopes mark-all, so "a filter is on" means
-    // one thing on this page.
-    filterActive,
+    // otherwise drop — see `linkedRefNotice`. Wider than mark-all's
+    // `filterActive`: `unread only` hides no unread row, but it does hide a
+    // read event this link may point at.
+    filterActive: filterActive || unreadOnly,
     // …and NOT folded into the line above, for the same reason the
     // strip keeps them apart. `readFailed || pagingFailed` made a
     // failed "Load more" report "the feed above failed to load" about a
@@ -912,17 +1179,24 @@ export default function CoordNotificationsPage() {
         data-testid="coord-notifications-health"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Filter className="h-4 w-4 text-muted-foreground" />
-        <Select value={kind} onValueChange={setKind}>
+      <div className="flex items-center gap-2">
+        <Filter className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block" />
+        <Select value={filter} onValueChange={setFilter}>
           <SelectTrigger
-            className="w-[190px]"
+            className="min-w-0 flex-1 sm:w-[230px] sm:flex-none"
+            aria-label="Show"
             data-testid="coord-notifications-kind-select"
           >
             <SelectValue placeholder="kind" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="any">All kinds</SelectItem>
+            <SelectItem value="any">Everything</SelectItem>
+            <SelectItem
+              value={CLEARANCES_FILTER}
+              data-testid="coord-notifications-agent-clearances-only"
+            >
+              Review holds agents released
+            </SelectItem>
             {kinds.map((k) => (
               <SelectItem key={k} value={k}>
                 {humanKind(k)}
@@ -930,7 +1204,7 @@ export default function CoordNotificationsPage() {
             ))}
           </SelectContent>
         </Select>
-        <div className="ml-2 flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:ml-2 sm:mr-auto">
           <Switch
             id="unread-only"
             checked={unreadOnly}
@@ -941,50 +1215,80 @@ export default function CoordNotificationsPage() {
             htmlFor="unread-only"
             className="text-xs text-muted-foreground"
           >
-            unread only
-          </label>
-        </div>
-        <div className="ml-2 flex items-center gap-1.5">
-          <Switch
-            id="agent-clearances-only"
-            checked={agentClearancesOnly}
-            onCheckedChange={setAgentClearancesOnly}
-            data-testid="coord-notifications-agent-clearances-only"
-          />
-          <label
-            htmlFor="agent-clearances-only"
-            className="text-xs text-muted-foreground"
-            title="Escalate-path blocks an agent cleared on evidence (via: agent_evidence). Clearances recorded before coord stamped `via` do not match."
-          >
-            agent clearances only
+            unread<span className="hidden sm:inline"> only</span>
           </label>
         </div>
         <Button
           variant="outline"
           size="sm"
-          onClick={() =>
-            markRead(
-              filterActive ? { notification_ids: loadedUnreadIds } : MARK_ALL,
-              true
-            )
-          }
+          className="shrink-0"
+          onClick={() => {
+            setMarkAsk({
+              ids: filterActive ? loadedUnreadIds : null,
+              count: markAllCount,
+              notLoaded: filterActive ? null : notLoadedCount,
+            });
+            setConfirmMarkAll(true);
+          }}
           disabled={markAllDisabled || marking !== null}
           title={markAllTitle}
+          aria-label={markAllLabel}
           data-testid="coord-notifications-mark-all-read"
           data-mark-all-scope={filterActive ? "loaded" : "everything"}
         >
-          <CheckCheck className="mr-1 h-3 w-3" />
-          {markAllLabel}
+          <CheckCheck className="h-3 w-3" />
+          <span className="ml-1 hidden sm:inline">{markAllLabel}</span>
         </Button>
         <Button
+          {...NAVIGATION_ONLY_PROPS}
           variant="outline"
           size="sm"
+          className="shrink-0"
           onClick={() => fetchHead(false)}
+          aria-label="Refresh"
+          title="Refresh"
           data-testid="coord-notifications-refresh"
         >
           <RefreshCw className="h-3 w-3" />
         </Button>
       </div>
+
+      <ConfirmDestructiveDialog
+        open={confirmMarkAll}
+        onOpenChange={setConfirmMarkAll}
+        testId="coord-notifications-mark-all-confirm"
+        title={
+          markAsk.count === null
+            ? "Mark everything unread as read?"
+            : markAsk.ids
+              ? `Mark the ${markAsk.count.toLocaleString("en-US")} shown as read?`
+              : `Mark all ${markAsk.count.toLocaleString("en-US")} unread as read?`
+        }
+        description={
+          <>
+            {markAsk.notLoaded !== null && markAsk.notLoaded > 0 && (
+              <p>
+                {markAsk.notLoaded.toLocaleString("en-US")} of them are older
+                than this list, so they were never sorted here.
+              </p>
+            )}
+            <p>
+              They stay in the list when &quot;unread only&quot; is off. They
+              cannot be made unread again.
+            </p>
+          </>
+        }
+        confirmLabel={
+          markAsk.ids ? `Mark ${markAsk.ids.length} read` : "Mark all read"
+        }
+        onConfirm={() => {
+          setConfirmMarkAll(false);
+          void markRead(
+            markAsk.ids ? { notification_ids: markAsk.ids } : MARK_ALL,
+            true
+          );
+        }}
+      />
 
       {/* Callers supply the whole sentence — a mark-read rejection is not
           a "failed to load". */}
@@ -1021,60 +1325,158 @@ export default function CoordNotificationsPage() {
         </p>
       ) : (
         <>
-          <RecordList
-            items={listedRows}
-            itemKey={(n) => n.notification_id}
-            // R6 applied to a list: an in-flight FIRST read renders skeletons,
-            // never an empty list claiming there is nothing. A later poll that
-            // fails leaves the rows we have.
-            loaded={!(loading && rows.length === 0)}
-            skeletonRows={8}
-            expandedKey={expanded}
-            onExpandedKeyChange={setExpanded}
-            empty={
-              feedUnknown ? (
-                // R6 at the slot where the claim is actually made in words —
-                // the shape `/spawn`, `/plans` and `/agents/[agent_id]` already
-                // carry. With the read failed and nothing retained, "nothing
-                // unread" is a statement about coord's availability wearing the
-                // clothes of a statement about the feed.
-                <p
-                  className="text-sm italic text-muted-foreground"
-                  data-testid="coord-notifications-unknown"
-                >
-                  Could not read the feed — whether anything is waiting for you
-                  is unknown, not none.
-                </p>
-              ) : (
-                <p className="text-sm italic text-muted-foreground">
-                  {unreadOnly
-                    ? "Nothing unread."
-                    : "No notifications matching filters."}
-                </p>
-              )
-            }
-            renderRow={(n, ctx) => (
-              <NotificationRow
-                notification={n}
-                expanded={ctx.expanded}
-                onToggle={ctx.onToggle}
-                onMarkRead={() =>
-                  markRead({ notification_ids: [n.notification_id] })
-                }
-                markPending={marking === n.notification_id}
-              />
-            )}
-          />
+          {sections.length === 0 && (
+            <RecordList
+              items={[]}
+              itemKey={() => ""}
+              renderRow={() => null}
+              // R6 applied to a list: an in-flight FIRST read renders
+              // skeletons, never an empty list claiming there is nothing. A
+              // later poll that fails leaves the rows we have.
+              loaded={!(loading && rows.length === 0)}
+              skeletonRows={8}
+              empty={
+                feedUnknown ? (
+                  // R6 at the slot where the claim is actually made in words —
+                  // the shape `/spawn`, `/plans` and `/agents/[agent_id]`
+                  // already carry. With the read failed and nothing retained,
+                  // "nothing unread" is a statement about coord's availability
+                  // wearing the clothes of a statement about the feed.
+                  <p
+                    className="text-sm italic text-muted-foreground"
+                    data-testid="coord-notifications-unknown"
+                  >
+                    Could not read the feed — whether anything is waiting for
+                    you is unknown, not none.
+                  </p>
+                ) : (
+                  <p className="text-sm italic text-muted-foreground">
+                    {nextCursor
+                      ? "Everything loaded is read. Older unread events are not loaded yet."
+                      : unreadOnly
+                        ? "Nothing unread."
+                        : "No notifications matching filters."}
+                  </p>
+                )
+              }
+            />
+          )}
+          {sections.map((section) => {
+            const { title, hint } = SECTION_TEXT[section.id];
+            const ids = section.groups.flatMap((g) =>
+              g.rows.map((n) => n.notification_id)
+            );
+            return (
+              <section
+                key={section.id}
+                aria-label={title}
+                data-testid={`coord-notifications-section-${section.id}`}
+                className="space-y-1.5"
+              >
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <h2 className="text-sm font-semibold">{title}</h2>
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {section.count.toLocaleString("en-US")}
+                  </span>
+                  {hint && (
+                    <span className="hidden text-xs text-muted-foreground sm:inline">
+                      {hint}
+                    </span>
+                  )}
+                  {section.id === "routine" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="ml-auto"
+                      onClick={() => markRead({ notification_ids: ids }, true)}
+                      // While older pages load this set is still growing.
+                      disabled={marking !== null || loadingMore !== null}
+                      data-testid="coord-notifications-mark-routine-read"
+                    >
+                      <CheckCheck className="mr-1 h-3 w-3" />
+                      Mark {section.count.toLocaleString("en-US")} routine read
+                    </Button>
+                  )}
+                </div>
+                <RecordList
+                  items={section.groups}
+                  // A lone event is keyed on its own id, which is what a
+                  // `?ref=` link and the opened state name it by.
+                  itemKey={(g) =>
+                    g.title === null ? g.rows[0]!.notification_id : g.key
+                  }
+                  expandedKey={shownGroup}
+                  onExpandedKeyChange={(key) => {
+                    setOpenGroup(key);
+                    setOpenRow(null);
+                  }}
+                  renderRow={(g, ctx) => {
+                    const only = g.rows[0]!;
+                    return g.title === null ? (
+                      <NotificationRow
+                        notification={only}
+                        expanded={openRow === only.notification_id}
+                        onToggle={() => {
+                          setOpenGroup(null);
+                          setOpenRow((open) =>
+                            open === only.notification_id
+                              ? null
+                              : only.notification_id
+                          );
+                        }}
+                        onMarkRead={() =>
+                          markRead({ notification_ids: [only.notification_id] })
+                        }
+                        markPending={marking === only.notification_id}
+                      />
+                    ) : (
+                      <NotificationGroupRow
+                        group={{ ...g, title: g.title }}
+                        expanded={ctx.expanded}
+                        onToggle={ctx.onToggle}
+                        openRow={openRow}
+                        onOpenRowChange={(id) => {
+                          // Closing the event leaves its fold open.
+                          setOpenGroup(g.key);
+                          setOpenRow(id);
+                        }}
+                        onMarkRead={(groupIds, bulk) =>
+                          markRead({ notification_ids: groupIds }, bulk)
+                        }
+                        marking={marking}
+                        bulkDisabled={loadingMore !== null}
+                      />
+                    );
+                  }}
+                />
+              </section>
+            );
+          })}
           {nextCursor && rows.length > 0 && (
-            <div className="pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button
+                {...NAVIGATION_ONLY_PROPS}
                 variant="outline"
                 size="sm"
-                onClick={loadMore}
-                disabled={loadingMore}
+                onClick={() => loadOlder(false)}
+                disabled={loadingMore !== null}
                 data-testid="coord-notifications-load-more"
               >
-                {loadingMore ? "Loading…" : "Load more"}
+                {loadingMore === "page"
+                  ? "Loading…"
+                  : `Load ${PAGE_SIZE} older`}
+              </Button>
+              <Button
+                {...NAVIGATION_ONLY_PROPS}
+                variant="outline"
+                size="sm"
+                onClick={() => loadOlder(true)}
+                disabled={loadingMore !== null}
+                data-testid="coord-notifications-load-all"
+              >
+                {loadingMore === "all"
+                  ? `Loading… ${rows.length.toLocaleString("en-US")} so far`
+                  : "Load and sort everything older"}
               </Button>
             </div>
           )}

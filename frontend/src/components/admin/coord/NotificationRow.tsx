@@ -46,12 +46,20 @@
  * Phase 8. An `agent_took_sensitive_action` row is the feed's whole reason to
  * exist — an agent did something significant, permanent or sensitive — and
  * the one question the operator has about it is "can this be undone, and
- * how?". So coord's `detail.reversible` is lifted onto the SCAN line (as
- * "not reversible" / "roll-forward" / "restore"), and `detail.undo`, the
- * concrete revert handle, into the expanded panel's actions slot, where an id
- * is a paste target rather than noise. Both only when present: a row that
- * states no reversibility says nothing about it, rather than a default.
- * Neither is repeated in the raw detail list below them.
+ * how?". So "cannot be undone" is on the SCAN line, where it is rare and
+ * decides what is read first; the two ways back are on most rows, so they are
+ * said in the opened row, beside `detail.undo`, the concrete revert handle. A
+ * row that states no reversibility says nothing about it, rather than a
+ * default. Neither is repeated in the raw detail list below them.
+ *
+ * ## The scan line is short, the opened row is complete
+ *
+ * Plan `2027-01-01-ux-operator-pages-batch-1` phase 5. `notificationLine`
+ * drops the wording every row repeats, so the opened row leads with coord's
+ * whole sentence. Below 45rem of ROW width the line wraps to at most three
+ * lines and the kind label goes away: on a phone the label used to take the
+ * whole row and the sentence had no width at all (served policy
+ * `ux-priorities` `no-widget-may-hide-identifying-text`).
  *
  * Every authored `data-testid` is carried across unchanged (D4a):
  * `coord-notification-row`, `-unread-dot`, `-summary`, `-mark-read`,
@@ -59,10 +67,19 @@
  * `data-notification-kind` / `data-notification-unread` attributes.
  */
 
-import { Button } from "@/components/ui/button";
+import type { ReactNode } from "react";
+import Link from "next/link";
 import { Check } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { RecordDetail, RecordRow, relativeTime } from "@/components/console";
+import { findingHref } from "@/app/(app)/admin/coord/findings/_lib/findingStatus";
+import {
+  NAVIGATION_ONLY_PROPS,
+  RecordDetail,
+  RecordRow,
+  relativeTime,
+} from "@/components/console";
+import { documentHref, notificationLine } from "./notificationGroups";
 import {
   type CoordNotificationRow,
   detailActor,
@@ -132,6 +149,33 @@ function DetailEntries({
   );
 }
 
+/**
+ * The scan line's text: wraps (up to three lines) while the row is narrow, one
+ * truncated line from 45rem of row width.
+ */
+export const NARROW_ROW_WRAP =
+  "line-clamp-3 min-w-0 whitespace-normal break-words @min-[45rem]/record-row:block @min-[45rem]/record-row:truncate";
+
+function DetailLink({
+  href,
+  testId,
+  children,
+}: {
+  href: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="text-xs text-primary underline-offset-2 hover:underline"
+      data-testid={testId}
+    >
+      {children}
+    </Link>
+  );
+}
+
 export function NotificationRow({
   notification,
   expanded,
@@ -146,7 +190,14 @@ export function NotificationRow({
   markPending?: boolean;
 }) {
   const unread = isUnread(notification);
+  const line = notificationLine(notification);
   const subject = notificationSubject(notification);
+  const document = documentHref(notification);
+  const reasonRef = notification.detail?.["notification_ref"];
+  const reasonHref =
+    typeof reasonRef === "string" && reasonRef.trim()
+      ? findingHref(reasonRef.trim())
+      : null;
   const actor = detailActor(notification);
   const sensitive = sensitiveActionFacts(notification);
   const omitDetail = sensitive ? SENSITIVE_DETAIL_KEYS : undefined;
@@ -172,14 +223,26 @@ export function NotificationRow({
       </a>
     </div>
   ) : null;
-  const undo = sensitive?.undo ? (
-    <div className="text-xs" data-testid="coord-notification-undo">
-      <span className="text-muted-foreground">To undo: </span>
-      <code className="break-all font-mono text-foreground/90">
-        {sensitive.undo}
-      </code>
-    </div>
-  ) : null;
+  const wayBack =
+    sensitive && (sensitive.undo || sensitive.reversibleLabel) ? (
+      <div className="text-xs" data-testid="coord-notification-undo">
+        {sensitive.reversibleLabel && (
+          <span className="text-foreground/90">
+            {sensitive.reversibleLabel.charAt(0).toUpperCase() +
+              sensitive.reversibleLabel.slice(1)}
+            .{" "}
+          </span>
+        )}
+        {sensitive.undo && (
+          <>
+            <span className="text-muted-foreground">To undo: </span>
+            <code className="break-all font-mono text-foreground/90">
+              {sensitive.undo}
+            </code>
+          </>
+        )}
+      </div>
+    ) : null;
 
   return (
     // The two `data-notification-*` attributes ride the wrapper rather than
@@ -209,30 +272,36 @@ export function NotificationRow({
                   unread ? "bg-primary" : "bg-transparent"
                 )}
               />
-              {humanKind(notification.kind)}
+              <span className="hidden @min-[45rem]/record-row:inline">
+                {humanKind(notification.kind)}
+              </span>
             </span>
           }
           label={
-            <span className="inline-flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 @min-[45rem]/record-row:flex-nowrap">
               <span
-                className={cn("truncate", !unread && "text-muted-foreground")}
+                className={cn(
+                  NARROW_ROW_WRAP,
+                  !unread && "text-muted-foreground"
+                )}
+                title={notificationHeadline(notification)}
                 data-testid="coord-notification-summary"
               >
-                {notificationHeadline(notification)}
+                {line}
               </span>
-              {sensitive?.reversibleLabel && (
+              {sensitive?.scanLabel && (
                 <span
                   className="shrink-0 rounded border border-border px-1.5 text-[11px] text-muted-foreground"
                   data-testid="coord-notification-reversible"
                   data-reversible={sensitive.reversible ?? undefined}
-                  title="How coord says this action can be undone"
                 >
-                  {sensitive.reversibleLabel}
+                  {sensitive.scanLabel}
                 </span>
               )}
             </span>
           }
-          reason={subject ?? undefined}
+          // Not said twice when the line already names it.
+          reason={subject && !line.includes(subject) ? subject : undefined}
           reasonTestId="coord-notification-subject"
           time={
             <span
@@ -247,28 +316,66 @@ export function NotificationRow({
           <RecordDetail
             data-testid="coord-notification-detail"
             why={
-              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <span>{absoluteTime(notification.occurred_at)}</span>
-                {actor && <span>by {actor}</span>}
-                {notification.read_at && (
-                  <span>read {relativeTime(notification.read_at)}</span>
-                )}
+              <div className="space-y-1">
+                <p
+                  className="break-words"
+                  data-testid="coord-notification-full-sentence"
+                >
+                  {notificationHeadline(notification)}
+                </p>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                  <span>{absoluteTime(notification.occurred_at)}</span>
+                  {actor && <span>by {actor}</span>}
+                  {notification.read_at && (
+                    <span>read {relativeTime(notification.read_at)}</span>
+                  )}
+                </div>
               </div>
             }
-            problems={
-              notification.detail && detailShown ? (
-                <DetailEntries
-                  detail={notification.detail}
-                  omit={omitDetail}
-                />
+            actions={
+              wayBack || githubLink || document || reasonHref ? (
+                <>
+                  {wayBack}
+                  {(githubLink || document || reasonHref) && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      {document && (
+                        <DetailLink
+                          href={document}
+                          testId="coord-notification-document-link"
+                        >
+                          Open the document
+                        </DetailLink>
+                      )}
+                      {reasonHref && (
+                        <DetailLink
+                          href={reasonHref}
+                          testId="coord-notification-reason-link"
+                        >
+                          Read the author&apos;s reason
+                        </DetailLink>
+                      )}
+                      {githubLink}
+                    </div>
+                  )}
+                </>
               ) : undefined
             }
-            actions={
-              undo || githubLink ? (
-                <>
-                  {undo}
-                  {githubLink}
-                </>
+            history={
+              notification.detail && detailShown ? (
+                <details data-testid="coord-notification-record">
+                  <summary
+                    {...NAVIGATION_ONLY_PROPS}
+                    className="cursor-pointer text-xs text-muted-foreground"
+                  >
+                    Everything recorded
+                  </summary>
+                  <div className="pt-2">
+                    <DetailEntries
+                      detail={notification.detail}
+                      omit={omitDetail}
+                    />
+                  </div>
+                </details>
               ) : undefined
             }
             raw={
@@ -305,6 +412,7 @@ export function NotificationRow({
           onClick={onMarkRead}
           disabled={markPending}
           title="Mark read"
+          aria-label="Mark read"
           data-testid="coord-notification-mark-read"
           className="h-[38px] shrink-0 px-2"
         >

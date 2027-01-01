@@ -27,7 +27,6 @@ import {
   mergeKindVocabulary,
   notificationHeadline,
   notificationSubject,
-  orderUnreadFirst,
   scrubUuids,
   selectionIds,
   sensitiveActionFacts,
@@ -658,28 +657,6 @@ describe("humanKind — the sensitive-action label", () => {
   });
 });
 
-describe("orderUnreadFirst", () => {
-  const unreadA = row({ notification_id: "a", read_at: null });
-  const readB = row({ notification_id: "b", read_at: "2026-09-18T10:00:00Z" });
-  const unreadC = row({ notification_id: "c", read_at: null });
-  const readD = row({ notification_id: "d", read_at: "2026-09-18T09:00:00Z" });
-
-  it("partitions unread before read, keeping each group's order", () => {
-    expect(
-      orderUnreadFirst([readB, unreadA, readD, unreadC]).map(
-        (n) => n.notification_id
-      )
-    ).toEqual(["a", "c", "b", "d"]);
-  });
-
-  it("returns the same array when it is already ordered", () => {
-    const rows = [unreadA, unreadC, readB, readD];
-    expect(orderUnreadFirst(rows)).toBe(rows);
-    const empty: CoordNotificationRow[] = [];
-    expect(orderUnreadFirst(empty)).toBe(empty);
-  });
-});
-
 describe("sensitiveActionFacts", () => {
   const sensitive = (detail: Record<string, unknown> | null) =>
     row({ kind: "agent_took_sensitive_action", detail });
@@ -687,17 +664,27 @@ describe("sensitiveActionFacts", () => {
   it("reads each reversibility value into its operator label", () => {
     expect(sensitiveActionFacts(sensitive({ reversible: "no" }))).toEqual({
       reversible: "no",
-      reversibleLabel: "not reversible",
+      reversibleLabel: "cannot be undone",
+      scanLabel: "cannot be undone",
       undo: null,
     });
     expect(
       sensitiveActionFacts(sensitive({ reversible: "roll-forward" }))
         ?.reversibleLabel
-    ).toBe("roll-forward");
+    ).toBe("can be corrected, not restored");
     expect(
       sensitiveActionFacts(sensitive({ reversible: "restore" }))
         ?.reversibleLabel
-    ).toBe("restore");
+    ).toBe("can be restored");
+  });
+
+  it("keeps the two ordinary ways back off the scan line, and nothing else", () => {
+    const scan = (reversible: string) =>
+      sensitiveActionFacts(sensitive({ reversible }))?.scanLabel;
+    expect(scan("restore")).toBeNull();
+    expect(scan("roll-forward")).toBeNull();
+    expect(scan("no")).toBe("cannot be undone");
+    expect(scan("something-new")).toBe("something-new");
   });
 
   it("carries the undo handle verbatim — it is a paste target", () => {
@@ -712,6 +699,7 @@ describe("sensitiveActionFacts", () => {
     expect(sensitiveActionFacts(sensitive({}))).toEqual({
       reversible: null,
       reversibleLabel: null,
+      scanLabel: null,
       undo: null,
     });
     expect(sensitiveActionFacts(sensitive(null))?.reversible).toBeNull();
@@ -734,7 +722,8 @@ describe("sensitiveActionFacts", () => {
       )
     ).toEqual({
       reversible: "no",
-      reversibleLabel: "not reversible",
+      reversibleLabel: "cannot be undone",
+      scanLabel: "cannot be undone",
       undo: "ledger:1",
     });
     expect(humanKind("agent_took_irreversible_action")).toBe(

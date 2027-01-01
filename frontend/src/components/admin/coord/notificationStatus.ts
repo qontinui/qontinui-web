@@ -196,7 +196,9 @@ export const SENSITIVE_ACTION_KIND = "agent_took_sensitive_action";
 export const LEGACY_SENSITIVE_ACTION_KIND = "agent_took_irreversible_action";
 
 /** True for the sensitive-action kind under either wire string. */
-export function isSensitiveActionKind(kind: string | null | undefined): boolean {
+export function isSensitiveActionKind(
+  kind: string | null | undefined
+): boolean {
   const k = (kind ?? "").trim();
   return k === SENSITIVE_ACTION_KIND || k === LEGACY_SENSITIVE_ACTION_KIND;
 }
@@ -444,26 +446,6 @@ export function isUnread(n: CoordNotificationRow): boolean {
   return !n.read_at;
 }
 
-/**
- * Unread rows first, read rows after, each group in the order coord served it
- * (newest first). A stable partition, not a re-sort: within a group nothing
- * moves. Returns the SAME array when it is already in that order, so a caller
- * can memoise on it without re-rendering the list on every poll.
- *
- * Plan `2026-09-18-notifications-are-agent-actions-and-alerts-are-agent-work`
- * Phase 8: the feed is the operator's record of what agents did, and the rows
- * he has not seen are the ones it exists to put in front of him.
- */
-export function orderUnreadFirst(
-  rows: CoordNotificationRow[]
-): CoordNotificationRow[] {
-  const unread: CoordNotificationRow[] = [];
-  const read: CoordNotificationRow[] = [];
-  for (const n of rows) (isUnread(n) ? unread : read).push(n);
-  const ordered = [...unread, ...read];
-  return ordered.every((n, i) => n === rows[i]) ? rows : ordered;
-}
-
 /** How an `agent_took_sensitive_action` row can be undone, per coord. */
 export interface SensitiveActionFacts {
   /**
@@ -472,8 +454,14 @@ export interface SensitiveActionFacts {
    * "we were not told" is neither "it is reversible" nor "it is not".
    */
   reversible: string | null;
-  /** The operator-facing reading of `reversible`. */
+  /** The operator-facing reading of `reversible`, for the opened row. */
   reversibleLabel: string | null;
+  /**
+   * The same label for the SCAN line, or `null` when it is one of the two
+   * ordinary ways back: those are on most rows, so printing them there says
+   * nothing. "Cannot be undone" and a value this build does not know are shown.
+   */
+  scanLabel: string | null;
   /**
    * Coord's `detail.undo`: the concrete revert handle — a git-write-ledger
    * id, a prompt-document version, a route. EXPANDED PANEL ONLY: it may carry
@@ -484,9 +472,9 @@ export interface SensitiveActionFacts {
 }
 
 const REVERSIBLE_LABELS: Readonly<Record<string, string>> = {
-  no: "not reversible",
-  "roll-forward": "roll-forward",
-  restore: "restore",
+  no: "cannot be undone",
+  "roll-forward": "can be corrected, not restored",
+  restore: "can be restored",
 };
 
 /**
@@ -508,14 +496,17 @@ export function sensitiveActionFacts(
     typeof rawUndo === "string" && rawUndo.trim() !== ""
       ? rawUndo.trim()
       : null;
+  // A value coord adds later still renders, as itself (scrubbed — this label
+  // is on the scan line), rather than being dropped.
+  const reversibleLabel =
+    reversible === null
+      ? null
+      : (REVERSIBLE_LABELS[reversible] ?? scrubUuids(reversible));
+  const ordinary = reversible === "restore" || reversible === "roll-forward";
   return {
     reversible,
-    // A value coord adds later still renders, as itself (scrubbed — this
-    // label is on the scan line), rather than being dropped.
-    reversibleLabel:
-      reversible === null
-        ? null
-        : (REVERSIBLE_LABELS[reversible] ?? scrubUuids(reversible)),
+    reversibleLabel,
+    scanLabel: ordinary ? null : reversibleLabel,
     undo,
   };
 }

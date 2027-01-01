@@ -94,8 +94,12 @@ export interface NotificationsHealth {
 export interface NotificationsHealthInput {
   /** coord's server-computed unread scalar. `null` = not answered yet. */
   unreadCount: number | null;
-  /** coord's server-computed total scalar. `null` = not answered yet. */
-  total: number | null;
+  /**
+   * coord's server-computed total scalar. `null` = not answered yet.
+   * `undefined` = not shown: in the unread-only view coord counts the unread
+   * rows, so "5,920 total" would only repeat the unread badge.
+   */
+  total: number | null | undefined;
   /** True once a read has SUCCEEDED — never merely "a read finished". */
   loaded: boolean;
   /**
@@ -142,6 +146,50 @@ export interface NotificationsHealthInput {
    * booleans, and one imported predicate is the only way that stays true.
    */
   failed: boolean;
+  /**
+   * What the page sorted out of the rows it holds. Absent while a filter is on
+   * or nothing is loaded; the headline is then the plain count. Plan
+   * `2027-01-01-ux-operator-pages-batch-1` phase 5.
+   */
+  sorted?: {
+    /** Unread events in "Look first". */
+    look: number;
+    /** Unread events loaded, and so sorted. */
+    loaded: number;
+    /** The oldest loaded one, ready to print; `null` when it has no time. */
+    since: string | null;
+  };
+}
+
+/** Counts here reach thousands; grouped digits are read at a glance. */
+function formatCount(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+/**
+ * The strip's sentence once the loaded rows are sorted. The scope is IN the
+ * headline: a small count that silently covered one day of a seven-week
+ * backlog would reassure about rows nobody has looked at.
+ */
+function sortedSentence(
+  unreadCount: number,
+  sorted: NonNullable<NotificationsHealthInput["sorted"]>
+): { headline: string; detail: string } {
+  const older = Math.max(0, unreadCount - sorted.loaded);
+  const scope =
+    older > 0
+      ? `in the newest ${formatCount(sorted.loaded)}`
+      : `in ${formatCount(sorted.loaded)} unread`;
+  return {
+    headline:
+      sorted.look > 0
+        ? `${formatCount(sorted.look)} to look at first ${scope}`
+        : `Nothing to look at first ${scope}`,
+    detail:
+      older > 0
+        ? `${sorted.since ? `back to ${sorted.since}; ` : ""}${formatCount(older)} older not sorted yet`
+        : "all unread events are sorted below",
+  };
 }
 
 /**
@@ -171,22 +219,25 @@ export interface NotificationsHealthInput {
  */
 function countBadges(
   unreadCount: number | null,
-  total: number | null
+  total: number | null | undefined
 ): HealthBadge[] {
-  return [
+  const badges: HealthBadge[] = [
     {
       key: "unread",
-      label: <>{unreadCount == null ? "–" : unreadCount} unread</>,
+      label: <>{unreadCount == null ? "–" : formatCount(unreadCount)} unread</>,
       tone: unreadCount != null && unreadCount > 0 ? "default" : "muted",
       "data-testid": "coord-notifications-unread-count",
     },
-    {
+  ];
+  if (total !== undefined) {
+    badges.push({
       key: "total",
-      label: <>{total == null ? "–" : total} total</>,
+      label: <>{total === null ? "–" : formatCount(total)} total</>,
       tone: "muted",
       "data-testid": "coord-notifications-total",
-    },
-  ];
+    });
+  }
+  return badges;
 }
 
 /**
@@ -215,7 +266,10 @@ export function deriveNotificationsHealth(
    * Nothing has been read, or what was read cannot be trusted — neither scalar
    * is reportable, so neither is reported.
    */
-  const unknownBadges = countBadges(null, null);
+  const unknownBadges = countBadges(
+    null,
+    total === undefined ? undefined : null
+  );
 
   // Four ways for the read not to be current, each owed its own sentence — but
   // ONE predicate deciding that none of them may be quoted as current.
@@ -323,18 +377,24 @@ export function deriveNotificationsHealth(
     };
   }
 
+  const sentence =
+    unreadCount > 0 && input.sorted && input.sorted.loaded > 0
+      ? sortedSentence(unreadCount, input.sorted)
+      : null;
   return {
     // Green even with a backlog — see the module doc. An event nobody is
     // blocked on does not get to spend amber.
     level: "green",
     headline:
-      unreadCount > 0
-        ? `${unreadCount} unread event${unreadCount === 1 ? "" : "s"}`
-        : "Nothing unread",
+      sentence?.headline ??
+      (unreadCount > 0
+        ? `${formatCount(unreadCount)} unread event${unreadCount === 1 ? "" : "s"}`
+        : "Nothing unread"),
     detail:
-      unreadCount > 0
+      sentence?.detail ??
+      (unreadCount > 0
         ? "nothing is blocked by these — they are what happened while you were away"
-        : "you have seen everything coord recorded",
+        : "you have seen everything coord recorded"),
     badges: countBadges(unreadCount, total),
     readIsCurrent: true,
   };
