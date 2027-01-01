@@ -12,9 +12,10 @@
  *    produced is then checked against the schema the server serves for the
  *    table. The preview shows the rows that will be used and, by line, every
  *    one that will not and why.
- * 3. **Commit**: the readable rows replace the table in the working copy. That
- *    is still not a save — the page's Save is what reaches the server, and it
- *    records the write as an import.
+ * 3. **Commit**: the readable rows go to the caller. By default they replace
+ *    the table in the working copy, which is still not a save — the page's Save
+ *    is what reaches the server, and it records the write as an import. A table
+ *    that only adds or updates rows says so with `csv.keeps`.
  */
 
 import { useEffect, useId, useState } from "react";
@@ -61,6 +62,12 @@ export function IssueList({
     </ul>
   );
 }
+
+const COMMIT_VERB = {
+  replaces: (plural: string) => `Replace the ${plural} with`,
+  adds: () => "Add",
+  addsOrUpdates: () => "Add or update",
+};
 
 export interface PastePreview<Row> {
   /** The rows that will be used. */
@@ -109,7 +116,7 @@ export function CsvPasteDialog<Row extends object>({
   table: TableDeclaration<Row>;
   /** The row shape the server validates, from the resource catalog. */
   rowSchema: JsonSchema | undefined;
-  /** The rows to replace the table with. */
+  /** The readable rows; `table.csv.keeps` says what they do to the table. */
   onCommit: (rows: Row[]) => void;
   /**
    * A save is in flight. Committing during one changes the working copy the
@@ -264,7 +271,7 @@ export function CsvPasteDialog<Row extends object>({
                 }}
                 data-ui-bridge-id={`${uiBridgeId}.commit`}
               >
-                Replace the {table.plural} with{" "}
+                {COMMIT_VERB[table.csv.keeps ?? "replaces"](table.plural)}{" "}
                 {preview.rows.length === 1
                   ? "this one"
                   : `these ${preview.rows.length}`}

@@ -97,6 +97,9 @@ export interface TableDeclaration<Row> {
     help: string;
     placeholder: string;
     parse: (text: string) => CsvResult<Row>;
+    /** What committing does to the rows already there. Omitted, the pasted
+     *  rows replace the table. */
+    keeps?: "adds" | "addsOrUpdates";
   };
 }
 

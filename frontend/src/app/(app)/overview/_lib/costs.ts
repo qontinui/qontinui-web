@@ -418,6 +418,7 @@ export function categoryTable(
       placeholder:
         "name,description\nHardware,Servers and parts\nLegal & registration,Incorporation and trademarks",
       parse: parseCategoriesCsv,
+      keeps: "addsOrUpdates",
     },
   };
 }
@@ -684,6 +685,7 @@ export function recurringTable(
       placeholder:
         "name,paid to,category,how often,kind,amount,currency,first due,last due,notes\nClaude Code Max,Anthropic,AI tools,monthly,same each time,200,USD,2026-01-15,,\nAWS,Amazon,Cloud hosting,monthly,varies,,USD,2026-01-01,,",
       parse: (text) => parseRecurringCsv(text, categories),
+      keeps: "addsOrUpdates",
     },
   };
 }
@@ -949,6 +951,7 @@ export function entryTable(
       placeholder:
         "date,what,paid to,category,amount,currency,delivered,received,order,notes\n2026-10-20,AMD Ryzen 9 9950X,Mindfactory,Hardware,649,EUR,yes,,MF-123456,CI server 1\n2026-10-02,Trademark filing (EUIPO),EUIPO,Legal & registration,850,EUR,no,,,",
       parse: (text) => parseEntriesCsv(text, categories),
+      keeps: "adds",
     },
   };
 }

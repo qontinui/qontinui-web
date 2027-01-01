@@ -131,6 +131,28 @@ describe("LoggedTime", () => {
     );
   });
 
+  it("adds pasted lines, matching phases by their code", async () => {
+    show();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Paste from a spreadsheet" })
+    );
+    fireEvent.change(screen.getByLabelText("The pasted table"), {
+      target: { value: "2026-11-02,2.5,BE,A1,1.2,Login page\n2026-11-03,30" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Read it" }));
+    expect(screen.getByText(/“30” is not a number of hours/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add this one" }));
+    await waitFor(() => expect(store.create).toHaveBeenCalledTimes(1));
+    expect(store.create.mock.calls[0]![0]).toMatchObject({
+      work_date: "2026-11-02",
+      hours: "2.5",
+      role_code: "BE",
+      phase_id: "p1",
+      task_number: "1.2",
+      note: "Login page",
+    });
+  });
+
   it("needs a role where day rates price time, and says so when there is none", () => {
     show("day_rates", { roles: [], phases: [] });
     expect(

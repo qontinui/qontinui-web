@@ -311,6 +311,7 @@ export function effortTable(
         forOthers ? ",Ana Horvat" : ""
       }`,
       parse: (text) => parseEffortCsv(text, options),
+      keeps: "adds",
     },
   };
 }
