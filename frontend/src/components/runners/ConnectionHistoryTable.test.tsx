@@ -137,7 +137,7 @@ describe("ConnectionHistoryTable", () => {
     // The state needs the device list, which is read separately.
     expect(
       await screen.findByText(
-        /^Most often: box-a \(offline\) connected 2 times in the last 24 hours\. 1 ended within a minute\. The last one to end did so at /
+        /^Most often: box-a \(offline\) connected 2 times in the last 24 hours\. 1 ended within a minute\. Last ended /
       )
     ).toBeInTheDocument();
 
