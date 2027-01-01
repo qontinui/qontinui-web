@@ -82,4 +82,6 @@ if __name__ == "__main__":
         reload_excludes=reload_excludes if settings.RELOAD else None,
         ws_ping_interval=20,
         ws_ping_timeout=20,
+        # Same value and reason as the CMD in backend/Dockerfile.
+        timeout_keep_alive=7200,
     )

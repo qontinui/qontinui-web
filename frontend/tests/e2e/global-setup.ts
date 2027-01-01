@@ -65,7 +65,18 @@ async function globalSetup(_config: FullConfig) {
   // Use python -m uvicorn to ensure it works in all environments
   const backend = spawn(
     "python",
-    ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"],
+    [
+      "-m",
+      "uvicorn",
+      "app.main:app",
+      "--host",
+      "0.0.0.0",
+      "--port",
+      "8000",
+      // Same value and reason as the CMD in backend/Dockerfile.
+      "--timeout-keep-alive",
+      "7200",
+    ],
     {
       cwd: backendDir,
       stdio: "pipe",

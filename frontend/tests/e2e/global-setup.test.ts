@@ -79,6 +79,15 @@ describe.skipIf(process.platform === "win32")("globalSetup", () => {
     expectBackendStopped();
   });
 
+  // uvicorn's own default is 5 s. See the comment above CMD in
+  // backend/Dockerfile.
+  it("starts a backend that keeps idle connections open", async () => {
+    stubPython('echo "$*" >&2; exit 3');
+    expect(await setupError()).toMatch(
+      /\n-m uvicorn app\.main:app .*--timeout-keep-alive 7200$/
+    );
+  });
+
   it("stops a backend that never answers", async () => {
     vi.stubEnv("E2E_BACKEND_START_TIMEOUT_MS", "1500");
     stubPython("exec sleep 60");

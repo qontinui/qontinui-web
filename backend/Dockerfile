@@ -160,4 +160,12 @@ ENTRYPOINT ["/usr/bin/tini", "--"]
 # the task directly could then choose its own client.host. The rate-limit
 # keys do not wait on it; they read the rightmost X-Forwarded-For themselves
 # (app/middleware/rate_limit.py `_peer_key`).
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+#
+# --timeout-keep-alive: the proxies in front of this server keep idle
+# connections and reuse them. Caddy drops one after 120 s; the Next.js proxy
+# agent has no idle limit. uvicorn's default is 5 s, so a proxy can send a
+# request on a connection uvicorn is closing. That request is lost, and a
+# proxy cannot safely send a POST again. 7200 s is longer than Caddy's limit,
+# which removes the race there. For Next.js it only makes the race rare.
+# It does not slow a stop: on SIGTERM uvicorn closes idle connections at once.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-keep-alive", "7200"]
