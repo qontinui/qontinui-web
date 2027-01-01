@@ -261,9 +261,9 @@ describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
   const group = groups("g-7");
 
   it.each([
-    [next({ state: "nothing_waits", waits_for: "nothing" }), ""],
-    [next({ state: "at", at: at(3.1) }), ", the one after it in about 3 h"],
-    [next({}), ", the one after it after the next landing"],
+    [next({ state: "nothing_waits", waits_for: "nothing" }), /next$/],
+    [next({ state: "at", at: at(3.1) }), /, the one after it in about 3 h/],
+    [next({}), /, the one after it after the next landing$/],
   ])("a group on its way is calm: %j", (nextWire, after) => {
     const v = view([repo({ waiting: noPlans, places: group, next: nextWire })]);
     expect(v.badges).toHaveLength(1);
@@ -279,9 +279,8 @@ describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
       text: "group g-7 opens next",
     });
     expect(v.cells[0]?.next?.tone).toBeUndefined();
-    expect(v.cells[0]?.nextDetail.text).toMatch(
-      new RegExp(`^group g-7 opens next${after}`)
-    );
+    expect(v.cells[0]?.nextDetail.text).toMatch(after);
+    expect(v.cells[0]?.nextDetail.text).toMatch(/^group g-7 opens next/);
   });
 
   it("names every group on its way", () => {
@@ -317,6 +316,7 @@ describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
       tone: "attention",
     });
     expect(v.badges[0]?.title).not.toContain("opens it.");
+    expect(v.badges[0]?.title).toContain("Without a pull request: group g-7.");
   });
 
   it("a group on its way with an unread next is amber", () => {
@@ -401,11 +401,13 @@ describe("deriveCiRoom — unknown is never 'nothing waits'", () => {
         tone: "waiting",
       });
       expect(v.badges[0]?.title).toContain(why);
-      expect(v.cells[0]?.next).toMatchObject({
-        text: `${after ? "–, " : ""}groups not open yet –`,
-        tone: "infra",
-      });
-      expect(v.cells[0]?.next?.note).toContain(why);
+      expect(v.cells[0]?.next).toMatchObject(
+        after
+          ? { text: "–", known: false }
+          : { text: "groups not open yet –", tone: "infra" }
+      );
+      const cell = v.cells[0]?.next;
+      expect(cell?.known ? cell.note : cell?.reason).toContain(why);
     }
   );
 

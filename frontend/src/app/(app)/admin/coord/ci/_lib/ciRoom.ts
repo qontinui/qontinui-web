@@ -510,6 +510,10 @@ function deriveRepo(
       (groups.length === 1
         ? `Made, with no pull request yet: ${groupNames}. The session that made it opens it.`
         : `Made, with no pull requests yet: ${groupNames}. The sessions that made them open them.`),
+    // One of them may be the one its session let lie; coord does not say which.
+    opensNow !== null &&
+      groups.length > 0 &&
+      `Without a pull request: ${groupNames}.`,
     openSince &&
       `${openSince}${overdue ? ", and no session has taken the place" : ""}.`,
     waitsFor &&
@@ -604,8 +608,8 @@ function deriveRepo(
     // A group on its way is named even when `next` is unread. Beside plans
     // that wait it is in the title, as on the health line.
     const namesGroups = groupsMade && !plansWait;
-    if (!next.known && !namesGroups && !groupUnknown) {
-      return dash(groupsMade ? title : next.reason);
+    if (!next.known && !namesGroups) {
+      return dash(groupsMade || groupUnknown ? title : next.reason);
     }
     const when = next.known ? nextText(next.value, now) : ROOM_DASH;
     const opening = namesGroups
