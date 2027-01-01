@@ -133,7 +133,12 @@ async def update_extraction_session(
     current_user: User = Depends(deps.current_active_user),
 ) -> Any:
     """Update extraction session status/stats."""
-    query = select(ExtractionSession).where(ExtractionSession.id == extraction_id)
+    # Hold the row, so that it cannot be deleted before the commit.
+    query = (
+        select(ExtractionSession)
+        .where(ExtractionSession.id == extraction_id)
+        .with_for_update()
+    )
 
     result = await db.execute(query)
     session = result.scalar_one_or_none()
@@ -243,7 +248,12 @@ async def update_state_machine(
     after extraction completes. This endpoint stores it so the web backend doesn't need
     the qontinui library dependency.
     """
-    query = select(ExtractionSession).where(ExtractionSession.id == extraction_id)
+    # Hold the row, so that it cannot be deleted before the commit.
+    query = (
+        select(ExtractionSession)
+        .where(ExtractionSession.id == extraction_id)
+        .with_for_update()
+    )
     result = await db.execute(query)
     session = result.scalar_one_or_none()
     if session is None:  # deleted since the access check

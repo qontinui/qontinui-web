@@ -485,6 +485,7 @@ export const useExtractionAnnotationStore = create<ExtractionAnnotationState>()(
             description || "Set elements"
           ),
           hasUnsavedChanges: false,
+          saveError: null,
         });
       },
 

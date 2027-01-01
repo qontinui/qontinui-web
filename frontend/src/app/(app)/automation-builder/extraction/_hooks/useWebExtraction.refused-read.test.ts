@@ -145,6 +145,17 @@ describe("useWebExtraction when a read is refused", () => {
     expect(state.setIsExtracting).not.toHaveBeenCalled();
   });
 
+  it("does not count a refusal of an earlier run", async () => {
+    fetchMock.mockImplementation(answer(404));
+    const { state, result } = setup();
+    await act(() => result.current.pollWebExtractionStatus());
+    state.webExtractionProgress.extractionId = "e-2";
+    await act(() => result.current.pollWebExtractionStatus());
+    expect(state.setIsExtracting).not.toHaveBeenCalled();
+    await act(() => result.current.pollWebExtractionStatus());
+    expect(state.setIsExtracting).toHaveBeenCalledOnce();
+  });
+
   it("ignores answers about a run that is no longer the current one", async () => {
     fetchMock.mockImplementation(answer(404));
     const { state, result } = setup();

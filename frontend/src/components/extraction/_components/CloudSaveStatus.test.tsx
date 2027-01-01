@@ -68,6 +68,19 @@ describe("CloudSaveStatus", () => {
     );
   });
 
+  it("drops the error when loaded results replace the unsaved edits", async () => {
+    render(<CloudSaveStatus />, { wrapper: TooltipProvider });
+    saveAnnotations.mockResolvedValue({ success: false, error: MESSAGE });
+    await autoSave();
+    expect(screen.getByText(/Not saved/)).toBeInTheDocument();
+    act(() => {
+      const store = useExtractionAnnotationStore.getState();
+      store.setSession(store.extractionId!);
+      store.setElements([]);
+    });
+    expect(screen.queryByText(/Not saved/)).toBeNull();
+  });
+
   it("offers no cloud save for results that have no backend session", async () => {
     useExtractionAnnotationStore.setState({
       extractionId: newLocalSessionId(),

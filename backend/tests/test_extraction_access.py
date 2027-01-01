@@ -19,7 +19,8 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api import extraction_access
@@ -477,6 +478,39 @@ async def test_a_session_deleted_after_the_check_is_not_found(
     assert response.status_code == 404, response.text
     discriminator = response.json()["refusal"]["discriminator"]
     assert discriminator == "extraction_session_not_accessible"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", SESSION_WRITES, ids=_route_id)
+async def test_a_session_cannot_be_deleted_during_a_write(
+    world: World, route: Route, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delete that arrives just before the handler's commit has to wait."""
+    commit = AsyncSession.commit
+    waited: list[bool] = []
+
+    async def delete_then_commit(self: AsyncSession) -> None:
+        monkeypatch.setattr(AsyncSession, "commit", commit)
+        async with world.factory() as db:
+            await db.execute(text("SET LOCAL lock_timeout = '300ms'"))
+            try:
+                await db.execute(
+                    delete(ExtractionSession).where(
+                        ExtractionSession.id == world.extraction_id
+                    )
+                )
+                await db.commit()
+                waited.append(False)
+            except DBAPIError as error:
+                assert "lock timeout" in str(error)
+                waited.append(True)
+        await self.commit()
+
+    monkeypatch.setattr(AsyncSession, "commit", delete_then_commit)
+    response = await world.call(world.owner, route)
+
+    assert waited == [True]
+    assert response.status_code == 200, response.text
 
 
 @pytest.mark.asyncio
