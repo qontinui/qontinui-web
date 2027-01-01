@@ -668,10 +668,15 @@ describe("/admin/coord/ci", () => {
       })
     );
     render(<CoordCiPage />);
-    const cell = await screen.findByTestId(`ci-repo-hosted-${WEB}`);
+    // The repo row can be drawn from another read before the overview has answered.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId(`ci-repo-hosted-${WEB}`).getAttribute("title")
+      ).toMatch(/not a measured zero/)
+    );
+    const cell = screen.getByTestId(`ci-repo-hosted-${WEB}`);
     expect(cell.getAttribute("data-known")).toBe("false");
     expect(cell.textContent).toBe("hosted –");
-    expect(cell.getAttribute("title")).toMatch(/not a measured zero/);
   });
 
   it("expands a pool row in place to its per-repo members", async () => {
