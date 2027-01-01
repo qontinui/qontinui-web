@@ -38,10 +38,10 @@ import {
 
 const LABEL = "Presentation mode";
 
-const SCOPE_FAILED_NOTICE_TITLE =
-  "This project's presentation scope could not be established, so every title is replaced by a description of what it is. It is read again by itself. To see why, once you are no longer sharing this screen, open the Presentation scope section of the tenant policy page in the operator view.";
-const NO_OWNERS_NOTICE_TITLE =
-  "This project has no first-party owners, so every title is replaced by a description of what it is. They come from its registered repositories, or from the Presentation scope section of the tenant policy page, which you can open in the operator view once you are no longer sharing this screen.";
+export const SCOPE_FAILED_NOTICE_TITLE =
+  "This project's presentation scope could not be established, so every title is replaced by a description of what it is. It is read again by itself. To see why, once you are no longer sharing this screen, open the Presentation scope settings in the operator view.";
+export const NO_OWNERS_NOTICE_TITLE =
+  "This project has no first-party owners, so every title is replaced by a description of what it is. They come from its registered repositories, or from the Presentation scope settings, which you can open in the operator view once you are no longer sharing this screen.";
 
 /**
  * Fixed copy, never the scope state's `reason`: a failed read's is a backend's

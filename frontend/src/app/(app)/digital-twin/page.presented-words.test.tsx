@@ -4,9 +4,9 @@
  *
  * The page is rendered with the lens on, in every state its words depend on,
  * and everything a viewer can read — visible text, `title`, `aria-label`,
- * `aria-description`, `alt` and `placeholder` — is searched for the terms
- * below. A string added to the page later is caught here whichever component
- * it came from; the terms are spelled in this file, not read from the page's
+ * `aria-description`, `alt` and `placeholder` — is searched for the terms in
+ * `@/test/presentedTerms`. A string added to the page later is caught here
+ * whichever component it came from; the terms are not read from the page's
  * vocabulary, so a word that slips into `presented.ts` is caught too.
  *
  * `page.presentation-proof.test.tsx` proves the same renders are safe to show;
@@ -22,6 +22,7 @@ import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
 import type { WalkOutcome } from "@/app/(app)/admin/coord/work-units/planWalk";
 import type { PresentationScopeState } from "@/components/presentation";
 import { TEXT_ATTRIBUTES, renderInPresentationMode } from "@/test/presentation";
+import { internalTermsIn } from "@/test/presentedTerms";
 import { manifest } from "./_lib/resolve";
 import type {
   DeliveryVerdictResponse,
@@ -106,37 +107,8 @@ vi.mock("@/hooks/useChatWebSocket", () => ({
 import DigitalTwinPage from "./page";
 
 // ---------------------------------------------------------------------------
-// The terms, and the places that quote a record.
+// The places that quote a record.
 // ---------------------------------------------------------------------------
-
-/** Plan D8's terms, with the endings each takes. */
-const TERMS: readonly { term: string; pattern: RegExp }[] = [
-  { term: "Ξ, λ, τ, ⋈", pattern: /[Ξλτ⋈]/ },
-  { term: "sub-space", pattern: /\bsub-?spaces?\b/i },
-  { term: "manifest", pattern: /\bmanifests?\b/i },
-  { term: "taxonomy", pattern: /\btaxonom(?:y|ies)\b/i },
-  { term: "coord", pattern: /\bcoord\b/i },
-  { term: "observer", pattern: /\bobservers?\b/i },
-  { term: "probe", pattern: /\b(?:un)?prob(?:e|es|ed|ing)\b/i },
-  { term: "verdict", pattern: /\bverdicts?\b/i },
-  { term: "envelope", pattern: /\benvelopes?\b/i },
-  { term: "drift", pattern: /\bdrift(?:s|ed|ing)?\b/i },
-  { term: "credibility", pattern: /\bcredibility\b/i },
-  { term: "honesty", pattern: /\bhonesty\b/i },
-  { term: "blind", pattern: /\bblind\b/i },
-  { term: "cov", pattern: /\bcov\b/i },
-  { term: "cred", pattern: /\bcred\b/i },
-  { term: "work-unit", pattern: /\bwork-units?\b/i },
-  { term: "work unit", pattern: /\bwork units?\b/i },
-  { term: "tenant", pattern: /\btenants?\b/i },
-  { term: "not askable", pattern: /\bnot askable\b/i },
-  { term: "ask it", pattern: /\bask it\b/i },
-  { term: "runner", pattern: /\brunners?\b/i },
-  { term: "slug", pattern: /\bslugs?\b/i },
-  { term: "PR", pattern: /\bprs?\b/i },
-  { term: "a snake_case word", pattern: /\b[a-z0-9]+(?:_[a-z0-9]+)+\b/i },
-  { term: "a word ending in .rs", pattern: /[\w-]+\.rs\b/i },
-];
 
 /**
  * The places that quote a record someone else wrote, and what of each is read:
@@ -169,9 +141,9 @@ const inRecord = (el: Element): boolean =>
     ([id, read]) => read("") === null && el.closest(`[data-testid="${id}"]`)
   );
 
-/** Every string on the page a viewer can read, with what holds it. */
-function shownStrings(): { text: string; owner: Element }[] {
-  const out: { text: string; owner: Element }[] = [];
+/** Every string on the page a viewer can read. */
+function shownStrings(): string[] {
+  const out: string[] = [];
   for (const el of document.body.querySelectorAll("*")) {
     if (inRecord(el) || el.matches("script, style")) continue;
     // The smallest element holding the words, so a sentence split over
@@ -179,10 +151,10 @@ function shownStrings(): { text: string; owner: Element }[] {
     const holdsText = Array.from(el.childNodes).some(
       (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
     );
-    if (holdsText) out.push({ text: shownText(el), owner: el });
+    if (holdsText) out.push(shownText(el));
     for (const attr of TEXT_ATTRIBUTES) {
       const value = el.getAttribute(attr);
-      if (value) out.push({ text: value, owner: el });
+      if (value) out.push(value);
     }
   }
   return out;
@@ -193,18 +165,9 @@ function expectPlainWords(where: string): void {
   const strings = shownStrings();
   expect(strings.length, `${where}: nothing was rendered`).toBeGreaterThan(5);
   const found = new Set<string>();
-  for (const { text, owner } of strings) {
-    for (const { term, pattern } of TERMS) {
-      // The registered captions define "work unit" where they use it.
-      if (
-        term === "work unit" &&
-        owner.closest("[data-presentation-caption]")
-      ) {
-        continue;
-      }
-      if (pattern.test(text)) {
-        found.add(`${where}: “${term}” in “${text.trim().slice(0, 160)}”`);
-      }
+  for (const text of strings) {
+    for (const term of internalTermsIn(text)) {
+      found.add(`${where}: “${term}” in “${text.trim().slice(0, 160)}”`);
     }
   }
   expect([...found]).toEqual([]);
@@ -415,9 +378,7 @@ describe("the guard itself", () => {
     ["merge_train", "a snake_case word"],
     ["schema_observer.rs", "a word ending in .rs"],
   ])("finds the term in “%s”", (text, term) => {
-    expect(
-      TERMS.filter((t) => t.pattern.test(text)).map((t) => t.term)
-    ).toContain(term);
+    expect(internalTermsIn(text)).toContain(term);
   });
 
   it("reads a deploy target's surface, and not its name", () => {
