@@ -1,125 +1,82 @@
 "use client";
 
 /**
- * /admin/coord/dossiers — every dossier, filterable, sortable and paged.
+ * /admin/coord/dossiers — the problems that keep coming back: which have no
+ * fix, and where each fix stands.
  *
- * Plan `2026-10-03-dossier-query-door-filters-sort-cursor`, Phase 5. Reads
- * coord's dossier door (`GET /coord/dossiers`, qontinui-coord#3421) through
- * the `/operations/coord/dossiers` proxy.
+ * Reads coord's dossier door (`GET /coord/dossiers`) through the
+ * `/operations/coord/dossiers` proxy. It opens on the problems with no fix
+ * planned that were seen in the last two weeks, the most counted first. The
+ * address holds the view (`_lib/dossierDeepLink.ts`).
  *
- * ## Why this page exists
+ * Three things it must not get wrong:
  *
- * Before the door, the only list of dossiers was the findings feed filtered to
- * `kind=dossier`: one 100-row window, newest first, that read as the whole
- * corpus when it held under 40% of it, with readiness and recurrence buried in
- * `artifact_refs` and no way to sort by either. The question an operator asks
- * here is "which recurring defects have nobody working on them yet?", and the
- * "No plan yet" preset is that question as one click: `readiness=ready_for_pvi`
- * plus `remediation_state=none`, most recurrences first.
- *
- * ## Three things it must not get wrong
- *
- * 1. **The badge is the LIVE plan state** (`remediation_state`, coord's join
- *    against work units), never the ledger's lagging text. The detail shows
- *    both, so a disagreement is visible. Derivations: `_lib/dossierStatus.ts`.
- * 2. **UNKNOWN is never none.** A `null` readiness or recurrence renders as
- *    "unknown"; a remediation coord could not resolve is amber, never folded
- *    into "no plan yet"; a facet coord did not serve is a dash, not a zero.
- * 3. **One page is not the corpus.** coord's answer is a keyset page; "Load
- *    more" follows `next_cursor`, and the count badge is the ONE bound
- *    derivation the findings page uses (`deriveFindingsBound`). The walk is the
- *    findings page's `loadOlder`: generation-guarded, deduped by id, ended by a
- *    page that adds nothing, reset by any filter or sort change or a Refresh.
+ * 1. **The state is the live one**, coord's join against work units, never the
+ *    record's older text. The opened row shows both.
+ * 2. **UNKNOWN is never none.** A count coord did not serve is a dash, a fix it
+ *    could not resolve has its own tab, a read that failed says so.
+ * 3. **One page is not the list.** The list walks coord's cursor; "N of M"
+ *    counts what is shown. A cursor belongs to the query that minted it, so
+ *    any change of the question, and a refresh, starts from the first page.
  */
 
-import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { cn } from "@/lib/utils";
-import { ArrowDown, ArrowUp, Filter } from "lucide-react";
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import {
   BackendErrorMessage,
-  FilterChips,
   HealthStrip,
-  RecordDetail,
+  NAVIGATION_ONLY_PROPS,
   RecordList,
-  RecordRow,
   RefreshButton,
-  RowTime,
-  StatusBadge,
-  readIsUnknown,
 } from "@/components/console";
+import { SpawnModal } from "@/components/admin/coord/SpawnModal";
 import { operationsErrorReading } from "@/lib/api/operations/base";
-import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
 import {
   fetchCoordDossiers,
-  type DossierSort,
   type DossiersQuery,
 } from "@/lib/api/operations/coordDossiers";
+import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
+import type { LiveState } from "../plans/planList";
+import { useLiveWork } from "../plans/usePlanList";
 import {
-  deriveFindingsBound,
-  findingHref,
-} from "../findings/_lib/findingStatus";
+  DossierFilters,
+  NO_EXTRA,
+  appliedExtra,
+  intOrNull,
+  sortOf,
+  type ExtraFilters,
+} from "./_components/DossierFilters";
+import { DossierRow, fixCommand } from "./_components/DossierRow";
 import {
+  DEFAULT_VIEW,
+  READY,
+  daysOf,
+  dossierViewHref,
+  parseDossierView,
+  type DossierView,
+} from "./_lib/dossierDeepLink";
+import {
+  daysBack,
+  deriveDossiersHeadline,
+  dossierTab,
+  tabCount,
   type CoordDossierRow,
   type DossiersResponse,
-  type ServedRemediationState,
-  DOSSIER_STATUS_PALETTE,
-  REMEDIATION_FILTER_LABEL,
-  REMEDIATION_STATES,
-  deriveDossierStatus,
-  deriveDossiersHealth,
-  readinessLabel,
-  readinessOptions,
-  recurrenceLabel,
-  remediationFacetCount,
-  remediationHref,
 } from "./_lib/dossierStatus";
-import {
-  DOSSIERS_NO_PLAN_HREF,
-  DOSSIERS_PATH,
-  dossierHref,
-  parseDossiersDeepLink,
-} from "./_lib/dossierDeepLink";
-
-/**
- * Point the address bar at `href` without navigating, so a reload or a copied
- * URL shows the view on screen rather than the deep link the page opened on.
- */
-function replaceUrl(href: string): void {
-  if (typeof window === "undefined") return;
-  window.history.replaceState(window.history.state, "", href);
-}
 
 /** Page size asked of coord. Coord owns the clamp (1..=100); this is a request. */
 const PAGE_SIZE = 50;
-
-/** The sortable keys, in the order the sort bar shows them. */
-const SORTS: { value: DossierSort; label: string }[] = [
-  { value: "recurrence_count", label: "Recurrences" },
-  { value: "last_seen", label: "Last seen" },
-  { value: "updated", label: "Updated" },
-  { value: "first_seen", label: "First seen" },
-  { value: "slug", label: "Slug" },
-];
-
-type OpenFilter = "any" | "open" | "none";
-
-const OPEN_BY_FILTER: Record<OpenFilter, boolean | null> = {
-  any: null,
-  open: true,
-  none: false,
-};
-
-/** How long a typed filter must settle before it re-queries. */
+/** Rows on the first screen, and how many each press adds. */
+const STEP = 15;
 const DEBOUNCE_MS = 300;
 
 /** `value`, once it has held still for `ms`. The first value is immediate. */
@@ -132,609 +89,392 @@ function useDebounced<T>(value: T, ms: number): T {
   return settled;
 }
 
-/** A non-negative integer from an input, or `null` for blank or junk. */
-function intOrNull(raw: string): number | null {
-  const t = raw.trim();
-  if (!/^[0-9]{1,9}$/.test(t)) return null;
-  return Number(t);
-}
-
 function readBody(body: unknown): DossiersResponse {
   return body && typeof body === "object" ? (body as DossiersResponse) : {};
 }
 
-/** Both keys required — see the findings page's `cursorOf`. */
+/** Both keys required: a cursor on a page coord calls complete is not one. */
 function cursorOf(body: DossiersResponse): string | null {
-  return body.truncated === true &&
-    typeof body.next_cursor === "string" &&
-    body.next_cursor !== ""
-    ? body.next_cursor
-    : null;
+  return body.truncated === true && body.next_cursor ? body.next_cursor : null;
 }
 
 function rowsOf(body: DossiersResponse): CoordDossierRow[] {
-  const raw = body.dossiers;
-  return Array.isArray(raw)
-    ? raw.filter((r): r is CoordDossierRow => Boolean(r && r.finding_id))
+  return Array.isArray(body.dossiers)
+    ? body.dossiers.filter((r) => Boolean(r && r.finding_id))
     : [];
 }
 
-/** A cursor, bound to the head read that started its walk. */
-interface WalkCursor {
-  cursor: string;
-  gen: number;
-  req: number;
+/** One problem, whatever record holds it now. */
+function nameKey(r: CoordDossierRow): string {
+  return r.slug?.trim() || r.finding_id;
 }
 
-interface LastPage {
-  boundKind: string | null | undefined;
-  truncated: boolean | null | undefined;
-  limit: number | null | undefined;
-  lastPageRows: number;
-  total: number | null | undefined;
+/** A page that did not say it is the last, and gave no way to go on. */
+function endUnknown(body: DossiersResponse): boolean {
+  return body.bound_kind !== "complete" && cursorOf(body) === null;
 }
 
-function lastPageOf(body: DossiersResponse, pageRows: number): LastPage {
+/** What coord is asked, without the page size and the cursor. */
+function questionOf(
+  view: DossierView,
+  extra: ExtraFilters
+): Omit<DossiersQuery, "limit" | "cursor"> {
+  const days = daysOf(view.seen);
   return {
-    boundKind: body.bound_kind,
-    truncated: body.truncated,
-    limit: body.limit,
-    lastPageRows: pageRows,
-    total: body.total,
+    readiness: view.readiness,
+    remediationState: dossierTab(view.tab).states,
+    slug: view.slug ?? undefined,
+    q: view.q || undefined,
+    recurrenceMin: intOrNull(extra.recurrenceMin),
+    recurrenceMax: intOrNull(extra.recurrenceMax),
+    lastSeenSince:
+      extra.lastSeenSince || (days === null ? undefined : daysBack(days)),
+    lastSeenUntil: extra.lastSeenUntil || undefined,
+    firstSeenSince: extra.firstSeenSince || undefined,
+    firstSeenUntil: extra.firstSeenUntil || undefined,
+    updatedSince: extra.updatedSince || undefined,
+    updatedUntil: extra.updatedUntil || undefined,
+    ...sortOf(view),
   };
 }
 
-function toggle<V>(list: readonly V[], value: V): V[] {
-  return list.includes(value)
-    ? list.filter((v) => v !== value)
-    : [...list, value];
+/** Reads the working sessions, only while a tab that shows them is open. */
+function LiveWorkReader({ onLive }: { onLive: (live: LiveState) => void }) {
+  const { live } = useLiveWork();
+  useEffect(() => onLive(live), [live, onLive]);
+  return null;
 }
 
-export default function CoordDossiersPage() {
-  const [readiness, setReadiness] = useState<string[]>([]);
-  const [remediation, setRemediation] = useState<ServedRemediationState[]>([]);
-  const [q, setQ] = useState("");
-  const [recurrenceMin, setRecurrenceMin] = useState("");
-  const [recurrenceMax, setRecurrenceMax] = useState("");
-  const [lastSeenSince, setLastSeenSince] = useState("");
-  const [lastSeenUntil, setLastSeenUntil] = useState("");
-  const [firstSeenSince, setFirstSeenSince] = useState("");
-  const [firstSeenUntil, setFirstSeenUntil] = useState("");
-  const [updatedSince, setUpdatedSince] = useState("");
-  const [updatedUntil, setUpdatedUntil] = useState("");
-  /** Exact slug — set only by a `?slug=` deep link, cleared by its chip. */
-  const [slug, setSlug] = useState<string | null>(null);
-  const [openFilter, setOpenFilter] = useState<OpenFilter>("any");
-  const [sort, setSort] = useState<DossierSort>("last_seen");
-  const [order, setOrder] = useState<"asc" | "desc">("desc");
-  /**
-   * False until the URL has seeded the filters. The first read waits for it,
-   * so a deep link costs one read, not a default read thrown away.
-   */
-  const [urlRead, setUrlRead] = useState(false);
+interface Counted {
+  /** The question these counts answer; another question has none yet. */
+  key: string;
+  counts: Record<string, number> | null;
+}
 
+function DossiersPage() {
+  const params = useSearchParams();
+  const search = params.toString();
+  const view = useMemo(() => parseDossierView(search), [search]);
+  const [extra, setExtra] = useState<ExtraFilters>(NO_EXTRA);
+  const debouncedExtra = useDebounced(extra, DEBOUNCE_MS);
+  // Cleared filters stop at once; typed ones once they have settled.
+  const settledExtra = extra === NO_EXTRA ? NO_EXTRA : debouncedExtra;
+
+  // The address changed without this page (a link, the menu, the back button),
+  // or one problem was opened or left: that is another list, and filters typed
+  // for the last one would narrow it unseen.
+  const own = useRef(search);
+  const [lastSlug, setLastSlug] = useState(view.slug);
+  if (lastSlug !== view.slug) {
+    setLastSlug(view.slug);
+    setExtra(NO_EXTRA);
+  }
   useEffect(() => {
-    const link = parseDossiersDeepLink(
-      typeof window === "undefined" ? "" : window.location.search
-    );
-    if (link.slug !== null) setSlug(link.slug);
-    if (link.readiness !== null) setReadiness(link.readiness);
-    if (link.remediation !== null) setRemediation(link.remediation);
-    if (link.sort !== null) setSort(link.sort);
-    if (link.order !== null) setOrder(link.order);
-    setUrlRead(true);
+    if (own.current !== search) {
+      own.current = search;
+      setExtra(NO_EXTRA);
+    }
+  }, [search]);
+
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const onView = useCallback((change: Partial<DossierView>) => {
+    const next = { ...viewRef.current, ...change };
+    viewRef.current = next;
+    // `null`, not the current state: Next then reads the new address itself,
+    // and `useSearchParams` follows it.
+    const href = dossierViewHref(next);
+    own.current = new URLSearchParams(href.split("?")[1] ?? "").toString();
+    window.history.replaceState(null, "", href);
   }, []);
 
+  // A string, so a re-render that changes nothing asks nothing.
+  const question = JSON.stringify(questionOf(view, settledExtra));
+  const { stateKey, readinessKey } = useMemo(() => {
+    // coord counts the states without the state filter, and the readiness
+    // words without the readiness filter. Neither count depends on the order.
+    const q = { ...JSON.parse(question), sort: null, order: null };
+    return {
+      stateKey: JSON.stringify({ ...q, remediationState: null }),
+      readinessKey: JSON.stringify({ ...q, readiness: null }),
+    };
+  }, [question]);
+
   const [rows, setRows] = useState<CoordDossierRow[]>([]);
-  const [facets, setFacets] = useState<DossiersResponse["facets"]>(null);
-  const [lastPage, setLastPage] = useState<LastPage | null>(null);
-  const [nextCursor, setNextCursor] = useState<WalkCursor | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [walkStalled, setWalkStalled] = useState(false);
-  const [pagingError, setPagingError] = useState<BackendErrorReading | null>(
-    null
-  );
+  const [states, setStates] = useState<Counted | null>(null);
+  const [readiness, setReadiness] = useState<Counted | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [unbounded, setUnbounded] = useState(false);
+  const [limit, setLimit] = useState(STEP);
   const [loading, setLoading] = useState(true);
-  /** True only when the rows on screen came from a SUCCESSFUL read. */
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [readFailed, setReadFailed] = useState(false);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [error, setError] = useState<BackendErrorReading | null>(null);
+  const [moreError, setMoreError] = useState<BackendErrorReading | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [live, setLive] = useState<LiveState | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
 
-  // Typed filters settle for DEBOUNCE_MS before they re-query, so a word typed
-  // into the search box is one read, not one per keystroke (each read resets
-  // the walk and blanks the list).
-  const debouncedText = useDebounced(
-    [
-      q,
-      recurrenceMin,
-      recurrenceMax,
-      lastSeenSince,
-      lastSeenUntil,
-      firstSeenSince,
-      firstSeenUntil,
-      updatedSince,
-      updatedUntil,
-    ].join("\u0000"),
-    DEBOUNCE_MS
-  );
-  const [
-    dq,
-    dRecMin,
-    dRecMax,
-    dSince,
-    dUntil,
-    dFirstSince,
-    dFirstUntil,
-    dUpdSince,
-    dUpdUntil,
-  ] = debouncedText.split("\u0000");
-  const recMin = intOrNull(dRecMin ?? "");
-  const recMax = intOrNull(dRecMax ?? "");
-  // A recurrence bound that is not a whole number is NOT sent — say so on the
-  // field rather than show a list that looks filtered and is not.
-  const recMinInvalid =
-    recurrenceMin.trim() !== "" && intOrNull(recurrenceMin) === null;
-  const recMaxInvalid =
-    recurrenceMax.trim() !== "" && intOrNull(recurrenceMax) === null;
-  const hasOpen = OPEN_BY_FILTER[openFilter];
-  const qTrim = (dq ?? "").trim();
-  const sinceTrim = (dSince ?? "").trim();
-  const untilTrim = (dUntil ?? "").trim();
-  const firstSinceTrim = (dFirstSince ?? "").trim();
-  const firstUntilTrim = (dFirstUntil ?? "").trim();
-  const updSinceTrim = (dUpdSince ?? "").trim();
-  const updUntilTrim = (dUpdUntil ?? "").trim();
-  const readinessKey = readiness.join(",");
-  const remediationKey = remediation.join(",");
+  /** The newest read of the first page. An older one's answer is dropped. */
+  const readRef = useRef(0);
+  const slug = view.slug;
 
-  const buildQuery = useCallback(
-    (cursor?: string | null): DossiersQuery => ({
-      limit: PAGE_SIZE,
-      readiness: readinessKey === "" ? [] : readinessKey.split(","),
-      remediationState: remediationKey === "" ? [] : remediationKey.split(","),
-      slug: slug ?? undefined,
-      q: qTrim || undefined,
-      recurrenceMin: recMin,
-      recurrenceMax: recMax,
-      lastSeenSince: sinceTrim || undefined,
-      lastSeenUntil: untilTrim || undefined,
-      firstSeenSince: firstSinceTrim || undefined,
-      firstSeenUntil: firstUntilTrim || undefined,
-      updatedSince: updSinceTrim || undefined,
-      updatedUntil: updUntilTrim || undefined,
-      hasOpenRemediation: hasOpen,
-      sort,
-      order,
-      cursor,
-    }),
-    [
-      readinessKey,
-      remediationKey,
-      slug,
-      qTrim,
-      recMin,
-      recMax,
-      sinceTrim,
-      untilTrim,
-      firstSinceTrim,
-      firstUntilTrim,
-      updSinceTrim,
-      updUntilTrim,
-      hasOpen,
-      sort,
-      order,
-    ]
-  );
-
-  const queryGenRef = useRef(0);
-  const listReqRef = useRef(0);
-
-  const fetchList = useCallback(async () => {
-    const gen = queryGenRef.current;
-    const req = ++listReqRef.current;
-    const current = () =>
-      queryGenRef.current === gen && listReqRef.current === req;
+  const readFirst = useCallback(async () => {
+    const mine = ++readRef.current;
+    const current = () => readRef.current === mine;
     setLoading(true);
     setLoadingMore(false);
-    setNextCursor(null);
-    setWalkStalled(false);
     try {
-      const body = readBody(await fetchCoordDossiers(buildQuery()));
+      const body = readBody(
+        await fetchCoordDossiers({ ...JSON.parse(question), limit: PAGE_SIZE })
+      );
       if (!current()) return;
-      if (body.unavailable) {
-        setUnavailable(body.unavailable);
-        setRows([]);
-        setFacets(null);
-        setLastPage(null);
-        setPagingError(null);
-        setLoaded(false);
-        setReadFailed(false);
-        setError(null);
-        return;
-      }
-      setUnavailable(null);
-      const head = rowsOf(body);
-      setRows(head);
-      // A `?slug=` deep link (e.g. the findings page's "Open the dossier")
-      // names ONE dossier — open it rather than land on a collapsed row.
-      const named =
-        slug === null
-          ? undefined
-          : head.find((r) => (r.slug ?? "").trim() === slug);
-      if (named !== undefined) setExpanded(named.finding_id);
-      setFacets(body.facets ?? null);
-      setLastPage(lastPageOf(body, head.length));
-      const minted = cursorOf(body);
-      setNextCursor(minted === null ? null : { cursor: minted, gen, req });
-      setPagingError(null);
-      setLoaded(true);
-      setReadFailed(false);
       setError(null);
+      setMoreError(null);
+      setUnavailable(body.unavailable ?? null);
+      const head = body.unavailable ? [] : rowsOf(body);
+      setRows(head);
+      setCursor(body.unavailable ? null : cursorOf(body));
+      setUnbounded(!body.unavailable && endUnknown(body));
+      setStates({
+        key: stateKey,
+        counts: body.facets?.remediation_state ?? null,
+      });
+      setReadiness({
+        key: readinessKey,
+        counts: body.facets?.readiness ?? null,
+      });
+      setLoaded(!body.unavailable);
+      // A link to one dossier opens it, rather than landing on a closed row.
+      const named =
+        slug === null ? undefined : head.find((r) => r.slug?.trim() === slug);
+      if (named) setExpanded(named.finding_id);
     } catch (e) {
-      if (!current()) return;
-      setUnavailable(null);
-      setError(operationsErrorReading(e));
-      setReadFailed(true);
+      if (current()) setError(operationsErrorReading(e));
     } finally {
       if (current()) setLoading(false);
     }
-  }, [buildQuery, slug]);
+  }, [question, stateKey, readinessKey, slug]);
 
   useEffect(() => {
-    // The deep link seeds the filters first; `loading` starts true, so the
-    // list shows its skeleton until then rather than an empty answer.
-    if (!urlRead) return;
-    queryGenRef.current += 1;
-    // A cursor is only meaningful for the query that minted it, so any filter
-    // or sort change resets the walk, and nothing the old query derived may
-    // speak for the new one if its read then fails.
+    // Another question: the old rows are not an answer to it.
     setRows([]);
-    setFacets(null);
-    setLastPage(null);
-    setNextCursor(null);
-    setLoadingMore(false);
-    setWalkStalled(false);
-    setPagingError(null);
+    setCursor(null);
+    setUnbounded(false);
+    setLimit(STEP);
     setLoaded(false);
-    setReadFailed(false);
-    setError(null);
     setUnavailable(null);
+    setError(null);
+    setMoreError(null);
     setExpanded(null);
-    void fetchList();
-  }, [fetchList, urlRead]);
+    void readFirst();
+    return () => {
+      readRef.current += 1;
+    };
+  }, [readFirst]);
 
-  const loadMore = useCallback(async () => {
-    if (!nextCursor) return;
-    const { cursor, gen, req } = nextCursor;
-    const current = () =>
-      queryGenRef.current === gen && listReqRef.current === req;
-    if (!current()) return;
+  const readMore = useCallback(async () => {
+    if (cursor === null) return;
+    const mine = readRef.current;
+    const current = () => readRef.current === mine;
     setLoadingMore(true);
-    setPagingError(null);
+    setMoreError(null);
     try {
-      const body = readBody(await fetchCoordDossiers(buildQuery(cursor)));
+      const body = readBody(
+        await fetchCoordDossiers({
+          ...JSON.parse(question),
+          limit: PAGE_SIZE,
+          cursor,
+        })
+      );
       if (!current()) return;
       if (body.unavailable) {
-        setPagingError({ kind: "unstructured", sentence: body.unavailable });
+        setMoreError({ kind: "unstructured", sentence: body.unavailable });
         return;
       }
-      const page = rowsOf(body);
-      const seen = new Set(rows.map((r) => r.finding_id));
-      const fresh = page.filter((r) => !seen.has(r.finding_id));
-      setRows((prev) => {
-        const have = new Set(prev.map((r) => r.finding_id));
-        return [...prev, ...fresh.filter((r) => !have.has(r.finding_id))];
-      });
-      setLastPage(lastPageOf(body, page.length));
-      const minted = cursorOf(body);
-      setNextCursor(
-        fresh.length === 0 || minted === null
-          ? null
-          : { cursor: minted, gen, req }
-      );
-      setWalkStalled(fresh.length === 0);
+      // A record rewritten meanwhile can move, and be served twice.
+      // A rewrite also gives it a new id, so the name tells, and the later row
+      // takes the older one's place.
+      const byName = new Map(rows.map((r) => [nameKey(r), r]));
+      const before = byName.size;
+      for (const r of rowsOf(body)) byName.set(nameKey(r), r);
+      const added = byName.size - before;
+      setRows([...byName.values()]);
+      setLimit((n) => n + STEP);
+      // A page that adds nothing ends the walk; the end is then not known.
+      const stalled = added === 0 && cursorOf(body) !== null;
+      setCursor(stalled ? null : cursorOf(body));
+      setUnbounded(stalled || endUnknown(body));
     } catch (e) {
-      if (!current()) return;
-      setPagingError(operationsErrorReading(e));
+      if (current()) setMoreError(operationsErrorReading(e));
     } finally {
       if (current()) setLoadingMore(false);
     }
-  }, [buildQuery, nextCursor, rows]);
+  }, [cursor, question, rows]);
 
-  const applyNoPlanPreset = useCallback(() => {
-    setSlug(null);
-    replaceUrl(DOSSIERS_NO_PLAN_HREF);
-    setReadiness(["ready_for_pvi"]);
-    setRemediation(["none"]);
-    setSort("recurrence_count");
-    setOrder("desc");
+  const copyCommand = useCallback(async (name: string): Promise<boolean> => {
+    try {
+      await navigator.clipboard.writeText(fixCommand(name));
+      return true;
+    } catch {
+      return false;
+    }
   }, []);
 
-  /**
-   * The row permalink's plain click. The page reads the URL only on mount, so
-   * a client-side navigation to `?slug=` could change the address bar without
-   * re-seeding the filters — apply the slug here instead, the way the chip and
-   * the preset keep URL and filters in step.
-   */
-  const showAlone = useCallback((value: string) => {
-    replaceUrl(dossierHref(value));
-    setSlug(value);
-  }, []);
-
-  const onSort = useCallback(
-    (value: DossierSort) => {
-      if (value === sort) {
-        setOrder((o) => (o === "desc" ? "asc" : "desc"));
-      } else {
-        setSort(value);
-        setOrder(value === "slug" ? "asc" : "desc");
-      }
+  const onCopy = useCallback(
+    async (name: string) => {
+      if (await copyCommand(name)) toast.success("Instruction copied");
+      else toast.error("Could not copy. Select the text and copy it.");
     },
-    [sort]
+    [copyCommand]
   );
 
-  const bound =
-    loaded && lastPage !== null
-      ? deriveFindingsBound({ ...lastPage, rowsLoaded: rows.length })
-      : null;
-  const health = deriveDossiersHealth({
-    bound,
+  const onStart = useCallback(
+    async (name: string) => {
+      const copied = await copyCommand(name);
+      setStarting(name);
+      toast.info(
+        copied
+          ? "Instruction copied. Paste it into “Initial prompt”."
+          : "Type this into “Initial prompt”:",
+        { description: fixCommand(name), duration: 30_000 }
+      );
+    },
+    [copyCommand]
+  );
+
+  const counts = states?.key === stateKey ? states.counts : null;
+  const readinessCounts =
+    readiness?.key === readinessKey ? readiness.counts : null;
+  const days = daysOf(view.seen);
+  const typed = appliedExtra(settledExtra) > 0;
+  const narrowed =
+    slug !== null || view.q !== "" || view.readiness.length > 0 || typed;
+  const total = tabCount(counts, dossierTab(view.tab));
+  const failed = error !== null;
+  const headline = deriveDossiersHeadline({
+    failed,
+    held: loaded,
+    unavailable: unavailable !== null,
     loaded,
-    failed: readFailed,
-    unavailable,
+    counts,
+    days,
+    narrowed: narrowed ? { count: total } : null,
   });
-  const listUnknown = readIsUnknown(loaded, readFailed);
-  const readinessFacet = loaded ? (facets?.readiness ?? null) : null;
-  const remediationFacet = loaded ? (facets?.remediation_state ?? null) : null;
-  const presetActive =
-    readiness.length === 1 &&
-    readiness[0] === "ready_for_pvi" &&
-    remediation.length === 1 &&
-    remediation[0] === "none";
+  const shipped = tabCount(counts, dossierTab("shipped"));
+  const ready = readinessCounts?.[READY] ?? 0;
+  const calm = headline.level === "green" && !narrowed;
+
+  const visible = rows.slice(0, limit);
+  const waiting = rows.length - visible.length;
+  const more = waiting > 0 || cursor !== null;
+  const showAllDates = () => {
+    setExtra((was) => ({ ...was, lastSeenSince: "", lastSeenUntil: "" }));
+    onView({ seen: "all" });
+  };
+  const dated =
+    days !== null ||
+    settledExtra.lastSeenSince !== "" ||
+    settledExtra.lastSeenUntil !== "";
+  const windowText =
+    days === null
+      ? "Only problems last seen on the dates you chose."
+      : `Only problems seen in the last ${days} days.`;
 
   return (
-    <div className="p-3 sm:p-6 space-y-4" data-testid="coord-dossiers-page">
+    <div className="space-y-4 p-3 sm:p-6" data-testid="coord-dossiers-page">
+      {view.tab === "fixing" && <LiveWorkReader onLive={setLive} />}
       <HealthStrip
-        level={health.level}
-        headline={health.headline}
-        detail={health.detail}
-        badges={health.badges}
+        level={headline.level}
+        headline={headline.headline}
+        detail={
+          calm && (ready > 0 || (shipped ?? 0) > 0) ? (
+            <span className="flex flex-wrap gap-x-4 gap-y-1">
+              {view.tab === "none" && ready > 0 && (
+                <Button
+                  {...NAVIGATION_ONLY_PROPS}
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => onView({ readiness: [READY] })}
+                  data-testid="coord-dossiers-see-ready"
+                >
+                  {ready} ready to fix
+                </Button>
+              )}
+              {days !== null && view.tab !== "shipped" && !!shipped && (
+                <Button
+                  {...NAVIGATION_ONLY_PROPS}
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto whitespace-normal p-0 text-left text-xs"
+                  onClick={() =>
+                    onView({ tab: "shipped", sort: null, order: null })
+                  }
+                  title="Each was last seen in this time. The fix may have shipped after that."
+                  data-testid="coord-dossiers-see-shipped"
+                >
+                  {shipped} also seen that have a shipped fix
+                </Button>
+              )}
+            </span>
+          ) : undefined
+        }
         data-testid="coord-dossiers-health"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant={presetActive ? "default" : "outline"}
-          size="sm"
-          onClick={applyNoPlanPreset}
-          title="Ready for /pvi, with no remediation plan yet, most recurrences first"
-          data-testid="coord-dossiers-preset-no-plan"
-        >
-          No plan yet
-        </Button>
-        <RefreshButton
-          onRefresh={fetchList}
-          label="Refresh dossiers"
-          title="Re-read the dossier list from the first page"
-          data-testid="coord-dossiers-refresh"
-        />
-        {slug !== null ? (
+      {slug !== null ? (
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="secondary"
+            {...NAVIGATION_ONLY_PROPS}
+            variant="outline"
             size="sm"
-            onClick={() => {
-              setSlug(null);
-              replaceUrl(DOSSIERS_PATH);
-            }}
-            title="Showing one dossier by exact slug — click to show every dossier"
-            aria-label={`Clear the slug filter ${slug}`}
+            onClick={() => onView(DEFAULT_VIEW)}
             data-testid="coord-dossiers-slug-filter"
           >
-            slug: <code className="ml-1">{slug}</code>
-            <span aria-hidden className="ml-2">
-              ×
-            </span>
+            Show the whole list
           </Button>
-        ) : null}
-      </div>
-
-      <FilterChips
-        label="readiness:"
-        options={readinessOptions(readinessFacet, readiness).map((o) => ({
-          value: o.value,
-          label: o.value === "none" ? "unknown" : readinessLabel(o.value),
-          count: o.count,
-        }))}
-        selected={readiness}
-        onToggle={(v) => setReadiness((prev) => toggle(prev, v))}
-        onClear={() => setReadiness([])}
-        maxVisible={8}
-        testIdPrefix="coord-dossiers-readiness"
-        title={
-          readinessFacet === null
-            ? "coord has not served the readiness vocabulary for this query yet"
-            : "Counts are over every dossier matching the other filters"
-        }
-      />
-
-      <FilterChips
-        label="plan:"
-        options={REMEDIATION_STATES.map((s) => ({
-          value: s,
-          label: REMEDIATION_FILTER_LABEL[s],
-          count: remediationFacetCount(remediationFacet, s),
-        }))}
-        selected={remediation}
-        onToggle={(v) => setRemediation((prev) => toggle(prev, v))}
-        onClear={() => setRemediation([])}
-        testIdPrefix="coord-dossiers-remediation"
-      />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Filter className="h-4 w-4 text-muted-foreground" />
-        <Input
-          className="h-8 w-[200px] text-xs"
-          placeholder="slug or title contains"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          aria-label="Filter by slug or title"
-          data-testid="coord-dossiers-q"
-        />
-        <Input
-          placeholder="min recurrences"
-          inputMode="numeric"
-          value={recurrenceMin}
-          onChange={(e) => setRecurrenceMin(e.target.value)}
-          aria-label="Minimum recurrences"
-          aria-invalid={recMinInvalid}
-          title={
-            recMinInvalid
-              ? "Not a whole number, so this bound is not applied"
-              : undefined
+          <RefreshButton
+            onRefresh={readFirst}
+            label="Refresh this problem"
+            title="Reads the problem again"
+            data-testid="coord-dossiers-refresh"
+          />
+        </div>
+      ) : (
+        <DossierFilters
+          view={view}
+          onView={onView}
+          extra={extra}
+          onExtra={setExtra}
+          counts={counts}
+          readiness={readinessCounts}
+          refresh={
+            <RefreshButton
+              onRefresh={readFirst}
+              label="Refresh the list"
+              title="Reads the list and the counts again"
+              data-testid="coord-dossiers-refresh"
+            />
           }
-          className={cn(
-            "h-8 w-[110px] text-xs",
-            recMinInvalid && "border-destructive"
-          )}
-          data-testid="coord-dossiers-recurrence-min"
         />
-        <Input
-          placeholder="max recurrences"
-          inputMode="numeric"
-          value={recurrenceMax}
-          onChange={(e) => setRecurrenceMax(e.target.value)}
-          aria-label="Maximum recurrences"
-          aria-invalid={recMaxInvalid}
-          title={
-            recMaxInvalid
-              ? "Not a whole number, so this bound is not applied"
-              : undefined
-          }
-          className={cn(
-            "h-8 w-[110px] text-xs",
-            recMaxInvalid && "border-destructive"
-          )}
-          data-testid="coord-dossiers-recurrence-max"
-        />
-        <Input
-          type="date"
-          className="h-8 w-[150px] text-xs"
-          value={lastSeenSince}
-          onChange={(e) => setLastSeenSince(e.target.value)}
-          aria-label="Last seen on or after"
-          title="Last seen on or after"
-          data-testid="coord-dossiers-last-seen-since"
-        />
-        <Input
-          type="date"
-          className="h-8 w-[150px] text-xs"
-          value={lastSeenUntil}
-          onChange={(e) => setLastSeenUntil(e.target.value)}
-          aria-label="Last seen on or before"
-          title="Last seen on or before"
-          data-testid="coord-dossiers-last-seen-until"
-        />
-        <Input
-          type="date"
-          className="h-8 w-[150px] text-xs"
-          value={firstSeenSince}
-          onChange={(e) => setFirstSeenSince(e.target.value)}
-          aria-label="First seen on or after"
-          title="First seen on or after"
-          data-testid="coord-dossiers-first-seen-since"
-        />
-        <Input
-          type="date"
-          className="h-8 w-[150px] text-xs"
-          value={firstSeenUntil}
-          onChange={(e) => setFirstSeenUntil(e.target.value)}
-          aria-label="First seen on or before"
-          title="First seen on or before"
-          data-testid="coord-dossiers-first-seen-until"
-        />
-        <Input
-          type="date"
-          className="h-8 w-[150px] text-xs"
-          value={updatedSince}
-          onChange={(e) => setUpdatedSince(e.target.value)}
-          aria-label="Updated on or after"
-          title="Head folded (updated) on or after"
-          data-testid="coord-dossiers-updated-since"
-        />
-        <Input
-          type="date"
-          className="h-8 w-[150px] text-xs"
-          value={updatedUntil}
-          onChange={(e) => setUpdatedUntil(e.target.value)}
-          aria-label="Updated on or before"
-          title="Head folded (updated) on or before"
-          data-testid="coord-dossiers-updated-until"
-        />
-        <Select
-          value={openFilter}
-          onValueChange={(v) => setOpenFilter(v as OpenFilter)}
-        >
-          <SelectTrigger
-            className="h-8 w-[200px] text-xs"
-            data-testid="coord-dossiers-open"
-          >
-            <SelectValue placeholder="open remediation" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="any">Any remediation (ledger)</SelectItem>
-            <SelectItem value="open">Ledger: open remediation</SelectItem>
-            <SelectItem value="none">Ledger: none open</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div
-        className="flex flex-wrap items-center gap-1 text-xs"
-        data-testid="coord-dossiers-sort"
-      >
-        <span className="text-muted-foreground mr-1">Sort by:</span>
-        {SORTS.map((s) => {
-          const active = s.value === sort;
-          return (
-            <Button
-              key={s.value}
-              variant={active ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 px-2 text-xs"
-              onClick={() => onSort(s.value)}
-              aria-pressed={active}
-              data-testid={`coord-dossiers-sort-${s.value}`}
-              data-order={active ? order : undefined}
-            >
-              {s.label}
-              {active &&
-                (order === "desc" ? (
-                  <ArrowDown className="ml-1 h-3 w-3" />
-                ) : (
-                  <ArrowUp className="ml-1 h-3 w-3" />
-                ))}
-            </Button>
-          );
-        })}
-        <span className="text-muted-foreground ml-2">
-          Dossiers with no value for the sort key are listed last.
-        </span>
-      </div>
+      )}
 
       {error && (
         <p
           className="text-sm text-destructive"
           data-testid="coord-dossiers-error"
         >
-          Failed to load: <BackendErrorMessage error={error} />
+          The list could not be read: <BackendErrorMessage error={error} />
         </p>
       )}
-
       {unavailable && (
         <p
-          className={cn("text-sm text-amber-800 dark:text-amber-200")}
+          className="text-sm text-amber-800 dark:text-amber-200"
           data-testid="coord-dossiers-unavailable"
         >
           {unavailable}
@@ -742,246 +482,122 @@ export default function CoordDossiersPage() {
       )}
 
       <RecordList
-        items={rows}
+        items={visible}
         itemKey={(d) => d.finding_id}
         loaded={!(loading && rows.length === 0)}
         skeletonRows={6}
         expandedKey={expanded}
         onExpandedKeyChange={setExpanded}
         empty={
-          unavailable !== null || listUnknown ? (
+          unavailable !== null || !loaded ? (
             <p
-              className="text-sm italic text-muted-foreground"
+              className="text-sm text-muted-foreground"
               data-testid="coord-dossiers-unknown"
             >
-              The dossiers could not be read, so whether any match is unknown —
-              not none.
+              Whether there are any is not known. Press refresh to try again.
             </p>
           ) : (
             <p
-              className="text-sm italic text-muted-foreground"
+              className="text-sm text-muted-foreground"
               data-testid="coord-dossiers-empty"
             >
-              No dossiers match these filters.
+              {slug !== null
+                ? "No recurring problem has this name. It may have been renamed or removed."
+                : narrowed
+                  ? "No problem here matches."
+                  : "None here."}
             </p>
           )
         }
         renderRow={(d, ctx) => (
-          <DossierRow dossier={d} ctx={ctx} onShowAlone={showAlone} />
+          <DossierRow
+            dossier={d}
+            tab={view.tab}
+            live={view.tab === "fixing" ? live : null}
+            started={started.has((d.slug ?? "").trim())}
+            expanded={ctx.expanded}
+            onToggle={ctx.onToggle}
+            onStart={onStart}
+            onCopy={onCopy}
+            onShowAlone={(name) => onView({ ...DEFAULT_VIEW, slug: name })}
+          />
         )}
       />
 
-      {nextCursor !== null && (
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadMore()}
-            disabled={loadingMore || loading}
-            data-testid="coord-dossiers-load-more"
-          >
-            {loadingMore ? "Loading…" : "Load more"}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            Paging is not a snapshot: a dossier folded while you page can move.
-            Refresh restarts from the first page.
-          </span>
+      {loaded && (more || unbounded || (dated && slug === null)) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+          {more && (
+            <Button
+              {...NAVIGATION_ONLY_PROPS}
+              type="button"
+              variant="outline"
+              size="sm"
+              // Not `disabled`: that would drop the keyboard's place.
+              aria-disabled={loadingMore || loading}
+              onClick={() => {
+                if (loadingMore || loading) return;
+                if (waiting > 0) setLimit((n) => n + STEP);
+                else void readMore();
+              }}
+              data-testid="coord-dossiers-load-more"
+            >
+              {loadingMore
+                ? "Loading…"
+                : waiting > 0
+                  ? `Show ${Math.min(STEP, waiting)} more`
+                  : "Show more"}
+            </Button>
+          )}
+          {(more || unbounded) && (
+            <span data-testid="coord-dossiers-count">
+              {visible.length} of {total ?? "an unknown number"}
+              {unbounded && ". Whether there are more is not known."}
+            </span>
+          )}
+          {dated && slug === null && (
+            <span>
+              {windowText}{" "}
+              <Button
+                {...NAVIGATION_ONLY_PROPS}
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs"
+                onClick={showAllDates}
+                data-testid="coord-dossiers-all-dates"
+              >
+                Show all dates
+              </Button>
+            </span>
+          )}
         </div>
       )}
 
-      {walkStalled && bound?.kind === "at_least" && (
+      {moreError !== null && (
         <p
-          className="text-xs text-muted-foreground"
-          data-testid="coord-dossiers-walk-stalled"
+          className="text-sm text-destructive"
+          data-testid="coord-dossiers-paging-error"
         >
-          coord offered more, but the next page added nothing new — Refresh to
-          restart from the first page.
+          More could not be loaded: <BackendErrorMessage error={moreError} />{" "}
+          Press refresh to start again from the top.
         </p>
       )}
 
-      {pagingError !== null && (
-        <div
-          className="flex flex-wrap items-center gap-2"
-          data-testid="coord-dossiers-paging-error"
-        >
-          <div className="text-sm text-destructive">
-            <p>
-              Could not load more dossiers:{" "}
-              <BackendErrorMessage error={pagingError} />
-            </p>
-            <p>The dossiers above are still what coord returned.</p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void fetchList()}
-            data-testid="coord-dossiers-restart"
-          >
-            Restart from the first page
-          </Button>
-        </div>
+      {starting !== null && (
+        <SpawnModal
+          open
+          onClose={() => setStarting(null)}
+          onSuccess={() => setStarted((was) => new Set(was).add(starting))}
+        />
       )}
     </div>
   );
 }
 
-function DossierRow({
-  dossier,
-  ctx,
-  onShowAlone,
-}: {
-  dossier: CoordDossierRow;
-  ctx: { expanded: boolean; onToggle: () => void };
-  onShowAlone: (slug: string) => void;
-}) {
-  const status = deriveDossierStatus(dossier);
-  const slug = (dossier.slug ?? "").trim();
-  const title = (dossier.title ?? "").trim() || "(untitled dossier)";
-  const remediations = Array.isArray(dossier.remediations)
-    ? dossier.remediations
-    : [];
-  const id = dossier.finding_id;
-
+export default function CoordDossiersPage() {
   return (
-    <RecordRow
-      identity={
-        <span
-          className="max-w-[16rem] truncate"
-          title={slug || "no slug"}
-          data-readiness={dossier.readiness ?? undefined}
-          data-remediation-state={dossier.remediation_state ?? undefined}
-        >
-          {slug || "—"}
-        </span>
-      }
-      label={
-        <span title={title}>
-          {title}{" "}
-          <span
-            className="text-xs text-muted-foreground"
-            data-testid={`coord-dossier-recurrence-${id}`}
-          >
-            · {recurrenceLabel(dossier.recurrence_count)} ·{" "}
-            {readinessLabel(dossier.readiness)}
-          </span>
-        </span>
-      }
-      status={<StatusBadge status={status} palette={DOSSIER_STATUS_PALETTE} />}
-      reason={status.reason}
-      time={<RowTime at={dossier.updated_at ?? null} verb="Folded" />}
-      attention={status.attention}
-      expanded={ctx.expanded}
-      onToggle={ctx.onToggle}
-      data-testid="coord-dossier-row"
-    >
-      <RecordDetail
-        data-testid={`coord-dossier-detail-${id}`}
-        why={
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-            <dt className="text-muted-foreground">Readiness</dt>
-            <dd>{readinessLabel(dossier.readiness)}</dd>
-            <dt className="text-muted-foreground">Recurrences</dt>
-            <dd>{recurrenceLabel(dossier.recurrence_count)}</dd>
-            <dt className="text-muted-foreground">First seen</dt>
-            <dd>{dossier.first_seen ?? "unknown"}</dd>
-            <dt className="text-muted-foreground">Last seen</dt>
-            <dd>{dossier.last_seen ?? "unknown"}</dd>
-          </dl>
-        }
-        problems={
-          remediations.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              The ledger names no remediation plan.
-            </p>
-          ) : (
-            <ul
-              className="space-y-1 text-xs"
-              data-testid={`coord-dossier-remediations-${id}`}
-            >
-              {remediations.map((r, i) => {
-                const href = remediationHref(r);
-                const plan = (r.plan ?? "").trim() || "(unnamed plan)";
-                return (
-                  <li key={`${plan}-${i}`}>
-                    {href ? (
-                      <Link className="underline" href={href}>
-                        {plan}
-                      </Link>
-                    ) : (
-                      <span>{plan}</span>
-                    )}
-                    {" — live: "}
-                    <span data-testid={`coord-dossier-live-${id}-${i}`}>
-                      {r.live_status ?? "no work unit found (unknown)"}
-                    </span>
-                    {r.ledger_status ? (
-                      <span className="text-muted-foreground">
-                        {" "}
-                        · ledger says: {r.ledger_status}
-                      </span>
-                    ) : null}
-                    {r.held === true ? (
-                      <span className="text-muted-foreground"> · held</span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )
-        }
-        actions={
-          <p className="text-xs">
-            <Link
-              className="underline"
-              href={findingHref(id)}
-              data-testid={`coord-dossier-open-${id}`}
-            >
-              Open the dossier head
-            </Link>
-            {slug ? (
-              <>
-                {" · "}
-                <Link
-                  className="underline"
-                  href={dossierHref(slug)}
-                  title="A link that opens /admin/coord/dossiers on this dossier alone"
-                  onClick={(e) => {
-                    // A modified click (new tab, copy) keeps the real link.
-                    if (
-                      e.button !== 0 ||
-                      e.metaKey ||
-                      e.ctrlKey ||
-                      e.shiftKey ||
-                      e.altKey
-                    )
-                      return;
-                    e.preventDefault();
-                    onShowAlone(slug);
-                  }}
-                  data-testid={`coord-dossier-permalink-${id}`}
-                >
-                  Link to this dossier
-                </Link>
-              </>
-            ) : null}
-            {slug ? (
-              <span className="text-muted-foreground">
-                {" "}
-                · implement with <code>/pvi dossier:{slug}</code>
-              </span>
-            ) : null}
-          </p>
-        }
-        raw={
-          <p className="font-mono text-[10px] text-muted-foreground/60">
-            <span className="select-all">{id}</span>
-            {dossier.scope ? <> · scope {dossier.scope}</> : null}
-            {dossier.remediation_state ? (
-              <> · remediation_state {dossier.remediation_state}</>
-            ) : null}
-          </p>
-        }
-      />
-    </RecordRow>
+    <Suspense fallback={null}>
+      <DossiersPage />
+    </Suspense>
   );
 }

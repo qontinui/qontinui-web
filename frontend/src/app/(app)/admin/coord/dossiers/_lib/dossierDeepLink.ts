@@ -1,38 +1,45 @@
 /**
- * dossierDeepLink — the URL grammar `/admin/coord/dossiers` accepts, and the
- * one builder other surfaces use to link into it.
+ * dossierDeepLink — the address `/admin/coord/dossiers` is read from and writes
+ * back, so a reload, a shared link, the browser's back button and the menu's
+ * own "Dossiers" link all mean what they say.
  *
- * Plan `2026-10-03-dossier-query-door-filters-sort-cursor`, Phase 5
- * follow-up. Without it the page always opened unfiltered, so nothing else in
- * the console could point at one dossier (the findings page's dossier heads
- * had no way in) and the "No plan yet" view could not be shared as a link.
+ * The bare address is the default view: problems with no fix planned, seen in
+ * the last 14 days, the most counted first.
  *
- * The page reads this ONCE on mount from `window.location` (not
- * `useSearchParams`, which would put the client page behind a Suspense
- * boundary for a one-shot read — the gates and findings pages make the same
- * call). The URL only SEEDS the filters; it is not kept in sync with them.
+ * Keys the page writes:
+ * - `tab=<id>` — {@link DOSSIER_TABS}.
+ * - `seen=60` / `seen=all` — how far back "last seen" goes.
+ * - `q=<text>` — search over the name and the title.
+ * - `readiness=<value>` (repeatable) — coord owns the words; `none` is a
+ *   dossier that gives none.
+ * - `sort=<key>` and `order=asc|desc`.
+ * - `slug=<dossier slug>` — one dossier, exactly.
  *
- * Accepted keys:
- * - `slug=<dossier slug>` — exact, coord's `slug=` filter.
- * - `preset=no-plan` — `readiness=ready_for_pvi` + `remediation_state=none`,
- *   most recurrences first (the page's "No plan yet" button).
- * - `readiness=<value>` (repeatable) — passed through; coord owns the
- *   vocabulary and `none` selects a NULL readiness.
- * - `remediation_state=<value>` (repeatable) — only values this frontend
- *   knows (`REMEDIATION_STATES`); anything else is dropped rather than sent.
- * - `sort=<key>` / `order=asc|desc` — only known values.
- *
- * Explicit `readiness` / `remediation_state` / `sort` / `order` keys win over
- * the preset's, so `?preset=no-plan&sort=last_seen` means what it says.
+ * Older links carry no `tab`. They mean every state and every date, seen most
+ * recently first, unless the link says otherwise. `remediation_state=<value>`
+ * (repeatable) opens the one tab that holds all the named states, else All, so
+ * it may show more than it named, never less.
+ * `preset=no-plan` is `readiness=ready_for_pvi` with no fix planned.
  */
 
 import type { DossierSort } from "@/lib/api/operations/coordDossiers";
 import {
+  DOSSIER_TABS,
   REMEDIATION_STATES,
-  type ServedRemediationState,
+  type DossierTabId,
 } from "./dossierStatus";
 
 export const DOSSIERS_PATH = "/admin/coord/dossiers";
+
+/** The readiness word sessions write when a fix can be started. */
+export const READY = "ready_for_pvi";
+
+export type SeenWindow = "14" | "60" | "all";
+
+/** The window in days, or null for every date. */
+export function daysOf(seen: SeenWindow): number | null {
+  return seen === "all" ? null : Number(seen);
+}
 
 const SORTS: readonly DossierSort[] = [
   "last_seen",
@@ -42,67 +49,114 @@ const SORTS: readonly DossierSort[] = [
   "slug",
 ];
 
-export interface DossiersDeepLink {
+export interface DossierView {
+  tab: DossierTabId;
+  seen: SeenWindow;
+  q: string;
+  readiness: string[];
   slug: string | null;
-  readiness: string[] | null;
-  remediation: ServedRemediationState[] | null;
+  /** `null` = the tab's own order. */
   sort: DossierSort | null;
   order: "asc" | "desc" | null;
 }
 
+export const DEFAULT_VIEW: DossierView = {
+  tab: "none",
+  seen: "14",
+  q: "",
+  readiness: [],
+  slug: null,
+  sort: null,
+  order: null,
+};
+
 function distinct(values: string[]): string[] {
-  return [...new Set(values)];
+  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
 }
 
-/** Parse a `location.search` string. `null` on a field = leave the default. */
-export function parseDossiersDeepLink(search: string): DossiersDeepLink {
+/** The one tab that holds every named state, else `all`. */
+function tabOfStates(states: readonly string[]): DossierTabId {
+  if (states.length === 0) return "all";
+  return (
+    DOSSIER_TABS.find(
+      (t) =>
+        t.states.length > 0 &&
+        states.every((s) => (t.states as readonly string[]).includes(s))
+    )?.id ?? "all"
+  );
+}
+
+export function parseDossierView(search: string): DossierView {
   const params = new URLSearchParams(search);
   const preset = params.get("preset") === "no-plan";
-
   const slug = (params.get("slug") ?? "").trim() || null;
-
-  const readinessRaw = distinct(
-    params
-      .getAll("readiness")
-      .map((r) => r.trim())
-      .filter(Boolean)
+  const readiness = distinct(params.getAll("readiness"));
+  const states = distinct(params.getAll("remediation_state")).filter((s) =>
+    (REMEDIATION_STATES as readonly string[]).includes(s)
   );
-  const remediationRaw = distinct(
-    params
-      .getAll("remediation_state")
-      .map((r) => r.trim())
-      .filter((r): r is ServedRemediationState =>
-        (REMEDIATION_STATES as readonly string[]).includes(r)
-      )
-  ) as ServedRemediationState[];
+  const rawSort = params.get("sort");
+  const sort = SORTS.find((s) => s === rawSort) ?? null;
+  const rawOrder = params.get("order");
+  const order = rawOrder === "asc" || rawOrder === "desc" ? rawOrder : null;
 
-  const sortRaw = params.get("sort");
-  const sort =
-    sortRaw !== null && (SORTS as readonly string[]).includes(sortRaw)
-      ? (sortRaw as DossierSort)
-      : null;
-  const orderRaw = params.get("order");
-  const order = orderRaw === "asc" || orderRaw === "desc" ? orderRaw : null;
+  const rawTab = params.get("tab");
+  const named = DOSSIER_TABS.find((t) => t.id === rawTab)?.id ?? null;
+  const older =
+    named === null &&
+    (preset ||
+      slug !== null ||
+      readiness.length > 0 ||
+      states.length > 0 ||
+      sort !== null ||
+      order !== null);
+
+  const rawSeen = params.get("seen");
+  const seen: SeenWindow =
+    rawSeen === "14" || rawSeen === "60" || rawSeen === "all"
+      ? rawSeen
+      : older || slug !== null
+        ? "all"
+        : DEFAULT_VIEW.seen;
 
   return {
+    tab:
+      named ??
+      (!older
+        ? DEFAULT_VIEW.tab
+        : preset && states.length === 0
+          ? "none"
+          : tabOfStates(states)),
+    seen,
+    q: (params.get("q") ?? "").trim(),
+    readiness: readiness.length === 0 && preset ? [READY] : readiness,
     slug,
-    readiness:
-      readinessRaw.length > 0
-        ? readinessRaw
-        : preset
-          ? ["ready_for_pvi"]
-          : null,
-    remediation:
-      remediationRaw.length > 0 ? remediationRaw : preset ? ["none"] : null,
-    sort: sort ?? (preset ? "recurrence_count" : null),
-    order: order ?? (preset ? "desc" : null),
+    // What an older link left out: coord's own order, newest sighting first.
+    sort: sort ?? (older && !preset && slug === null ? "last_seen" : null),
+    order: order ?? (older && !preset && slug === null ? "desc" : null),
   };
+}
+
+/** The address of a view. The default view is the bare path. */
+export function dossierViewHref(view: DossierView): string {
+  if (view.slug !== null) return dossierHref(view.slug);
+  const qs = new URLSearchParams();
+  const plain =
+    view.tab === DEFAULT_VIEW.tab &&
+    view.readiness.length === 0 &&
+    view.sort === null &&
+    view.order === null;
+  // Without `tab`, any of the other keys reads as an older link.
+  if (!plain) qs.set("tab", view.tab);
+  if (view.seen !== DEFAULT_VIEW.seen) qs.set("seen", view.seen);
+  if (view.q !== "") qs.set("q", view.q);
+  for (const r of view.readiness) qs.append("readiness", r);
+  if (view.sort !== null) qs.set("sort", view.sort);
+  if (view.order !== null) qs.set("order", view.order);
+  const text = qs.toString();
+  return text === "" ? DOSSIERS_PATH : `${DOSSIERS_PATH}?${text}`;
 }
 
 /** The link to one dossier on `/admin/coord/dossiers`. */
 export function dossierHref(slug: string): string {
   return `${DOSSIERS_PATH}?slug=${encodeURIComponent(slug)}`;
 }
-
-/** The link to the "No plan yet" view. */
-export const DOSSIERS_NO_PLAN_HREF = `${DOSSIERS_PATH}?preset=no-plan`;

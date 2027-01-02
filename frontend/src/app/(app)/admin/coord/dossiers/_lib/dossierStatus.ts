@@ -2,43 +2,29 @@
  * dossierStatus — everything `/admin/coord/dossiers` DERIVES, as pure
  * functions, plus R3's audited severity table for the surface.
  *
- * Plan `2026-10-03-dossier-query-door-filters-sort-cursor`, Phase 5. The door
- * is coord's `GET /coord/dossiers` (`findings::dossiers`, qontinui-coord#3421);
- * this module is the page's reading of its answer.
- *
  * Named `*Status.ts` so `attention.test.ts` discovers its attention table, and
  * registered in `components/console/consoleSurfaces.ts`.
  *
- * ## The badge is the LIVE remediation state, not the ledger's
+ * ## The state is the LIVE one, not the record's
  *
- * A dossier's ledger lists remediation plans with a free-text status written
- * by whoever last folded the head, and it lags the plan by construction. coord
- * joins each plan stem to its work unit and serves `remediation_state`, the
- * live roll-up (plan D6). That is the one this page paints. The ledger status
- * is shown in the row detail beside the live one, so a disagreement is
- * visible rather than resolved silently.
+ * A dossier lists its fix plans with a free-text status written by whoever last
+ * rewrote it, and it lags the plan. coord joins each plan to its work unit and
+ * serves `remediation_state`, the live roll-up. The tabs and the badge use
+ * that; the older note is shown in the opened row beside the live status.
  *
  * ## UNKNOWN is never "none"
  *
  * `remediation_state: "unknown"` means coord could not resolve a plan the
- * ledger names. It is amber, never calm, and never folded into `none` ("no
- * plan yet"), which is the case an operator picks new work from. A
- * `readiness` or `recurrence_count` of `null` is the ledger declining to say,
- * and renders as "unknown", never as `accumulating` or `0`.
+ * dossier names. It is amber and has its own tab, never folded into "no fix
+ * planned", which is where new work is picked from. A missing readiness, count
+ * or date says it is unknown, never a default or a zero.
  */
 
 import type { Attention } from "@/components/console/attention";
-import type {
-  HealthBadge,
-  HealthStripLevel,
-} from "@/components/console/HealthStrip";
-import {
-  UNKNOWN_COUNTS_DETAIL,
-  staleDetail,
-} from "@/components/console/readFailure";
+import type { HealthStripLevel } from "@/components/console/HealthStrip";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import { INERT, UNKNOWN_AMBER } from "@/components/console/statusRow";
-import type { FindingsBound } from "../../findings/_lib/findingStatus";
+import type { DossierSort } from "@/lib/api/operations/coordDossiers";
 
 /** One ledger remediation, as coord serves it. */
 export interface DossierRemediation {
@@ -164,40 +150,27 @@ export const DOSSIER_STATUS_PALETTE: StatusPalette<RemediationKind> = {
 };
 
 const REMEDIATION_LABEL: Record<RemediationKind, string> = {
-  none: "no plan yet",
+  none: "no fix planned",
   draft: "plan drafted",
-  vetted: "plan vetted",
-  in_progress: "plan in progress",
-  shipped: "remediation shipped",
-  closed: "remediation closed",
-  unknown: "plan status unknown",
-  unrecognised: "plan status unrecognised",
+  vetted: "plan ready to build",
+  in_progress: "fix in progress",
+  shipped: "fix shipped",
+  closed: "fix dropped",
+  unknown: "fix not known",
+  unrecognised: "fix not known",
 };
 
 const REMEDIATION_REASON: Record<RemediationKind, string> = {
-  none: "The dossier's ledger names no remediation plan.",
-  draft: "The furthest-along remediation plan is a draft.",
-  vetted: "The furthest-along remediation plan is vetted and not yet started.",
-  in_progress: "A remediation plan is being implemented.",
-  shipped: "A remediation plan shipped.",
-  closed: "The remediation plans are closed.",
-  unknown:
-    "coord could not resolve a remediation plan the ledger names, so whether work is in flight is unknown — not none.",
+  none: "No fix plan is recorded for this problem.",
+  draft: "A fix plan is written but not checked yet.",
+  vetted: "A fix plan is checked and not started.",
+  in_progress: "A fix plan is being carried out.",
+  shipped: "Every recorded fix plan is finished, and at least one shipped.",
+  closed: "Every recorded fix plan was dropped or replaced.",
+  unknown: "The state of a recorded fix could not be read, so a fix may exist.",
   unrecognised:
-    "coord served a remediation state this page does not know, so it is shown as unknown.",
+    "coord gave a state this page does not know, so a fix may exist.",
 };
-
-/** Words for the filter chips (coord's wire values stay in the query). */
-export const REMEDIATION_FILTER_LABEL: Record<ServedRemediationState, string> =
-  {
-    none: "no plan yet",
-    draft: "draft",
-    vetted: "vetted",
-    in_progress: "in progress",
-    shipped: "shipped",
-    closed: "closed",
-    unknown: "unknown",
-  };
 
 export function remediationKindOf(
   value: string | null | undefined
@@ -207,183 +180,430 @@ export function remediationKindOf(
     : "unrecognised";
 }
 
-/** The row's status badge: the LIVE remediation state, in words. */
+/** Does any of the plans read `blocked` right now? */
+function hasBlockedPlan(row: Pick<CoordDossierRow, "remediations">): boolean {
+  return remediationsOf(row).some(
+    (r) => (r.live_status ?? "").trim().toLowerCase() === "blocked"
+  );
+}
+
+export function remediationsOf(
+  row: Pick<CoordDossierRow, "remediations">
+): DossierRemediation[] {
+  return Array.isArray(row.remediations) ? row.remediations : [];
+}
+
+/**
+ * The row's status badge: the LIVE state, in words. coord has no roll-up word
+ * for a blocked plan yet and answers `unknown`; the plan's own status says it.
+ */
 export function deriveDossierStatus(
-  row: Pick<CoordDossierRow, "remediation_state">
+  row: Pick<CoordDossierRow, "remediation_state" | "remediations">
 ): RowStatus<RemediationKind> {
   const kind = remediationKindOf(row.remediation_state);
-  return {
-    kind,
+  const words = (kind === "unknown" ? unknownFixWords(row) : null) ?? {
     label: REMEDIATION_LABEL[kind],
     reason: REMEDIATION_REASON[kind],
-    attention: DOSSIER_ATTENTION_BY_REMEDIATION[kind],
   };
+  return { kind, ...words, attention: DOSSIER_ATTENTION_BY_REMEDIATION[kind] };
 }
+
+/** A more exact word than "not known", where the plans themselves give one. */
+function unknownFixWords(
+  row: Pick<CoordDossierRow, "remediations">
+): { label: string; reason: string } | null {
+  if (hasBlockedPlan(row))
+    return {
+      label: "fix plan blocked",
+      reason: "A recorded fix plan is blocked.",
+    };
+  // coord also answers `unknown` for an entry that only says what is left.
+  const plans = remediationsOf(row).map(fixPlan);
+  const unread = plans.filter((p) => !isFinished(p));
+  return unread.length > 0 && unread.every((p) => p.unplanned)
+    ? {
+        label: "part not planned",
+        reason: "Part of the fix is written down and has no plan yet.",
+      }
+    : null;
+}
+
+// ---------------------------------------------------------------------------
+// Tabs
+// ---------------------------------------------------------------------------
+
+export type DossierTabId =
+  | "none"
+  | "planned"
+  | "fixing"
+  | "shipped"
+  | "unknown"
+  | "dropped"
+  | "all";
+
+export interface DossierTab {
+  id: DossierTabId;
+  label: string;
+  title: string;
+  /** The states the tab asks coord for. Empty = every state. */
+  states: readonly ServedRemediationState[];
+  /** The order the tab opens in. */
+  sort: DossierSort;
+}
+
+/** The operator's groups, the one nobody works on first. */
+export const DOSSIER_TABS: readonly DossierTab[] = [
+  {
+    id: "none",
+    label: "No fix planned",
+    title: REMEDIATION_REASON.none,
+    states: ["none"],
+    sort: "recurrence_count",
+  },
+  {
+    id: "planned",
+    label: "Fix planned",
+    title: "A fix plan is written and not started.",
+    states: ["draft", "vetted"],
+    sort: "recurrence_count",
+  },
+  {
+    id: "fixing",
+    label: "Fix in progress",
+    title: REMEDIATION_REASON.in_progress,
+    states: ["in_progress"],
+    sort: "recurrence_count",
+  },
+  {
+    id: "shipped",
+    label: "Fix shipped",
+    title:
+      "A fix shipped. Whether the problem stopped is not recorded: compare when it was last seen.",
+    states: ["shipped"],
+    sort: "last_seen",
+  },
+  {
+    id: "unknown",
+    label: "Fix not known",
+    title: REMEDIATION_REASON.unknown,
+    states: ["unknown"],
+    sort: "recurrence_count",
+  },
+  {
+    id: "dropped",
+    label: "Fix dropped",
+    title: REMEDIATION_REASON.closed,
+    states: ["closed"],
+    sort: "recurrence_count",
+  },
+  {
+    id: "all",
+    label: "All",
+    title: "Every recurring problem.",
+    states: [],
+    sort: "recurrence_count",
+  },
+];
+
+export function dossierTab(id: DossierTabId): DossierTab {
+  return DOSSIER_TABS.find((t) => t.id === id) ?? DOSSIER_TABS[0]!;
+}
+
+type Facet = Record<string, number> | null | undefined;
+
+/** How many problems a tab holds; `null` when coord did not count them. */
+export function tabCount(facet: Facet, tab: DossierTab): number | null {
+  if (!facet || typeof facet !== "object") return null;
+  const states = tab.states.length > 0 ? tab.states : REMEDIATION_STATES;
+  let sum = 0;
+  for (const s of states) {
+    const n = facet[s];
+    if (typeof n !== "number") return null;
+    sum += n;
+  }
+  return sum;
+}
+
+// ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+
+/** What the sessions wrote about a problem, in the operator's words. */
+const READINESS_WORDS: Record<string, string> = {
+  ready_for_pvi: "ready to fix",
+  accumulating: "still collecting evidence",
+  in_remediation: "being fixed",
+  pvi_in_flight: "being fixed",
+  fix_in_flight: "being fixed",
+  remediation_in_flight: "being fixed",
+  remediated_pending_verification: "fixed, not checked yet",
+  remediated: "fixed",
+};
 
 /** A readiness value, in words. `null`/blank is UNKNOWN, never a default. */
 export function readinessLabel(value: string | null | undefined): string {
   const v = (value ?? "").trim();
-  return v === "" ? "readiness unknown" : v.replace(/_/g, " ");
+  if (v === "" || v === "none") return "not stated";
+  const key = v.toLowerCase().replace(/[\s-]+/g, "_");
+  return READINESS_WORDS[key] ?? v.replace(/_/g, " ");
 }
 
-/** A recurrence count, in words. `null` is UNKNOWN, never `0`. */
-export function recurrenceLabel(value: number | null | undefined): string {
-  if (typeof value !== "number" || !Number.isFinite(value))
-    return "recurrences unknown";
-  return value === 1 ? "1 recurrence" : `${value} recurrences`;
+/** One filter chip: a word, and every stored spelling that means it. */
+export interface ReadinessOption {
+  label: string;
+  values: string[];
+  /** `null` = not counted. */
+  count: number | null;
 }
 
 /**
- * The work-unit page for a remediation plan, or `null` when coord resolved no
- * work unit for it (a link would open a page that says "not found").
+ * The stage filter: the values coord counted for this query, one chip per
+ * word, most first. A SELECTED value is always kept, even when coord no longer
+ * lists it.
  */
-export function remediationHref(r: DossierRemediation): string | null {
-  const stem = planStem(r.plan);
-  if (stem === "" || !r.live_status) return null;
-  return `/admin/coord/work-units/${encodeURIComponent(stem)}`;
+export function readinessOptions(
+  facet: Facet,
+  selected: readonly string[]
+): ReadinessOption[] {
+  const byLabel = new Map<string, ReadinessOption>();
+  const add = (value: string, count: number | null) => {
+    const label = readinessLabel(value);
+    const had = byLabel.get(label);
+    if (!had) byLabel.set(label, { label, values: [value], count });
+    else if (!had.values.includes(value)) {
+      had.values.push(value);
+      had.count =
+        had.count === null || count === null ? null : had.count + count;
+    }
+  };
+  for (const [value, n] of Object.entries(facet ?? {})) {
+    if (typeof n === "number") add(value, n);
+  }
+  for (const value of selected) add(value, facet ? 0 : null);
+  return [...byLabel.values()].sort(
+    (a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label)
+  );
 }
 
 /**
- * The work-unit slug a ledger plan string names — coord's own normalisation
- * (`dossiers.rs`: strip any directory, then a trailing `.md`), so a ledger
- * entry spelled `plans/<stem>.md` links to the unit coord resolved.
+ * A dossier's title is `DOSSIER <slug> (HEAD …) — <what is wrong>`. The name is
+ * the slug in words; the rest is the sentence.
+ */
+export function dossierName(row: Pick<CoordDossierRow, "slug" | "title">): {
+  name: string;
+  sentence: string | null;
+} {
+  const slug = (row.slug ?? "").trim();
+  const title = (row.title ?? "").trim();
+  if (slug === "") return { name: title || "Untitled problem", sentence: null };
+  let rest = title.replace(/^DOSSIER\s+/i, "");
+  if (rest.toLowerCase().startsWith(slug.toLowerCase())) {
+    rest = rest
+      .slice(slug.length)
+      .replace(/^\s*\(HEAD[^)]*\)/i, "")
+      .replace(/^[\s—–:-]+/, "");
+  }
+  const words = slug.replace(/[-_]+/g, " ").trim() || slug;
+  return {
+    name: words.charAt(0).toUpperCase() + words.slice(1),
+    sentence: rest.trim() || null,
+  };
+}
+
+/** `704×`; `?×` when the dossier gives no count. */
+export function countMark(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? `${value}×`
+    : "?×";
+}
+
+/** The count in a sentence. `null` is UNKNOWN, never `0`. */
+export function countSentence(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value))
+    return "How often it happened is not recorded";
+  return `Counted ${value} ${value === 1 ? "time" : "times"}, by hand`;
+}
+
+const DAY_MS = 86_400_000;
+
+function dayMs(date: string | null | undefined): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec((date ?? "").trim());
+  const ms = m ? Date.parse(`${m[1]}T00:00:00Z`) : NaN;
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** `27 Dec 2026` for a served day, or null. */
+export function dayText(date: string | null | undefined): string | null {
+  const ms = dayMs(date);
+  return ms === null
+    ? null
+    : new Date(ms).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+}
+
+/** When a problem was last seen: coord serves a day, so this counts days. */
+export function seenAgo(
+  date: string | null | undefined,
+  now: number = Date.now()
+): string {
+  const ms = dayMs(date);
+  if (ms === null) return "date unknown";
+  const days = Math.floor(now / DAY_MS) - ms / DAY_MS;
+  if (days <= 0) return "seen today";
+  return days === 1 ? "seen yesterday" : `seen ${days}d ago`;
+}
+
+/** The first day inside a window of `days`, as coord's `YYYY-MM-DD`. */
+export function daysBack(days: number, now: number = Date.now()): string {
+  return new Date(now - days * DAY_MS).toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------------------
+// Fix plans
+// ---------------------------------------------------------------------------
+
+/**
+ * The work-unit slug a plan string names — coord's own normalisation (strip any
+ * directory, then a trailing `.md`), so `plans/<stem>.md` links to the unit
+ * coord resolved.
  */
 export function planStem(plan: string | null | undefined): string {
   return (plan ?? "").trim().replace(/^.*\//, "").replace(/\.md$/, "");
 }
 
-/**
- * The readiness filter options: the facet coord counted for this query, in
- * descending count order, with every SELECTED value kept even when the facet
- * no longer lists it (a filter that hides what it is filtering on is a
- * defect). A missing facet yields only the selected values — the vocabulary
- * is unknown, not empty.
- */
-export function readinessOptions(
-  facet: Record<string, number> | null | undefined,
-  selected: readonly string[]
-): { value: string; count: number | null }[] {
-  const out: { value: string; count: number | null }[] = [];
-  const seen = new Set<string>();
-  if (facet && typeof facet === "object") {
-    const entries = Object.entries(facet).filter(
-      ([, n]) => typeof n === "number"
-    );
-    entries.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    for (const [value, count] of entries) {
-      out.push({ value, count });
-      seen.add(value);
-    }
-  }
-  for (const value of selected) {
-    if (!seen.has(value)) out.push({ value, count: facet ? 0 : null });
-  }
-  return out;
+/** Where a fix plan stands, for the opened row. */
+export interface FixPlan {
+  text: string;
+  /** Its page, when coord holds a work unit for it. */
+  href: string | null;
+  /** A plan was never written: the record only says what is left to do. */
+  unplanned: boolean;
+  /** coord's live status, verbatim; "" = the unit has none; null = no unit. */
+  live: string | null;
+  /** What the record itself says, which may be older. */
+  note: string | null;
+  held: boolean;
 }
 
-/** A facet count for one remediation state: `null` when no facet was served. */
-export function remediationFacetCount(
-  facet: Record<string, number> | null | undefined,
-  state: ServedRemediationState
-): number | null {
-  if (!facet || typeof facet !== "object") return null;
-  const n = facet[state];
-  return typeof n === "number" ? n : null;
-}
-
-/**
- * The page's health strip. R6: a count nobody read is a dash, and every shape
- * of not-knowing — including not knowing whether the list is whole — is amber.
- */
-export function deriveDossiersHealth(input: {
-  bound: FindingsBound | null;
-  loaded: boolean;
-  failed: boolean;
-  unavailable: string | null;
-}): {
-  level: HealthStripLevel;
-  headline: string;
-  detail: string;
-  badges: HealthBadge[];
-} {
-  const readIsCurrent =
-    input.loaded && !input.failed && input.unavailable === null;
-  const bound = input.bound;
-  const countBadge: HealthBadge = {
-    key: "shown",
-    label: readIsCurrent && bound !== null ? bound.label : "– shown",
-    tone: readIsCurrent ? "default" : "muted",
-    "data-testid": "coord-dossiers-count",
+export function fixPlan(r: DossierRemediation): FixPlan {
+  const raw = (r.plan ?? "").trim();
+  const stem = planStem(raw);
+  // "" is a unit with no status, not a missing unit.
+  const live = typeof r.live_status === "string" ? r.live_status.trim() : null;
+  // Only on the record's own word: any other name coord could not find may be
+  // a plan that exists.
+  const unplanned = live === null && /^UNPLANNED\b/i.test(raw);
+  return {
+    text:
+      raw === ""
+        ? "A plan without a name"
+        : unplanned
+          ? raw.replace(/^UNPLANNED\s*[—–:-]*\s*/i, "")
+          : live === null
+            ? raw
+            : stem,
+    href:
+      stem === "" || live === null
+        ? null
+        : `/admin/coord/work-units/${encodeURIComponent(stem)}`,
+    unplanned,
+    live,
+    note: (r.ledger_status ?? "").trim() || null,
+    held: r.held === true,
   };
-  const badges: HealthBadge[] =
-    readIsCurrent && bound !== null && bound.total !== null
-      ? [
-          countBadge,
-          {
-            key: "total",
-            label: `${bound.total} match`,
-            tone: "default",
-            "data-testid": "coord-dossiers-total",
-          },
-        ]
-      : [countBadge];
+}
 
-  if (input.unavailable !== null) {
-    return {
-      level: "amber",
-      headline: "Dossiers could not be read",
-      detail: input.unavailable,
-      badges,
-    };
-  }
-  if (input.failed && !input.loaded) {
-    return {
-      level: "amber",
-      headline: "Could not read the dossiers",
-      detail: UNKNOWN_COUNTS_DETAIL,
-      badges,
-    };
+/** The words that end a plan, in coord's own roll-up. */
+export function isFinished(p: FixPlan): boolean {
+  return ["shipped", "superseded", "obsolete"].includes(p.live ?? "");
+}
+
+const OPEN_RANK = ["in_progress", "vetted", "ready", "draft", "blocked"];
+
+/** The plan to open first: the furthest along that is not finished. */
+export function openPlan(plans: readonly FixPlan[]): FixPlan | null {
+  const rank = (p: FixPlan) => OPEN_RANK.indexOf((p.live ?? "").toLowerCase());
+  return (
+    plans
+      .filter((p) => p.href !== null && rank(p) >= 0)
+      .sort((a, b) => rank(a) - rank(b))[0] ?? null
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The line on top
+// ---------------------------------------------------------------------------
+
+function problems(n: number): string {
+  return `${n} recurring problem${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * The headline. A count nobody read is never a zero, and every shape of
+ * not-knowing is amber. `counts` are over the whole window, not the search.
+ */
+export function deriveDossiersHeadline(input: {
+  failed: boolean;
+  /** Are there rows of an earlier good read on screen? */
+  held: boolean;
+  unavailable: boolean;
+  loaded: boolean;
+  /** `remediation_state` counts of the window, or null when not counted. */
+  counts: Facet;
+  /** The window in days, or null for every date. */
+  days: number | null;
+  /** Set while a search or a filter is in force: how many match it. */
+  narrowed?: { count: number | null } | null;
+}): { level: HealthStripLevel; headline: string } {
+  if (input.unavailable || (input.failed && !input.held)) {
+    return { level: "amber", headline: "Recurring problems could not be read" };
   }
   if (input.failed) {
     return {
       level: "amber",
-      headline: "These results stopped updating",
-      detail: staleDetail("Showing dossiers from the last read that landed."),
-      badges,
+      headline: "The last refresh failed. This may be out of date.",
     };
   }
-  if (!input.loaded || bound === null) {
+  if (!input.loaded && !input.counts) {
+    return { level: "amber", headline: "Reading the recurring problems…" };
+  }
+  if (input.narrowed) {
+    const n = input.narrowed.count;
+    return n === null
+      ? { level: "amber", headline: "How many problems match is not known" }
+      : {
+          level: "green",
+          headline: `${problems(n)} ${n === 1 ? "matches" : "match"}`,
+        };
+  }
+  const none = tabCount(input.counts, dossierTab("none"));
+  if (none === null) {
     return {
       level: "amber",
-      headline: "Reading the dossiers…",
-      detail:
-        "Nothing has answered yet, so the count is a dash rather than a zero.",
-      badges,
+      headline: "How many problems have no fix is not known",
     };
   }
-  const calm =
-    "A dossier is the durable file for a defect that keeps recurring. Nothing here is waiting on you.";
-  if (bound.kind === "complete") {
+  const seen =
+    input.days === null ? "" : ` seen in the last ${input.days} days`;
+  const unread = tabCount(input.counts, dossierTab("unknown")) ?? 0;
+  if (none === 0 && unread > 0) {
     return {
-      level: "green",
-      headline: `${bound.shown} dossiers match`,
-      detail: calm,
-      badges,
+      level: "amber",
+      headline: `Whether ${problems(unread)}${seen} ${unread === 1 ? "has" : "have"} a fix is not known`,
     };
   }
-  if (bound.kind === "at_least") {
-    return {
-      level: "green",
-      headline: `${bound.shown}+ dossiers match — more exist than are loaded`,
-      detail: `${calm} Load more to see the rest.`,
-      badges,
-    };
-  }
+  const dropped = tabCount(input.counts, dossierTab("dropped")) ?? 0;
   return {
-    level: "amber",
-    headline: `${bound.shown} dossiers loaded — whether more exist is unknown`,
-    detail:
-      "coord did not say whether this list is complete, so do not read it as every dossier.",
-    badges,
+    level: "green",
+    headline:
+      tabCount(input.counts, dossierTab("all")) === 0
+        ? `No recurring problem was${seen || " recorded"}`
+        : none === 0
+          ? `Every recurring problem${seen} has a fix recorded${dropped > 0 ? `, ${dropped} of them dropped` : ""}`
+          : `${problems(none)}${seen} ${none === 1 ? "has" : "have"} no fix planned`,
   };
 }
