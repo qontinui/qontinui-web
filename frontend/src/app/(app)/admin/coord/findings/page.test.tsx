@@ -1,22 +1,22 @@
 /**
  * Component test for /admin/coord/findings.
  *
- * Plan `2026-09-15-the-console-names-a-finding-it-cannot-open`, Phase 2.
+ * Plans `2026-09-15-the-console-names-a-finding-it-cannot-open` and
+ * `2026-09-26-findings-console-reads-one-page-as-the-corpus`. Pinned here:
  *
- * The contracts pinned here are the ones the plan is about:
- *
- *  - `?id=<uuid>` EXPANDS the linked row (and does not scroll — nothing under
- *    `admin/coord/` does, and the by-id read is what makes the expansion
- *    reachable from a cold page with a filter already on);
- *  - the by-id read is its OWN request, so the link survives a filter that
- *    excludes the row and an expiry that has lapsed;
- *  - the "expired" and "not found" banner arms are DISTINCT, pinned by
- *    mutation: the same row, one boolean apart, must not produce one sentence;
- *  - the FIRST render says "looking", never "no such finding";
- *  - the six accepted query keys are the only ones sent;
- *  - `triaged=false` carries its own narrowness caveat on screen;
- *  - a malformed `?id=` is never sent, a by-id answer is accepted only for the
- *    id asked for, and the by-id read's own degrade never reads as "not found".
+ *  - the page opens on what was found: progress reports are left out, counted,
+ *    and one press away; a sort the page does not know is never left out;
+ *  - the search looks at the loaded findings by words AND asks coord for
+ *    everything filed under exactly that name, and says how far each went;
+ *  - what was written for the operator has its own read and stands first;
+ *  - `?id=<uuid>` opens the linked finding (and does not scroll), by its OWN
+ *    request, so the link survives a choice that leaves the row out and a
+ *    keep-until date that has passed;
+ *  - "expired" and "not found" are distinct, and the FIRST render says
+ *    "looking", never "no such finding";
+ *  - a malformed `?id=` is never sent, and a by-id answer is accepted only for
+ *    the id asked for;
+ *  - the walk to older pages never mixes two lists.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,13 +24,21 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const httpGet = vi.fn();
+/** The "Written for you" read, apart, so a test's rows do not fill it too. */
+const forYouGet = vi.fn();
 vi.mock("@/services/service-factory", () => ({
   // The page reads through `lib/api/operations/coordFindings.ts`, which calls
   // `httpClient.fetch`; route it through the same per-URL stub. A rejection
   // passes through exactly as `get`'s did.
   httpClient: {
     fetch: async (url: string) =>
-      new Response(JSON.stringify((await httpGet(url)) ?? null)),
+      new Response(
+        JSON.stringify(
+          (await (url.includes("topic=operator-notify")
+            ? forYouGet(url)
+            : httpGet(url))) ?? null
+        )
+      ),
   },
 }));
 
@@ -109,9 +117,17 @@ function listUrl(): string {
   return [...urls()].reverse().find((u) => !u.includes("finding_id=")) ?? "";
 }
 
+async function chooseView(label: string) {
+  await userEvent.click(screen.getByTestId("coord-findings-view"));
+  await userEvent.click(await screen.findByRole("option", { name: label }));
+}
+
 describe("CoordFindingsPage", () => {
   beforeEach(() => {
     httpGet.mockReset();
+    forYouGet.mockReset();
+    forYouGet.mockResolvedValue(page([]));
+    window.localStorage.clear();
     window.history.replaceState({}, "", "/");
   });
 
@@ -137,7 +153,7 @@ describe("CoordFindingsPage", () => {
     const query = new URLSearchParams(listUrl().split("?")[1] ?? "");
     expect([...query.keys()]).toEqual(["limit"]);
 
-    await userEvent.type(screen.getByTestId("coord-findings-topic"), "coord");
+    await userEvent.type(screen.getByTestId("coord-findings-search"), "coord");
     await waitFor(() => expect(listUrl()).toMatch(/topic=coord/));
     const after = new URLSearchParams(listUrl().split("?")[1] ?? "");
     for (const key of after.keys()) {
@@ -152,37 +168,35 @@ describe("CoordFindingsPage", () => {
     }
   });
 
-  it("sends triaged=false for untriaged-only, and says why the count narrows", async () => {
+  it("sends triaged=false for the steward's unread ones, and says what that means", async () => {
     httpGet.mockResolvedValue(page([finding()]));
     render(<CoordFindingsPage />);
     await waitFor(() => expect(httpGet).toHaveBeenCalled());
 
     expect(screen.queryByTestId("coord-findings-triage-caveat")).toBeNull();
 
-    await userEvent.click(screen.getByTestId("coord-findings-triaged"));
-    await userEvent.click(await screen.findByText("Not yet read"));
+    await chooseView("Not yet read by the steward");
 
     await waitFor(() => expect(listUrl()).toMatch(/triaged=false/));
-    // Two numbers must never disagree in silence.
     const caveat = await screen.findByTestId("coord-findings-triage-caveat");
-    expect(caveat).toHaveTextContent(/dossier heads/i);
+    expect(caveat).toHaveTextContent(/dossiers/i);
     expect(caveat).toHaveTextContent(/other tenants/i);
   });
 
-  it("shows a dossier head as KEPT, never as expiring", async () => {
+  it("says nothing about keeping on a live row, and the date once opened", async () => {
     httpGet.mockResolvedValue(
       page([finding({ kind: "dossier", expires_at: CENTURY })])
     );
     render(<CoordFindingsPage />);
 
     const row = await screen.findByTestId("coord-finding-row");
-    const badge = row.querySelector("[data-status-kind]");
-    expect(badge).toHaveAttribute("data-status-kind", "durable");
-    expect(badge).toHaveTextContent(/kept indefinitely/i);
-    // Never a countdown. The label is the claim; the reason beside it is
-    // allowed to use the word while denying it ("kept rather than expiring").
-    expect(badge).not.toHaveTextContent(/expires? in/i);
-    expect(row).not.toHaveTextContent(/expired/i);
+    // The same words on every row say nothing.
+    expect(row.querySelector("[data-status-kind]")).toBeNull();
+    await userEvent.click(within(row).getByRole("button"));
+    const kept = screen.getByTestId(`coord-finding-retention-${ID_A}`);
+    // A dossier's hundred years are never a countdown.
+    expect(kept).toHaveTextContent(/without an end date/i);
+    expect(kept).not.toHaveTextContent(/kept until/i);
   });
 
   it("states expiry as a fact on an expired row rather than hiding it", async () => {
@@ -193,6 +207,368 @@ describe("CoordFindingsPage", () => {
     const badge = row.querySelector("[data-status-kind]");
     expect(badge).toHaveAttribute("data-status-kind", "expired");
     expect(badge).toHaveTextContent(/expired/i);
+  });
+
+  describe("what the page opens on", () => {
+    const progress = finding({
+      finding_id: ID_B,
+      kind: "status",
+      title: "Lane auto-4 re-armed a seventh time",
+    });
+
+    it("leaves progress reports out, counts them, and shows them on a press", async () => {
+      httpGet.mockResolvedValue(
+        page([finding({ kind: "gotcha" }), progress], { limit: 100 })
+      );
+      render(<CoordFindingsPage />);
+
+      expect(await screen.findAllByTestId("coord-finding-row")).toHaveLength(1);
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^1 finding, all that are kept/
+      );
+      await userEvent.click(screen.getByTestId("coord-findings-show-progress"));
+      expect(await screen.findByText(/re-armed a seventh/)).toBeInTheDocument();
+      expect(window.location.search).toBe("?view=all");
+    });
+
+    it("never leaves out a sort it does not know", async () => {
+      httpGet.mockResolvedValue(
+        page([
+          finding({ kind: "newly-invented" }),
+          finding({ finding_id: ID_B, kind: null }),
+        ])
+      );
+      render(<CoordFindingsPage />);
+      expect(await screen.findAllByTestId("coord-finding-row")).toHaveLength(2);
+    });
+
+    it("draws 25 rows, then more on a press", async () => {
+      httpGet.mockResolvedValue(
+        page(
+          Array.from({ length: 30 }, (_, i) =>
+            finding({
+              finding_id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+            })
+          ),
+          { limit: 100 }
+        )
+      );
+      render(<CoordFindingsPage />);
+      expect(await screen.findAllByTestId("coord-finding-row")).toHaveLength(
+        25
+      );
+      const more = screen.getByTestId("coord-findings-show-more");
+      expect(more).toHaveTextContent("Show 5 more");
+      await userEvent.click(more);
+      expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(30);
+      expect(screen.queryByTestId("coord-findings-show-more")).toBeNull();
+    });
+
+    it("says how many are new since the last visit", async () => {
+      const day = 86_400_000;
+      window.localStorage.setItem(
+        "qontinui.coord-findings.visit",
+        JSON.stringify({ previous: null, current: Date.now() - 2 * day })
+      );
+      httpGet.mockResolvedValue(
+        page([
+          finding({ created_at: new Date(Date.now() - day).toISOString() }),
+          finding({ finding_id: ID_B }),
+        ])
+      );
+      render(<CoordFindingsPage />);
+      await waitFor(() =>
+        expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+          /1 new since you last looked, 2 days ago/
+        )
+      );
+    });
+  });
+
+  describe("written for you", () => {
+    const note = (i: number, over: Record<string, unknown> = {}) =>
+      finding({
+        finding_id: `00000000-0000-4000-9000-${String(i).padStart(12, "0")}`,
+        topic: "operator-notify",
+        kind: "status",
+        title: `Decision ${i}`,
+        ...over,
+      });
+
+    it("stands first, three of them, with all behind a press", async () => {
+      httpGet.mockResolvedValue(page([finding()]));
+      forYouGet.mockResolvedValue(page([1, 2, 3, 4].map((i) => note(i))));
+      render(<CoordFindingsPage />);
+
+      const group = await screen.findByTestId("coord-findings-for-you");
+      expect(within(group).getAllByTestId("coord-finding-row")).toHaveLength(3);
+      await userEvent.click(
+        within(group).getByTestId("coord-findings-for-you-all")
+      );
+      expect(screen.queryByTestId("coord-findings-for-you")).toBeNull();
+      await waitFor(() =>
+        expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(4)
+      );
+    });
+
+    it("shows a finding once when the list holds it too", async () => {
+      const both = note(1, { kind: "investigation" });
+      httpGet.mockResolvedValue(page([both, finding()]));
+      forYouGet.mockResolvedValue(page([both]));
+      render(<CoordFindingsPage />);
+      await screen.findByTestId("coord-findings-for-you");
+      await waitFor(() =>
+        expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(2)
+      );
+    });
+
+    it("does not repeat the linked finding, nor lose findings when a refresh fails", async () => {
+      const linked = note(1);
+      window.history.replaceState({}, "", `/?id=${linked.finding_id}`);
+      httpGet.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes("finding_id=") ? page([linked]) : page([])
+        )
+      );
+      forYouGet.mockResolvedValueOnce(page([linked, note(2)]));
+      render(<CoordFindingsPage />);
+      await screen.findByText("Decision 2");
+      await waitFor(() =>
+        expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(2)
+      );
+
+      forYouGet.mockRejectedValue(new Error("GET … failed: 500 - boom"));
+      await userEvent.click(screen.getByTestId("coord-findings-refresh"));
+      expect(
+        await screen.findByTestId("coord-findings-for-you-unknown")
+      ).toHaveTextContent(/earlier read/i);
+      expect(screen.getByText("Decision 2")).toBeInTheDocument();
+    });
+
+    it("folds to one line when none is new", async () => {
+      window.localStorage.setItem(
+        "qontinui.coord-findings.visit",
+        JSON.stringify({ previous: null, current: Date.now() - 3_600_000 })
+      );
+      httpGet.mockResolvedValue(page([]));
+      forYouGet.mockResolvedValue(page([note(1)]));
+      render(<CoordFindingsPage />);
+      const group = await screen.findByTestId("coord-findings-for-you");
+      await waitFor(() =>
+        expect(group).toHaveTextContent(/none new since you last looked/i)
+      );
+      expect(within(group).queryByTestId("coord-finding-row")).toBeNull();
+      expect(
+        within(group).getByTestId("coord-findings-for-you-all")
+      ).toHaveTextContent("See all 1");
+    });
+
+    it("says so when they could not be read, and nothing when there are none", async () => {
+      httpGet.mockResolvedValue(page([finding()]));
+      const { unmount } = render(<CoordFindingsPage />);
+      await screen.findByTestId("coord-finding-row");
+      expect(screen.queryByTestId("coord-findings-for-you")).toBeNull();
+      expect(screen.queryByTestId("coord-findings-for-you-unknown")).toBeNull();
+      unmount();
+
+      forYouGet.mockRejectedValue(new Error("GET … failed: 500 - boom"));
+      render(<CoordFindingsPage />);
+      expect(
+        await screen.findByTestId("coord-findings-for-you-unknown")
+      ).toHaveTextContent(/could not be read/i);
+    });
+  });
+
+  describe("the search", () => {
+    const old = finding({
+      finding_id: ID_B,
+      title: "An old one under the name",
+      created_at: new Date(Date.now() - 6 * 86_400_000).toISOString(),
+    });
+
+    it("looks at the loaded ones by words and asks for the exact name", async () => {
+      httpGet.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes("resource_keys=")
+            ? page([old], { bound_kind: "complete", truncated: false })
+            : page([
+                finding({ title: "Lanes wait", topic: "plan-lanes" }),
+                finding({
+                  finding_id: "00000000-0000-4000-8000-000000000009",
+                  title: "Unrelated",
+                  body: "",
+                }),
+              ])
+        )
+      );
+      render(<CoordFindingsPage />);
+      await screen.findByText("Unrelated");
+      await userEvent.type(
+        screen.getByTestId("coord-findings-search"),
+        "plan lanes"
+      );
+
+      expect(
+        await screen.findByText("An old one under the name")
+      ).toBeInTheDocument();
+      expect(screen.getByText("Lanes wait")).toBeInTheDocument();
+      expect(screen.queryByText("Unrelated")).toBeNull();
+      const asked = new URLSearchParams(listUrl().split("?")[1] ?? "");
+      expect(asked.get("topic")).toBe("plan-lanes");
+      expect(window.location.search).toBe("?q=plan+lanes");
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /2 findings found for “plan lanes”/
+      );
+    });
+
+    it("does not call an empty search over part of the store an all-clear", async () => {
+      httpGet.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes("resource_keys=")
+            ? page([])
+            : page([finding()], {
+                truncated: true,
+                bound_kind: "at_least",
+                next_cursor: "c1",
+              })
+        )
+      );
+      render(<CoordFindingsPage />);
+      await screen.findByTestId("coord-finding-row");
+      await userEvent.type(
+        screen.getByTestId("coord-findings-search"),
+        "zebra"
+      );
+      const empty = await screen.findByTestId("coord-findings-empty");
+      expect(empty).toHaveTextContent(/among the ones loaded so far/i);
+      const strip = screen.getByTestId("coord-findings-health");
+      expect(strip).toHaveAttribute("data-health-level", "amber");
+      expect(strip).toHaveTextContent(/searched back 3 days/i);
+      expect(screen.getByTestId("coord-findings-load-older")).toHaveTextContent(
+        "Search further back"
+      );
+    });
+
+    it("counts the progress reports that match, and searches back five pages a press", async () => {
+      const cursors: string[] = [];
+      httpGet.mockImplementation((url: string) => {
+        const q = new URLSearchParams(String(url).split("?")[1] ?? "");
+        if (q.has("resource_keys")) return Promise.resolve(page([]));
+        const at = Number(q.get("cursor") ?? 0);
+        if (q.has("cursor")) cursors.push(q.get("cursor") as string);
+        return Promise.resolve(
+          page(
+            [
+              finding({
+                finding_id: `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,
+                kind: "status",
+                title: `Zebra ${at}`,
+              }),
+            ],
+            {
+              truncated: true,
+              bound_kind: "at_least",
+              next_cursor: String(at + 1),
+            }
+          )
+        );
+      });
+      render(<CoordFindingsPage />);
+      await screen.findByTestId("coord-findings-empty");
+      await userEvent.type(
+        screen.getByTestId("coord-findings-search"),
+        "zebra"
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("coord-findings-show-progress")
+        ).toHaveTextContent("show 1 progress report too")
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Search further back" })
+      );
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("coord-findings-show-progress")
+        ).toHaveTextContent("show 6 progress reports too")
+      );
+      expect(cursors).toEqual(["1", "2", "3", "4", "5"]);
+    });
+
+    it("opens a pasted finding id", async () => {
+      httpGet.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes("finding_id=") ? page([finding()]) : page([])
+        )
+      );
+      render(<CoordFindingsPage />);
+      await waitFor(() => expect(httpGet).toHaveBeenCalled());
+      await userEvent.click(screen.getByTestId("coord-findings-search"));
+      await userEvent.paste(ID_A);
+      expect(
+        await screen.findByTestId(`coord-finding-detail-${ID_A}`)
+      ).toBeInTheDocument();
+      expect(window.location.search).toBe(`?id=${ID_A}`);
+      expect(screen.getByTestId("coord-findings-search")).toHaveValue("");
+
+      await userEvent.click(screen.getByTestId("coord-findings-linked-close"));
+      expect(screen.queryByTestId("coord-findings-linked")).toBeNull();
+      expect(window.location.search).toBe("");
+      expect(screen.queryByTestId("coord-finding-row")).toBeNull();
+    });
+
+    it("keeps the search and the choice from the address", async () => {
+      window.history.replaceState({}, "", "/?q=console&view=gotcha");
+      httpGet.mockResolvedValue(page([finding({ kind: "gotcha" })]));
+      render(<CoordFindingsPage />);
+      await screen.findByTestId("coord-finding-row");
+      expect(screen.getByTestId("coord-findings-search")).toHaveValue(
+        "console"
+      );
+      expect(urls().every((u) => u.includes("kind=gotcha"))).toBe(true);
+    });
+
+    it("says when the exact-name read failed", async () => {
+      httpGet.mockImplementation((url: string) =>
+        String(url).includes("resource_keys=")
+          ? Promise.reject(new Error("GET … failed: 504 - late"))
+          : Promise.resolve(
+              page([finding()], {
+                truncated: true,
+                bound_kind: "at_least",
+                next_cursor: "c1",
+              })
+            )
+      );
+      render(<CoordFindingsPage />);
+      await screen.findByTestId("coord-finding-row");
+      await userEvent.type(
+        screen.getByTestId("coord-findings-search"),
+        "console"
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+          /could not be read/i
+        )
+      );
+    });
+
+    it("searches the subject from an opened finding", async () => {
+      httpGet.mockResolvedValue(page([finding()]));
+      render(<CoordFindingsPage />);
+      await userEvent.click(
+        within(await screen.findByTestId("coord-finding-row")).getByRole(
+          "button"
+        )
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "More about prompt-documents" })
+      );
+      expect(screen.getByTestId("coord-findings-search")).toHaveValue(
+        "prompt-documents"
+      );
+      await waitFor(() => expect(listUrl()).toMatch(/topic=prompt-documents/));
+    });
   });
 
   it("puts the raw ids, the kind and the routed dossier in the expanded detail", async () => {
@@ -208,7 +584,7 @@ describe("CoordFindingsPage", () => {
     render(<CoordFindingsPage />);
 
     await userEvent.click(
-      await screen.findByRole("button", { expanded: false })
+      within(await screen.findByTestId("coord-finding-row")).getByRole("button")
     );
 
     const detail = await screen.findByTestId(`coord-finding-detail-${ID_A}`);
@@ -216,13 +592,12 @@ describe("CoordFindingsPage", () => {
       within(detail).getByTestId(`coord-finding-id-${ID_A}`)
     ).toHaveTextContent(ID_A);
     expect(
-      within(detail).getByTestId(`coord-finding-dossier-${ID_A}`)
-    ).toHaveTextContent(/worktree-siblings/);
+      within(detail).getByTestId(`coord-finding-retention-${ID_A}`)
+    ).toHaveTextContent(
+      /Filed in the worktree-siblings dossier by findings-steward/
+    );
     expect(
-      within(detail).getByTestId(`coord-finding-dossier-${ID_A}`)
-    ).toHaveTextContent(/findings-steward/);
-    expect(
-      within(detail).getByTestId(`coord-finding-dossier-link-${ID_A}`)
+      within(detail).getByRole("link", { name: "Dossier: worktree siblings" })
     ).toHaveAttribute("href", dossierHref("worktree-siblings"));
   });
 
@@ -287,7 +662,7 @@ describe("CoordFindingsPage", () => {
       ).toBeInTheDocument();
       expect(scrollIntoView).not.toHaveBeenCalled();
       expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-        /expanded below/i
+        /open below/i
       );
     });
 
@@ -320,8 +695,8 @@ describe("CoordFindingsPage", () => {
       const expiredView = render(<CoordFindingsPage />);
       const expiredLine = (await screen.findByTestId("coord-findings-linked"))
         .textContent;
-      expect(expiredLine).toMatch(/expanded below/i);
-      expect(expiredLine).toMatch(/past its retention window/i);
+      expect(expiredLine).toMatch(/open below/i);
+      expect(expiredLine).toMatch(/past its keep-until date/i);
       expiredView.unmount();
 
       httpGet.mockReset();
@@ -335,7 +710,7 @@ describe("CoordFindingsPage", () => {
       const missingLine = screen.getByTestId(
         "coord-findings-linked"
       ).textContent;
-      expect(missingLine).not.toMatch(/expanded below/i);
+      expect(missingLine).not.toMatch(/open below/i);
       expect(missingLine).not.toEqual(expiredLine);
     });
 
@@ -643,11 +1018,11 @@ describe("CoordFindingsPage", () => {
 
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-          /not among the rows loaded/i
+          /not among the findings loaded/i
         )
       );
       expect(screen.getByTestId("coord-findings-linked")).not.toHaveTextContent(
-        /outside the current filters/i
+        /leaves it out of the list/i
       );
     });
 
@@ -704,19 +1079,19 @@ describe("CoordFindingsPage", () => {
         ).toBeInTheDocument()
       );
 
-      await userEvent.type(screen.getByTestId("coord-findings-topic"), "x");
-      await waitFor(() => expect(listUrl()).toMatch(/topic=x/));
+      await chooseView("Pitfalls");
+      await waitFor(() => expect(listUrl()).toMatch(/kind=gotcha/));
 
       expect(
         screen.getByTestId(`coord-finding-detail-${ID_A}`)
       ).toBeInTheDocument();
       expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-        /expanded below/i
+        /open below/i
       );
       // A filter IS set and the page is short: now "outside" is licensed.
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-          /outside the current filters/i
+          /leaves it out of the list/i
         )
       );
     });
@@ -732,11 +1107,11 @@ describe("CoordFindingsPage", () => {
 
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-          /not among the rows loaded/i
+          /not among the findings loaded/i
         )
       );
       expect(screen.getByTestId("coord-findings-linked")).not.toHaveTextContent(
-        /outside the current filters/i
+        /leaves it out of the list/i
       );
     });
 
@@ -753,11 +1128,11 @@ describe("CoordFindingsPage", () => {
 
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-          /lists leave out expired findings/i
+          /lists leave it out/i
         )
       );
       expect(screen.getByTestId("coord-findings-linked")).not.toHaveTextContent(
-        /outside the current filters/i
+        /leaves it out of the list/i
       );
     });
 
@@ -817,7 +1192,7 @@ describe("CoordFindingsPage", () => {
 
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-          /expanded below/i
+          /open below/i
         )
       );
       expect(urls().filter((u) => u.includes("finding_id=")).length).toBe(
@@ -847,7 +1222,7 @@ describe("CoordFindingsPage", () => {
       );
       // The empty state must not contradict the banner above it.
       expect(
-        screen.queryByText(emptyStateText(/no findings match/i))
+        screen.queryByText(emptyStateText(/no findings (here|match)/i))
       ).toBeNull();
       expect(screen.getByTestId("coord-findings-unknown")).toHaveTextContent(
         /unknown/i
@@ -914,16 +1289,16 @@ describe("CoordFindingsPage", () => {
       await screen.findByTestId("coord-finding-row");
 
       httpGet.mockRejectedValue(new Error("GET … failed: 400 - unknown kind"));
-      await userEvent.type(screen.getByTestId("coord-findings-kind"), "g");
+      await chooseView("Pitfalls");
 
       expect(
         await screen.findByTestId("coord-findings-unknown")
       ).toHaveTextContent(/unknown, not none/i);
       expect(
-        screen.queryByText(emptyStateText(/no findings match/i))
+        screen.queryByText(emptyStateText(/no findings (here|match)/i))
       ).toBeNull();
       expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
-        /could not read the findings store/i
+        /could not read the findings/i
       );
     });
 
@@ -939,11 +1314,11 @@ describe("CoordFindingsPage", () => {
       await screen.findByTestId("coord-findings-unavailable");
 
       httpGet.mockRejectedValue(new Error("GET … failed: 400 - unknown kind"));
-      await userEvent.type(screen.getByTestId("coord-findings-kind"), "g");
+      await chooseView("Pitfalls");
 
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
-          /could not read the findings store/i
+          /could not read the findings/i
         )
       );
       expect(screen.getByTestId("coord-findings-health")).not.toHaveTextContent(
@@ -973,7 +1348,7 @@ describe("CoordFindingsPage", () => {
         /HTTP 503/
       );
       expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
-        /could not read the findings store/i
+        /could not read the findings/i
       );
     });
 
@@ -999,10 +1374,10 @@ describe("CoordFindingsPage", () => {
         await screen.findByTestId("coord-findings-unknown")
       ).toHaveTextContent(/unknown, not none/i);
       expect(
-        screen.queryByText(emptyStateText(/no findings match these filters/i))
+        screen.queryByText(emptyStateText(/no findings here/i))
       ).toBeNull();
       expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
-        /could not read the findings store/i
+        /could not read the findings/i
       );
     });
 
@@ -1011,9 +1386,7 @@ describe("CoordFindingsPage", () => {
       render(<CoordFindingsPage />);
 
       expect(
-        await screen.findByText(
-          emptyStateText(/no findings match these filters/i)
-        )
+        await screen.findByText(emptyStateText(/no findings here/i))
       ).toBeInTheDocument();
       expect(screen.queryByTestId("coord-findings-unknown")).toBeNull();
     });
@@ -1079,20 +1452,19 @@ describe("CoordFindingsPage", () => {
       render(<CoordFindingsPage />);
       await screen.findAllByTestId("coord-finding-row");
       expect(screen.queryByTestId("coord-findings-load-older")).toBeNull();
-      expect(screen.queryByTestId("coord-findings-walk-hint")).toBeNull();
-      // A full page with no envelope is not the corpus: the badge says UNKNOWN,
-      // never "all 50".
-      const badge = screen.getByTestId("coord-findings-count");
-      expect(badge).toHaveTextContent(/unknown/i);
-      expect(badge).not.toHaveTextContent(/all 50/i);
+      // A full page with no envelope is not the corpus: the strip says UNKNOWN,
+      // never "all".
+      const strip = screen.getByTestId("coord-findings-health");
+      expect(strip).toHaveTextContent(/unknown/i);
+      expect(strip).not.toHaveTextContent(/all that are kept/i);
     });
 
-    it("keeps today's 'all N shown' on a SHORT page with no envelope", async () => {
+    it("says 'all that are kept' on a SHORT page with no envelope", async () => {
       httpGet.mockResolvedValue(page(rowsFrom(0, 3)));
       render(<CoordFindingsPage />);
       await waitFor(() =>
-        expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-          "all 3 shown"
+        expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+          /^3 findings, all that are kept/
         )
       );
     });
@@ -1111,11 +1483,8 @@ describe("CoordFindingsPage", () => {
       render(<CoordFindingsPage />);
 
       expect(await screen.findAllByTestId("coord-finding-row")).toHaveLength(2);
-      expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-        "2+ shown — more exist"
-      );
-      expect(screen.getByTestId("coord-findings-walk-hint")).toHaveTextContent(
-        /not a snapshot/i
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^2 findings from the last/
       );
 
       await userEvent.click(screen.getByTestId("coord-findings-load-older"));
@@ -1126,13 +1495,13 @@ describe("CoordFindingsPage", () => {
       expect(
         screen
           .getAllByTestId("coord-finding-row")
-          .map((r) => r.textContent?.match(/Finding \d+/)?.[0])
+          .map((r) => r.querySelector('[title^="Finding"]')?.textContent)
       ).toEqual(["Finding 0", "Finding 1", "Finding 2", "Finding 3"]);
       // The last page said complete and handed back no cursor: the walk is
       // over, and the count is every row LOADED, not the last page's 3.
       expect(screen.queryByTestId("coord-findings-load-older")).toBeNull();
-      expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-        "all 4 shown"
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^4 findings, all that are kept/
       );
       expect(cursorUrls()).toHaveLength(1);
     });
@@ -1146,16 +1515,16 @@ describe("CoordFindingsPage", () => {
         )
       );
       render(<CoordFindingsPage />);
-      await userEvent.type(screen.getByTestId("coord-findings-topic"), "coord");
-      await waitFor(() => expect(listUrl()).toMatch(/topic=coord/));
+      await chooseView("Pitfalls");
+      await waitFor(() => expect(listUrl()).toMatch(/kind=gotcha/));
       await userEvent.click(
         await screen.findByTestId("coord-findings-load-older")
       );
       await waitFor(() => expect(cursorUrls()).toHaveLength(1));
       const q = new URLSearchParams(cursorUrls()[0].split("?")[1] ?? "");
       expect(q.get("cursor")).toBe("c1");
-      expect(q.get("topic")).toBe("coord");
-      expect(q.get("limit")).toBe("50");
+      expect(q.get("kind")).toBe("gotcha");
+      expect(q.get("limit")).toBe("100");
     });
 
     it("ends the walk on an EMPTY page even when coord still hands back a cursor", async () => {
@@ -1209,8 +1578,8 @@ describe("CoordFindingsPage", () => {
         await screen.findByTestId("coord-findings-load-older")
       );
       await waitFor(() =>
-        expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-          "all 2 shown"
+        expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+          /^2 findings, all that are kept/
         )
       );
       expect(screen.queryByTestId("coord-findings-walk-stalled")).toBeNull();
@@ -1254,14 +1623,14 @@ describe("CoordFindingsPage", () => {
       expect(
         screen
           .getAllByTestId("coord-finding-row")
-          .map((r) => r.textContent?.match(/Finding \d+/)?.[0])
+          .map((r) => r.querySelector('[title^="Finding"]')?.textContent)
       ).toEqual(["Finding 10", "Finding 11"]);
       // …its cursor did not overwrite walk 2's, and the spinner reset.
       const button = screen.getByTestId("coord-findings-load-older");
       expect(button).toHaveTextContent("Load older");
       expect(button).not.toBeDisabled();
-      expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-        "2+ shown — more exist"
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^2 findings from the last/
       );
       await userEvent.click(button);
       await waitFor(() =>
@@ -1298,6 +1667,7 @@ describe("CoordFindingsPage", () => {
     });
 
     it("shows coord's total only when it sends a number", async () => {
+      window.history.replaceState({}, "", "/?view=all");
       httpGet.mockResolvedValue(
         page(rowsFrom(0, 2), { ...more("c1"), total: 240 })
       );
@@ -1313,8 +1683,8 @@ describe("CoordFindingsPage", () => {
       render(<CoordFindingsPage />);
       await screen.findAllByTestId("coord-finding-row");
       await waitFor(() =>
-        expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-          "2+ shown"
+        expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+          /^2 findings from the last/
         )
       );
       expect(screen.queryByTestId("coord-findings-total")).toBeNull();
@@ -1331,7 +1701,7 @@ describe("CoordFindingsPage", () => {
         )
       );
       expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
-        /whether more exist is unknown/i
+        /whether there are older ones is unknown/i
       );
       unmount();
 
@@ -1350,7 +1720,7 @@ describe("CoordFindingsPage", () => {
       httpGet.mockImplementation((url: string) => {
         const u = String(url);
         if (u.includes("cursor=c1")) return stale.promise;
-        if (u.includes("topic=x")) {
+        if (u.includes("kind=gotcha")) {
           return Promise.resolve(page(rowsFrom(20, 1), done));
         }
         return Promise.resolve(page(rowsFrom(0, 2), more("c1")));
@@ -1361,7 +1731,7 @@ describe("CoordFindingsPage", () => {
       );
       await waitFor(() => expect(cursorUrls()).toHaveLength(1));
 
-      await userEvent.type(screen.getByTestId("coord-findings-topic"), "x");
+      await chooseView("Pitfalls");
       await waitFor(() =>
         expect(screen.getByText("Finding 20")).toBeInTheDocument()
       );
@@ -1374,8 +1744,8 @@ describe("CoordFindingsPage", () => {
       });
       expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(1);
       expect(screen.queryByText("Finding 2")).toBeNull();
-      expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-        "all 1 shown"
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^1 pitfall, all that are kept/
       );
     });
 
@@ -1406,8 +1776,8 @@ describe("CoordFindingsPage", () => {
       expect(
         screen.getByTestId("coord-findings-load-older")
       ).toBeInTheDocument();
-      expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-        "2+ shown — more exist"
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^2 findings from the last/
       );
     });
 
@@ -1469,8 +1839,8 @@ describe("CoordFindingsPage", () => {
       expect(screen.getByTestId("coord-findings-health")).not.toHaveTextContent(
         /stopped updating|could not read/i
       );
-      expect(screen.getByTestId("coord-findings-count")).toHaveTextContent(
-        "2+ shown — more exist"
+      expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+        /^2 findings from the last/
       );
       // No silent retry.
       expect(cursorUrls()).toHaveLength(1);
@@ -1533,25 +1903,25 @@ describe("CoordFindingsPage", () => {
           return Promise.resolve(page(rowsFrom(10, 2), more("c1")));
         });
         render(<CoordFindingsPage />);
-        await userEvent.type(screen.getByTestId("coord-findings-topic"), "x");
-        await waitFor(() => expect(listUrl()).toMatch(/topic=x/));
+        await chooseView("Pitfalls");
+        await waitFor(() => expect(listUrl()).toMatch(/kind=gotcha/));
 
         // at_least: the row may sit past what is loaded.
         await waitFor(() =>
           expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-            /not among the rows loaded/i
+            /not among the findings loaded/i
           )
         );
         expect(
           screen.getByTestId("coord-findings-linked")
-        ).not.toHaveTextContent(/outside the current filters/i);
+        ).not.toHaveTextContent(/leaves it out of the list/i);
 
         await userEvent.click(screen.getByTestId("coord-findings-load-older"));
 
         // complete: every matching row is loaded, and the linked one is not.
         await waitFor(() =>
           expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-            /outside the current filters/i
+            /leaves it out of the list/i
           )
         );
       });
@@ -1570,17 +1940,17 @@ describe("CoordFindingsPage", () => {
           )
         );
         render(<CoordFindingsPage />);
-        await userEvent.type(screen.getByTestId("coord-findings-topic"), "x");
-        await waitFor(() => expect(listUrl()).toMatch(/topic=x/));
+        await chooseView("Pitfalls");
+        await waitFor(() => expect(listUrl()).toMatch(/kind=gotcha/));
 
         await waitFor(() =>
           expect(screen.getByTestId("coord-findings-linked")).toHaveTextContent(
-            /not among the rows loaded/i
+            /not among the findings loaded/i
           )
         );
         expect(
           screen.getByTestId("coord-findings-linked")
-        ).not.toHaveTextContent(/outside the current filters/i);
+        ).not.toHaveTextContent(/leaves it out of the list/i);
       });
     });
   });

@@ -44,10 +44,6 @@ import type {
   HealthBadge,
   HealthStripLevel,
 } from "@/components/console/HealthStrip";
-import {
-  UNKNOWN_COUNTS_DETAIL,
-  staleDetail,
-} from "@/components/console/readFailure";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import { INERT, UNKNOWN_AMBER } from "@/components/console/statusRow";
 
@@ -260,20 +256,33 @@ export function isExpired(
 
 const RETENTION_LABEL: Record<FindingRetention, string> = {
   durable: "kept indefinitely",
-  expiring: "in retention",
+  expiring: "kept for now",
   expired: "expired",
-  unknown: "retention unknown",
+  unknown: "keep-until date unknown",
 };
 
 const RETENTION_REASON: Record<FindingRetention, string> = {
-  durable:
-    "Kept indefinitely — its retention runs decades out, so it is not on a clock.",
-  expiring: "Inside its retention window — coord will drop it when it lapses.",
-  expired:
-    "Past its retention window. It is still readable by id, which is why it is shown rather than hidden.",
-  unknown:
-    "coord served no readable expiry for this row, so what happens to it is unknown — not permanent.",
+  durable: "It is kept without an end date.",
+  expiring: "It is deleted after its keep-until date.",
+  expired: "It is past its keep-until date, so lists leave it out.",
+  unknown: "When it will be deleted is not known.",
 };
+
+/** Until when a finding is kept, as one sentence with the date in it. */
+export function retentionSentence(
+  row: Pick<CoordFindingRow, "expires_at">,
+  now: number = Date.now()
+): string {
+  const kind = retentionOf(row, now);
+  if (kind !== "expiring" && kind !== "expired") return RETENTION_REASON[kind];
+  const date = new Date(row.expires_at as string).toLocaleDateString(
+    undefined,
+    { day: "numeric", month: "short", year: "numeric" }
+  );
+  return kind === "expired"
+    ? `It was kept until ${date}, so lists leave it out.`
+    : `It is kept until ${date}.`;
+}
 
 /** The row's status badge: retention, in words, with the reason behind it. */
 export function deriveFindingStatus(
@@ -327,15 +336,16 @@ export function triageSentence(
   row: Pick<CoordFindingRow, "artifact_refs" | "triaged_at" | "triaged_by">
 ): string {
   const slug = dossierSlug(row);
-  const by = (row.triaged_by ?? "").trim();
+  // `findings-steward:<session>:cycle75`: the name is for a reader, the rest not.
+  const by = (row.triaged_by ?? "").trim().split(":")[0];
   const stamp = by ? ` by ${by}` : "";
   if (slug !== null) {
-    return `Routed into the ${slug} dossier${stamp}.`;
+    return `Filed in the ${slug} dossier${stamp}.`;
   }
   if (row.triaged_at) {
-    return `Read and dispositioned${stamp} — left to expire rather than routed into a dossier.`;
+    return `Read${stamp} and not filed in a dossier.`;
   }
-  return "Not yet read by the findings steward.";
+  return "The findings steward has not read it yet.";
 }
 
 /**
@@ -378,23 +388,17 @@ export function linkedRowFrom(
 }
 
 /**
- * The caveat the `untriaged only` filter owes the operator.
+ * What the "not yet read by the steward" choice means. Without it "read" would
+ * be taken for the operator's own reading, and the gap to the whole store for
+ * lost findings: coord leaves dossiers and other tenants' shared rows out.
  *
- * `triaged=false` is not merely "the complement of triaged": coord excludes
- * durable dossier heads and other tenants' fleet-infrastructure rows from it by
- * design, so the count under this filter is NARROWER than the page total for
- * reasons no arithmetic on screen can explain. Two numbers that disagree with
- * no sentence between them is the defect; the sentence is the fix.
- *
- * `null` for every other filter state — there is nothing to explain.
+ * `null` for every other choice: there is nothing to explain.
  */
 export function triageFilterCaveat(triaged: boolean | null): string | null {
   if (triaged !== false) return null;
   return (
-    "Untriaged-only is deliberately narrower than the whole store: it leaves " +
-    "out durable dossier heads and fleet-infrastructure rows belonging to " +
-    "other tenants. A smaller count here is the filter working, not findings " +
-    "going missing."
+    "The findings steward is the agent that files findings into dossiers. " +
+    "Dossiers themselves and findings shared by other tenants are not in this list."
   );
 }
 
@@ -441,49 +445,24 @@ export function findingLinkNotice(state: {
    * Never claim "outside the filters" off a list that may go on.
    */
   beyondLoadedPage?: boolean;
-  /**
-   * The linked row is on screen, expired, and missing from the list — which
-   * leaves out expired rows whatever the filters say.
-   */
-  expiredNotListed?: boolean;
 }): string {
   // First, and before `found`: a mangled id was never looked up, so no other
   // arm's claim (found, loading, failed, absent) is about it.
   if (state.invalid) {
-    return (
-      "This link's id is not a finding id, so there is nothing to look up. " +
-      "The link itself is malformed — it is not a missing finding."
-    );
+    return "What this link names is not a finding id, so there is nothing to look up.";
   }
   if (state.found) {
-    const base = state.expired
-      ? "Showing the finding this write's author recorded — expanded below. " +
-        "It is past its retention window and is served by id anyway, so what " +
-        "you are reading is the whole record, not a summary of a deleted one."
-      : "Showing the finding this write's author recorded — expanded below.";
-    if (state.expiredNotListed) {
-      return (
-        base +
-        " Lists leave out expired findings, so it is shown first and not " +
-        "counted in the list total."
-      );
+    // Seven pages link here, so the sentence claims nothing about who sent the
+    // reader. Each reason is why the finding is shown first, not in the list.
+    const base = "The linked finding is open below.";
+    if (state.expired) {
+      return base + " It is past its keep-until date, so lists leave it out.";
     }
     if (state.outsideFilters) {
-      return (
-        base +
-        " It is outside the current filters, so it is shown first and not " +
-        "counted in the list total."
-      );
+      return base + " Your search or choice leaves it out of the list.";
     }
     if (state.beyondLoadedPage) {
-      return (
-        base +
-        // Not "not counted in the list total": once coord sends a `total`, a
-        // row past the loaded ones may well be counted in it. What is true is
-        // narrower — it is not among the rows LOADED.
-        " It is not among the rows loaded below, which may not be the whole " +
-        "list, so it is shown first."
-      );
+      return base + " It is not among the findings loaded in the list.";
     }
     return base;
   }
@@ -493,22 +472,17 @@ export function findingLinkNotice(state: {
   if (state.unavailable) {
     const cause =
       state.unavailableKind === "unprovisioned"
-        ? "coord reports its findings store is not provisioned"
-        : "coord's findings reader is not answering";
-    return (
-      `The linked finding cannot be looked up — ${cause}. ` +
-      "This is an availability state, not a missing finding."
-    );
+        ? "coord says its findings store is not provisioned"
+        : "the findings store is not answering";
+    return `The linked finding cannot be looked up: ${cause}. Whether it exists is unknown.`;
   }
   if (state.loading) return "Looking for the linked finding…";
   if (state.error) {
-    return "The linked finding could not be looked up — the read failed. Refresh to retry.";
+    return "The linked finding could not be looked up: the read failed. Refresh to retry.";
   }
   return (
-    "No finding with that id is readable here. A by-id read is served even " +
-    "past expiry, so this is coord answering: the finding was superseded by " +
-    "a correction, the id belongs to another tenant, or it names no finding " +
-    "at all."
+    "No finding with that id can be read here. It was superseded by a " +
+    "correction, belongs to another tenant, or never existed."
   );
 }
 
@@ -611,37 +585,53 @@ function boundKindOf(input: {
   return "unknown";
 }
 
+/** How far the read by exact name went; `none` = the search has no such read. */
+export type ExactSearch =
+  | "loading"
+  | "failed"
+  | "partial"
+  | "unknown"
+  | "read"
+  | "none";
+
 /**
- * The page's health strip, derived.
+ * The page's opening line, derived: how many findings, from how far back, and
+ * how many of them are new to this reader.
  *
- * R1 — every number here is one the page ALREADY holds; this function cannot
- * fetch. R6 — a count nobody managed to read renders `–`, never `0`, and the
- * strip is amber for every shape of not-knowing rather than green with a
- * caveat underneath. That includes not knowing whether the list is WHOLE: a
- * read that landed but whose bound is UNKNOWN (a full page, no envelope) is
- * amber, because "50 findings" over a list that may go on is the page reading
- * one page as the corpus — the defect plan
- * `2026-09-26-findings-console-reads-one-page-as-the-corpus` closes.
- *
- * It is never red. Nothing on a reader is a demand, and a red strip over a
- * list of recorded observations would spend the loudest signal the console has
- * on a surface that asks for nothing.
+ * R1: every number is one the page already holds. R6: a count nobody managed to
+ * read is a dash, and every shape of not-knowing is amber, including not
+ * knowing whether the list is whole. Never red: nothing on a reader is a
+ * demand. A search that found nothing is amber too, unless everything kept was
+ * searched: "none" over a part of the store is not an all-clear.
  */
 export function deriveFindingsHealth(input: {
-  /**
-   * What the loaded rows are known to cover ({@link deriveFindingsBound}).
-   * `null` = nothing read for the current query. Its `shown` is ROWS LOADED,
-   * never coord's per-page `count`.
-   */
+  /** What the loaded rows cover. `null` = nothing read for this query. */
   bound: FindingsBound | null;
-  /** True once a read has SUCCEEDED — never merely "a read finished". */
+  /** True once a read has SUCCEEDED, never merely "a read finished". */
   loaded: boolean;
   /** The most recent read failed. */
   failed: boolean;
   /** The proxy degraded: coord's findings surface did not answer. */
   unavailable: string | null;
-  /** The filter currently narrowing the read, for the window sentence. */
-  triaged: boolean | null;
+  /** coord's count of what this list holds; `null` = none sent, or not it. */
+  total: number | null;
+  /** What the rows are called, one and many. */
+  noun: { one: string; many: string };
+  /** Rows on screen or behind "Show more", after search and choice. */
+  shown: number;
+  /** How far back the loaded rows reach, in words; `null` = no readable age. */
+  span: string | null;
+  /** The reader's last visit in this browser; `null` = none known. */
+  visit: {
+    /** "9 hours": how long ago it was. */
+    ago: string;
+    /** Shown rows written since. */
+    newRows: number;
+    /** The loaded rows reach back to it, so `newRows` is all of them. */
+    reached: boolean;
+  } | null;
+  /** The search in force, and how its read by exact name went. */
+  search: { q: string; exact: ExactSearch } | null;
 }): {
   level: HealthStripLevel;
   headline: string;
@@ -649,103 +639,97 @@ export function deriveFindingsHealth(input: {
   badges: HealthBadge[];
   readIsCurrent: boolean;
 } {
-  const window =
-    input.triaged === false
-      ? "untriaged findings"
-      : input.triaged === true
-        ? "triaged findings"
-        : "findings";
-  const readIsCurrent =
-    input.loaded && !input.failed && input.unavailable === null;
-  const bound = input.bound;
-  const countBadge: HealthBadge = {
-    key: "shown",
-    // R6: a count nobody managed to read is a DASH, never a zero. `0 shown`
-    // and "we could not read the store" are different claims, and only one of
-    // them is true here.
-    label: readIsCurrent && bound !== null ? bound.label : "– shown",
-    tone: readIsCurrent ? "default" : "muted",
-    "data-testid": "coord-findings-count",
-  };
-  // coord's whole-query count, only when it sent one — never inferred from
-  // the rows, which is exactly the claim a page cannot make about itself.
+  const { bound, noun, shown, span, search, visit } = input;
+  const unknown = (headline: string, detail: string) => ({
+    level: "amber" as const,
+    headline,
+    detail,
+    badges: [
+      {
+        key: "shown",
+        label: "– shown",
+        tone: "muted" as const,
+        "data-testid": "coord-findings-count",
+      },
+    ],
+    readIsCurrent: false,
+  });
+  if (input.unavailable !== null) {
+    return unknown("Findings could not be read", "Refresh to try again.");
+  }
+  if (input.failed) {
+    return input.loaded
+      ? unknown(
+          "These findings stopped updating",
+          "The last refresh failed. The list is from the good read before it."
+        )
+      : unknown("Could not read the findings", "Refresh to try again.");
+  }
+  if (!input.loaded || bound === null) {
+    return unknown("Reading the findings…", "");
+  }
+
+  // coord's whole-query count, only when it sent one; never inferred.
   const badges: HealthBadge[] =
-    readIsCurrent && bound !== null && bound.total !== null
-      ? [
-          countBadge,
+    input.total === null
+      ? []
+      : [
           {
             key: "total",
-            label: `${bound.total} in total`,
+            label: `${input.total} in total`,
             tone: "default",
             "data-testid": "coord-findings-total",
           },
-        ]
-      : [countBadge];
+        ];
+  const count = `${shown === 0 ? "No" : shown} ${shown === 1 ? noun.one : noun.many}`;
+  const whole = bound.kind === "complete";
 
-  if (input.unavailable !== null) {
+  if (search !== null) {
+    const words = whole
+      ? "Everything kept was searched."
+      : span === null
+        ? "Only the loaded findings were searched by words."
+        : `Words: searched back ${span}.`;
+    const name = {
+      loading: "Still looking for older ones filed under this name.",
+      failed: "Older ones filed under this name could not be read.",
+      partial: "Of those filed under this name, only the newest are here.",
+      unknown: "Whether more are filed under this name is unknown.",
+      read: "Also older ones filed under exactly this name.",
+      none: "",
+    }[search.exact];
     return {
-      level: "amber",
-      headline: "Findings could not be read",
-      detail: input.unavailable,
-      badges,
-      readIsCurrent: false,
-    };
-  }
-  if (input.failed && !input.loaded) {
-    return {
-      level: "amber",
-      headline: "Could not read the findings store",
-      detail: UNKNOWN_COUNTS_DETAIL,
-      badges,
-      readIsCurrent: false,
-    };
-  }
-  if (input.failed) {
-    return {
-      level: "amber",
-      headline: "These results stopped updating",
-      detail: staleDetail(`Showing ${window} from the last read that landed.`),
-      badges,
-      readIsCurrent: false,
-    };
-  }
-  if (!input.loaded || bound === null) {
-    return {
-      level: "amber",
-      headline: "Reading the findings store…",
-      detail:
-        "Nothing has answered yet, so the count is a dash rather than a zero.",
-      badges,
-      readIsCurrent: false,
-    };
-  }
-  const calm =
-    "Findings are what agents recorded and why. Nothing here is waiting on you.";
-  if (bound.kind === "complete") {
-    return {
-      level: "green",
-      headline: `${bound.shown} ${window} in this window`,
-      detail: calm,
+      level:
+        (search.exact === "failed" && !whole) ||
+        bound.kind === "unknown" ||
+        (shown === 0 && !whole)
+          ? "amber"
+          : "green",
+      headline: `${count} found for “${search.q}”`,
+      detail: [words, whole ? "" : name].filter(Boolean).join(" "),
       badges,
       readIsCurrent: true,
     };
   }
-  if (bound.kind === "at_least") {
-    return {
-      level: "green",
-      headline: `${bound.shown}+ ${window} — more exist than are loaded`,
-      detail: `${calm} Only the newest ${bound.shown} are loaded.`,
-      badges,
-      readIsCurrent: true,
-    };
-  }
+
+  const back = span === null ? "" : ` from the last ${span}`;
+  const news =
+    visit === null || shown === 0
+      ? ""
+      : visit.reached || whole
+        ? `${visit.newRows === 0 ? "None" : visit.newRows} new since you last looked, ${visit.ago} ago.`
+        : `You last looked ${visit.ago} ago: older new ones are not loaded yet.`;
   return {
-    level: "amber",
-    headline: `${bound.shown} ${window} loaded — whether more exist is unknown`,
+    level: bound.kind === "unknown" ? "amber" : "green",
+    headline: whole
+      ? shown === 0
+        ? count
+        : `${count}, all that are kept`
+      : `${count}${back}`,
     detail:
-      "coord did not say whether this list is complete, and a full page " +
-      "proves nothing about the rows past it — so do not read it as the " +
-      "whole store.",
+      bound.kind === "unknown"
+        ? "Whether there are older ones is unknown."
+        : news,
     badges,
     readIsCurrent: true,
   };

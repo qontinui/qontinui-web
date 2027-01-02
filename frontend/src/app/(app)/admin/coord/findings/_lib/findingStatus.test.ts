@@ -133,7 +133,7 @@ describe("deriveFindingStatus", () => {
     const status = deriveFindingStatus(row(), NOW);
     expect(status.kind).toBe("expiring");
     expect(status.label).not.toBe("expiring");
-    expect(status.label).toMatch(/retention/i);
+    expect(status.label).toMatch(/kept for now/i);
     expect(status.reason).toBeTruthy();
   });
 
@@ -154,7 +154,7 @@ describe("deriveFindingStatus", () => {
       NOW
     );
     expect(status.attention).toBe("none");
-    expect(status.reason).toMatch(/still readable by id/i);
+    expect(status.reason).toMatch(/past its keep-until date/i);
   });
 
   it("floors an unknown retention at amber, never at calm", () => {
@@ -227,9 +227,9 @@ describe("dossierSlug / triageOf / triageSentence", () => {
 
   it("distinguishes 'read and left to expire' from 'not read yet'", () => {
     expect(triageSentence(row({ triaged_at: "2026-09-16T00:00:00Z" }))).toMatch(
-      /left to expire/i
+      /not filed in a dossier/i
     );
-    expect(triageSentence(row())).toMatch(/not yet read/i);
+    expect(triageSentence(row())).toMatch(/has not read it yet/i);
   });
 });
 
@@ -237,7 +237,7 @@ describe("triageFilterCaveat", () => {
   it("explains the narrowing ONLY under untriaged-only", () => {
     // Two numbers that disagree with no sentence between them is the defect.
     const line = triageFilterCaveat(false);
-    expect(line).toMatch(/dossier heads/i);
+    expect(line).toMatch(/dossiers/i);
     expect(line).toMatch(/other tenants/i);
     expect(triageFilterCaveat(true)).toBeNull();
     expect(triageFilterCaveat(null)).toBeNull();
@@ -265,7 +265,7 @@ describe("findingLinkNotice", () => {
 
   it("outranks loading with found — the row is on screen", () => {
     expect(findingLinkNotice({ found: true, loading: true })).toMatch(
-      /expanded below/i
+      /open below/i
     );
   });
 
@@ -279,9 +279,9 @@ describe("findingLinkNotice", () => {
       loading: false,
     });
     const missing = findingLinkNotice({ found: false, loading: false });
-    expect(expired).toMatch(/expanded below/i);
-    expect(expired).toMatch(/past its retention window/i);
-    expect(missing).not.toMatch(/expanded below/i);
+    expect(expired).toMatch(/open below/i);
+    expect(expired).toMatch(/past its keep-until date/i);
+    expect(missing).not.toMatch(/open below/i);
     expect(missing).toMatch(/another tenant/i);
     expect(expired).not.toEqual(missing);
   });
@@ -292,8 +292,8 @@ describe("findingLinkNotice", () => {
       expired: false,
       loading: false,
     });
-    expect(live).toMatch(/expanded below/i);
-    expect(live).not.toMatch(/retention window/i);
+    expect(live).toMatch(/open below/i);
+    expect(live).not.toMatch(/keep-until/i);
   });
 
   it("blames the read, not the id, when the look-up failed", () => {
@@ -316,7 +316,7 @@ describe("findingLinkNotice", () => {
       error: true,
       unavailable: true,
     });
-    expect(line).toMatch(/availability state/i);
+    expect(line).toMatch(/unknown/i);
     expect(line).not.toMatch(/another tenant/i);
   });
 
@@ -331,7 +331,7 @@ describe("findingLinkNotice", () => {
     });
     expect(unprovisioned).toMatch(/not provisioned/i);
     expect(unprovisioned).not.toMatch(/not answering/i);
-    expect(unprovisioned).toMatch(/availability state/i);
+    expect(unprovisioned).toMatch(/unknown/i);
     for (const unavailableKind of [
       "not_deployed",
       "unreachable",
@@ -386,11 +386,11 @@ describe("findingLinkNotice", () => {
       loading: false,
       outsideFilters: true,
     });
-    expect(outside).toMatch(/expanded below/i);
-    expect(outside).toMatch(/outside the current filters/i);
+    expect(outside).toMatch(/open below/i);
+    expect(outside).toMatch(/leaves it out of the list/i);
     expect(
       findingLinkNotice({ found: true, loading: false, outsideFilters: false })
-    ).not.toMatch(/outside the current filters/i);
+    ).not.toMatch(/leaves it out of the list/i);
   });
 
   it("never claims 'outside the filters' for a row beyond a full page", () => {
@@ -399,8 +399,8 @@ describe("findingLinkNotice", () => {
       loading: false,
       beyondLoadedPage: true,
     });
-    expect(beyond).toMatch(/not among the rows loaded/i);
-    expect(beyond).not.toMatch(/outside the current filters/i);
+    expect(beyond).toMatch(/not among the findings loaded/i);
+    expect(beyond).not.toMatch(/leaves it out of the list/i);
   });
 
   it("names expiry, not the filters, for an expired row the list leaves out", () => {
@@ -408,10 +408,10 @@ describe("findingLinkNotice", () => {
       found: true,
       expired: true,
       loading: false,
-      expiredNotListed: true,
+      outsideFilters: true,
     });
-    expect(expired).toMatch(/lists leave out expired findings/i);
-    expect(expired).not.toMatch(/outside the current filters/i);
+    expect(expired).toMatch(/lists leave it out/i);
+    expect(expired).not.toMatch(/leaves it out of the list/i);
   });
 });
 
@@ -580,125 +580,134 @@ describe("deriveFindingsBound", () => {
 });
 
 describe("deriveFindingsHealth", () => {
-  const complete4 = deriveFindingsBound({
-    boundKind: "complete",
-    truncated: false,
-    limit: 50,
-    lastPageRows: 4,
-    rowsLoaded: 4,
-    total: null,
-  });
-  const base = {
-    bound: complete4,
+  const bound = (over: Partial<Parameters<typeof deriveFindingsBound>[0]>) =>
+    deriveFindingsBound({
+      boundKind: "complete",
+      truncated: false,
+      limit: 100,
+      lastPageRows: 4,
+      rowsLoaded: 4,
+      total: null,
+      ...over,
+    });
+  const more = bound({ boundKind: "at_least", truncated: true });
+  const base: Parameters<typeof deriveFindingsHealth>[0] = {
+    bound: bound({}),
     loaded: true,
     failed: false,
     unavailable: null,
-    triaged: null,
+    total: null,
+    noun: { one: "finding", many: "findings" },
+    shown: 4,
+    span: "40 minutes",
+    visit: null,
+    search: null,
   };
+  const visit = { ago: "9 hours", newRows: 2, reached: true };
 
-  it("is green and quotes the count once a COMPLETE read has landed", () => {
+  it("says 'all' only of a list known to be whole", () => {
     const h = deriveFindingsHealth(base);
     expect(h.level).toBe("green");
-    expect(h.headline).toMatch(/4 findings/);
-    expect(h.badges[0].label).toBe("all 4 shown");
+    expect(h.headline).toBe("4 findings, all that are kept");
     expect(h.readIsCurrent).toBe(true);
+    expect(deriveFindingsHealth({ ...base, bound: more }).headline).toBe(
+      "4 findings from the last 40 minutes"
+    );
   });
 
-  it("says 'more exist' on an at_least bound, and stays green", () => {
+  it("is amber when whether more exist is unknown", () => {
     const h = deriveFindingsHealth({
       ...base,
-      bound: deriveFindingsBound({
-        boundKind: "at_least",
-        truncated: true,
-        limit: 50,
-        lastPageRows: 50,
-        rowsLoaded: 50,
-        total: null,
-      }),
-    });
-    expect(h.level).toBe("green");
-    expect(h.headline).toMatch(/50\+ findings/);
-    expect(h.badges[0].label).toBe("50+ shown — more exist");
-  });
-
-  it("is amber on an UNKNOWN bound — a full page is not the corpus", () => {
-    const h = deriveFindingsHealth({
-      ...base,
-      bound: deriveFindingsBound({
-        boundKind: undefined,
-        truncated: undefined,
-        limit: 50,
-        lastPageRows: 50,
-        rowsLoaded: 50,
-        total: undefined,
-      }),
+      bound: bound({ boundKind: "unknown" }),
     });
     expect(h.level).toBe("amber");
-    expect(h.headline).toMatch(/unknown/i);
-    expect(h.headline).not.toMatch(/in this window/);
-    expect(h.badges[0].label).toMatch(/UNKNOWN/);
+    expect(h.detail).toMatch(/unknown/i);
+    expect(h.headline).not.toMatch(/all/);
+  });
+
+  it("counts new ones only when the loaded ones reach back to the last visit", () => {
+    expect(deriveFindingsHealth({ ...base, bound: more, visit }).detail).toBe(
+      "2 new since you last looked, 9 hours ago."
+    );
+    expect(
+      deriveFindingsHealth({
+        ...base,
+        bound: more,
+        visit: { ...visit, reached: false },
+      }).detail
+    ).toMatch(/older new ones are not loaded yet/);
+    expect(
+      deriveFindingsHealth({ ...base, visit: { ...visit, newRows: 0 } }).detail
+    ).toMatch(/^None new/);
   });
 
   it("adds a total badge only when coord sent a number", () => {
-    expect(deriveFindingsHealth(base).badges).toHaveLength(1);
-    const h = deriveFindingsHealth({
-      ...base,
-      bound: { ...complete4, total: 9 },
-    });
-    expect(h.badges.map((b) => b.label)).toContain("9 in total");
+    expect(deriveFindingsHealth(base).badges).toHaveLength(0);
+    expect(
+      deriveFindingsHealth({ ...base, total: 9 }).badges.map((b) => b.label)
+    ).toEqual(["9 in total"]);
   });
 
-  it("is never red — nothing on a reader is a demand", () => {
-    for (const input of [
-      base,
-      { ...base, failed: true },
-      { ...base, loaded: false },
-      { ...base, unavailable: "coord did not answer" },
-    ]) {
-      expect(deriveFindingsHealth(input).level).not.toBe("red");
-    }
-  });
-
-  it("dashes the count rather than zeroing it in every not-known state", () => {
+  it("dashes the count, in amber and never red, in every not-known state", () => {
     for (const input of [
       { ...base, bound: null, loaded: false },
       { ...base, failed: true },
+      { ...base, loaded: false, failed: true },
       { ...base, unavailable: "coord did not answer" },
     ]) {
       const h = deriveFindingsHealth(input);
-      expect(h.badges[0].label).toBe("– shown");
-      expect(h.badges).toHaveLength(1);
+      expect(h.badges.map((b) => b.label)).toEqual(["– shown"]);
       expect(h.readIsCurrent).toBe(false);
       expect(h.level).toBe("amber");
     }
   });
 
   it("separates 'never read' from 'stopped updating'", () => {
-    const never = deriveFindingsHealth({
-      ...base,
-      loaded: false,
-      failed: true,
-    });
-    const stale = deriveFindingsHealth({ ...base, failed: true });
-    expect(never.headline).toMatch(/could not read/i);
-    expect(stale.headline).toMatch(/stopped updating/i);
-    expect(never.headline).not.toEqual(stale.headline);
-  });
-
-  it("names the window the filter actually selected", () => {
-    expect(deriveFindingsHealth({ ...base, triaged: false }).headline).toMatch(
-      /untriaged findings/
-    );
-    expect(deriveFindingsHealth({ ...base, triaged: true }).headline).toMatch(
-      /triaged findings/
+    expect(
+      deriveFindingsHealth({ ...base, loaded: false, failed: true }).headline
+    ).toMatch(/could not read/i);
+    expect(deriveFindingsHealth({ ...base, failed: true }).headline).toMatch(
+      /stopped updating/i
     );
   });
 
-  it("puts the proxy's own sentence in the detail when coord did not answer", () => {
-    const h = deriveFindingsHealth({
-      ...base,
-      unavailable: "coord has no findings reader yet",
+  describe("with a search", () => {
+    const search = { q: "web", exact: "read" as const };
+
+    it("says how far back the words were searched", () => {
+      const h = deriveFindingsHealth({ ...base, bound: more, search });
+      expect(h.level).toBe("green");
+      expect(h.headline).toBe("4 findings found for “web”");
+      expect(h.detail).toMatch(/searched back 40 minutes/);
+      expect(h.detail).toMatch(/older ones filed/);
     });
-    expect(h.detail).toBe("coord has no findings reader yet");
+
+    it("is not green when nothing was found in a part of the store", () => {
+      const nothing = { ...base, shown: 0, search };
+      expect(deriveFindingsHealth({ ...nothing, bound: more }).level).toBe(
+        "amber"
+      );
+      expect(deriveFindingsHealth(nothing).level).toBe("green");
+    });
+
+    it("never claims everything under the name when coord held some back", () => {
+      const h = deriveFindingsHealth({
+        ...base,
+        bound: more,
+        search: { q: "web", exact: "partial" },
+      });
+      expect(h.detail).toMatch(/only the newest/);
+      expect(h.detail).not.toMatch(/older ones filed/);
+    });
+
+    it("is amber when the read by exact name failed", () => {
+      const h = deriveFindingsHealth({
+        ...base,
+        bound: more,
+        search: { q: "web", exact: "failed" },
+      });
+      expect(h.level).toBe("amber");
+      expect(h.detail).toMatch(/could not be read/);
+    });
   });
 });
