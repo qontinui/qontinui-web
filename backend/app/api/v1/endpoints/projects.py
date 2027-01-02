@@ -15,6 +15,7 @@ from app.crud.project import (
     create_project,
     delete_project,
     get_project,
+    lock_project,
     update_project,
 )
 from app.middleware.error_handler import forbidden_error, not_found_error
@@ -495,25 +496,31 @@ def _is_project_key(key: object, project_id: UUID) -> bool:
         return False
 
 
-async def _recorded_asset_keys(db: AsyncSession, project_id: UUID) -> list[str]:
-    """The files the project's image and screenshot rows name.
+async def _recorded_files(db: AsyncSession, project_id: UUID) -> dict[str, UUID]:
+    """The files the project's image and screenshot rows name, with their uploader.
 
     The rows go with the project, so nothing names these files afterwards.
     """
     images = await db.execute(
         select(
+            ProjectImage.user_id,
             ProjectImage.s3_key,
             ProjectImage.thumbnail_s3_key,
             ProjectImage.mask_s3_key,
         ).where(ProjectImage.project_id == project_id)
     )
     screenshots = await db.execute(
-        select(ProjectScreenshot.s3_key).where(
+        select(ProjectScreenshot.user_id, ProjectScreenshot.s3_key).where(
             ProjectScreenshot.project_id == project_id
         )
     )
     rows: list[tuple[Any, ...]] = [tuple(r) for r in [*images, *screenshots]]
-    return [key for row in rows for key in row if _is_project_key(key, project_id)]
+    return {
+        key: uploader
+        for uploader, *keys in rows
+        for key in keys
+        if _is_project_key(key, project_id)
+    }
 
 
 @router.delete(
@@ -606,28 +613,34 @@ async def delete_existing_project(
     if not has_access:
         raise not_found_error("Project", "project")
 
-    # Read the keys before the row goes. ``configuration`` is unvalidated JSON, so
-    # a malformed ``images`` must not raise once the delete has committed.
-    config: dict[str, Any] = (
-        dict(project.configuration) if project.configuration else {}
+    user_id = current_user.id
+    await _refuse_if_locked_by_another_user(
+        db, project_id, user_id, "project_delete_blocked_by_lock"
     )
+
+    # Read the keys before the row goes, and lock it first: an upload's row needs
+    # the project's, so none can be added between this read and the delete.
+    locked = await lock_project(db, project_id)
+    if locked is None:
+        raise not_found_error("Project", "project")
+    # ``configuration`` is unvalidated JSON, so a malformed ``images`` must not
+    # raise once the delete has committed.
+    config: dict[str, Any] = dict(locked.configuration) if locked.configuration else {}
     images = config.get("images")
     listed_keys = [
         image["s3_key"]
         for image in (images if isinstance(images, list) else [])
         if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
     ]
-    # Each file once, the ones ``configuration`` lists first.
-    s3_keys = dict.fromkeys(listed_keys + await _recorded_asset_keys(db, project_id))
+    # Each file once, the ones ``configuration`` lists first, with the user its
+    # usage row belongs to. That is the uploader, who need not be the caller.
+    s3_keys = dict.fromkeys(listed_keys, user_id) | await _recorded_files(
+        db, project_id
+    )
 
     in_use = await other_configurations_naming(db, project_id)
     for key in [key for key in s3_keys if key in in_use]:
         del s3_keys[key]
-
-    user_id = current_user.id
-    await _refuse_if_locked_by_another_user(
-        db, project_id, user_id, "project_delete_blocked_by_lock"
-    )
 
     # The row goes first: a refused delete must not leave a project whose images
     # are already gone.
@@ -647,7 +660,7 @@ async def delete_existing_project(
 
     # Delete all images from S3
     deleted_count = 0
-    for s3_key in s3_keys:
+    for s3_key, uploader_id in s3_keys.items():
         try:
             # The backends report a failed delete by returning False.
             if not await asyncio.to_thread(object_storage.delete_file, s3_key):
@@ -656,7 +669,7 @@ async def delete_existing_project(
                 )
                 continue
             # Update storage tracking
-            await StorageService.delete_file_record(db, s3_key, user_id)
+            await StorageService.delete_file_record(db, s3_key, uploader_id)
             deleted_count += 1
         except Exception as e:
             logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))

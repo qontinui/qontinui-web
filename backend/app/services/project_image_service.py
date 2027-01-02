@@ -285,9 +285,9 @@ class ProjectImageService:
         :meth:`decode_image` off the event loop, within the decode budget.
 
         The image counts against :data:`DECODE_PIXEL_BUDGET` until the block
-        ends and its thread has finished, and is closed then. An upload that does not fit is refused
-        rather than queued: a waiting request holds its file and a database
-        connection.
+        ends and its thread has finished, and is closed then. An upload that does
+        not fit is refused rather than queued: a waiting request holds its file
+        and a database connection.
 
         Raises:
             HTTPException: As :meth:`decode_image`, and 503 when the images

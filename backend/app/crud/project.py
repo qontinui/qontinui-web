@@ -17,6 +17,17 @@ async def get_project(db: AsyncSession, project_id: UUID) -> Project | None:
     return result.scalar_one_or_none()
 
 
+async def lock_project(db: AsyncSession, project_id: UUID) -> Project | None:
+    """Re-read a project and hold its row until the transaction ends."""
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
 async def get_owned_project(
     db: AsyncSession, project_id: UUID, owner_id: UUID
 ) -> Project | None:

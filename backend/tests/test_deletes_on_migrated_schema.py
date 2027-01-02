@@ -22,6 +22,7 @@ import httpx
 import pytest
 from fastapi import Depends
 from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Mapper, RelationshipProperty
 from sqlalchemy.orm.interfaces import ONETOMANY
@@ -698,6 +699,53 @@ async def test_a_project_delete_leaves_the_files_of_other_projects(
 
     assert response.status_code == 200, response.text
     assert storage.deleted == ["mine"]
+
+
+@pytest.mark.asyncio
+async def test_no_upload_lands_between_the_key_read_and_the_delete(
+    session_factory: SessionFactory,
+    storage: _RecordingStorage,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An image row added there would go with the project and leave its file."""
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    read_files = projects_endpoint._recorded_files
+    refused: list[str] = []
+
+    async def _read_then_upload(
+        db: AsyncSession, project_id: uuid.UUID
+    ) -> dict[str, uuid.UUID]:
+        files = await read_files(db, project_id)
+        async with session_factory() as other:
+            await other.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            other.add(
+                ProjectImage(
+                    project_id=project_id,
+                    user_id=owner.id,
+                    name="late",
+                    s3_key=_key(project, "late"),
+                    width=1,
+                    height=1,
+                    size_bytes=1,
+                    source="uploaded",
+                )
+            )
+            try:
+                await other.commit()
+            except DBAPIError as e:
+                refused.append(str(e.orig))
+        return files
+
+    monkeypatch.setattr(projects_endpoint, "_recorded_files", _read_then_upload)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert len(refused) == 1
+    assert "lock timeout" in refused[0]
 
 
 @pytest.mark.asyncio

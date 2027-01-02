@@ -17,8 +17,6 @@ from typing import BinaryIO, Final, overload
 from uuid import UUID
 
 import structlog
-from botocore.exceptions import ClientError
-from fastapi import HTTPException, status
 
 from app.core.config import settings
 from app.services.storage.base import StorageBackend
@@ -366,59 +364,6 @@ class ObjectStorageService:
                 error=str(e),
             )
             raise
-
-    def delete_project_images(self, user_id: str | int, project_id: str | int) -> int:
-        """Delete all images for a project."""
-        prefix = f"images/{user_id}/{project_id}/"
-        deleted_count = 0
-
-        if not isinstance(self.backend, S3Backend):
-            logger.warning(
-                "delete_project_images_not_supported",
-                backend_type=type(self.backend).__name__,
-                message="Bulk delete not supported for this backend",
-            )
-            return 0
-
-        try:
-            response = self.backend.client.list_objects_v2(
-                Bucket=self.backend.bucket_name, Prefix=prefix
-            )
-
-            if "Contents" not in response:
-                logger.info(
-                    "no_images_found",
-                    user_id=user_id,
-                    project_id=project_id,
-                    prefix=prefix,
-                )
-                return 0
-
-            for obj in response["Contents"]:
-                key = obj["Key"]
-                if self.delete_file(key):
-                    deleted_count += 1
-
-            logger.info(
-                "project_images_deleted",
-                user_id=user_id,
-                project_id=project_id,
-                deleted_count=deleted_count,
-            )
-
-            return deleted_count
-
-        except ClientError as e:
-            logger.error(
-                "project_images_deletion_failed",
-                user_id=user_id,
-                project_id=project_id,
-                error=str(e),
-            )
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to delete project images: {str(e)}",
-            )
 
     def _get_image_mime_type(self, filename: str) -> str:
         """Get MIME type from filename."""

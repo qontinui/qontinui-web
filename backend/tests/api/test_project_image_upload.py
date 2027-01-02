@@ -13,6 +13,7 @@ import threading
 import zlib
 from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import httpx
@@ -21,12 +22,13 @@ import pytest_asyncio
 from fastapi import HTTPException
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
 from app.api.v1.endpoints import project_images
+from app.crud import project as project_crud
 from app.main import app
 from app.models.organization import PermissionLevel, ProjectAccessControl
 from app.models.project import Project
@@ -490,18 +492,29 @@ async def test_deleting_a_project_removes_every_file_its_rows_name(
     act_as: Callable[[User], None],
     test_user: User,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(project_crud, "ProjectDirectoryManager", Mock())
     act_as(editor)
     assert (await _upload(client, project.id)).status_code == 200
-    await _add_screenshot(async_db_session, project, editor)
+    # Its usage row names no project, so the project's delete does not cascade to it.
+    screenshot = await _add_screenshot(async_db_session, project, editor)
+    (tmp_path / screenshot.s3_key).parent.mkdir(parents=True)
+    (tmp_path / screenshot.s3_key).write_bytes(PNG)
+    mask_key = f"masks/{editor.id}/{project.id}/m.png"
+    (tmp_path / mask_key).parent.mkdir(parents=True)
+    (tmp_path / mask_key).write_bytes(PNG)
+    await async_db_session.execute(update(ProjectImage).values(mask_s3_key=mask_key))
     stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
-    assert len(stored) == 2  # the original and its thumbnail
+    assert len(stored) == 4  # the original, its thumbnail, its mask, the screenshot
+    assert await _count(async_db_session, StorageUsage) == 2
 
     act_as(test_user)
     response = await client.delete(f"/api/v1/projects/{project.id}")
 
     assert response.status_code == 200, response.text
     assert _stored_files(tmp_path) == []
+    assert await _count(async_db_session, StorageUsage) == 0
 
 
 @pytest.mark.asyncio
