@@ -159,7 +159,8 @@ held to a stricter standard than the report:
   ``origin`` ``main`` (``git ls-remote``), read from that commit's TREE: either
   ``--agents-dir`` pointing at the ``.claude/agents`` of a clean checkout whose
   ``HEAD`` IS that commit, or, without ``--agents-dir``, the objects of the
-  qontinui-claude-config checkout found above this repository (fetched first
+  qontinui-claude-config checkout found above this repository or its
+  primary checkout (fetched first
   when they are missing, moving no ref of that checkout and writing no
   ``FETCH_HEAD``).
   A checkout counts only when its raw ``remote.origin.url`` is
@@ -845,14 +846,27 @@ def locate_config_repo(starts: tuple[Path, ...]) -> Path:
     )
 
 
+def primary_checkout(repo: Path, git: Git) -> Path | None:
+    """The checkout `repo` is a linked worktree of (`repo` itself when it is
+    not one), or None when git does not say. An agent worktree can sit on
+    another volume behind a symlink, so its own resolved parents need not
+    lead to the workspace; its primary checkout's do."""
+    out = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    common = Path((out or b"").decode("utf-8", "replace").strip())
+    # git before 2.31 echoes the flag it does not know and a relative path.
+    return common.parent if common.is_absolute() else None
+
+
 def resolve_definitions(
     agents_dir: str | None, git: Git | None = None
 ) -> DefinitionSource:
     if agents_dir:
         return definitions_from_worktree(Path(agents_dir).expanduser().resolve(), git)
-    return definitions_from_origin_main(
-        locate_config_repo((REPO_ROOT, Path.cwd().resolve())), git
-    )
+    starts = [REPO_ROOT, Path.cwd().resolve()]
+    primary = primary_checkout(REPO_ROOT, git or run_git)
+    if primary is not None:
+        starts.append(primary)
+    return definitions_from_origin_main(locate_config_repo(tuple(starts)), git)
 
 
 def jwt_claims(token: str) -> dict | None:
@@ -1122,7 +1136,8 @@ def _main() -> int:
             "directory holding the agent .md definitions. With --retire-orphans it must "
             "be the .claude/agents of a clean qontinui-claude-config checkout whose HEAD "
             "is its live origin main; without it, that origin main is read from the "
-            "objects of the qontinui-claude-config checkout above this repository"
+            "objects of the qontinui-claude-config checkout above this repository "
+            "or its primary checkout"
         ),
     )
     ap.add_argument(

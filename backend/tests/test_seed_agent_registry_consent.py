@@ -964,6 +964,38 @@ def test_origin_main_definitions_come_from_the_live_commit_not_the_working_tree(
     assert ("ls-tree", "-z", "--name-only", LIVE_MAIN, ".claude/agents/") in git.seen
 
 
+def _worktree_layout(tmp_path, monkeypatch):
+    """A worktree with no config repo above it, and a workspace that has one."""
+    worktree = tmp_path / "volume" / "agent" / "qontinui-web"
+    worktree.mkdir(parents=True)
+    workspace = tmp_path / "workspace"
+    (workspace / "qontinui-web" / ".git").mkdir(parents=True)
+    (workspace / seeder.CONFIG_REPO / ".git").mkdir(parents=True)
+    monkeypatch.setattr(seeder, "REPO_ROOT", worktree)
+    monkeypatch.chdir(worktree)
+    return workspace
+
+
+def test_the_config_repo_is_found_beside_the_primary_checkout_of_a_worktree(
+    tmp_path, monkeypatch
+):
+    workspace = _worktree_layout(tmp_path, monkeypatch)
+    common = workspace / "qontinui-web" / ".git"
+    git = _origin_git({("rev-parse",): f"{common}\n".encode()})
+    source = seeder.resolve_definitions(None, git)
+    assert source.names == {"code-reviewer"}
+    assert str(workspace / seeder.CONFIG_REPO) in source.described
+    assert ("rev-parse", "--path-format=absolute", "--git-common-dir") in git.seen
+
+
+@pytest.mark.parametrize("answer", [None, b"--path-format=absolute\n../.git\n"])
+def test_an_unreadable_primary_checkout_still_refuses(tmp_path, monkeypatch, answer):
+    _worktree_layout(tmp_path, monkeypatch)
+    git = _origin_git({("rev-parse",): answer})
+    with pytest.raises(seeder.UnprovenError, match="no qontinui-claude-config"):
+        seeder.resolve_definitions(None, git)
+
+
 def test_origin_main_fetches_missing_objects_then_refuses(tmp_path):
     git = _git(
         {
