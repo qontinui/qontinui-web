@@ -14,7 +14,7 @@
 # named on stderr. `poetry export` writes it as a `file:///<absolute path>` line,
 # which differs per machine and which the jobs install themselves, directly or through `pip install -e .`.
 #
-# Needs poetry 2.x with poetry-plugin-export, and Python 3.11+ (tomllib).
+# Needs poetry 2.4 or later with poetry-plugin-export, and Python 3.11+ (tomllib).
 # Exit: 0 exported; non-zero, with nothing usable on stdout, otherwise.
 set -euo pipefail
 
