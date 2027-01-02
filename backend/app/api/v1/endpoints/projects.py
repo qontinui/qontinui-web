@@ -494,7 +494,7 @@ def _is_project_key(key: object, project_id: UUID) -> bool:
         return False
 
 
-async def _recorded_asset_keys(db: AsyncSession, project_id: UUID) -> set[str]:
+async def _recorded_asset_keys(db: AsyncSession, project_id: UUID) -> list[str]:
     """The files the project's image and screenshot rows name.
 
     The rows go with the project, so nothing names these files afterwards.
@@ -512,7 +512,7 @@ async def _recorded_asset_keys(db: AsyncSession, project_id: UUID) -> set[str]:
         )
     )
     rows: list[tuple[Any, ...]] = [tuple(r) for r in [*images, *screenshots]]
-    return {key for row in rows for key in row if _is_project_key(key, project_id)}
+    return [key for row in rows for key in row if _is_project_key(key, project_id)]
 
 
 @router.delete(
@@ -611,12 +611,13 @@ async def delete_existing_project(
         dict(project.configuration) if project.configuration else {}
     )
     images = config.get("images")
-    s3_keys = {
+    listed_keys = [
         image["s3_key"]
         for image in (images if isinstance(images, list) else [])
         if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
-    }
-    s3_keys |= await _recorded_asset_keys(db, project_id)
+    ]
+    # Each file once, the ones ``configuration`` lists first.
+    s3_keys = dict.fromkeys(listed_keys + await _recorded_asset_keys(db, project_id))
 
     user_id = current_user.id
     await _refuse_if_locked_by_another_user(
