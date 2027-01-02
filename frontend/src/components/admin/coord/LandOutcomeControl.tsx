@@ -195,7 +195,10 @@ function outcomeMessage(state: ReportState | undefined): string {
   const undoing = last === "withdrawn";
   // An earlier send of the same kind that nothing answered may have been kept,
   // whatever this one was told.
-  const unsure = unanswered.some((sent) => (sent === "withdrawn") === undoing);
+  const open = unanswered.findLast(
+    (sent) => (sent === "withdrawn") === undoing
+  );
+  const unsure = open !== undefined;
   const parts = [
     `${undoing ? "Undo not" : "Not"} recorded${
       unsure ? ", as far as this page can tell" : ""
@@ -209,8 +212,13 @@ function outcomeMessage(state: ReportState | undefined): string {
     );
   }
   if (failure) parts.push(failure.reason);
-  if (unsure && failure?.certain) {
-    parts.push("An earlier try got no answer, so it may have been kept.");
+  // Named, because it need not be the answer that was just refused.
+  if (open && failure?.certain) {
+    parts.push(
+      open === "withdrawn"
+        ? "An earlier undo got no answer, so it may have worked."
+        : `Your earlier “${ANSWER_LABEL[open]}” got no answer, so it may have been kept.`
+    );
   }
   return parts.join(" ");
 }

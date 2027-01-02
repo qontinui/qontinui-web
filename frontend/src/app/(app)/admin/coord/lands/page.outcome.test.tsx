@@ -429,7 +429,33 @@ describe("what an unanswered send leaves open", () => {
     await pressAndSettle("Try again", refused);
 
     expect(message()).toHaveTextContent(
-      "Not recorded, as far as this page can tell. This account may not report on this project. An earlier try got no answer, so it may have been kept."
+      "Not recorded, as far as this page can tell. This account may not report on this project. Your earlier “This did not work” got no answer, so it may have been kept."
+    );
+  });
+
+  it("names the answer that went unanswered, not the one just refused", async () => {
+    await openRow();
+    await pressAndSettle("This did not work", lost);
+    await pressAndSettle("This works", refused);
+    expect(message()).toHaveTextContent(
+      /Your earlier “This did not work” got no answer, so it may have been kept\.$/
+    );
+
+    // Two different answers open: the latest is named.
+    await pressAndSettle("This works", lost);
+    await pressAndSettle("This did not work", refused);
+    expect(message()).toHaveTextContent(
+      /Your earlier “This works” got no answer, so it may have been kept\.$/
+    );
+  });
+
+  it("tells an unanswered undo from the unanswered report before it", async () => {
+    await openRow();
+    await pressAndSettle("This did not work", lost);
+    await pressAndSettle("Undo", lost);
+    await pressAndSettle("Try undo again", refused);
+    expect(message()).toHaveTextContent(
+      "Undo not recorded, as far as this page can tell. Your earlier report may have been kept. This account may not report on this project. An earlier undo got no answer, so it may have worked."
     );
   });
 
