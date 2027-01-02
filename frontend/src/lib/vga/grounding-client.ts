@@ -1,18 +1,26 @@
 /**
  * Thin client for the llama-swap OpenAI-compatible endpoint.
  *
- * Server-side only. Exposes `groundOnce` which calls chat/completions
+ * `groundOnce` is server-side only. It calls chat/completions
  * with a single user message (image + prompt) and returns the parsed
  * `<point>x y</point>` coordinates. Parser is tolerant of stray
  * whitespace / decimal coordinates / surrounding text.
  *
  * Mirrors the shape used by `qontinui/src/qontinui/vga/client.py` so
  * the two clients agree on prompt envelope and parsing.
+ *
+ * `GROUNDING_MODEL_ALIAS` is a plain constant that client components may
+ * import too.
  */
 
 import { resolveEndpoint } from "@/lib/errors/endpoint-unresolved";
 
-const DEFAULT_MODEL = "qontinui-grounding-v5";
+/**
+ * The llama-swap alias for the grounding model that shipped last. Every
+ * caller that names no model asks for it. It never identifies the model that
+ * answered: read {@link GroundResult.model} for that.
+ */
+export const GROUNDING_MODEL_ALIAS = "qontinui-grounding";
 
 /** Extracted point + raw response for caller logging/debugging. */
 export interface GroundResult {
@@ -26,6 +34,11 @@ export interface GroundResult {
   x: number | null;
   y: number | null;
   rawResponse: string;
+  /**
+   * The model that answered, as the reply names it. `null` if the reply names
+   * no model, or only repeats the alias, which identifies none.
+   */
+  model: string | null;
   /**
    * Naive confidence. 1.0 if a point parsed; 0.0 if the model said
    * `<none/>` or no parse; inherit model-reported logprobs if ever
@@ -73,7 +86,7 @@ export async function groundOnce(args: {
   imageWidth?: number;
   imageHeight?: number;
 }): Promise<GroundResult> {
-  const model = args.model ?? DEFAULT_MODEL;
+  const model = args.model ?? GROUNDING_MODEL_ALIAS;
   // Throws EndpointUnresolvedError (naming QONTINUI_LLAMA_SWAP_URL) when unset
   // outside development — the routes answer it as a structured 503.
   const base = resolveEndpoint(
@@ -141,6 +154,8 @@ export async function groundOnce(args: {
     );
   }
 
+  const answeredBy = extractModel(data);
+
   if (NONE_RE.test(raw)) {
     return {
       x: null,
@@ -148,6 +163,7 @@ export async function groundOnce(args: {
       normX: null,
       normY: null,
       rawResponse: raw,
+      model: answeredBy,
       confidence: 0,
     };
   }
@@ -183,7 +199,23 @@ export async function groundOnce(args: {
       ? Math.round(normY * args.imageHeight)
       : null;
 
-  return { x, y, normX, normY, rawResponse: raw, confidence: 1 };
+  return {
+    x,
+    y,
+    normX,
+    normY,
+    rawResponse: raw,
+    model: answeredBy,
+    confidence: 1,
+  };
+}
+
+function extractModel(data: unknown): string | null {
+  if (typeof data !== "object" || data === null) return null;
+  const model = (data as { model?: unknown }).model;
+  if (typeof model !== "string") return null;
+  const name = model.trim();
+  return name === "" || name === GROUNDING_MODEL_ALIAS ? null : name;
 }
 
 function extractContent(data: unknown): string | null {

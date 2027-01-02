@@ -115,6 +115,9 @@ export default function VgaRunInspectionPage({
   }
 
   const { variant, label } = statusTone(run.status);
+  // Until a step names the model that answered, the run only knows which
+  // model it asks for.
+  const modelAnswered = run.stepLog.some((step) => step.model);
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
@@ -130,7 +133,7 @@ export default function VgaRunInspectionPage({
           </h1>
           <Badge variant={variant}>{label}</Badge>
           <Badge variant="outline" className="font-mono text-[10px]">
-            {run.groundingModel}
+            {modelAnswered ? "Answered by" : "Asks for"} {run.groundingModel}
           </Badge>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -181,6 +184,14 @@ export default function VgaRunInspectionPage({
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          {step.model && step.model !== run.groundingModel && (
+                            <Badge
+                              variant="outline"
+                              className="font-mono text-[10px]"
+                            >
+                              {step.model}
+                            </Badge>
+                          )}
                           <Badge variant="outline">
                             IoU {(step.iou ?? 0).toFixed(2)}
                           </Badge>

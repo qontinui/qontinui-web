@@ -60,6 +60,7 @@ export const groundRequestSchema = z.object({
 export const proposeRequestSchema = z.object({
   imageBase64: z.string().min(1),
   categories: z.array(z.string().min(1)).optional(),
+  model: z.string().min(1).optional(),
   // Same optional shadow-sample context as /api/vga/ground. See the
   // comment there for semantics.
   stateMachineId: z.guid().optional(),

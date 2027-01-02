@@ -179,6 +179,7 @@ export interface ShadowContext {
 
 export async function proposeElements(
   imageBase64: string,
+  model: string,
   shadow: ShadowContext = {}
 ): Promise<VgaProposal[]> {
   const resp = await fetch("/api/vga/propose", {
@@ -186,6 +187,7 @@ export async function proposeElements(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       imageBase64,
+      model,
       ...(shadow.stateMachineId
         ? { stateMachineId: shadow.stateMachineId }
         : {}),
@@ -199,6 +201,7 @@ export async function proposeElements(
 export async function groundOnce(
   imageBase64: string,
   prompt: string,
+  model: string,
   shadow: ShadowContext = {}
 ): Promise<{
   x: number | null;
@@ -213,6 +216,7 @@ export async function groundOnce(
     body: JSON.stringify({
       imageBase64,
       prompt,
+      model,
       ...(shadow.stateMachineId
         ? { stateMachineId: shadow.stateMachineId }
         : {}),

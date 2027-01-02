@@ -41,8 +41,8 @@ export interface ShadowSampleInput {
   prompt: string;
   /** Centered on the predicted point; same shape the PATCH route uses. */
   predictedBbox: { x: number; y: number; w: number; h: number };
-  /** Effective grounding model string (fallback: v5 default). */
-  modelUsed: string;
+  /** The model that answered. `null` (the reply named none) skips the row. */
+  modelUsed: string | null;
   confidence: number | null;
   /** Optional FK into ``runner.vga_state_machines``. */
   stateMachineId?: string;
@@ -113,6 +113,15 @@ export async function logShadowSample(input: ShadowSampleInput): Promise<void> {
           `[vga-shadow] shadow samples are not logged: ${dsn.error.message}`
         );
       }
+      return;
+    }
+
+    // A row that cannot name its model is useless to the shadow eval, which
+    // selects samples by model, so none is written.
+    if (input.modelUsed === null) {
+      console.warn(
+        "[vga-shadow] sample skipped: the grounding reply did not name the model that answered"
+      );
       return;
     }
 

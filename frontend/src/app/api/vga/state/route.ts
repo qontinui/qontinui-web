@@ -18,6 +18,7 @@ import type {
   VgaStateMachineSummary,
 } from "@/lib/types/vga";
 import { buildCanonicalExport, canonicalJsonString } from "@/lib/vga/canonical";
+import { GROUNDING_MODEL_ALIAS } from "@/lib/vga/grounding-client";
 import { createStateRequestSchema } from "@/lib/vga/schemas";
 import { createHash } from "node:crypto";
 
@@ -72,7 +73,7 @@ export async function POST(request: NextRequest) {
   }
 
   const id = randomUUID();
-  const groundingModel = parsed.data.groundingModel ?? "qontinui-grounding-v5";
+  const groundingModel = parsed.data.groundingModel ?? GROUNDING_MODEL_ALIAS;
   const isPrivate = parsed.data.private ?? true;
 
   const canonical = buildCanonicalExport({

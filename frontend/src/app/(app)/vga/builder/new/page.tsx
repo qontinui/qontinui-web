@@ -45,6 +45,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { GROUNDING_MODEL_ALIAS } from "@/lib/vga/grounding-client";
 
 import {
   createStateMachine,
@@ -60,7 +61,7 @@ export default function NewVgaSmPage() {
   const [name, setName] = useState("");
   const [targetProcess, setTargetProcess] = useState("");
   const [targetOs, setTargetOs] = useState<OsOption>("Windows");
-  const [groundingModel, setGroundingModel] = useState("qontinui-grounding-v5");
+  const [groundingModel, setGroundingModel] = useState(GROUNDING_MODEL_ALIAS);
   const [isPrivate, setIsPrivate] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -204,14 +205,18 @@ export default function NewVgaSmPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="qontinui-grounding-v5">
-                        qontinui-grounding-v5
+                      <SelectItem value={GROUNDING_MODEL_ALIAS}>
+                        Current model
                       </SelectItem>
-                      <SelectItem value="qontinui-grounding-v6" disabled>
-                        qontinui-grounding-v6 (coming soon)
+                      <SelectItem value="qontinui-grounding-v5">
+                        qontinui-grounding-v5 (pinned)
                       </SelectItem>
                     </SelectContent>
                   </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Current model changes when a new version ships. A pinned
+                    model stays the same.
+                  </p>
                 </div>
               </div>
               <label className="flex items-start gap-3 rounded-md border border-border p-3">

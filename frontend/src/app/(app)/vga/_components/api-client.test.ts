@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { captureScreenshot, listMonitors } from "./api-client";
+import {
+  captureScreenshot,
+  groundOnce,
+  listMonitors,
+  proposeElements,
+} from "./api-client";
 
 const UNRESOLVED = {
   code: "endpoint_unresolved",
@@ -39,5 +44,26 @@ describe("vga api-client error surfacing", () => {
     await expect(captureScreenshot(0)).rejects.toThrow(
       /^Capture failed: 502 X$/
     );
+  });
+});
+
+describe("vga api-client grounding calls", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function sentBody(): Record<string, unknown> {
+    const [, init] = vi.mocked(fetch).mock.calls[0] ?? [];
+    return JSON.parse(String(init?.body));
+  }
+
+  it("groundOnce sends the machine's model", async () => {
+    respond(200, "{}");
+    await groundOnce("img", "the button", "qontinui-grounding-v5");
+    expect(sentBody().model).toBe("qontinui-grounding-v5");
+  });
+
+  it("proposeElements sends the machine's model", async () => {
+    respond(200, JSON.stringify({ proposals: [] }));
+    await proposeElements("img", "qontinui-grounding-v5");
+    expect(sentBody().model).toBe("qontinui-grounding-v5");
   });
 });

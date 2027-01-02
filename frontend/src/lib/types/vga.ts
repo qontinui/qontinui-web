@@ -154,6 +154,8 @@ export interface VgaStepEvent {
   iou: number;
   template_similarity: number;
   status: "ok" | "drift" | "failed";
+  /** The model that answered this step's grounding call, if the reply named it. */
+  model?: string | null;
   error?: string | null;
   /** Optional runner-added screenshot URL for the run-inspection UI. */
   screenshot_url?: string | null;
@@ -167,6 +169,10 @@ export interface VgaRunRow {
   stateMachineId: string;
   stateMachineName: string | null;
   taskRunId: string | null;
+  /**
+   * The model that answered the run's first grounding call. Until a step
+   * names a model, this is still the name the run asks for.
+   */
   groundingModel: string;
   status: string;
   stepLog: VgaStepEvent[];

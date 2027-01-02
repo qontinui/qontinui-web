@@ -310,6 +310,7 @@ export default function VgaBuilderPage({
   // ---------- Propose / correct ----------
 
   async function runPropose() {
+    if (!sm) return;
     if (!image) {
       toast.error("Capture or upload a screenshot first");
       return;
@@ -318,9 +319,9 @@ export default function VgaBuilderPage({
     try {
       // Pass SM context through so /api/vga/propose can log shadow
       // samples keyed off our target_process + honor privacy.
-      const props = await proposeElements(image.base64, {
+      const props = await proposeElements(image.base64, sm.groundingModel, {
         stateMachineId: id,
-        targetProcess: sm?.targetProcess,
+        targetProcess: sm.targetProcess,
       });
       const drafts: ProposalDraft[] = props.map((p) => ({
         ...p,
@@ -385,6 +386,7 @@ export default function VgaBuilderPage({
   }
 
   async function regroundElement(el: VgaElementGraph, stateId: string) {
+    if (!sm) return;
     if (!image) {
       toast.error("Need a screenshot to re-ground");
       return;
@@ -392,9 +394,9 @@ export default function VgaBuilderPage({
     try {
       // Pass SM context through so /api/vga/ground can log a shadow
       // sample (subject to the SM's privacy flag).
-      const r = await groundOnce(image.base64, el.prompt, {
+      const r = await groundOnce(image.base64, el.prompt, sm.groundingModel, {
         stateMachineId: id,
-        targetProcess: sm?.targetProcess,
+        targetProcess: sm.targetProcess,
       });
       if (r.x === null || r.y === null) {
         toast.warning("Model could not locate this element in the screenshot");

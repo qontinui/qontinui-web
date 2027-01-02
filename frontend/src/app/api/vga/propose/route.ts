@@ -37,9 +37,6 @@ const DEDUPE_PX = 20;
 /** Half-edge of the bbox we log with shadow samples. Matches /api/vga/ground. */
 const SHADOW_BOX_HALF = 20;
 
-/** Default grounding model string recorded on shadow samples. */
-const DEFAULT_MODEL = "qontinui-grounding-v5";
-
 function buildCategoryPrompt(category: string): string {
   return (
     `Locate the most prominent ${category} in the screenshot. ` +
@@ -82,6 +79,7 @@ export async function POST(request: NextRequest) {
       const result = await groundOnce({
         imageBase64: parsed.data.imageBase64,
         prompt,
+        model: parsed.data.model,
         imageWidth: dims?.width,
         imageHeight: dims?.height,
       });
@@ -105,7 +103,7 @@ export async function POST(request: NextRequest) {
       const imageBase64 = parsed.data.imageBase64;
       const stateMachineId = parsed.data.stateMachineId;
       const targetProcess = parsed.data.targetProcess;
-      const { confidence } = result;
+      const { confidence, model: modelUsed } = result;
       after(async () => {
         await logShadowSample({
           imageBase64,
@@ -116,7 +114,7 @@ export async function POST(request: NextRequest) {
             w: SHADOW_BOX_HALF * 2,
             h: SHADOW_BOX_HALF * 2,
           },
-          modelUsed: DEFAULT_MODEL,
+          modelUsed,
           confidence,
           stateMachineId,
           targetProcess,

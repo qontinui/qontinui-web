@@ -22,9 +22,6 @@ import { logShadowSample } from "@/lib/vga/shadow-log";
 /** Half-edge of the bbox we return around the predicted point. */
 const BOX_HALF = 20;
 
-/** Default grounding model string recorded on shadow samples. */
-const DEFAULT_MODEL = "qontinui-grounding-v5";
-
 export async function POST(request: NextRequest) {
   let body: unknown;
   try {
@@ -81,8 +78,7 @@ export async function POST(request: NextRequest) {
       const y = result.y;
       const imageBase64 = parsed.data.imageBase64;
       const promptValue = parsed.data.prompt;
-      const modelUsed = parsed.data.model ?? DEFAULT_MODEL;
-      const { confidence } = result;
+      const { confidence, model: modelUsed } = result;
       const stateMachineId = parsed.data.stateMachineId;
       const targetProcess = parsed.data.targetProcess;
       after(async () => {
