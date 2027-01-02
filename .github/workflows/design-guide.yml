@@ -1,4 +1,5 @@
-# Design guide: the generated style guide's drift check and rule check, in a
+# Design guide: the generated style guide's drift check and rule check, and the
+# check that every picture, icon, video and font of the app is declared, in a
 # workflow of its own.
 #
 # Plan 2026-11-21-design-kit-compiler-gaps-and-the-unrequired-design-guide-check
@@ -22,6 +23,13 @@
 # job on every PR and every push below: about one hosted minute with the
 # Chromium install (0.6-1.2 min measured on Frontend CI runs, 2026-11-18 to
 # 2026-11-22). This repo is public, so hosted minutes cost nothing.
+#
+# The media check needs this too (plan
+# 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it
+# Phase 2): `design-kit assets check` looks at every media file git tracks under
+# frontend/, and a new picture can arrive in any folder there, not only under
+# design/ or public/media/. A `paths:` list would let that pull request pass
+# without the check.
 #
 # The job name IS the check-run context the plan's Phase 9 asks the operator
 # to make required (an operator decision; it is not required today). Do not
@@ -110,7 +118,7 @@ jobs:
           node-version: "22"
 
       # The kit is installed OUTSIDE frontend/ from
-      # frontend/design/kit/package-lock.json (the git tag v0.4.0 resolved to
+      # frontend/design/kit/package-lock.json (the git tag v0.5.0 resolved to
       # its commit, plus the EXACT ui-bridge peers validate-guide drives).
       # frontend/ resolves its own ui-bridge-wrapper / -headless versions for
       # its prod probes, independent of the kit's exact pins, so the kit is
@@ -126,6 +134,45 @@ jobs:
           cp frontend/design/kit/package.json frontend/design/kit/package-lock.json "$kit"/
           npm ci --prefix "$kit" --no-audit --no-fund
           echo "DESIGN_KIT_DIR=$kit" >> "$GITHUB_ENV"
+
+      # frontend/design/assets.json says of every media file what it is, where it
+      # comes from and by what right it is used. This step fails when a file has
+      # no entry, when an entry no longer fits its file, or when a file is new and
+      # its origin, licence or use of AI is not stated. "New" needs a base to
+      # compare with, and this checkout is shallow, so the base is fetched first:
+      # a pull request's own base branch, and main for a merge candidate. A push
+      # to main or develop, and a manual run, have no base; they check everything
+      # but that last rule.
+      # Exit 3 (the base or the file list could not be read) is red, never a pass.
+      - name: Every picture, icon, video and font is declared
+        timeout-minutes: 2
+        working-directory: ./frontend
+        env:
+          PR_BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          dk="$DESIGN_KIT_DIR/node_modules/.bin/design-kit"
+          base=""
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            pull_request:*) base="$PR_BASE" ;;
+            push:refs/heads/merge-candidate*) base=main ;;
+          esac
+          args=()
+          if [ -n "$base" ]; then
+            git fetch --no-tags --depth=1 origin "+refs/heads/$base:refs/remotes/origin/$base" || {
+              echo "::error file=frontend/design/assets.json::The base branch '$base' could not be fetched, so new files cannot be told from old ones. No verdict was reached."
+              exit 1
+            }
+            args=(--base "origin/$base")
+          fi
+          rc=0
+          "$dk" assets check --root . "${args[@]}" || rc=$?
+          case "$rc" in
+            0) ;;
+            1) echo "::error file=frontend/design/assets.json::A media file under frontend/ and design/assets.json do not agree. Each line above names the file and says what to do. Afterwards run 'design-kit assets sync' and 'design-kit compile --root . --out src/config' in frontend/ with the kit that design/kit/package-lock.json pins, and commit the result."; exit 1 ;;
+            2) echo "::error file=frontend/design/assets.json::design-kit assets check exited 2: design/assets.json could not be read, or the command was misused. Read the lines above."; exit 1 ;;
+            *) echo "::error file=frontend/design/assets.json::design-kit assets check exited $rc (3 = UNKNOWN: the base or the list of files could not be read). No verdict was reached."; exit 1 ;;
+          esac
 
       # APT half and CDN half split as in style-gate.yml (an apt hang is then
       # never misread as a CDN or a test failure). The Playwright version that
@@ -146,9 +193,10 @@ jobs:
         working-directory: ${{ runner.temp }}/design-kit
         run: npx playwright install chromium
 
-      # 1. The committed outputs are a fresh compile of the source (a hand edit
-      #    to the guide, or a source edit without a recompile, is red). The
-      #    compile builds @qontinui/design-tokens at the ref the source names.
+      # 1. The committed outputs, design/compiled.json among them, are a fresh
+      #    compile of the source and of design/assets.json (a hand edit to the
+      #    guide, or a source edit without a recompile, is red). The compile
+      #    builds @qontinui/design-tokens at the ref the source names.
       # 2. validate-guide over the conforming fixture must pass (exit 0).
       # 3. validate-guide over the seeded off-scale fixture must exit 1 AND name
       #    each of the four seeded violations: the negative control, so a guide
@@ -172,7 +220,7 @@ jobs:
           "$dk" compile --root . --out src/config --check || rc=$?
           case "$rc" in
             0) ;;
-            1) echo "::error file=frontend/design/language.dtcg.json::src/config/ is not a fresh compile of design/language.dtcg.json. Install the kit as frontend/design/kit/package-lock.json pins it, run 'design-kit compile --root . --out src/config' in frontend/ and commit the result; never edit the generated files by hand."; exit 1 ;;
+            1) echo "::error file=frontend/design/language.dtcg.json::src/config/ or design/compiled.json is not a fresh compile of design/language.dtcg.json and design/assets.json. Install the kit as frontend/design/kit/package-lock.json pins it, run 'design-kit compile --root . --out src/config' in frontend/ and commit the result; never edit the generated files by hand."; exit 1 ;;
             2) echo "::error file=frontend/design/language.dtcg.json::design-kit compile exited 2: the source was refused, or the tool failed (for example building @qontinui/design-tokens at the source's ref). Read the lines above; this is not a drift verdict."; exit 1 ;;
             *) echo "::error file=frontend/design/language.dtcg.json::design-kit compile exited $rc (3 = UNKNOWN). No drift verdict was reached."; exit 1 ;;
           esac

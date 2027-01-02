@@ -2288,6 +2288,9 @@ workflow has no `paths:` filter: it runs in full on every pull request and on
 `main`, `develop` and coord's merge-candidate refs, so the check reports on a
 backend-only PR too.
 
+- `design-kit assets check` fails when a media file under `frontend/` has no
+  entry in `design/assets.json`, when an entry no longer fits its file, or when
+  a new file does not state its origin, its licence or whether AI made it.
 - `design-kit compile --check` fails when the committed outputs, among them
   `design/compiled.json`, differ from a fresh compile of the source.
 - `design-kit validate-guide` runs every rule of the guide through the UI
