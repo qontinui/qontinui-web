@@ -88,7 +88,9 @@ export function EditorContent({
   }
 
   return (
+    // Another workflow gets a fresh canvas, and no panel of the old one
     <GraphEditor
+      key={selectedItem.id}
       workflow={selectedItem}
       selectedNode={selectedAction}
       onSelectNode={onSelectAction}

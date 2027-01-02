@@ -190,7 +190,11 @@ describe("workflowToReactFlow", () => {
 describe("reactFlowToWorkflow", () => {
   it("should convert React Flow format back to workflow", () => {
     const { nodes, edges } = workflowToReactFlow(simpleWorkflow);
-    const workflow = reactFlowToWorkflow(nodes, edges, "test-id", "Test Name");
+    const workflow = reactFlowToWorkflow(
+      { ...simpleWorkflow, id: "test-id", name: "Test Name" },
+      nodes,
+      edges
+    );
 
     expect(workflow.id).toBe("test-id");
     expect(workflow.name).toBe("Test Name");
@@ -206,7 +210,7 @@ describe("reactFlowToWorkflow", () => {
     nodes[0].position = { x: 200, y: 300 };
     nodes[1].position = { x: 400, y: 500 };
 
-    const workflow = reactFlowToWorkflow(nodes, edges, "test-id", "Test");
+    const workflow = reactFlowToWorkflow(simpleWorkflow, nodes, edges);
 
     expect(workflow.actions[0].position).toEqual([200, 300]);
     expect(workflow.actions[1].position).toEqual([400, 500]);
@@ -214,7 +218,7 @@ describe("reactFlowToWorkflow", () => {
 
   it("should reconstruct connections correctly", () => {
     const { nodes, edges } = workflowToReactFlow(branchingWorkflow);
-    const workflow = reactFlowToWorkflow(nodes, edges, "test-id", "Test");
+    const workflow = reactFlowToWorkflow(branchingWorkflow, nodes, edges);
 
     expect(workflow.connections["action-if"]).toBeDefined();
     expect(workflow.connections["action-if"].main).toBeDefined();
@@ -420,12 +424,7 @@ describe("Full Workflow Roundtrip", () => {
     const { nodes, edges } = workflowToReactFlow(simpleWorkflow);
 
     // Convert back to Workflow
-    const reconstructed = reactFlowToWorkflow(
-      nodes,
-      edges,
-      simpleWorkflow.id,
-      simpleWorkflow.name
-    );
+    const reconstructed = reactFlowToWorkflow(simpleWorkflow, nodes, edges);
 
     // Check integrity
     expect(reconstructed.id).toBe(simpleWorkflow.id);
@@ -482,12 +481,7 @@ describe("Full Workflow Roundtrip", () => {
     };
 
     const { nodes, edges } = workflowToReactFlow(complexWorkflow);
-    const reconstructed = reactFlowToWorkflow(
-      nodes,
-      edges,
-      complexWorkflow.id,
-      complexWorkflow.name
-    );
+    const reconstructed = reactFlowToWorkflow(complexWorkflow, nodes, edges);
 
     expect(reconstructed.connections["try-catch"].main).toBeDefined();
     expect(reconstructed.connections["try-catch"].error).toBeDefined();

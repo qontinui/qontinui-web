@@ -40,7 +40,12 @@ export function useBuilderState() {
   // Core selection state
   const [mode, setMode] = useState<BuilderMode>("sequential");
   const [selectedItem, setSelectedItem] = useState<LibraryItem | null>(null);
-  const [selectedAction, setSelectedAction] = useState<Action | null>(null);
+  const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
+  // Read from the open workflow, so that the properties panel never holds an
+  // old copy of the action and writes its old position back.
+  const selectedAction =
+    selectedItem?.actions.find((a: Action) => a.id === selectedActionId) ??
+    null;
 
   // Dialog state
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
@@ -143,7 +148,7 @@ export function useBuilderState() {
       const canProceed = handleItemSelection(item);
       if (canProceed) {
         setSelectedItem(item);
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
     [handleItemSelection]
@@ -153,7 +158,7 @@ export function useBuilderState() {
     (category: string = "Main") => {
       const newWorkflow = createWorkflow({ viewMode: "sequential", category });
       setSelectedItem(newWorkflow);
-      setSelectedAction(null);
+      setSelectedActionId(null);
       setMode("sequential");
     },
     [createWorkflow]
@@ -163,7 +168,7 @@ export function useBuilderState() {
     (category: string = "Main") => {
       const newWorkflow = createWorkflow({ viewMode: "graph", category });
       setSelectedItem(newWorkflow);
-      setSelectedAction(null);
+      setSelectedActionId(null);
       setMode("graph");
     },
     [createWorkflow]
@@ -213,7 +218,7 @@ export function useBuilderState() {
 
       if (selectedItem?.id === item.id) {
         setSelectedItem(null);
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
     [deleteItem, selectedItem]
@@ -225,7 +230,7 @@ export function useBuilderState() {
 
       if (selectedItem && items.some((item) => item.id === selectedItem.id)) {
         setSelectedItem(null);
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
     [deleteItems, selectedItem]
@@ -254,7 +259,7 @@ export function useBuilderState() {
   }, [selectedItem, addWorkflow]);
 
   const handleSelectAction = useCallback((action: Action | null) => {
-    setSelectedAction(action);
+    setSelectedActionId(action?.id ?? null);
   }, []);
 
   const handleAddNode = useCallback(
@@ -303,7 +308,6 @@ export function useBuilderState() {
       );
 
       handleUpdateActions(updatedActions);
-      setSelectedAction(updatedAction);
     },
     [selectedItem, handleUpdateActions]
   );
@@ -396,7 +400,7 @@ export function useBuilderState() {
         setSelectedItem(workflow);
         const isLinear = isLinearWorkflow(workflow);
         setMode(isLinear ? "sequential" : "graph");
-        setSelectedAction(null);
+        setSelectedActionId(null);
       }
     },
     [workflows]

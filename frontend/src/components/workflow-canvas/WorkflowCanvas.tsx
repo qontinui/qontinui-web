@@ -10,6 +10,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,9 +23,8 @@ import {
   Node,
   Edge,
   Connection as ReactFlowConnection,
-  addEdge,
-  useNodesState,
-  useEdgesState,
+  applyEdgeChanges,
+  applyNodeChanges,
   OnNodesChange,
   OnEdgesChange,
   OnConnect,
@@ -34,7 +34,6 @@ import {
   Panel,
   useReactFlow,
   ReactFlowProvider,
-  MarkerType,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { toast } from "sonner";
@@ -49,6 +48,9 @@ import {
   EdgeInfo,
 } from "./canvas-types";
 import {
+  buildEdge,
+  findConnection,
+  parseSourceHandle,
   workflowToReactFlow,
   reactFlowToWorkflow,
   validateConnection,
@@ -56,12 +58,7 @@ import {
 } from "./canvas-utils";
 import { CustomEdge } from "./CustomEdge";
 import { DefaultNode } from "./nodes/DefaultNode";
-import {
-  GRID_CONFIG,
-  COLORS,
-  getConnectionColor,
-  getConnectionStyle,
-} from "./canvas-config";
+import { GRID_CONFIG, COLORS } from "./canvas-config";
 import { ControlFlowNodes } from "./nodes/ControlFlowNodes";
 import { CodeBlockNode, CustomFunctionNode } from "./nodes/CodeNodes";
 import "./WorkflowCanvas.css";
@@ -133,6 +130,13 @@ const edgeTypes = {
 
 const DEFAULT_CANVAS_STYLE: React.CSSProperties = {};
 
+/** An id that no line on the canvas has yet. */
+const newEdgeId = ({ source, target }: ReactFlowConnection) =>
+  `${source}-${target}-${Date.now()}`;
+
+const TEXT_FIELDS =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
 function WorkflowCanvasInner({
   workflow,
   onWorkflowChange,
@@ -152,55 +156,63 @@ function WorkflowCanvasInner({
     [userSettings]
   );
 
-  // Convert workflow to React Flow format
-  const { nodes: initialNodes, edges: initialEdges } = useMemo(
-    () => workflowToReactFlow(workflow),
-    [workflow]
-  );
+  // React Flow state, first filled from the workflow that is open
+  const [initial] = useState(() => workflowToReactFlow(workflow));
+  const [nodes, setNodes] = useState(initial.nodes as unknown as Node[]);
+  const [edges, setEdges] = useState(initial.edges as unknown as Edge[]);
 
-  // React Flow state
-  const [nodes, setNodes, onNodesChange] = useNodesState<Node>(
-    initialNodes as unknown as Node[]
-  );
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(
-    initialEdges as unknown as Edge[]
-  );
-  const [selectedNode, setSelectedNode] = useState<CanvasNode | null>(null);
+  // The workflow on screen and its newest lists. They are read from refs
+  // because several changes can arrive with no render in between: a deletion
+  // comes in two calls, one for the edges and one for the nodes.
+  const shownRef = useRef(workflow);
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
 
-  // Track if we initiated the last workflow change
-  const isInternalChangeRef = useRef(false);
-  const lastWorkflowRef = useRef(workflow);
+  const showNodes = useCallback((newNodes: Node[]) => {
+    nodesRef.current = newNodes;
+    setNodes(newNodes);
+  }, []);
 
-  // Create a stable key for the workflow to detect actual content changes
-  // This prevents infinite loops from object reference changes
-  const workflowKey = useMemo(() => {
-    const actionIds = workflow.actions
-      .map((a) => a.id)
-      .sort()
-      .join(",");
-    const connectionKeys = Object.entries(workflow.connections || {})
-      .map(([k, v]) => `${k}:${v}`)
-      .sort()
-      .join(";");
-    return `${workflow.id}|${actionIds}|${connectionKeys}`;
-  }, [workflow.id, workflow.actions, workflow.connections]);
+  const showEdges = useCallback((newEdges: Edge[]) => {
+    edgesRef.current = newEdges;
+    setEdges(newEdges);
+  }, []);
 
-  // Update nodes/edges when workflow changes externally
-  useEffect(() => {
-    // Skip if we initiated this change
-    if (isInternalChangeRef.current) {
-      isInternalChangeRef.current = false;
-      lastWorkflowRef.current = workflow;
-      return;
-    }
+  // Draw any other workflow object than the one on screen. What was selected
+  // stays selected, and a measured node keeps its size.
+  useLayoutEffect(() => {
+    if (workflow === shownRef.current) return;
+    shownRef.current = workflow;
 
-    const { nodes: newNodes, edges: newEdges } = workflowToReactFlow(workflow);
+    const drawn = workflowToReactFlow(workflow);
+    const oldNodes = new Map(nodesRef.current.map((n) => [n.id, n]));
+    const oldEdges = new Map(edgesRef.current.map((e) => [e.id, e]));
+    showNodes(
+      (drawn.nodes as unknown as Node[]).map((node) => {
+        const old = oldNodes.get(node.id);
+        return old
+          ? { ...node, selected: old.selected, measured: old.measured }
+          : node;
+      })
+    );
+    showEdges(
+      (drawn.edges as unknown as Edge[]).map((edge) => ({
+        ...edge,
+        selected: oldEdges.get(edge.id)?.selected,
+      }))
+    );
+  }, [workflow, showNodes, showEdges]);
 
-    setNodes(newNodes as unknown as Node[]);
-    setEdges(newEdges as unknown as Edge[]);
-    lastWorkflowRef.current = workflow;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowKey]); // Use stable key instead of object references
+  /** Save the places and lines on screen into the workflow they show. */
+  const writeBack = useCallback(() => {
+    const updated = reactFlowToWorkflow(
+      shownRef.current,
+      nodesRef.current as unknown as CanvasNode[],
+      edgesRef.current as unknown as CanvasEdge[]
+    );
+    shownRef.current = updated;
+    onWorkflowChange(updated);
+  }, [onWorkflowChange]);
 
   // ============================================================================
   // Event Handlers
@@ -213,51 +225,15 @@ function WorkflowCanvasInner({
     (changes: NodeChange[]) => {
       if (readonly) return;
 
-      // Apply changes first
-      onNodesChange(changes);
+      showNodes(applyNodeChanges(changes, nodesRef.current));
 
-      // Update workflow if positions changed or nodes removed
-      const positionChanges = changes.filter((c) => c.type === "position");
-      const removals = changes.filter((c) => c.type === "remove");
-
-      if (positionChanges.length > 0 || removals.length > 0) {
-        // IMPORTANT: Mark as internal change IMMEDIATELY to prevent race conditions
-        // where external updates could overwrite our pending changes
-        isInternalChangeRef.current = true;
-
-        // Use queueMicrotask to avoid setState during render
-        setTimeout(() => {
-          setNodes((currentNodes) => {
-            setEdges((currentEdges) => {
-              // Queue the workflow update outside of render
-              queueMicrotask(() => {
-                const updatedWorkflow = reactFlowToWorkflow(
-                  currentNodes as unknown as CanvasNode[],
-                  currentEdges as unknown as CanvasEdge[],
-                  workflow.id,
-                  workflow.name
-                );
-                // Re-set the flag before calling onWorkflowChange to ensure
-                // the subsequent useEffect sees it as an internal change
-                isInternalChangeRef.current = true;
-                onWorkflowChange(updatedWorkflow);
-              });
-              return currentEdges; // Return unchanged
-            });
-            return currentNodes; // Return unchanged
-          });
-        }, 100);
-      }
+      // A drag is saved once, when it ends
+      const isEdit = changes.some(
+        (c) => c.type === "remove" || (c.type === "position" && !c.dragging)
+      );
+      if (isEdit) writeBack();
     },
-    [
-      readonly,
-      onNodesChange,
-      setNodes,
-      setEdges,
-      workflow.id,
-      workflow.name,
-      onWorkflowChange,
-    ]
+    [readonly, showNodes, writeBack]
   );
 
   /**
@@ -267,46 +243,11 @@ function WorkflowCanvasInner({
     (changes: EdgeChange[]) => {
       if (readonly) return;
 
-      // Apply changes first
-      onEdgesChange(changes);
+      showEdges(applyEdgeChanges(changes, edgesRef.current));
 
-      // Update workflow if edges were removed
-      const removals = changes.filter((c) => c.type === "remove");
-      if (removals.length > 0) {
-        // IMPORTANT: Mark as internal change IMMEDIATELY to prevent race conditions
-        isInternalChangeRef.current = true;
-
-        // Use queueMicrotask to avoid setState during render
-        setTimeout(() => {
-          setNodes((currentNodes) => {
-            setEdges((currentEdges) => {
-              // Queue the workflow update outside of render
-              queueMicrotask(() => {
-                const updatedWorkflow = reactFlowToWorkflow(
-                  currentNodes as unknown as CanvasNode[],
-                  currentEdges as unknown as CanvasEdge[],
-                  workflow.id,
-                  workflow.name
-                );
-                isInternalChangeRef.current = true;
-                onWorkflowChange(updatedWorkflow);
-              });
-              return currentEdges; // Return unchanged
-            });
-            return currentNodes; // Return unchanged
-          });
-        }, 50);
-      }
+      if (changes.some((c) => c.type === "remove")) writeBack();
     },
-    [
-      readonly,
-      onEdgesChange,
-      setNodes,
-      setEdges,
-      workflow.id,
-      workflow.name,
-      onWorkflowChange,
-    ]
+    [readonly, showEdges, writeBack]
   );
 
   /**
@@ -326,8 +267,8 @@ function WorkflowCanvasInner({
 
       const validation = validateConnection(
         attempt,
-        nodes as unknown as CanvasNode[],
-        edges as unknown as CanvasEdge[]
+        nodesRef.current as unknown as CanvasNode[],
+        edgesRef.current as unknown as CanvasEdge[]
       );
 
       if (!validation.valid) {
@@ -338,133 +279,25 @@ function WorkflowCanvasInner({
         return;
       }
 
-      // Parse sourceHandle to get connection type and output index
-      let connType: "main" | "error" | "success" | "parallel" = "main";
-      let outputIndex = 0;
-
-      if (connection.sourceHandle) {
-        const parts = connection.sourceHandle.split("-");
-        if (parts.length >= 2) {
-          const handleType = parts[0];
-          const handleIndex = parseInt(parts[1] || "0", 10);
-
-          if (
-            handleType === "error" ||
-            handleType === "success" ||
-            handleType === "parallel"
-          ) {
-            connType = handleType;
-          } else {
-            connType = "main";
-          }
-
-          outputIndex = isNaN(handleIndex) ? 0 : handleIndex;
-        }
-      }
-
-      // Get source action for label generation
-      const sourceNode = nodes.find((n) => n.id === connection.source) as
-        | CanvasNode
-        | undefined;
-      const sourceAction = sourceNode?.data.action;
-
-      // Generate edge label
-      let label: string | undefined;
-      if (sourceAction) {
-        switch (sourceAction.type) {
-          case "IF":
-            label = outputIndex === 0 ? "true" : "false";
-            break;
-          case "TRY_CATCH":
-            label = connType === "error" ? "catch" : "try";
-            break;
-          case "LOOP":
-            label = outputIndex === 0 ? "loop" : "exit";
-            break;
-          case "SWITCH": {
-            const switchConfig = sourceAction.config as {
-              cases?: Array<{ value?: unknown }>;
-            };
-            if (
-              switchConfig?.cases &&
-              Array.isArray(switchConfig.cases) &&
-              outputIndex < switchConfig.cases.length
-            ) {
-              const caseItem = switchConfig.cases[outputIndex];
-              label = String(caseItem?.value || caseItem);
-            } else {
-              label = "default";
-            }
-            break;
-          }
-        }
-      }
-
-      // Get color and style
-      const color = getConnectionColor(connType);
-      const style = getConnectionStyle(connType);
-
-      // Create enriched edge with full data
-      const enrichedEdge: CanvasEdge = {
-        id: `${connection.source}-${connection.target}-${Date.now()}`,
-        source: connection.source!,
-        target: connection.target!,
-        sourceHandle: connection.sourceHandle,
-        targetHandle: connection.targetHandle,
-        type: "custom",
-        animated: false,
-        data: {
+      const output = parseSourceHandle(connection.sourceHandle);
+      const edge = buildEdge(
+        {
+          id: newEdgeId(connection),
+          source: connection.source,
+          ...output,
           connection: {
-            action: connection.target!,
-            type: connType,
+            action: connection.target,
+            type: output.connectionType,
             index: 0,
           },
-          connectionType: connType,
-          outputIndex,
-          label,
-          selected: false,
-          animated: false,
         },
-        style: {
-          ...style,
-          stroke: color,
-        },
-        markerEnd: {
-          type: MarkerType.ArrowClosed,
-          color: color,
-          width: 20,
-          height: 20,
-        },
-      };
+        shownRef.current.actions
+      );
 
-      // Add enriched edge
-      const newEdges = [...edges, enrichedEdge];
-      setEdges(newEdges as unknown as Edge[]);
-
-      // IMPORTANT: Mark as internal change IMMEDIATELY to prevent race conditions
-      isInternalChangeRef.current = true;
-
-      // Update workflow
-      setTimeout(() => {
-        const updatedWorkflow = reactFlowToWorkflow(
-          nodes as unknown as CanvasNode[],
-          newEdges as unknown as CanvasEdge[],
-          workflow.id,
-          workflow.name
-        );
-        isInternalChangeRef.current = true;
-        onWorkflowChange(updatedWorkflow);
-      }, 50);
+      showEdges([...edgesRef.current, edge as unknown as Edge]);
+      writeBack();
     },
-    [
-      readonly,
-      nodes,
-      edges,
-      workflow.id,
-      workflow.name,
-      setEdges,
-      onWorkflowChange,
-    ]
+    [readonly, showEdges, writeBack]
   );
 
   /**
@@ -474,7 +307,8 @@ function WorkflowCanvasInner({
     (oldEdge: Edge, newConnection: ReactFlowConnection) => {
       if (readonly) return;
 
-      // Validate new connection
+      // Validate new connection, against the other lines only: the moved one
+      // may be dropped where it was
       const attempt: ConnectionAttempt = {
         source: newConnection.source!,
         sourceHandle: newConnection.sourceHandle,
@@ -484,8 +318,10 @@ function WorkflowCanvasInner({
 
       const validation = validateConnection(
         attempt,
-        nodes as unknown as CanvasNode[],
-        edges as unknown as CanvasEdge[]
+        nodesRef.current as unknown as CanvasNode[],
+        edgesRef.current.filter(
+          (e) => e.id !== oldEdge.id
+        ) as unknown as CanvasEdge[]
       );
 
       if (!validation.valid) {
@@ -496,35 +332,34 @@ function WorkflowCanvasInner({
         return;
       }
 
-      // Remove old edge and add new one
-      const edgesWithoutOld = edges.filter((e) => e.id !== oldEdge.id);
-      const newEdges = addEdge(newConnection, edgesWithoutOld);
-      setEdges(newEdges);
+      // The same connection with new ends, in the same place of the list
+      const output = parseSourceHandle(newConnection.sourceHandle);
+      const own = findConnection(
+        shownRef.current,
+        oldEdge as unknown as CanvasEdge
+      );
+      const moved = buildEdge(
+        {
+          id: newEdgeId(newConnection),
+          source: newConnection.source,
+          ...output,
+          connection: {
+            ...own.connection,
+            action: newConnection.target,
+            type: output.connectionType,
+          },
+        },
+        shownRef.current.actions
+      );
 
-      // IMPORTANT: Mark as internal change IMMEDIATELY to prevent race conditions
-      isInternalChangeRef.current = true;
-
-      // Update workflow
-      setTimeout(() => {
-        const updatedWorkflow = reactFlowToWorkflow(
-          nodes as unknown as CanvasNode[],
-          newEdges as unknown as CanvasEdge[],
-          workflow.id,
-          workflow.name
-        );
-        isInternalChangeRef.current = true;
-        onWorkflowChange(updatedWorkflow);
-      }, 50);
+      showEdges(
+        edgesRef.current.map((e) =>
+          e.id === oldEdge.id ? (moved as unknown as Edge) : e
+        )
+      );
+      writeBack();
     },
-    [
-      readonly,
-      nodes,
-      edges,
-      workflow.id,
-      workflow.name,
-      setEdges,
-      onWorkflowChange,
-    ]
+    [readonly, showEdges, writeBack]
   );
 
   /**
@@ -532,11 +367,8 @@ function WorkflowCanvasInner({
    */
   const handleNodeClick = useCallback(
     (_event: React.MouseEvent, node: Node) => {
-      const canvasNode = node as unknown as CanvasNode;
-      setSelectedNode(canvasNode);
-
       if (onNodeClick) {
-        onNodeClick(canvasNode.data.action);
+        onNodeClick((node as unknown as CanvasNode).data.action);
       }
     },
     [onNodeClick]
@@ -550,45 +382,27 @@ function WorkflowCanvasInner({
       const canvasEdge = edge as unknown as CanvasEdge;
 
       if (onEdgeClick) {
-        // Parse edge ID to get connection index
-        // Format: ${sourceActionId}-${connType}-${outputIndex}-${targetId}-${connIndex}
-        const edgeIdParts = canvasEdge.id.split("-");
-        const connectionIndex = parseInt(
-          edgeIdParts[edgeIdParts.length - 1] || "0",
-          10
-        );
-
-        // Get source and target action names
-        const sourceAction = workflow.actions.find(
-          (a) => a.id === canvasEdge.source
-        );
-        const targetAction = workflow.actions.find(
-          (a) => a.id === canvasEdge.target
-        );
+        const { actions } = shownRef.current;
+        const sourceAction = actions.find((a) => a.id === canvasEdge.source);
+        const targetAction = actions.find((a) => a.id === canvasEdge.target);
+        const own = findConnection(shownRef.current, canvasEdge);
 
         const edgeInfo: EdgeInfo = {
           sourceId: canvasEdge.source,
           sourceName: sourceAction?.name || sourceAction?.type || "Unknown",
           targetId: canvasEdge.target,
           targetName: targetAction?.name || targetAction?.type || "Unknown",
-          connection: canvasEdge.data.connection,
+          connection: own.connection,
           outputType: canvasEdge.data.connectionType,
           outputIndex: canvasEdge.data.outputIndex,
-          connectionIndex,
+          connectionIndex: own.index,
         };
 
         onEdgeClick(edgeInfo);
       }
     },
-    [onEdgeClick, workflow.actions]
+    [onEdgeClick]
   );
-
-  /**
-   * Handle canvas click (deselect)
-   */
-  const handlePaneClick = useCallback(() => {
-    setSelectedNode(null);
-  }, []);
 
   // ============================================================================
   // Actions
@@ -609,65 +423,17 @@ function WorkflowCanvasInner({
   const handleAutoLayout = useCallback(() => {
     if (readonly) return;
 
-    const layoutedActions = autoLayout(workflow);
-    const updatedWorkflow = {
-      ...workflow,
-      actions: layoutedActions,
-    };
-
-    isInternalChangeRef.current = true;
-    onWorkflowChange(updatedWorkflow);
+    // Not kept as the workflow on screen, so that the canvas redraws it
+    onWorkflowChange({
+      ...shownRef.current,
+      actions: autoLayout(shownRef.current),
+    });
 
     // Fit view after layout
     setTimeout(() => {
       handleFitView();
     }, 100);
-  }, [readonly, workflow, onWorkflowChange, handleFitView]);
-
-  /**
-   * Delete selected elements
-   */
-  const handleDelete = useCallback(() => {
-    if (readonly) return;
-
-    const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
-    const selectedEdgeIds = edges.filter((e) => e.selected).map((e) => e.id);
-
-    if (selectedNodeIds.length === 0 && selectedEdgeIds.length === 0) return;
-
-    // Remove selected nodes and edges
-    const newNodes = nodes.filter((n) => !n.selected);
-    const newEdges = edges.filter(
-      (e) =>
-        !e.selected &&
-        !selectedNodeIds.includes(e.source) &&
-        !selectedNodeIds.includes(e.target)
-    );
-
-    setNodes(newNodes);
-    setEdges(newEdges);
-
-    // Update workflow
-    const updatedWorkflow = reactFlowToWorkflow(
-      newNodes as unknown as CanvasNode[],
-      newEdges as unknown as CanvasEdge[],
-      workflow.id,
-      workflow.name
-    );
-    isInternalChangeRef.current = true;
-    onWorkflowChange(updatedWorkflow);
-
-    setSelectedNode(null);
-  }, [
-    readonly,
-    nodes,
-    edges,
-    workflow.id,
-    workflow.name,
-    setNodes,
-    setEdges,
-    onWorkflowChange,
-  ]);
+  }, [readonly, onWorkflowChange, handleFitView]);
 
   // ============================================================================
   // Keyboard Shortcuts
@@ -677,16 +443,15 @@ function WorkflowCanvasInner({
     if (!settings.keyboardShortcuts || readonly) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Delete: Delete selected elements
-      if (event.key === "Delete" || event.key === "Backspace") {
-        event.preventDefault();
-        handleDelete();
-      }
+      // A key pressed in a text field is the field's. Delete and Backspace are
+      // React Flow's own (deleteKeyCode), which leaves text fields alone too.
+      if (event.target instanceof Element && event.target.closest(TEXT_FIELDS))
+        return;
 
       // Ctrl/Cmd + A: Select all
       if ((event.ctrlKey || event.metaKey) && event.key === "a") {
         event.preventDefault();
-        setNodes((nds) => nds.map((n) => ({ ...n, selected: true })));
+        showNodes(nodesRef.current.map((n) => ({ ...n, selected: true })));
       }
 
       // Ctrl/Cmd + F: Fit view
@@ -707,10 +472,9 @@ function WorkflowCanvasInner({
   }, [
     settings.keyboardShortcuts,
     readonly,
-    handleDelete,
     handleFitView,
     handleAutoLayout,
-    setNodes,
+    showNodes,
   ]);
 
   // ============================================================================
@@ -724,35 +488,19 @@ function WorkflowCanvasInner({
 
       if (readonly) return;
 
-      const newEdges = edges.filter((e) => e.id !== edgeId);
-      setEdges(newEdges);
-
-      // Update workflow
-      const updatedWorkflow = reactFlowToWorkflow(
-        nodes as unknown as CanvasNode[],
-        newEdges as unknown as CanvasEdge[],
-        workflow.id,
-        workflow.name
-      );
-      isInternalChangeRef.current = true;
-      onWorkflowChange(updatedWorkflow);
+      showEdges(edgesRef.current.filter((e) => e.id !== edgeId));
+      writeBack();
     };
 
     window.addEventListener("delete-edge", handleEdgeDelete);
     return () => window.removeEventListener("delete-edge", handleEdgeDelete);
-  }, [
-    readonly,
-    nodes,
-    edges,
-    workflow.id,
-    workflow.name,
-    setEdges,
-    onWorkflowChange,
-  ]);
+  }, [readonly, showEdges, writeBack]);
 
   // ============================================================================
   // Render
   // ============================================================================
+
+  const selectedNode = nodes.find((n) => n.selected) as CanvasNode | undefined;
 
   return (
     <div
@@ -775,7 +523,6 @@ function WorkflowCanvasInner({
         onReconnect={handleReconnect}
         onNodeClick={handleNodeClick}
         onEdgeClick={handleEdgeClick}
-        onPaneClick={handlePaneClick}
         nodeTypes={nodeTypes as unknown as typeof nodeTypes}
         edgeTypes={edgeTypes}
         fitView

@@ -128,49 +128,20 @@ function connectionsToEdges(
       connectionArray.forEach(
         (outputConnections: unknown, outputIndex: number) => {
           // Process each connection from this output
-          const conns = outputConnections as Array<{ action: string }>;
-          conns.forEach((conn, connIndex: number) => {
-            const edgeId = `${sourceActionId}-${connType}-${outputIndex}-${conn.action}-${connIndex}`;
-            const color = getConnectionColor(connType);
-            const style = getConnectionStyle(connType);
-
-            // Get label based on connection type and output index
-            const label = getEdgeLabel(
-              sourceActionId,
-              outputIndex,
-              connType,
-              actions
+          const conns = outputConnections as Connection[];
+          conns.forEach((connection, connIndex: number) => {
+            edges.push(
+              buildEdge(
+                {
+                  id: `${sourceActionId}-${connType}-${outputIndex}-${connection.action}-${connIndex}`,
+                  source: sourceActionId,
+                  connectionType: connType,
+                  outputIndex,
+                  connection,
+                },
+                actions
+              )
             );
-
-            const edge: CanvasEdge = {
-              id: edgeId,
-              source: sourceActionId,
-              target: conn.action,
-              sourceHandle: `${connType}-${outputIndex}`,
-              targetHandle: "input-0",
-              type: "custom",
-              animated: false,
-              data: {
-                connection: conn,
-                connectionType: connType,
-                outputIndex,
-                label,
-                selected: false,
-                animated: false,
-              } as CanvasEdgeData,
-              style: {
-                ...style,
-                stroke: color,
-              },
-              markerEnd: {
-                type: MarkerType.ArrowClosed,
-                color: color,
-                width: 20,
-                height: 20,
-              },
-            };
-
-            edges.push(edge);
           });
         }
       );
@@ -178,6 +149,94 @@ function connectionsToEdges(
   });
 
   return edges;
+}
+
+/**
+ * A line of the canvas, with everything that drawing, a click, a move and the
+ * write-back read. It goes to `connection.action`.
+ */
+export function buildEdge(
+  {
+    id,
+    source,
+    connectionType,
+    outputIndex,
+    connection,
+  }: { id: string; source: string; connection: Connection } & SourceOutput,
+  actions: Action[]
+): CanvasEdge {
+  const color = getConnectionColor(connectionType);
+
+  return {
+    id,
+    source,
+    target: connection.action,
+    sourceHandle: `${connectionType}-${outputIndex}`,
+    targetHandle: "input-0",
+    type: "custom",
+    animated: false,
+    data: {
+      connection,
+      connectionType,
+      outputIndex,
+      label: getEdgeLabel(source, outputIndex, connectionType, actions),
+      selected: false,
+      animated: false,
+    },
+    style: {
+      ...getConnectionStyle(connectionType),
+      stroke: color,
+    },
+    markerEnd: {
+      type: MarkerType.ArrowClosed,
+      color: color,
+      width: 20,
+      height: 20,
+    },
+  };
+}
+
+/** The output of an action that a line starts from. */
+type SourceOutput = Pick<CanvasEdgeData, "connectionType" | "outputIndex">;
+
+/** Read the output out of a handle id: "main-0", "error-0", etc. */
+export function parseSourceHandle(
+  sourceHandle: string | null | undefined
+): SourceOutput {
+  const [type, index] = (sourceHandle ?? "").split("-");
+  const outputIndex = parseInt(index ?? "", 10);
+
+  return {
+    connectionType:
+      type === "error" || type === "success" || type === "parallel"
+        ? type
+        : "main",
+    outputIndex: isNaN(outputIndex) ? 0 : outputIndex,
+  };
+}
+
+/** The connections that leave one output of an action, in their order. */
+function outputConnections(
+  connections: Connections,
+  source: string,
+  { connectionType, outputIndex }: SourceOutput
+): Connection[] {
+  const outputs = connections[source] as
+    | Partial<Record<CanvasEdgeData["connectionType"], Connection[][]>>
+    | undefined;
+  return outputs?.[connectionType]?.[outputIndex] ?? [];
+}
+
+/** The workflow's own connection that a line stands for, and its place. */
+export function findConnection(
+  workflow: Workflow,
+  edge: CanvasEdge
+): { connection: Connection; index: number } {
+  const own = outputConnections(workflow.connections, edge.source, edge.data);
+  const same = own.indexOf(edge.data.connection);
+  const index =
+    same >= 0 ? same : own.findIndex((c) => c.action === edge.target);
+  return { connection: own[index] ?? edge.data.connection, index };
 }
 
 /**
@@ -201,13 +260,13 @@ function getEdgeLabel(
     case "SWITCH": {
       const switchConfig = sourceAction.config as SwitchActionConfig;
       if (switchConfig.cases && outputIndex < switchConfig.cases.length) {
-        const caseValue = switchConfig.cases[outputIndex];
-        return String(caseValue);
+        return String(switchConfig.cases[outputIndex]?.value);
       }
       return "default";
     }
     case "LOOP":
-      return connType === "main" ? "loop" : undefined;
+      if (connType !== "main") return undefined;
+      return outputIndex === 0 ? "loop" : "exit";
     default:
       // Connection type labels for non-control flow
       if (connType === "error") return "error";
@@ -222,108 +281,68 @@ function getEdgeLabel(
 // ============================================================================
 
 /**
- * Convert React Flow format back to workflow
+ * Write the canvas back into the workflow it shows. The workflow is the source:
+ * the canvas only says where the nodes are and which lines join them. Every
+ * other member, and each action and connection it already has, stays its own.
+ * The copies in `node.data` and `edge.data` count only for what the workflow
+ * does not have yet.
  */
 export function reactFlowToWorkflow(
+  workflow: Workflow,
   nodes: CanvasNode[],
-  edges: CanvasEdge[],
-  workflowId: string,
-  workflowName: string
+  edges: CanvasEdge[]
 ): Workflow {
-  const actions = nodesToActions(nodes);
-  const connections = edgesToConnections(edges);
-
   return {
-    id: workflowId,
-    name: workflowName,
-    version: "1.0.0",
-    format: "graph",
-    actions,
-    connections,
+    ...workflow,
+    actions: nodesToActions(workflow.actions, nodes),
+    connections: edgesToConnections(workflow.connections || {}, edges),
   };
 }
 
 /**
  * Convert React Flow nodes back to actions
  */
-function nodesToActions(nodes: CanvasNode[]): Action[] {
-  return nodes.map((node) => {
-    const action = node.data.action;
-    return {
-      ...action,
-      position: [node.position.x, node.position.y],
-    };
-  });
+function nodesToActions(actions: Action[], nodes: CanvasNode[]): Action[] {
+  const own = new Map(actions.map((action) => [action.id, action]));
+
+  return nodes.map((node) => ({
+    ...(own.get(node.id) ?? node.data.action),
+    position: [node.position.x, node.position.y],
+  }));
 }
 
 /**
  * Convert React Flow edges back to connections
  */
-function edgesToConnections(edges: CanvasEdge[]): Connections {
+function edgesToConnections(
+  current: Connections,
+  edges: CanvasEdge[]
+): Connections {
   const connections: Connections = {};
+  // The workflow's connections that a line already stands for
+  const taken = new Set<Connection>();
 
   edges.forEach((edge) => {
-    const sourceId = edge.source;
-    const targetId = edge.target;
+    const { connectionType, outputIndex, connection } = edge.data;
 
-    // Parse sourceHandle to determine connection type and output index
-    // Format: "main-0", "error-0", etc.
-    let connType: "main" | "error" | "success" | "parallel" = "main";
-    let outputIndex = 0;
+    // Of several connections from one output to one action, a line stands for
+    // the one it was drawn from, else for the next in order.
+    const candidates = outputConnections(
+      current,
+      edge.source,
+      edge.data
+    ).filter((c) => c.action === edge.target && !taken.has(c));
+    const own = candidates.find((c) => c === connection) ?? candidates[0];
+    if (own) taken.add(own);
 
-    if (edge.data?.connectionType && edge.data?.outputIndex !== undefined) {
-      // Use existing data if available
-      connType = edge.data.connectionType;
-      outputIndex = edge.data.outputIndex;
-    } else if (edge.sourceHandle) {
-      // Parse sourceHandle for newly created edges
-      const parts = edge.sourceHandle.split("-");
-      if (parts.length >= 2 && parts[1]) {
-        const handleType = parts[0];
-        const handleIndex = parseInt(parts[1], 10);
-
-        // Map handle type to connection type
-        if (
-          handleType === "error" ||
-          handleType === "success" ||
-          handleType === "parallel"
-        ) {
-          connType = handleType;
-        } else {
-          connType = "main";
-        }
-
-        outputIndex = isNaN(handleIndex) ? 0 : handleIndex;
-      }
+    const outputs = (connections[edge.source] ??= {}) as Partial<
+      Record<CanvasEdgeData["connectionType"], Connection[][]>
+    >;
+    const lists = (outputs[connectionType] ??= []);
+    while (lists.length <= outputIndex) {
+      lists.push([]);
     }
-
-    // Initialize source if needed
-    if (!connections[sourceId]) {
-      connections[sourceId] = {};
-    }
-
-    // Initialize connection type array if needed
-    const sourceConnections = connections[sourceId];
-    if (!sourceConnections[connType as keyof typeof sourceConnections]) {
-      (sourceConnections[
-        connType as keyof typeof sourceConnections
-      ] as Connection[][]) = [];
-    }
-
-    // Initialize output index array if needed
-    const connArray = sourceConnections[
-      connType as keyof typeof sourceConnections
-    ] as Connection[][];
-    while (connArray.length <= outputIndex) {
-      connArray.push([]);
-    }
-
-    // Add connection
-    connArray[outputIndex]?.push({
-      action: targetId,
-      type: connType,
-      index: 0, // Always 0 for now (single input per action)
-    });
+    lists[outputIndex]!.push(own ?? connection);
   });
 
   return connections;
