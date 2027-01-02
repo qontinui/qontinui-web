@@ -95,6 +95,17 @@ describe("plans asked for by name", () => {
     expect((await readPlansByName(["a"])).reading).toBe(true);
   });
 
+  it("say when nobody could look into the plans' own texts", async () => {
+    const unread = async (document_status_read?: boolean) => {
+      fetched.mockImplementation(async (query) =>
+        answerFor(query, { document_status_read })
+      );
+      return (await readPlansByName(["a"])).textsUnread;
+    };
+    expect(await unread(false)).toBe(true);
+    expect(await unread(true)).toBe(false);
+  });
+
   it("cannot be read from a coord that does not serve them", async () => {
     fetched.mockRejectedValue(
       new Error("GET /api/v1/operations/plans/progress failed: 404 - {}")

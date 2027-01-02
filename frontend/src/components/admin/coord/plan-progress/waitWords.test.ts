@@ -124,6 +124,30 @@ describe("the words around a wait", () => {
     ]);
   });
 
+  it("do not name a pause that is over, and count the fewest others", () => {
+    const [wait] = words([
+      gate({ predicate: landing(7), snoozed_until: daysAgo(1) }),
+    ]);
+    expect(wait?.times.join(" ")).not.toContain("paused");
+
+    const gates = ["a", "b", "c"].map((gate_id, i) =>
+      gate({ predicate: landing(i + 1), gate_id, phase_name: null })
+    );
+    const start = (...needs_gate_ids: string[]) => ({
+      gate_id: "a",
+      ended_at: null,
+      needs_gate_ids,
+    });
+    const [first] = words(gates, {
+      answer: read(
+        answer({
+          starts: { state: "read", items: [start("b", "c"), start("b")] },
+        })
+      ),
+    });
+    expect(first?.line).toBe("starts a session together with 1 other");
+  });
+
   it("call the time of a question or an approval the time it was asked", () => {
     const [wait] = words([
       gate({

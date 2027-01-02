@@ -375,7 +375,7 @@ export default function CoordPlanDetailPage() {
                       data-testid={`${m.testId}-detail`}
                     >
                       <span
-                        className={`mr-1.5 rounded border px-1.5 py-0.5 text-[10px] leading-none ${m.className}`}
+                        className={`mr-1.5 rounded border px-1.5 py-0.5 text-[11px] leading-none ${m.className}`}
                       >
                         {m.label}
                       </span>
@@ -383,7 +383,7 @@ export default function CoordPlanDetailPage() {
                     </p>
                   )
               )}
-            <div className="font-mono text-[10px] text-muted-foreground/60 break-all">
+            <div className="font-mono text-[11px] text-muted-foreground/60 break-all">
               work_unit slug: {plan.slug}
               {plan.status ? ` · coord status: ${plan.status}` : ""}
             </div>
@@ -589,7 +589,7 @@ export default function CoordPlanDetailPage() {
                         )
                       }
                       raw={
-                        <div className="font-mono text-[10px] text-muted-foreground/60 break-all">
+                        <div className="font-mono text-[11px] text-muted-foreground/60 break-all">
                           {h.from_status ? `${h.from_status} → ` : ""}
                           {h.to_status}
                           {h.by_actor ? ` · actor: ${h.by_actor}` : ""}

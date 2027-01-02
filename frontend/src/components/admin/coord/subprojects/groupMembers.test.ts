@@ -558,7 +558,7 @@ describe("the pull requests of a group", () => {
       })
     ).toBe("3 pull requests: 1 open, 1 landed, 1 closed.");
     expect(words({ prs: [pullRequest(1)], prs_total: 207 })).toBe(
-      "207 pull requests. Of the 1 listed: 1 landed."
+      "At least 207 pull requests. Of the 1 listed: 1 landed."
     );
   });
 });

@@ -569,11 +569,10 @@ describe("the order of the blocked plans", () => {
         linesIn(await section("blocked")).map(
           (line) => line.textContent?.match(/Because of \w/)?.[0]
         )
-      ).toEqual(["Because of f", "Because of e", "Because of d"])
+      ).toEqual(["Because of f", "Because of e"])
     );
     // Each reason is a read of its own: one more than is shown, not all.
     expect(names.filter((n) => askedFor(`plans/${n}`) > 0)).toEqual([
-      "c",
       "d",
       "e",
       "f",

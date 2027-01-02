@@ -244,7 +244,35 @@ const PART_NAMES: Record<SlotKey, string> = {
   workingNow: "who works on it now",
 };
 
-/** The parts that are missing, by what a reader knows them as. */
+const PROOF = "the proof of its phases";
+const CITED = "its pull requests";
+const OWN_TEXT = "the status in its own text";
+const A_QUESTION = "a question it waits for";
+
+/** How the sentences of a plan's state begin when they name such a part. */
+const SAID_AS: Readonly<Record<string, string>> = {
+  [PART_NAMES.record]: "Its record could not be read",
+  [PART_NAMES.gates]: "What it waits for could not be read",
+  [PART_NAMES.workingNow]: "Whether a session works on it now",
+  [PROOF]: "Whether its phases are confirmed could not be read",
+  [CITED]: "Its pull requests could not be read",
+  [OWN_TEXT]: "What its own text says about it could not be read",
+  [A_QUESTION]: "Whether it waits for you could not be read",
+};
+
+/** The missing parts that the state does not name itself. */
+export function missingBeside({
+  missing,
+  progress,
+}: Pick<PlanReading, "missing" | "progress">): string[] {
+  const said = [progress.state.sentence, ...progress.state.detail].join(" ");
+  return missing.filter((name) => {
+    const words = SAID_AS[name];
+    return words === undefined || !said.includes(words);
+  });
+}
+
+/** The parts that are missing, by what a reader knows them as */
 function missingParts(reads: Reads, input: PlanProgressInput): string[] {
   const { record } = input;
   const gone = (part: Part<unknown>) => part.state === "not_read";
@@ -254,12 +282,12 @@ function missingParts(reads: Reads, input: PlanProgressInput): string[] {
     ).map((key) => PART_NAMES[key]),
     ...(record.state === "read"
       ? [
-          gone(input.proof) && "the proof of its phases",
-          gone(input.citations) && "its pull requests",
-          !record.value.documentRead && "the status in its own text",
+          gone(input.proof) && PROOF,
+          gone(input.citations) && CITED,
+          !record.value.documentRead && OWN_TEXT,
         ]
       : []),
-    [...input.questions.values()].some(gone) && "a question it waits for",
+    [...input.questions.values()].some(gone) && A_QUESTION,
   ].filter((name): name is string => name !== false);
 }
 
@@ -288,7 +316,7 @@ export function usePlanProgress(slug: string): PlanReading {
             }));
           return value;
         } catch {
-          if (guard.isCurrentQuestion())
+          if (guard.isNewest())
             setReads((r) => ({
               ...r,
               now: Date.now(),
@@ -311,8 +339,7 @@ export function usePlanProgress(slug: string): PlanReading {
           if (guard.isNewest())
             put(() => ({ value, at: Date.now(), failed: false }));
         } catch {
-          if (guard.isCurrentQuestion())
-            put((old) => ({ ...old, failed: true }));
+          if (guard.isNewest()) put((old) => ({ ...old, failed: true }));
         }
       }
       const record = settle("record", readRecord(slug)).then((r) => {

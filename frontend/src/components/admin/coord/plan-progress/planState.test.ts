@@ -528,6 +528,26 @@ describe("the state of a plan", () => {
   });
 });
 
+/** What the page works out while coord's own answer is not there. */
+it("does not call a plan stopped without a recorded change of its status", () => {
+  const kindWith = (history: PlanRecord["history"]) =>
+    readPlanProgress(
+      input({
+        record: read(record({ created_at: daysAgo(20) }, { history })),
+        workingNow: read([]),
+      })
+    ).state.kind;
+  const change = {
+    from_status: "vetted",
+    to_status: "in_progress",
+    transitioned_at: daysAgo(19),
+    reason: null,
+  };
+  expect(kindWith([change])).toBe("stopped");
+  expect(kindWith([])).toBe("not_known");
+  expect(kindWith(null)).toBe("not_known");
+});
+
 describe("what a red or a green mark needs", () => {
   it("is never red while nobody knows whether a session works on it", () => {
     for (const more of [

@@ -18,7 +18,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 const httpGet = vi.fn();
 const httpPost = vi.fn();
@@ -224,6 +230,27 @@ describe("CoordPlanDetailPage — a failed read is not an absence", () => {
       await screen.findByTestId("coord-plan-detail-missing")
     ).toHaveTextContent(/not found/i);
     expect(screen.queryByText("The first plan")).not.toBeInTheDocument();
+  });
+
+  it("names the phases in the panel of their evidence", async () => {
+    httpGet.mockImplementation(async (url: string) => {
+      if (url.includes("history")) return { history: [] };
+      const phases = [{ index: 2, name: "Phase 2: Beta" }];
+      return {
+        work_unit: { slug: SLUG, status: "in_progress", metadata: { phases } },
+        citations: [],
+        delivery: {
+          phases_declared_indices: [2],
+          phases_delivered: [],
+          phases_attested: [],
+        },
+      };
+    });
+    render(<CoordPlanDetailPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Evidence/ }));
+    expect(
+      await screen.findByTestId("coord-plan-evidence-phase-row")
+    ).toHaveTextContent("Beta");
   });
 
   it("shows the phase, which the page's own type used to throw away", async () => {

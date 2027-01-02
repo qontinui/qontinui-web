@@ -496,6 +496,11 @@ function lineOfPlans(
         : `Whether ${unread} others need you could not be read.`),
     reading.reading && "Coord is still reading how far some of them got.",
     !reading.served && notServedWords(plans),
+    reading.textsUnread &&
+      plans.some((p) => !isOver(p)) &&
+      (all === 1
+        ? "Whether its own text says that it is finished could not be read."
+        : "Whether their own texts say that they are finished could not be read."),
     !wasRead(detail, "work_units") && "Not all of its plans could be read.",
     asksMayBeMissing(detail) &&
       (loose.length > 0 || top.kind === "needs_you" ? MAY_ASK_MORE : MAY_ASK),

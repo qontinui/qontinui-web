@@ -308,6 +308,21 @@ describe("the line about the plans of a group", () => {
     expect(line.detail).toContain("Not all of its plans could be read.");
   });
 
+  it("says when the plans' own texts could not be read, while one is open", () => {
+    const said = (rows: PlanRow[]) =>
+      read(
+        group({ work_units: units(rows) }),
+        named(rows, undefined, { textsUnread: true })
+      ).line.detail;
+    expect(said(ROWS)).toContain(
+      "Whether their own texts say that they are finished could not be read."
+    );
+    expect(said(ROWS.slice(1, 2))).toContain(
+      "Whether its own text says that it is finished could not be read."
+    );
+    expect(said(ROWS.slice(0, 1))).not.toContain("own text");
+  });
+
   it("has the sentences of the plan when there is one", () => {
     const rows = [row({ slug: HIS })];
     const { line } = read(group({ work_units: units(rows) }), named(rows));

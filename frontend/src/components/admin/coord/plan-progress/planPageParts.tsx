@@ -151,14 +151,14 @@ const MOST_RAW = 600;
 
 /** Coord's own names, last in an opened line and at most three lines high. */
 export function RawNames({ children }: { children: string }) {
-  const text =
-    children.length > MOST_RAW ? `${children.slice(0, MOST_RAW)}…` : children;
+  // The rest of a long one is one press away.
+  if (children.length > MOST_RAW) return <RawTexts texts={[children]} />;
   return (
     <p
       className="m-0 line-clamp-3 break-all font-mono text-[11px] text-muted-foreground"
-      title={text}
+      title={children}
     >
-      {text}
+      {children}
     </p>
   );
 }

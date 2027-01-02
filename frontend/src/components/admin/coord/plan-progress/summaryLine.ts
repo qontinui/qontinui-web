@@ -1,8 +1,10 @@
 import { withoutMarks } from "./words";
 
 const SUMMARY = /^(?:> ?)?Summary: ?(.*)$/;
-/** Where the line after it starts something new: "Status:", "- a point". */
-const NEW_LINE = /^(?:#|[-*+] |\d+[.)] |[A-Z][\w ()/'-]{1,40}:)/;
+/** Where the line after it starts something new: "Status:", "- a point", a
+ *  rule, a table, a comment. Any other word with a colon goes on with it. */
+const NEW_LINE =
+  /^(?:#|[-*+] |\d+[.)] |---|\||<!--|(?:Status|Created|Date|Author|Owner|Session|Lane|Scope|Checks|Repos?|Repositor(?:y|ies)|Work[- ]unit|Plan|Tenant|Depends on|Supersedes|Superseded by|Replaces|Related|Source|Origin|Priority|Intake-exempt|Vetted|Audience|Delivers|Resolves-Followup)\b[^:]{0,40}:)/i;
 /** A summary stands at the top of a plan, in its record or right after it. */
 const TOP = 80;
 

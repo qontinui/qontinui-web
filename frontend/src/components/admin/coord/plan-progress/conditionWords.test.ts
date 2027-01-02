@@ -219,6 +219,17 @@ describe("a pull request that was closed", () => {
     expect(wait.impossible).toBeNull();
   });
 
+  it("is known by every wording that coord has for it", () => {
+    for (const reason of [
+      "pr x closed unmerged",
+      "PR closed without merging",
+      "the PR was closed without landing before head a1b2 reported a CI verdict",
+    ])
+      expect(closed(reason).explain).toEqual([
+        "#4760 was closed without landing. Coord looks for the one that replaces it.",
+      ]);
+  });
+
   it("is no dead wait while coord keeps the gate open", () => {
     const wait = closed("PR closed without merging");
     expect(wait.impossible).toBeNull();

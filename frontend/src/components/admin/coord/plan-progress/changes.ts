@@ -8,18 +8,52 @@ import type {
   DeliveryView,
   PlanHistoryEntry,
 } from "@/lib/api/operations/coordPlans";
+import { blockWords } from "@/app/(app)/admin/coord/work-units/blockReason";
 import { isMachineNote } from "./blockedWords";
-import type { PlanPullRequest } from "./pullRequests";
+import { pullRequestWords, type PlanPullRequest } from "./pullRequests";
 import type { SessionLine, SessionReading } from "./sessions";
+import { CHECKED, statusKindOf } from "./statusWords";
 import { valueOf, type Part } from "./types";
-import { msOf, reasonWords, repoName } from "./words";
+import {
+  capitalised,
+  msOf,
+  reasonWords,
+  repoName,
+  withoutMarks,
+} from "./words";
 
 export interface Change {
   key: string;
   at: number;
   what: string;
-  /** Why, in the words of whoever did it. */
+  /** Why, as a sentence for a person. */
   reason: string | null;
+  /** The note as it was written, when it is one that agents write for each
+   *  other. */
+  raw?: string | null;
+}
+
+/** Who started the work and when says the change itself already. */
+const SAYS_NOTHING_MORE = /^implement(?:-plan|ation) started\b.{0,80}$/is;
+/** What agents write when a plan was checked, the names of their commands and
+ *  fields, and the beginning of an id. */
+const FOR_AGENTS =
+  /^vetted\b|\b(?:vet-(?:plan|imp)|implement-plan|subagent|[a-z]+_[a-z_]+|(?=[a-f]*\d)[0-9a-f]{8})\b/i;
+const MOST_OF_A_NOTE = 200;
+
+/** What a note says: a sentence, or only the note itself behind a press. */
+function ofNote(note: string): Pick<Change, "reason" | "raw"> {
+  if (note.trim() === "" || isMachineNote(note) || SAYS_NOTHING_MORE.test(note))
+    return { reason: null };
+  const known = blockWords(note)?.says;
+  if (known) return { reason: known };
+  const plain = withoutMarks(note).replace(/\s+/g, " ").trim();
+  // With an id taken out a sentence can lose its end.
+  return reasonWords(note) !== plain ||
+    FOR_AGENTS.test(plain) ||
+    plain.length > MOST_OF_A_NOTE
+    ? { reason: null, raw: note.trim() }
+    : { reason: `Coord's note: “${plain}”` };
 }
 
 function ofStatus(h: PlanHistoryEntry): Change[] {
@@ -27,8 +61,10 @@ function ofStatus(h: PlanHistoryEntry): Change[] {
   const to = h.to_status.trim();
   // Some plans are first recorded without a status.
   if (at === null || to === "" || h.from_status === h.to_status) return [];
-  const label = (word: string) => `“${describePlanStatus(word).label}”`;
-  const reason = reasonWords(h.reason ?? "");
+  const label = (word: string) =>
+    statusKindOf(word) === "vetted"
+      ? CHECKED
+      : `“${describePlanStatus(word).label}”`;
   return [
     {
       key: `status-${h.transitioned_at}-${to}`,
@@ -36,7 +72,7 @@ function ofStatus(h: PlanHistoryEntry): Change[] {
       what: h.from_status
         ? `Its status went from ${label(h.from_status)} to ${label(to)}`
         : `Its status became ${label(to)}`,
-      reason: reason === "" || isMachineNote(h.reason ?? "") ? null : reason,
+      ...ofNote(h.reason ?? ""),
     },
   ];
 }
@@ -47,9 +83,12 @@ function ofPullRequest(p: PlanPullRequest): Change[] {
   const title = p.title ? `: ${p.title}` : "";
   return [
     {
-      key: `pull-request-${p.repo}-${p.number}`,
+      key: `pull-request-${p.repo}-${p.number ?? p.commit}`,
       at,
-      what: `#${p.number} landed in ${repoName(p.repo)}${title}`,
+      what:
+        p.number === null
+          ? `${capitalised(pullRequestWords(p))} landed${title}`
+          : `#${p.number} landed in ${repoName(p.repo)}${title}`,
       reason: null,
     },
   ];
@@ -91,7 +130,12 @@ export interface ChangeReading {
   onTheWay: string[];
   /** The same for what could not be read. */
   unread: string[];
+  /** Coord sends no more changes of the status than these. */
+  cut: boolean;
 }
+
+/** So many changes of its status coord sends of one plan. */
+const MOST_OF_STATUS = 10;
 
 interface ChangeSources {
   history: Part<readonly PlanHistoryEntry[]>;
@@ -132,5 +176,6 @@ export function readChanges(sources: ChangeSources): ChangeReading {
     ].sort((a, b) => b.at - a.at),
     onTheWay: inState("reading"),
     unread: inState("not_read"),
+    cut: (valueOf(sources.history)?.length ?? 0) >= MOST_OF_STATUS,
   };
 }

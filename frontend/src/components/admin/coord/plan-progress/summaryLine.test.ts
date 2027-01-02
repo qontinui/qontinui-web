@@ -24,6 +24,16 @@ describe("the summary line of a plan", () => {
     expect(summaryOf("> Summary: It moves a file.\n")).toBe("It moves a file.");
   });
 
+  it("goes on over a word with a colon, and ends at a rule, a table or a comment", () => {
+    const cut = (next: string) =>
+      summaryOf(`> **Summary:** One line,\n> ${next}\n> and more.\n`);
+    expect(cut("The page shows: all of it")).toBe(
+      "One line, The page shows: all of it and more."
+    );
+    for (const end of ["---", "| a | b |", "<!-- x -->", "**Created:** today"])
+      expect(cut(end)).toBe("One line,");
+  });
+
   it("is not a word in the text, a heading or an empty line", () => {
     expect(
       summaryOf("# A plan\n\nIn Summary: nothing.\n## Summary\nText\n")

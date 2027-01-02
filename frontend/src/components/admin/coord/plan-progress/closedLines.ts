@@ -14,9 +14,15 @@ const MISSING = { reading: "Reading…", not_read: "Not known" } as const;
 
 export function sessionsLine(sessions: Part<SessionReading>): string {
   if (sessions.state !== "read") return MISSING[sessions.state];
-  const { others, total, exact, lines } = sessions.value;
+  const { others, total, exact, atLeast, lines } = sessions.value;
+  const started =
+    total > 0
+      ? `Its gates started ${atLeast ? "at least " : ""}${counted(total, "session")}`
+      : atLeast
+        ? "How many its gates started is not known"
+        : "Its gates started none";
   if (others !== "read")
-    return `Its gates started ${total === 0 ? "none" : counted(total, "session")}. Others are ${others === "reading" ? "still being read" : "not known"}.`;
+    return `${started}. Others are ${others === "reading" ? "still being read" : "not known"}.`;
   if (total === 0) return "None is known to have worked on it.";
   const of = total > lines.length ? ` of the newest ${lines.length}` : "";
   return `${exact ? "" : "Up to "}${counted(total, "session")}. ${endsWords(lines, of)}`;
@@ -26,6 +32,12 @@ export function sessionsLine(sessions: Part<SessionReading>): string {
 function endsWords(lines: SessionReading["lines"], of: string): string {
   const open = lines.filter((l) => l.over === false).length;
   const unknown = lines.filter((l) => l.over === null).length;
+  if (lines.length === 1 && of === "")
+    return open > 0
+      ? "It has not ended yet."
+      : unknown > 0
+        ? "Whether it has ended is not known."
+        : "It has ended.";
   const number = (n: number) => (n === 1 ? "one" : `${n}`);
   if (open > 0)
     return `${open === 1 ? `One${of} has` : `${open}${of} have`} not ended yet${
@@ -83,7 +95,8 @@ export function changesLine(changes: ChangeReading, now: number): string {
       : changes.unread.length > 0
         ? "Not known"
         : "Reading…";
-  const words = `Last ${agoWords(last.at, now)}: ${last.what}`;
+  const ago = agoWords(last.at, now);
+  const words = `${ago === "just now" ? "Just now" : `Last ${ago}`}: ${last.what}`;
   return missing === null
     ? words
     : `${words}. ${changes.unread.length > 0 ? "Not every change is known." : "More is being read."}`;

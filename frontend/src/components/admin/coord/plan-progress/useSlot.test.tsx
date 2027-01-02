@@ -37,6 +37,15 @@ describe("a read that keeps its last answer", () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it("counts from the start of a read, so that a slow one misses no tick", async () => {
+    const ask = vi.fn(
+      () => new Promise<string>((done) => setTimeout(() => done("one"), 500))
+    );
+    renderHook(() => useSlot(ask, FIVE_TICKS));
+    await pass(5 * SLOT_TICK_MS);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
   it("reads at every tick while the answer is not complete", async () => {
     let more = true;
     const ask = vi.fn(async () => ({ more }));

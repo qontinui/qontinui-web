@@ -89,6 +89,12 @@ function ofServed(
   };
 }
 
+/** Open ones first, and among them and the others the newest. */
+const openFirst = (a: PlanPullRequest, b: PlanPullRequest) =>
+  Number(b.state === "open") - Number(a.state === "open") ||
+  (Date.parse(b.landedAt ?? "") || 0) - (Date.parse(a.landedAt ?? "") || 0) ||
+  (b.number ?? 0) - (a.number ?? 0);
+
 /** The plan's pull requests, from either of two reads. */
 export function readPullRequests(
   input: PlanProgressInput
@@ -98,8 +104,9 @@ export function readPullRequests(
       items
         .filter((p) => p.cited)
         .map((p) => ofServed(p, valueOf(input.citations)))
+        .sort(openFirst)
     ),
-    mapPart(input.citations, (rows) => rows.map(ofCitation))
+    mapPart(input.citations, (rows) => rows.map(ofCitation).sort(openFirst))
   );
 }
 

@@ -115,6 +115,9 @@ export function capitalised(text: string): string {
     : text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+export const iso = (ms: number | null): string | null =>
+  ms === null ? null : new Date(ms).toISOString();
+
 /** "a", "a and b", "a, b and c". */
 export function listWords(items: readonly string[]): string {
   return items.length < 2

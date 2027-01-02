@@ -46,10 +46,10 @@ describe("coordPlanProgress client", () => {
 
   it("keeps a full read of the longest names below the server's limit", async () => {
     fetchMock.mockResolvedValueOnce(json({ plans: [] }));
-    // The hundred longest names of today have 110 letters each on average.
-    // Cookies and other headers need about 2.2 KB of the 16 KB.
+    // The hundred longest names of today have 119 letters each on average.
+    // 2.2 KB of the 16 KB are left for cookies and the other headers.
     const longest = Array.from({ length: client.MOST_SLUGS }, () =>
-      "a".repeat(115)
+      "a".repeat(120)
     );
     await client.fetchPlansProgress({ slugs: longest });
     expect(String(fetchMock.mock.calls[0]?.[0]).length).toBeLessThan(

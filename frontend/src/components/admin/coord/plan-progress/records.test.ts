@@ -193,6 +193,20 @@ describe("the pull requests of a plan", () => {
     ]);
   });
 
+  it("have the open ones first, and then the newest", () => {
+    const numbers = (rows: CitationRow[]) =>
+      valueOf(progress({ citations: read(rows) }).pullRequests)?.map(
+        (p) => p.number
+      );
+    expect(
+      numbers([
+        cited({ pr_number: 1, merged: true }),
+        cited({ pr_number: 3, merged: true }),
+        cited({ pr_number: 2 }),
+      ])
+    ).toEqual([2, 3, 1]);
+  });
+
   it("are not known when neither was read", () => {
     expect(progress({ citations: NOT_READ }).pullRequests.state).toBe(
       "not_read"
@@ -246,12 +260,40 @@ describe("the sessions of a plan", () => {
     expect(last(session())).toBe(
       "build the second part worked on it last, 16 days ago."
     );
-    expect(last(session({ closing_line: "All tests pass." }), session())).toBe(
+    const before = session({ session_id: "s-2", last_report_at: daysAgo(17) });
+    expect(
+      last(
+        { ...before, ended_at: daysAgo(17) },
+        session({ closing_line: "All tests pass." })
+      )
+    ).toBe(
       "build the second part worked on it last, 16 days ago: “All tests pass”. 1 other before."
     );
     expect(last(session({ end: "gave_up", closing_line: "No access" }))).toBe(
       "build the second part worked on it last, 16 days ago, and gave up: “No access”."
     );
+  });
+
+  it("are one when one session answered two gates", () => {
+    const found = sessionsOf(
+      session({ gate_id: "g-1" }),
+      session({ gate_id: "g-2" })
+    );
+    expect(found?.lines).toHaveLength(1);
+    expect(found).toMatchObject({ total: 1, exact: true });
+  });
+
+  it("do not hide the traces that coord cannot place", () => {
+    const sessions = {
+      state: "read",
+      total: 0,
+      unresolved: 3,
+      items: [],
+    } as const;
+    expect(
+      valueOf(progress({ answer: read(answer({ sessions })) }).sessions)
+        ?.unresolved
+    ).toBe(3);
   });
 
   it("have a plain name when coord made theirs out of ids", () => {
@@ -427,9 +469,108 @@ describe("what happened to a plan", () => {
     expect(found.changes.items.map((c) => [c.what, c.reason])).toEqual([
       ["A session was started for phase 2", null],
       ["Phase 1 was recorded as done", null],
-      ["Its status went from “Vetted” to “In progress”", null],
+      [
+        "Its status went from “checked and ready to build” to “In progress”",
+        null,
+      ],
     ]);
     expect(found.lastChangeAt).toBe(Date.parse(daysAgo(3)));
+  });
+
+  const reasonOf = (reason: string) => {
+    const history = [
+      {
+        from_status: "draft",
+        to_status: "in_progress",
+        transitioned_at: daysAgo(5),
+        reason,
+      },
+    ];
+    const [change] = progress({
+      record: read(record({}, { history })),
+    }).changes.items;
+    return [change?.reason ?? null, change?.raw ?? null];
+  };
+  const LONG = `It waits because ${"the other part is not ready, and ".repeat(9)}so on.`;
+
+  it.each<[string, string | null, string | null]>([
+    // What a person wrote.
+    ["Put back: too slow", "Coord's note: “Put back: too slow”", null],
+    // The change itself says it already.
+    [
+      "implement-plan started by session eeac576c-4fe2-416e-b45d-8f6b790af857",
+      null,
+      null,
+    ],
+    ["implement-plan started, session 32cf8993", null, null],
+    ["implementation started in plan lane web/auto-16 batch 1", null, null],
+    // What agents write for each other stands as it is, behind a press.
+    [
+      "vet-imp: checked by a fresh-context subagent",
+      null,
+      "vet-imp: checked by a fresh-context subagent",
+    ],
+    [
+      "Goes on in 0a8f67e0-1111-4222-8333-444455556666 on main",
+      null,
+      "Goes on in 0a8f67e0-1111-4222-8333-444455556666 on main",
+    ],
+    ["vetted: 10 defects fixed", null, "vetted: 10 defects fixed"],
+    ["Held by repo_intake", null, "Held by repo_intake"],
+    ["Goes on in a328e451", null, "Goes on in a328e451"],
+    [LONG, null, LONG],
+  ])("says why, never half a sentence: %s", (note, reason, raw) => {
+    expect(reasonOf(note)).toEqual([reason, raw]);
+  });
+
+  it("is no change when the status stays the same", () => {
+    const history = ["in_progress", "vetted"].map((from_status) => ({
+      from_status,
+      to_status: "in_progress",
+      transitioned_at: daysAgo(from_status === "vetted" ? 9 : 2),
+      reason: null,
+    }));
+    const { changes } = progress({ record: read(record({}, { history })) });
+    expect(changes.items.map((c) => c.what)).toEqual([
+      "Its status went from “checked and ready to build” to “In progress”",
+    ]);
+    expect(changes.cut).toBe(false);
+  });
+
+  it("says when coord sends no more of them", () => {
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      from_status: i % 2 ? "draft" : "in_progress",
+      to_status: i % 2 ? "in_progress" : "draft",
+      transitioned_at: daysAgo(i + 1),
+      reason: null,
+    }));
+    const cut = (n: number) =>
+      progress({
+        record: read(record({}, { history: history.slice(0, n) })),
+      }).changes.cut;
+    expect([cut(9), cut(10)]).toEqual([false, true]);
+  });
+
+  it("names a commit that landed without a pull request", () => {
+    const commit: ServedPullRequest = {
+      repo: "qontinui/qontinui-coord",
+      number: null as never,
+      title: null,
+      state: "landed",
+      landed_at: daysAgo(3),
+      phases: [],
+      whole_plan: false,
+      cited: true,
+      replaced_by: null,
+    };
+    const { changes } = progress({
+      answer: read(
+        answer({ pull_requests: { state: "read", items: [commit] } })
+      ),
+    });
+    expect(changes.items.map((c) => c.what)).toContain(
+      "A commit in qontinui-coord landed"
+    );
   });
 
   it("names what it could not look into", () => {

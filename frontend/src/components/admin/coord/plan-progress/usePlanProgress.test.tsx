@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answer, daysAgo, gate, SLUG, STARTS } from "./testData";
+import { answer, daysAgo, gate, NOW, SLUG, STARTS } from "./testData";
 import { Fails, httpClientOf, testServer, WAITS } from "./testServer";
 
 let server = testServer();
@@ -42,7 +42,12 @@ const openQuestion = {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   server = testServer();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("reading one plan", () => {
@@ -253,10 +258,6 @@ describe("what coord's answer for one plan adds", () => {
 });
 
 describe("reading it again", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it("keeps the last good answer when that fails, and says how old it is", async () => {
     server.gates = { gates: [gate(STARTS)] };
     const { result } = await settled();
@@ -264,10 +265,8 @@ describe("reading it again", () => {
     const first = result.current.readAt;
 
     server.gates = new Fails(502);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 5));
-      await result.current.refresh();
-    });
+    vi.setSystemTime(NOW + 60_000);
+    await act(() => result.current.refresh());
     const { late, missing, progress, readAt, now } = result.current;
     expect(late).toBe(true);
     expect(missing).toEqual([]);
@@ -276,8 +275,29 @@ describe("reading it again", () => {
     expect(now).toBeGreaterThan(first ?? Infinity);
   });
 
+  it("is not called late when only an older read failed after it", async () => {
+    const { result } = await settled();
+    const quick = server.plan;
+    let fail: () => void = () => {};
+    server.plan = new Promise((done) => {
+      fail = () => done(new Fails(502));
+    }) as never;
+    let slow: Promise<unknown> = Promise.resolve();
+    act(() => {
+      slow = result.current.refresh();
+    });
+    server.plan = quick;
+    await act(() => result.current.refresh());
+    await act(async () => {
+      fail();
+      await slow;
+    });
+    expect(result.current.late).toBe(false);
+  });
+
   it("happens every minute", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useRealTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     await settled();
     expect(askedFor("/gates/list")).toHaveLength(1);
     await act(() => vi.advanceTimersByTimeAsync(PLAN_POLL_MS));

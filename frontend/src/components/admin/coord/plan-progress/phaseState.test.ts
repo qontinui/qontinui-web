@@ -433,7 +433,7 @@ describe("what holds up a phase that is not confirmed", () => {
   it("is on the line with everything that names the phase", () => {
     const whole = pullRequest({ number: 20, whole_plan: true, phases: [] });
     const line = second({ answer: withPullRequests(pullRequest(), whole) });
-    expect(line?.pullRequests.map((p) => p.number)).toEqual([12, 20]);
+    expect(line?.pullRequests.map((p) => p.number)).toEqual([20, 12]);
   });
 
   it("is not 'nothing recorded' while a part that would name it is missing", () => {

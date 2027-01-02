@@ -638,7 +638,7 @@ export function pullRequestsWords(
   const total = Math.max(detail.prs_total ?? 0, prs.length);
   const many = counted(total, "pull request");
   return total > prs.length
-    ? `${many}. Of the ${prs.length} listed: ${parts}.`
+    ? `At least ${many}. Of the ${prs.length} listed: ${parts}.`
     : `${many}: ${parts}.`;
 }
 

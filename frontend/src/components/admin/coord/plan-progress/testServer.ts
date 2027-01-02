@@ -165,9 +165,10 @@ export function httpClientOf(server: () => TestServer) {
   async function fetch(address: string): Promise<Response> {
     const s = server();
     s.asked.push(address);
+    // A test can hand over a promise, and settle it when it likes.
     const answer = s.fails(address)
       ? new Fails(502)
-      : answerTo(s, new URL(address, "http://web.test"));
+      : await answerTo(s, new URL(address, "http://web.test"));
     if (answer === WAITS) return new Promise(() => {});
     return answer instanceof Fails
       ? new Response('{"error":"it_failed"}', { status: answer.status })

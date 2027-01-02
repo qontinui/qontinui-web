@@ -22,10 +22,12 @@ import {
   NOT_READ,
   read,
   READING,
+  valueOf,
   type GateRow,
   type PlanProgressInput,
   type PlanRecord,
 } from "./types";
+import { followsSentence, followsWords } from "./waitWords";
 import { HOUR } from "./words";
 
 interface Gates {
@@ -96,6 +98,10 @@ const GATES: Record<string, Gates> = {
 
 const PROOFS: Record<string, PlanProgressInput["proof"]> = {
   "not read": NOT_READ,
+  "none of four": read<DeliveryView>({
+    phases_declared_indices: [1, 2, 3, 4],
+    phases_delivered: [],
+  }),
   "one of four": read<DeliveryView>({
     phases_declared_indices: [1, 2, 3, 4],
     phases_delivered: [1],
@@ -143,6 +149,16 @@ const ANSWERS: Record<string, PlanProgressInput["answer"]> = {
       working_now: { state: "could_not_read", reason: "timeout" },
     })
   ),
+  "nobody came": read(
+    answer({
+      class: { state: "read", class: "in_progress", rule: "Changed lately." },
+      last_change: { state: "read", at: daysAgo(2), kind: "status" },
+      starts: { state: "could_not_read", reason: "timeout" },
+      pull_requests: { state: "could_not_read", reason: "timeout" },
+      decisions: { state: "could_not_read", reason: "timeout" },
+      working_now: { state: "could_not_read", reason: "timeout" },
+    })
+  ),
 };
 
 const STATUSES = [
@@ -150,6 +166,7 @@ const STATUSES = [
   "shipped",
   "blocked",
   "draft",
+  "vetted",
   "superseded",
   "napping",
 ];
@@ -165,18 +182,22 @@ interface Case {
   citations: string;
   working: string;
   state: ReturnType<typeof readPlanProgress>["state"];
+  /** What the lines of its waits say of what follows, closed and opened. */
+  follows: string[];
 }
 
 function unit(status: string, documentStatus: string | null): PlanRecord {
   const history = [
     {
-      from_status: "vetted",
+      from_status: status === "vetted" ? "draft" : "vetted",
       to_status: status,
       transitioned_at: daysAgo(40),
       reason: null,
     },
   ];
-  return record({ status }, { history, documentStatus });
+  // The one status of a plan that nobody has begun.
+  const begun = status === "vetted" ? { first_in_progress_at: null } : {};
+  return record({ status, ...begun }, { history, documentStatus });
 }
 
 function everyCase(): Case[] {
@@ -192,7 +213,7 @@ function everyCase(): Case[] {
             for (const status of STATUSES)
               for (const document of DOCUMENTS) {
                 const { rows } = gates;
-                const { state } = readPlanProgress(
+                const { state, waits } = readPlanProgress(
                   input({
                     record: read(unit(status, document)),
                     proof: proofPart,
@@ -225,6 +246,10 @@ function everyCase(): Case[] {
                   citations,
                   working,
                   state,
+                  follows: (valueOf(waits)?.waits ?? []).flatMap((w) => [
+                    followsWords(w, valueOf(waits)?.starts ?? []),
+                    followsSentence(w, valueOf(waits)?.starts ?? []),
+                  ]),
                 });
               }
   return cases;
@@ -243,16 +268,18 @@ const broken = (breaks: (c: Case) => boolean) =>
 describe("over every mixture", () => {
   it("sees every kind of state but one that has its own test", () => {
     const kinds = new Set(CASES.map((c) => c.state.kind));
-    expect(CASES).toHaveLength(12 * 3 * 5 * 3 * 2 * 6 * 3);
+    expect(CASES).toHaveLength(12 * 4 * 5 * 3 * 3 * 7 * 3);
     expect([...kinds].sort()).toEqual([
       "blocked",
       "cannot_go_on",
       "closed",
       "did_not_start",
+      "in_progress",
       "marked_shipped",
       "needs_closing",
       "needs_you",
       "not_known",
+      "not_started",
       "pull_request_open",
       "put_back",
       "reading",
@@ -274,6 +301,20 @@ describe("over every mixture", () => {
       broken((c) => announces.test(textOf(c)) && c.gates.starts !== true)
     ).toEqual([]);
     expect(CASES.some((c) => announces.test(textOf(c)))).toBe(true);
+  });
+
+  it("promises a session in the line of a wait only then as well", () => {
+    const promises =
+      /^then a session|^starts a session|session.* is set to start\.$/;
+    const says = (c: Case) =>
+      c.follows.some((w) => !w.startsWith("No ") && promises.test(w));
+    expect(
+      CASES.filter((c) => says(c) && c.gates.starts !== true).map((c) => [
+        c.name,
+        c.follows,
+      ])
+    ).toEqual([]);
+    expect(CASES.some(says)).toBe(true);
   });
 
   it("is red only when the operator must act or nothing goes on", () => {

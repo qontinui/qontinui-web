@@ -46,6 +46,7 @@ export function useSlot<T>(
   const last = useRef<Slot<T>>(WAITING);
   const running = useRef<Promise<void> | null>(null);
   const asked = useRef<(() => Promise<T>) | null>(null);
+  const startedAt = useRef(0);
 
   const readNow = useCallback(
     ({ trigger }: ReadGuard): Promise<void> => {
@@ -56,11 +57,13 @@ export function useSlot<T>(
         const due =
           at === null ||
           failed ||
-          Date.now() - at >= everyMs ||
+          // From the start of the last read: a slow one would else miss a tick.
+          Date.now() - startedAt.current >= everyMs ||
           (value !== null && again?.(value) === true);
         if (!due) return Promise.resolve();
       }
       asked.current = readOne;
+      startedAt.current = Date.now();
       const settle = (next: Slot<T>) => {
         // A press on refresh, or another question, can overtake a slow read.
         if (running.current !== mine) return;

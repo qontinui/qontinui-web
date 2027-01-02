@@ -46,7 +46,13 @@ describe("the closed line of the sessions", () => {
   it("says how many there are and whether one still runs", () => {
     const line = (...items: ServedSession[]) =>
       sessionsLine(progressOf({ answer: withSessions(...items) }).sessions);
-    expect(line(session())).toBe("1 session. All have ended.");
+    expect(line(session())).toBe("1 session. It has ended.");
+    expect(line(session({ ended_at: null, end: "open" }))).toBe(
+      "1 session. It has not ended yet."
+    );
+    expect(line(session({ ended_at: null, end: null }))).toBe(
+      "1 session. Whether it has ended is not known."
+    );
     expect(
       line(session(), session({ session_id: "b", ended_at: null, end: "open" }))
     ).toBe("2 sessions. One has not ended yet.");
@@ -106,6 +112,16 @@ describe("the closed line of the sessions", () => {
     expect(line(READING)).toBe(
       "Its gates started 1 session. Others are still being read."
     );
+    const cut = (...rows: ReturnType<typeof gate>[]) =>
+      sessionsLine(
+        progressOf({ gates: read({ rows, complete: false }) }).sessions
+      );
+    expect(cut(started)).toBe(
+      "Its gates started at least 1 session. Others are not known."
+    );
+    expect(cut()).toBe(
+      "How many its gates started is not known. Others are not known."
+    );
   });
 });
 
@@ -124,10 +140,11 @@ describe("the closed line of the pull requests", () => {
         cited({ pr_number: 1, merged: true }),
         cited({ pr_number: 2 }),
         cited({ pr_number: 3 }),
+        cited({ pr_number: 4, merged: null }),
       ]),
     });
     expect(pullRequestsLine(pullRequests)).toBe(
-      "3 pull requests: 1 landed, 2 open"
+      "4 pull requests: 1 landed, 2 open, 1 not known"
     );
   });
 
@@ -150,13 +167,17 @@ describe("the closed line of the pull requests", () => {
 
 describe("the closed line of what happened", () => {
   it("names the newest change", () => {
-    const all = { onTheWay: [], unread: [] };
+    const all = { onTheWay: [], unread: [], cut: false };
     const items = [
       { key: "b", at: NOW - 2 * 86_400_000, what: "Put back", reason: null },
       { key: "a", at: NOW - 9 * 86_400_000, what: "Started", reason: null },
     ];
     expect(changesLine({ ...all, items }, NOW)).toBe(
       "Last 2 days ago: Put back"
+    );
+    const now = { key: "c", at: NOW, what: "Shipped", reason: null };
+    expect(changesLine({ ...all, items: [now] }, NOW)).toBe(
+      "Just now: Shipped"
     );
     expect(changesLine({ ...all, items: [] }, NOW)).toBe(
       "No change is recorded."

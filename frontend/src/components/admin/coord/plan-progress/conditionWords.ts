@@ -220,8 +220,8 @@ function pullRequestCondition(g: GateRow): Condition {
   );
 }
 
-/** Coord's two ways to say that a pull request closed without landing. */
-const CLOSED = /closed unmerged|closed without merging/;
+/** Coord's ways to say that a pull request closed without landing. */
+const CLOSED = /closed unmerged|closed without (?:merging|landing)/;
 
 const BACKLOG =
   /^repo_backlog ([\d.]+)d \((\d+) open \/ ([\d.]+) per day, max ([\d.]+)\)/;

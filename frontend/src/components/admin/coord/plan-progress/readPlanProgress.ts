@@ -119,7 +119,8 @@ function landedOnUnknownDay(
   );
 }
 
-/** Coord's class where it is served, else worked out by the same rule. */
+/** Coord's class where it is served. Else worked out here: coord looks at the
+ *  changes of the status only, this page at every change it knows. */
 function isQuiet(
   input: PlanProgressInput,
   lastChangeAt: number | null,
@@ -129,6 +130,9 @@ function isQuiet(
   const served = servedPart(input.answer, "class");
   if (served) return served.class === "stalled";
   if (unfinished === null || lastChangeAt === null) return null;
+  // As coord has it: no recorded change is no proof that nothing changed.
+  if (!valueOf(input.record)?.history?.some((h) => msOf(h.transitioned_at)))
+    return null;
   // Coord's answer decides it, so its own rule waits until that is there.
   if (input.answer.state === "reading") return null;
   if (unfinished.length > 0 || input.now - lastChangeAt < QUIET_AFTER)

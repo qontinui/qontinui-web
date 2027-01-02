@@ -40,8 +40,6 @@ import type {
   TopicSummary,
 } from "@/lib/api/operations/coordTopics";
 
-export { countText };
-
 // ─────────────────────────────── headline ───────────────────────────────
 
 export type TopicHeadlineKind = SubprojectHeadlineKind;

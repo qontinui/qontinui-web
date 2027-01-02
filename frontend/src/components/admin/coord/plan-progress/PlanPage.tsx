@@ -8,7 +8,7 @@
  * part that was not read says so in its own place and leaves the others.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Play } from "lucide-react";
 import { RefreshButton } from "@/components/console";
@@ -33,9 +33,13 @@ import { lastSessionWords, type SessionReading } from "./sessions";
 import { reposNamedBy, startText } from "./startForm";
 import { summaryOf } from "./summaryLine";
 import { ToneStrip } from "./ToneStrip";
-import { usePlanProgress, type PlanReading } from "./usePlanProgress";
+import {
+  missingBeside,
+  usePlanProgress,
+  type PlanReading,
+} from "./usePlanProgress";
 import { useWide } from "./useWide";
-import { agoWords, listWords, MINUTE, onDayWords } from "./words";
+import { agoWords, askedWords, listWords, MINUTE, onDayWords } from "./words";
 
 /** From this much content on, the phases and the rest stand side by side. */
 const WIDE_FROM = 1600;
@@ -46,7 +50,8 @@ const TOO_OLD = 10 * MINUTE;
 
 function StateLine({ reading }: { reading: PlanReading }) {
   const { state } = reading.progress;
-  const { readAt, late, now, missing } = reading;
+  const { readAt, late, now } = reading;
+  const missing = missingBeside(reading);
   const age =
     readAt === null || state.kind === "reading"
       ? null
@@ -73,14 +78,25 @@ function StateLine({ reading }: { reading: PlanReading }) {
 
 /** The one thing only the operator can do, and what coord recommends. */
 function AskOfYou({ asks }: { asks: readonly AskReading[] }) {
-  const [first] = asks;
+  const [first, ...others] = asks;
   if (first === undefined) return null;
   const { question_id } = first.ask;
   return (
     <div className="space-y-2" data-testid="coord-plan-ask">
-      <Button asChild size="sm">
-        <Link href={askHref(first.ask)}>{askVerb(first.open)}</Link>
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button asChild size="sm">
+          <Link href={askHref(first.ask)}>{askVerb(first.open)}</Link>
+        </Button>
+        {others.map(({ ask, open }) => (
+          <Link
+            key={`${ask.question_id} ${ask.gate_id}`}
+            href={askHref(ask)}
+            className="min-h-6 text-sm underline underline-offset-2 [overflow-wrap:anywhere]"
+          >
+            {askVerb(open)}: {askedWords(ask.text, 60)}
+          </Link>
+        ))}
+      </div>
       {question_id !== null && (
         <QuestionRecommendation questionId={question_id} />
       )}
@@ -129,7 +145,11 @@ function StartButton({
           variant={ACTION[action].variant}
           disabled={disabled}
           onClick={onStart}
-          title="Opens a form with the computer and the instructions. Nothing starts until you confirm it there."
+          title={
+            disabled
+              ? "The plan's text is still being read. The form needs it."
+              : "Opens a form with the computer and the instructions. Nothing starts until you confirm it there."
+          }
           data-testid="coord-plan-start-session"
         >
           <Play className="size-3.5" aria-hidden />
@@ -154,7 +174,10 @@ function LastSession({
   const name = last?.name ?? "";
   const linked = last && last.id !== null && name && words.startsWith(name);
   return (
-    <p className="text-sm" data-testid="coord-plan-last-session">
+    <p
+      className="text-sm [overflow-wrap:anywhere]"
+      data-testid="coord-plan-last-session"
+    >
       {linked && last.id !== null ? (
         <>
           <SessionLink id={last.id} name={name} />
@@ -227,6 +250,15 @@ export function PlanPage({ slug }: { slug: string }) {
   const { wide, ref } = useWide(WIDE_FROM);
   const [readsText, setReadsText] = useState(false);
   const [starting, setStarting] = useState(false);
+  const startPlace = useRef<HTMLDivElement>(null);
+  const closeForm = () => {
+    setStarting(false);
+    // The form gives the focus to nobody. Back to where it was opened.
+    setTimeout(() => {
+      const place = startPlace.current;
+      (place?.querySelector("button") ?? place)?.focus();
+    });
+  };
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
   const { progress, now, record, unknown } = reading;
@@ -273,7 +305,11 @@ export function PlanPage({ slug }: { slug: string }) {
             data-testid="coord-plan-title"
           />
         </div>
-        <div className="order-4 col-span-2 empty:hidden @min-[45rem]/plan-page:order-none @min-[45rem]/plan-page:col-span-1">
+        <div
+          ref={startPlace}
+          tabIndex={-1}
+          className="order-4 col-span-2 outline-none empty:hidden @min-[45rem]/plan-page:order-none @min-[45rem]/plan-page:col-span-1"
+        >
           {!unknown && (state.action !== null || unheard !== null) && (
             <CoordAdminOnly>
               <StartButton
@@ -381,7 +417,7 @@ export function PlanPage({ slug }: { slug: string }) {
       {starting && (
         <SpawnModal
           open
-          onClose={() => setStarting(false)}
+          onClose={closeForm}
           planSlug={slug}
           workUnit={{
             // A search that found no text is not proof that there is none.

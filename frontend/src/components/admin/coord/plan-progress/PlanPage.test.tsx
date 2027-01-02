@@ -291,6 +291,24 @@ describe("a part that could not be read", () => {
     );
   });
 
+  it("is named once: by the state, or else as a part that is missing", async () => {
+    server.liveSessions = new Fails(500);
+    server.plan = planAnswer({}, { document_status_read: false });
+    const first = await page();
+    const said = textOf(part("state"));
+    expect(said).toContain("Whether a session works on it now");
+    expect(said).not.toContain("who works on it now");
+    expect(said).toContain("the status in its own text");
+    first.unmount();
+
+    server = testServer({ gates: new Fails(500) });
+    await page();
+    expect(textOf(part("state"))).toContain(
+      "What it waits for could not be read."
+    );
+    expect(textOf(part("state"))).not.toContain("Could not be read: ");
+  });
+
   it("is the plan's text", async () => {
     server.text = new Fails(500);
     await page();
@@ -483,6 +501,9 @@ describe("its phases", () => {
     fireEvent.click(within(third).getByRole("button"));
     expect(textOf(third)).toContain("It waited for this: ");
     expect(textOf(third)).not.toContain("It waits for this: ");
+    expect(textOf(parts("wait")[0] as HTMLElement)).toContain(
+      "Cannot happenno session starts after it"
+    );
   });
 
   it("name the open pull request that is for the whole plan", async () => {
@@ -803,6 +824,13 @@ describe("what the operator can do", () => {
     };
     await page();
     expect(textOf(part("state"))).toContain("May it go live?");
+    // The first is the button, and each other has a link of its own.
+    expect(
+      within(part("ask"))
+        .getAllByRole("link")
+        .slice(0, 2)
+        .map((a) => textOf(a))
+    ).toEqual(["Open the approval", "Answer: Which of the two is right?"]);
     expect(parts("wait").map(textOf)).toEqual([
       expect.stringMatching(/^ApprovalYou approve “May it go live\?”/),
       expect.stringMatching(
@@ -829,6 +857,17 @@ describe("what the operator can do", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByTestId("coord-plan-started")).toBeNull();
     expect(part("start-session")).toBeVisible();
+    await waitFor(() => expect(part("start-session")).toHaveFocus());
+  });
+
+  it("is told why the button rests while the plan's text is read", async () => {
+    server.text = WAITS;
+    await page();
+    expect(part("start-session")).toBeDisabled();
+    expect(part("start-session")).toHaveAttribute(
+      "title",
+      "The plan's text is still being read. The form needs it."
+    );
   });
 
   it("sees that he started one, and gets the button back when it stays silent", async () => {
@@ -884,6 +923,64 @@ describe("what the operator can do", () => {
   });
 });
 
+describe("the words that only some plans show", () => {
+  const withStatus = (status: string, metadata: Record<string, unknown>) =>
+    planAnswer({ record: read(record({ status, metadata })) });
+
+  it("say why a plan is marked as blocked", async () => {
+    server.plan = withStatus("blocked", { blocked_on: "No licence yet" });
+    await page();
+    expect(textOf(part("state"))).toContain("Coord's note: “No licence yet”");
+  });
+
+  it("say what follows a wait, and since when it stands there", async () => {
+    server.gates = {
+      gates: [
+        gate({ ...STARTS, phase_name: "Phase 2", created_at: daysAgo(12) }),
+      ],
+    };
+    await page();
+    const [wait] = parts("wait") as HTMLElement[];
+    fireEvent.click(within(wait as HTMLElement).getByRole("button"));
+    expect(textOf(wait as HTMLElement)).toContain(
+      "After it, a session for phase 2 is set to start."
+    );
+    expect(textOf(wait as HTMLElement)).toContain("Set on 21 December.");
+    expect(textOf(wait as HTMLElement)).toMatch(/set 12d ago/);
+  });
+
+  it("say that a start is due, or that one did not happen", async () => {
+    const ended = { ...STARTS, verdict: "cleared" };
+    server.gates = {
+      gates: [
+        gate({
+          ...ended,
+          cleared_at: new Date(NOW - 30 * 60_000).toISOString(),
+        }),
+      ],
+    };
+    const first = await page();
+    expect(textOf(part("state"))).toContain("Start is due.");
+    first.unmount();
+
+    server.gates = {
+      gates: [
+        gate({
+          ...ended,
+          cleared_at: daysAgo(20),
+          continuation_will_dispatch: false,
+          continuation_state: "expired",
+        }),
+      ],
+    };
+    await page();
+    expect(textOf(part("state"))).toContain(
+      "A session was due on 13 December, but"
+    );
+    expect(textOf(part("start-session"))).toBe("Start a session…");
+  });
+});
+
 describe("what stays out of sight", () => {
   const RAW = `HTTP 403 {"message":"API rate limit exceeded"} ${"x".repeat(4000)}`;
 
@@ -896,9 +993,11 @@ describe("what stays out of sight", () => {
     fireEvent.click(
       within(parts("wait")[0] as HTMLElement).getByRole("button")
     );
-    const raw = screen.getByTitle(/API rate limit/);
-    expect(textOf(raw).length).toBeLessThan(700);
-    expect(raw.className).toContain("line-clamp-3");
+    // All of it, one press away.
+    const raw = screen.getByTestId("coord-raw");
+    expect(raw).not.toHaveAttribute("open");
+    expect(textOf(raw)).toMatch(/^Details.*API rate limit/);
+    expect(textOf(raw)).toContain("x".repeat(4000));
     expect(textOf(container).split("API rate limit")).toHaveLength(2);
   });
 

@@ -66,6 +66,8 @@ export interface SessionReading {
    * that coord counts but does not send, which are the ones after the first 100.
    */
   exact: boolean;
+  /** True when `total` can be too low, because not every gate was read. */
+  atLeast?: boolean;
   /** Sessions that coord cannot place in this project. Not in `total`. */
   unresolved: number;
   lines: SessionLine[];
@@ -138,7 +140,8 @@ function ofServed(s: ServedSession, index: number): SessionLine {
 const GATE_END: Readonly<Record<string, string>> = {
   work_completed: "reported its work complete",
   work_abandoned: GAVE_UP,
-  work_unreported: NEVER,
+  // It ended, and it did not say how its work went.
+  work_unreported: "closed",
 };
 
 function ofGate(g: GateRow): SessionLine {
@@ -163,6 +166,18 @@ function ofGate(g: GateRow): SessionLine {
   };
 }
 
+/** A session that answered two gates is sent twice: its newest line stays. */
+function onceEach(lines: readonly SessionLine[]): SessionLine[] {
+  const seen = new Set<string>();
+  return lines.filter(({ id }) => {
+    if (id === null || !seen.has(id)) {
+      if (id !== null) seen.add(id);
+      return true;
+    }
+    return false;
+  });
+}
+
 const newestFirst = (a: SessionLine, b: SessionLine) =>
   (b.lastAt ?? 0) - (a.lastAt ?? 0);
 
@@ -170,23 +185,25 @@ const newestFirst = (a: SessionLine, b: SessionLine) =>
 export function readSessions(input: PlanProgressInput): Part<SessionReading> {
   const served = partOfAnswer(input.answer, "sessions");
   return eitherPart(
-    mapPart(
-      served,
-      ({ total, unresolved, items }): SessionReading => ({
+    mapPart(served, ({ total, unresolved, items }): SessionReading => {
+      const lines = onceEach(items.map(ofServed).sort(newestFirst));
+      return {
         others: "read",
-        total,
+        // Coord counts entries, and these are fewer sessions.
+        total: total - (items.length - lines.length),
         exact:
           total === items.length && items.every((s) => s.session_id !== null),
         unresolved,
-        lines: items.map(ofServed).sort(newestFirst),
-      })
-    ),
-    mapPart(input.gates, ({ rows }): SessionReading => {
+        lines,
+      };
+    }),
+    mapPart(input.gates, ({ rows, complete }): SessionReading => {
       const started = rows.filter((g) => startedAt(g) !== null);
       return {
         others: served.state,
         total: started.length,
         exact: true,
+        atLeast: !complete,
         unresolved: 0,
         lines: started.map(ofGate).sort(newestFirst),
       };
@@ -229,7 +246,7 @@ function lastWords(last: SessionLine, now: number): string {
 
 /** One line on who worked on the plan last; null when nobody is known to. */
 export function lastSessionWords(
-  { others, total, exact, lines }: SessionReading,
+  { others, total, exact, atLeast, lines }: SessionReading,
   now: number
 ): string | null {
   const [last] = lines;
@@ -238,7 +255,7 @@ export function lastSessionWords(
     if (!last) return null;
     const when = last.lastAt === null ? "" : agoWords(last.lastAt, now);
     const which = when && total > 1 ? `the last one ${when}` : when;
-    return `Its gates started ${counted(total, "session")}${which && `, ${which}`}. Others are not known.`;
+    return `Its gates started ${atLeast ? "at least " : ""}${counted(total, "session")}${which && `, ${which}`}. Others are not known.`;
   }
   if (!last) return "No session is known to have worked on it.";
   const before = `${exact ? "" : "Up to "}${counted(total - 1, "other")} before.`;

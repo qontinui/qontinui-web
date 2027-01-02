@@ -295,7 +295,8 @@ export interface SubprojectDetailResponse {
    *  Absent on a coord that predates them. */
   members_read?: number | null;
   members_total?: number | null;
-  /** How many pull requests it has; `prs` holds at most 200 of them. */
+  /** How many pull requests are known; `prs` holds at most 200 of them, and
+   *  with more than that this number can be too low. */
   prs_total?: number | null;
   /** Present when the id asked for was merged into this one. */
   resolved_from?: string;

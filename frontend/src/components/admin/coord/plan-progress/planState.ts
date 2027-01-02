@@ -26,6 +26,7 @@ import {
   type UnfinishedPullRequest,
 } from "./planFacts";
 import {
+  CHECKED,
   DOCUMENT_BADGE,
   DOCUMENT_WORDS,
   type DocumentSays,
@@ -480,7 +481,7 @@ function inProgressState(f: PlanFacts): PlanState {
 
 const BEFORE_WORK: Partial<Record<StatusKind, readonly [string, string]>> = {
   draft: ["draft", "It was written"],
-  vetted: ["“checked and ready to build”", "It was checked and ready to build"],
+  vetted: [CHECKED, "It was checked and ready to build"],
   ready: ["“ready to start”", "It was ready to start"],
 };
 

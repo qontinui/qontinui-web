@@ -26,9 +26,13 @@ import { STOPPED_SECTIONS } from "@/components/admin/coord/plan-progress/stopped
 import type { PlanRow } from "@/components/admin/coord/plan-progress/types";
 import { counted } from "@/components/admin/coord/plan-progress/words";
 
-/** How many plans a section shows before "See all". */
-export const shownFirst = (list: PlanListId): number =>
-  list === "one_left" ? 5 : 3;
+/** How many plans a section shows before "See all". The blocked ones stand above
+ *  the stopped ones, of which one must still be on the first screen. */
+const SHOWN_FIRST: Partial<Record<PlanListId, number>> = {
+  blocked: 2,
+  one_left: 5,
+};
+export const shownFirst = (list: PlanListId): number => SHOWN_FIRST[list] ?? 3;
 /** How many a whole list shows before "Show 20 more". */
 const MOST_LINES = 50;
 const MOST_ENTRIES = 20;

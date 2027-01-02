@@ -722,7 +722,7 @@ export function ArtifactDetailPanel({
                     <Badge variant="outline" className="shrink-0">
                       v{v.version_number}
                     </Badge>
-                    <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px]">
+                    <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px]">
                       {v.content_sha256.slice(0, 10)}
                     </code>
                     <span className="text-muted-foreground">
@@ -751,7 +751,7 @@ export function ArtifactDetailPanel({
            the head digest is what an export is verified against
            (`X-Content-Sha256`). Neither was on this surface at all before. */
         detail ? (
-          <div className="break-all font-mono text-[10px] text-muted-foreground/60">
+          <div className="break-all font-mono text-[11px] text-muted-foreground/60">
             artifact_id: {detail.id} · kind: {detail.kind} · head sha256:{" "}
             {detail.content_sha256}
           </div>

@@ -19,6 +19,9 @@ export interface NamedPlans {
   reading: boolean;
   /** False when coord does not serve this read. */
   served: boolean;
+  /** True when the plan library could not be asked what the plans say of
+   *  themselves. */
+  textsUnread?: boolean;
 }
 
 /** More names than one read takes are asked for in several. A read that fails
@@ -53,6 +56,9 @@ export async function readPlansByName(
       (a) => typeof a !== "string" && a.progress_known.reading
     ),
     served: !answers.includes("not_served"),
+    textsUnread: answers.some(
+      (a) => typeof a !== "string" && a.document_status_read === false
+    ),
   };
 }
 

@@ -24,7 +24,7 @@ import {
 import type { Start } from "./starts";
 import type { PullRequestState } from "./types";
 import { followsSentence } from "./waitWords";
-import { dayWords } from "./words";
+import { dayWords, iso } from "./words";
 
 /** More phases than these are folded, and parted into confirmed and not. */
 const MOST_AT_ONCE = 8;
@@ -32,9 +32,6 @@ const MOST_WHEN_WIDE = 16;
 const FIRST = 6;
 
 type Tab = "left" | "confirmed" | "all";
-
-const iso = (ms: number | null) =>
-  ms === null ? null : new Date(ms).toISOString();
 
 const SINCE: Partial<Record<PhaseLine["state"], string>> = {
   waiting: "set ",

@@ -24,19 +24,17 @@ import { phaseWords } from "./phaseLabels";
 import {
   NarrowReason,
   PullRequestLink,
+  RawTexts,
   SessionLink,
   useShown,
 } from "./planPageParts";
 import type { PlanPullRequest } from "./pullRequests";
 import type { SessionLine, SessionReading } from "./sessions";
 import { valueOf, type Part } from "./types";
-import { counted, dayAndTimeWords, repoName } from "./words";
+import { counted, dayAndTimeWords, iso, repoName } from "./words";
 
 const FIRST = 8;
 const FIRST_WHEN_WIDE = 12;
-
-const iso = (ms: number | null) =>
-  ms === null ? null : new Date(ms).toISOString();
 
 const sentence = (words: string) =>
   `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
@@ -391,6 +389,7 @@ export function ChangeLines({
 }: {
   changes: readonly (Pick<Change, "key" | "at" | "what"> & {
     reason?: string | null;
+    raw?: string | null;
   })[];
   wide: boolean;
   testId?: string;
@@ -417,6 +416,11 @@ export function ChangeLines({
               <span className="basis-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {c.reason}
               </span>
+            )}
+            {c.raw && (
+              <div className="basis-full">
+                <RawTexts texts={[c.raw]} />
+              </div>
             )}
           </li>
         ))}
@@ -448,6 +452,10 @@ export function PlanChanges({
       )}
       {missing !== null ? (
         <p className="text-xs text-muted-foreground">{missing}</p>
+      ) : changes.cut ? (
+        <p className="text-xs text-muted-foreground">
+          Older changes of its status are not listed here.
+        </p>
       ) : (
         changes.items.length === 0 && (
           <p className="text-sm text-muted-foreground">

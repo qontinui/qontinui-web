@@ -22,6 +22,9 @@ export type StatusKind =
 
 const REPLACED = "superseded";
 
+/** What a plan's page calls the status "vetted", wherever it names it. */
+export const CHECKED = "“checked and ready to build”";
+
 const DONE_WORDS: ReadonlySet<string> = new Set([
   "SHIPPED",
   "COMPLETE",
