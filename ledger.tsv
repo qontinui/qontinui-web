@@ -33,3 +33,5 @@
 2027-01-02T08:15:47Z	guard	2						needs_the_lane.sh_of_origin/main	
 2027-01-02T08:16:30Z	acquire	2	2027-01-01-a-create-links-a-row-only-to-a-project-the-caller-may-edit					6fac1b26137eb15acaaf59b81c62f57661d110fa	session=dfebd5a0-b95c-4408-9df0-ead00d796bb7 device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2d248-93df-7843-b3d6-8154017c5144/qontinui-web
 2027-01-02T08:16:30Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-02T08:16:45Z	drop	2	2027-01-01-a-create-links-a-row-only-to-a-project-the-caller-may-edit						gate=6c153a71-0bca-4a77-8c7c-8bbecfe16625
+2027-01-02T08:16:45Z	guard	2						needs_the_lane.sh_of_origin/main	
