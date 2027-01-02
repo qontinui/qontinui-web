@@ -166,11 +166,12 @@ export async function captureScreenshot(monitor: number): Promise<Blob> {
 }
 
 /**
- * Optional shadow-sample context for the grounding endpoints. When both
- * are provided AND the referenced SM isn't private, each grounding call
- * writes a row into ``runner.vga_shadow_samples``. The builder page
- * passes these through from the loaded SM so the v6 training gate sees
- * production-distribution data.
+ * Optional shadow-sample context for the grounding endpoints. With
+ * either one set, each grounding call that returns a point writes a row
+ * into ``project.vga_shadow_samples``, unless the referenced SM is
+ * private, missing, or unreadable. The builder page passes these through
+ * from the loaded SM so the v6 training gate sees production-distribution
+ * data.
  */
 export interface ShadowContext {
   stateMachineId?: string;

@@ -48,11 +48,10 @@ export const groundRequestSchema = z.object({
   prompt: z.string().min(1),
   model: z.string().min(1).optional(),
   // Optional context for shadow-sample logging (closes VGA plan §14 gap).
-  // When both are set AND the referenced SM isn't private, each
-  // grounding call writes one row into ``runner.vga_shadow_samples``.
-  // When either is absent (one-off probes, authoring a fresh SM), the
-  // shadow-log side effect is skipped — the grounding result itself is
-  // always returned.
+  // With either one set, each grounding call that returns a point writes one
+  // row into ``project.vga_shadow_samples``. Nothing is written when both are
+  // absent (one-off probes), or when the referenced SM is private, missing,
+  // or unreadable. The grounding result itself is always returned.
   stateMachineId: z.guid().optional(),
   targetProcess: z.string().optional(),
 });

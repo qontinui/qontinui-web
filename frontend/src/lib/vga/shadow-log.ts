@@ -1,5 +1,5 @@
 /**
- * Server-side helper for writing rows into ``runner.vga_shadow_samples``.
+ * Server-side helper for writing rows into ``project.vga_shadow_samples``.
  *
  * Every production grounding call lands one row here so the VGA v6
  * training gate has production-distribution data to re-predict against.
@@ -14,7 +14,8 @@
  *    the user's grounding result must never be blocked on the log
  *    write. Failures are logged to console and swallowed.
  *  - **Privacy-safe default.** If the state machine referenced by
- *    ``stateMachineId`` has ``private = true``, the row is skipped.
+ *    ``stateMachineId`` has ``private = true``, or its privacy cannot be
+ *    read, neither the image nor the row is written.
  *  - **Per-domain key = target_process.** For SM-less calls (builder
  *    wizard, one-off probes) the FK is null and the row is still
  *    bucketed by ``target_process``. If neither the SM nor the caller
@@ -44,7 +45,7 @@ export interface ShadowSampleInput {
   /** Effective grounding model string (fallback: v5 default). */
   modelUsed: string;
   confidence: number | null;
-  /** Optional FK into ``runner.vga_state_machines``. */
+  /** Optional FK into ``project.vga_state_machines``. */
   stateMachineId?: string;
   /** Required for per-domain shadow eval. Fallback: SM's own target_process. */
   targetProcess?: string;
@@ -128,13 +129,15 @@ export async function logShadowSample(input: ShadowSampleInput): Promise<void> {
             WHERE id = $1`,
           [input.stateMachineId]
         );
-        if (rows.length > 0) {
-          const row = rows[0] as SmLookupRow;
-          isPrivate = row.private;
-          if (!targetProcess) targetProcess = row.target_process;
-        }
+        const row = rows[0];
+        // No row: the privacy flag is unknown, and the insert's foreign key
+        // would refuse the sample anyway.
+        if (!row) return;
+        isPrivate = row.private;
+        if (!targetProcess) targetProcess = row.target_process;
       } catch (err) {
         console.error("[vga-shadow] sm lookup failed:", err);
+        return;
       }
     }
 

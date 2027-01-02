@@ -1,5 +1,5 @@
 /**
- * PostgreSQL pool for the runner DB (schema `runner.*`).
+ * PostgreSQL pool for the VGA tables (schema `project.*`).
  *
  * The web app's API routes under /api/vga/* write directly to the same
  * PG instance the runner uses. Plan §4 explicitly chose PG over
@@ -13,9 +13,10 @@
  *     anywhere else is an EndpointUnresolvedError naming the variable — never
  *     a connection attempt to this server's own loopback with the dev
  *     password.
- *   - Every acquired client sets `search_path TO runner, public` before
- *     the caller sees it, matching the dual-schema setup described in
- *     memory note `proj_pg_dual_schema_runner_public.md`.
+ *   - Every acquired client sets `search_path TO project, public` before
+ *     the caller sees it: alembic creates `vga_state_machines`, `vga_runs`
+ *     and `vga_shadow_samples` in `project`. This differs on purpose from
+ *     `app/db/runner_db.py`, whose callers read `runner.*` tables.
  *
  * This module is server-only — never import from client components.
  */
@@ -62,7 +63,7 @@ function getPool(): Pool {
 export async function getVgaClient(): Promise<PoolClient> {
   const client = await getPool().connect();
   try {
-    await client.query("SET search_path TO runner, public");
+    await client.query("SET search_path TO project, public");
   } catch (err) {
     client.release();
     throw err;

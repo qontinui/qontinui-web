@@ -1,8 +1,8 @@
 /**
  * GET /api/vga/runs/[runId]
  *
- * Returns a single VGA run row from `runner.vga_runs`. Joins to
- * `runner.vga_state_machines` for the SM name so the inspection UI
+ * Returns a single VGA run row from `project.vga_runs`. Joins to
+ * `project.vga_state_machines` for the SM name so the inspection UI
  * can link back without a second round-trip.
  */
 

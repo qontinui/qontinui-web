@@ -68,6 +68,9 @@ describe("logShadowSample", () => {
 
   it("logs the sample when the runner DB is configured", async () => {
     vi.stubEnv("RUNNER_DATABASE_URL", "postgresql://u:p@db.example:5432/x");
+    vgaQuery.mockResolvedValueOnce({
+      rows: [{ target_process: "app.exe", private: false }],
+    });
     await logShadowSample(sample);
 
     expect(vgaQuery).toHaveBeenCalledTimes(2);
@@ -78,4 +81,44 @@ describe("logShadowSample", () => {
       expect.stringMatching(/^[0-9a-f]{64}\.png$/),
     ]);
   });
+
+  it("logs a sample that names no state machine without a lookup", async () => {
+    vi.stubEnv("RUNNER_DATABASE_URL", "postgresql://u:p@db.example:5432/x");
+    await logShadowSample({ ...sample, stateMachineId: undefined });
+
+    expect(vgaQuery).toHaveBeenCalledTimes(1);
+    expect(String(vgaQuery.mock.calls[0]?.[0])).toContain(
+      "INSERT INTO vga_shadow_samples"
+    );
+    expect(readdirSync(dir.current)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "is private",
+      () =>
+        vgaQuery.mockResolvedValueOnce({
+          rows: [{ target_process: "app.exe", private: true }],
+        }),
+    ],
+    ["is not found", () => vgaQuery.mockResolvedValueOnce({ rows: [] })],
+    [
+      "cannot be read",
+      () => vgaQuery.mockRejectedValueOnce(new Error("lookup failed")),
+    ],
+  ])(
+    "writes no image and no row when the state machine %s",
+    async (_case, arrangeLookup) => {
+      vi.stubEnv("RUNNER_DATABASE_URL", "postgresql://u:p@db.example:5432/x");
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      arrangeLookup();
+      await logShadowSample(sample);
+
+      expect(vgaQuery).toHaveBeenCalledTimes(1);
+      expect(String(vgaQuery.mock.calls[0]?.[0])).toContain(
+        "FROM vga_state_machines"
+      );
+      expect(readdirSync(dir.current)).toEqual([]);
+    }
+  );
 });

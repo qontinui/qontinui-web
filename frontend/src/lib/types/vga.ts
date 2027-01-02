@@ -3,7 +3,7 @@
  *
  * These mirror the Pydantic models in
  * `qontinui/src/qontinui/vga/state_machine.py` and the PG columns on
- * `runner.vga_state_machines` / `runner.vga_runs`. The canonical JSON
+ * `project.vga_state_machines` / `project.vga_runs`. The canonical JSON
  * export (GET /api/vga/state/[id].json) serializes the state graph with
  * stable key ordering and no timestamps so the resulting string hashes
  * identically to `VgaStateMachine.sha256()` on the Python side.
@@ -50,7 +50,7 @@ export interface VgaTransitionGraph {
 }
 
 /**
- * JSONB shape persisted in `runner.vga_state_machines.state_graph`.
+ * JSONB shape persisted in `project.vga_state_machines.state_graph`.
  *
  * NOTE: this is the *graph payload only* — the top-level SM fields
  * (name, target_process, target_os, grounding_model, private) are
@@ -137,7 +137,7 @@ export interface VgaCorrectionRequest {
 /**
  * One runtime step event, mirrors `VgaStepEvent` in
  * `qontinui/src/qontinui/vga/runtime.py`. Persisted into
- * `runner.vga_runs.step_log` (JSONB array) by the Rust step handler as
+ * `project.vga_runs.step_log` (JSONB array) by the Rust step handler as
  * each line is parsed off the Python worker's stdout.
  */
 export interface VgaStepEvent {
