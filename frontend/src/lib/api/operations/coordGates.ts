@@ -58,6 +58,7 @@ export interface GateListEntry {
   /** Put away by retention, some time after it ended. */
   archived_at?: string | null;
   work_unit_id?: string | null;
+  work_unit_slug?: string | null;
   /** What follows when it clears, and how far that got. */
   continuation_will_dispatch?: boolean | null;
   continuation_action?: string | null;

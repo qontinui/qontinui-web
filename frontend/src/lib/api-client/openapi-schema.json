@@ -120293,7 +120293,7 @@
     },
     "/api/v1/operations/gates/list": {
       "get": {
-        "description": "List gates, optionally filtered by verdict.\n\nForwards the operator bearer (fleet-auth P2/D6).",
+        "description": "List gates, optionally filtered by verdict.\n\n``work_unit_slug`` keeps only the gates of one plan. ``include_archived``\nadds the gates that were put away some time after they ended. ``offset``\nskips that many, for reading page by page.\n\nForwards the operator bearer (fleet-auth P2/D6).",
         "operationId": "api_v1_operations_gates_list_get",
         "parameters": [
           {
@@ -120374,6 +120374,54 @@
                 }
               ],
               "title": "Exclude Orphans"
+            }
+          },
+          {
+            "in": "query",
+            "name": "work_unit_slug",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Work Unit Slug"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include Archived"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
             }
           }
         ],
@@ -122457,6 +122505,138 @@
         ]
       }
     },
+    "/api/v1/operations/plans/progress": {
+      "get": {
+        "description": "List plans with how far each one got.\n\nThe plans are those of one view, or those named in `slugs`. Each entry of\n`plans` says how far the plan is, whether it waits for something and\nwhether anything starts it again.\n\nTwo fields come from the plan library:\n\n- `document_status`, in every entry: the status line of the plan's own\n  document, for example `SHIPPED 2026-12-30`. It is null when the library\n  has no document of that name, and when the library could not be read.\n  **Null never means that the plan is not finished.**\n- `document_status_read`, once, beside `plans`: whether the library could\n  be read. When it is false, every `document_status` is null.\n\nA value that is not accepted is refused with a 400. Its body names the\nparameter and the accepted values.",
+        "operationId": "api_v1_operations_plans_progress_get",
+        "parameters": [
+          {
+            "description": "Which plans: `stopped` (the default), `ends_without_restart` or `needs_operator`.",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which plans: `stopped` (the default), `ends_without_restart` or `needs_operator`.",
+              "title": "View"
+            }
+          },
+          {
+            "description": "Only the stopped plans of this group, for example `one_phase_left`.",
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the stopped plans of this group, for example `one_phase_left`.",
+              "title": "Group"
+            }
+          },
+          {
+            "description": "Exactly these plans: their names, separated by commas. It cannot be combined with another parameter.",
+            "in": "query",
+            "name": "slugs",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exactly these plans: their names, separated by commas. It cannot be combined with another parameter.",
+              "title": "Slugs"
+            }
+          },
+          {
+            "description": "The most plans to return at once.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The most plans to return at once.",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "How many plans of the view to skip.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How many plans of the view to skip.",
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Plans Progress Api V1 Operations Plans Progress Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Plans Progress",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
     "/api/v1/operations/plans/throughput": {
       "get": {
         "description": "Return coord's day-bucketed work-unit throughput (tenant-scoped).\n\nProxies coord ``GET /coord/work-units/throughput`` (plan\n``2026-09-19-plan-library-cannot-answer-what-to-work-on-next`` Phase 0b):\n``{\"since\", \"until\", \"bucket\": \"day\", \"timezone\": \"UTC\", \"statuses\":\n[\"in_progress\", \"shipped\"], \"count\": N, \"buckets\": [{\"day\", \"to_status\",\n\"count\"}]}``, passed through unchanged. A day with no transition into a\nstatus is ABSENT from ``buckets`` by construction; do not backfill it as\nzero client-side. Read the window from the ``since``/``until`` echo rather\nthan inferring it.\n\n``since`` is required here as well as in coord so an unbounded scan is a\n422 at this door instead of a round trip. The value grammar and the\n366-day bound are coord's to enforce; its 400 body is forwarded.",
@@ -122526,7 +122706,7 @@
     },
     "/api/v1/operations/plans/{slug}": {
       "get": {
-        "description": "Return a single work-unit from coord, annotated with the body signals.\n\nProxies coord ``GET /coord/work-units/{slug}``; the response envelope\nis ``{\"work_unit\": {...}, \"recent_history\": [...], \"citations\": [...]}``.\n\nThe same annotation the list route applies, through the same helper and\nover a one-row page: the detail surface must not be able to disagree with\nthe row the operator clicked to reach it.",
+        "description": "Return a single work-unit from coord, annotated with the body signals.\n\nProxies coord ``GET /coord/work-units/{slug}``; the response envelope\nis ``{\"work_unit\": {...}, \"recent_history\": [...], \"citations\": [...]}``.\n\nThe same annotation the list route applies, through the same helper and\nover a one-row page: the detail surface must not be able to disagree with\nthe row the operator clicked to reach it.\n\n``document_status`` is the status line of the plan's own document in the\nplan library. It is null without such a document, and when the library\ncould not be read, which ``document_status_read`` tells. Null never means\nthat the plan is not finished.",
         "operationId": "api_v1_operations_plans_slug_get",
         "parameters": [
           {
@@ -122921,6 +123101,58 @@
           }
         ],
         "summary": "Post Coord Plan Phase Attestation",
+        "tags": [
+          "operations"
+        ]
+      }
+    },
+    "/api/v1/operations/plans/{slug}/progress": {
+      "get": {
+        "description": "Say how far one plan got, and whether anything starts it again.\n\nThe answer has one part per question: what happened last, what the operator\nhas to decide, what starts the plan again, which plans it waits for, its\npull requests, the sessions that worked on it, and who works on it now. Each\npart says for itself whether it could be read.\n\nTwo fields come from the plan library:\n\n- `document_status`: the status line of the plan's own document, for\n  example `SHIPPED 2026-12-30`. It is null when the library has no document\n  of that name, and when the library could not be read. **Null never means\n  that the plan is not finished.**\n- `document_status_read`: whether the library could be read.\n\nA plan that does not exist is a 404.",
+        "operationId": "api_v1_operations_plans_slug_progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "pattern": "^\\.*[A-Za-z0-9_-][A-Za-z0-9._-]*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Plan Progress Api V1 Operations Plans  Slug  Progress Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Plan Progress",
         "tags": [
           "operations"
         ]

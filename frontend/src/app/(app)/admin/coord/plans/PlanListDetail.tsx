@@ -5,7 +5,7 @@
  * do next, and the plan itself as text. One press to read.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { ExternalLink, History, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,65 +14,11 @@ import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadg
 import type { DifficultyCell } from "@/components/admin/coord/planDifficulty";
 import { describePlanStatus } from "@/components/admin/coord/planStatus";
 import type { SpawnModalProps } from "@/components/admin/coord/SpawnModal";
-import { httpClient } from "@/services/service-factory";
 import { ArtifactDetailPanel } from "../plan-library/_components/ArtifactDetailPanel";
-import type {
-  WorkArtifactDetail,
-  WorkArtifactListResponse,
-} from "../plan-library/types";
 import type { ArtifactDocumentActions } from "./PlanRowDetail";
 import { PlanText } from "./PlanText";
 import type { PlanListItem } from "./planList";
-import { LIBRARY_API } from "./usePlanList";
-
-type DocumentReading =
-  | { state: "pending" }
-  | { state: "failed" }
-  | { state: "none" }
-  | { state: "loaded"; detail: WorkArtifactDetail };
-
-/** The document of this row: by id, or by the plan's name for a coord row. */
-function usePlanDocument(item: PlanListItem): DocumentReading {
-  const [reading, setReading] = useState<DocumentReading>({ state: "pending" });
-  const { artifactId, slug } = item;
-  useEffect(() => {
-    let live = true;
-    setReading({ state: "pending" });
-    void (async () => {
-      try {
-        let id = artifactId;
-        // A document is tied to its unit by `work_unit_slug`, which may differ
-        // from the document's own name; only then by the name.
-        for (const key of ["work_unit_slug", "slug"]) {
-          if (id !== null) break;
-          const qs = new URLSearchParams({
-            kind: "plan",
-            [key]: slug,
-            limit: "1",
-          });
-          const found = await httpClient.get<WorkArtifactListResponse>(
-            `${LIBRARY_API}?${qs}`
-          );
-          id = found.items[0]?.id ?? null;
-        }
-        if (id === null) {
-          if (live) setReading({ state: "none" });
-          return;
-        }
-        const detail = await httpClient.get<WorkArtifactDetail>(
-          `/api/v1/plan-library/${encodeURIComponent(id)}`
-        );
-        if (live) setReading({ state: "loaded", detail });
-      } catch {
-        if (live) setReading({ state: "failed" });
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [artifactId, slug]);
-  return reading;
-}
+import { usePlanDocument, type DocumentReading } from "./usePlanDocument";
 
 function Sessions({ item }: { item: PlanListItem }) {
   const { work } = item;

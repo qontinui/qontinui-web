@@ -14,6 +14,7 @@ import {
 import {
   NOT_READ,
   read,
+  READING,
   type PlanProgressInput,
   type ServedPullRequest,
 } from "./types";
@@ -198,6 +199,21 @@ describe("what holds up a phase that is not confirmed", () => {
       verdict_reason: "PR closed without merging",
     });
     expect(states({ gates: read(gatesOf([dead])) })[1]).toBe("2 nothing_found");
+  });
+
+  it("is not 'nothing found' while a part that would name it is missing", () => {
+    for (const part of [NOT_READ, READING]) {
+      expect(states({ gates: part })).toEqual([
+        "1 confirmed",
+        "2 not_read",
+        "3 not_read",
+        "4 not_read",
+      ]);
+      expect(states({ citations: part })[1]).toBe("2 not_read");
+    }
+    expect(phasesOf({ gates: NOT_READ }).lines[1]?.explain).toEqual([
+      "Nothing confirms this phase. Not everything about it was read.",
+    ]);
   });
 
   it("is told of a confirmed phase as more work", () => {

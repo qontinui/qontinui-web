@@ -195,7 +195,11 @@ function lineOf(
     );
   const his = waits.find(s.asksHim);
   if (his)
-    return line("needs_you", "waits for your answer", { since: his.since });
+    return line(
+      "needs_you",
+      his.kind === "question" ? "waits for your answer" : "waits for you",
+      { since: his.since }
+    );
   if (first)
     return line("waiting", first.line, {
       more: waits.length - 1,
@@ -220,6 +224,12 @@ function lineOf(
           msOf(session.continuation_dispatched_at),
       }
     );
+  if (s.waits === null || s.gates === null || s.pullRequests === null)
+    return line("not_read", "not everything about it was read", {
+      explain: [
+        "Nothing confirms this phase. Not everything about it was read.",
+      ],
+    });
   return line("nothing_found", null, {
     explain: [
       "Nothing is recorded for this phase. It may still be done: a measurement or a decision leaves no pull request.",

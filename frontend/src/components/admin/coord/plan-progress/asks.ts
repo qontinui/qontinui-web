@@ -26,6 +26,14 @@ export function askWords(a: Ask): Omit<OpenAsk, "then"> {
   };
 }
 
+/** What the button to it says. */
+export const askVerb = (a: Pick<OpenAsk, "kind">): string =>
+  ({
+    question: "Answer",
+    approval: "Open the approval",
+    job: "Open the job",
+  })[a.kind];
+
 /** The wait that one of the operator's decisions ends. */
 export function waitOfAsk(a: Ask, waits: WaitReading | null): Wait | undefined {
   return waits?.waits.find((w) =>
@@ -62,6 +70,11 @@ function askOfGate(
     : null;
 }
 
+/** Whether a question of this plan is his is known only from its own record. */
+export const questionsInReading = (input: PlanProgressInput): boolean =>
+  !servedPart(input.answer, "decisions") &&
+  [...input.questions.values()].some((q) => q.state === "reading");
+
 /** What he is asked, and what follows. */
 export interface AskReading {
   ask: Ask;
@@ -75,8 +88,10 @@ export function readAsks(
 ): AskReading[] | null {
   // Until coord serves them they are read from the gates. Branch clean-ups
   // ask him too, but not about this plan, so they are no wait of it.
+  const served = servedPart(input.answer, "decisions");
+  if (questionsInReading(input)) return null;
   const asks =
-    servedPart(input.answer, "decisions")?.items ??
+    served?.items ??
     valueOf(input.gates)
       ?.rows.filter((g) => isOpenGate(g) && !g.muted)
       .flatMap((g) => askOfGate(g, input.questions) ?? [])

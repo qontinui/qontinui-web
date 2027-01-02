@@ -51,15 +51,19 @@ export function startIsDue(g: GateRow, now: number): boolean {
 
 /**
  * The gate ended and its session was never sent, although the row still
- * promises it. Coord tries for an hour. After that it starts only what it
- * holds back for a reason, and nothing that it has put away.
+ * promises it. A start that another gate holds back is never lost. Otherwise
+ * coord tries nothing for a gate that it has put away. For the rest it tries
+ * for an hour, and for a week where it holds the start back itself.
  */
 export function startWasLost(g: GateRow, now: number): boolean {
   if (!hasEnded(g) || !promisesSession(g) || g.continuation_dispatched_at)
     return false;
-  const held = !!g.continuation_deferred_reason || !!g.dispatch_held_by?.length;
+  if (g.dispatch_held_by?.length) return false;
+  if (g.archived_at) return true;
   const endedAt = msOf(g.cleared_at);
-  return !!g.archived_at || (!held && endedAt !== null && now - endedAt > HOUR);
+  return (
+    !g.continuation_deferred_reason && endedAt !== null && now - endedAt > HOUR
+  );
 }
 
 /** When the session after this gate started; null when none did. */

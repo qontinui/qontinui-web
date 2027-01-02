@@ -41,7 +41,7 @@ export interface Start {
 /** A session whose turn has come and that has not started. */
 export interface DueStart {
   since: number;
-  /** Why not yet; null when coord gives no reason. */
+  /** Why not yet; null while it only waits until a computer has room. */
   reason: string | null;
 }
 
@@ -152,20 +152,15 @@ function startsOfGates(
       )
     );
   }
-  addEnded(rows, book, found, now);
+  addEnded(waiting, rows, book, found, now);
   return found;
 }
 
-/** Why a session whose turn has come has not started. */
+/** Why a session whose turn has come has not started, where it is more than a
+ *  computer without room. That is the usual case, and no fault. */
 const NOT_YET: readonly (readonly [RegExp, string])[] = [
   [/unit_plan_held/, "another session holds this plan"],
   [/duplicate_anchor/, "a session for the same work is still there"],
-  [
-    /^coord_hold\.paced/,
-    "its computer takes only a few new sessions at a time",
-  ],
-  [/^at_cap/, "its computer had no free place"],
-  [/_pressure/, "its computer was overloaded"],
   [/no_device_online|no runner online/, "no computer is online"],
   [/no_capable_device/, "no computer that is online can do this work"],
   [
@@ -258,8 +253,10 @@ function addDependencies(input: PlanProgressInput, book: WaitBook): number {
   return 0;
 }
 
-/** Gates that ended, and whose session is still to start. */
+/** Gates that ended, and whose session is still to start. One that is held
+ *  back by a gate that cannot move the plan, such as an alarm, is no start. */
 function addEnded(
+  waiting: readonly GateRow[],
   rows: readonly GateRow[],
   book: WaitBook,
   found: PromisedStarts,
@@ -273,6 +270,7 @@ function addEnded(
       return holder && isOpenGate(holder) ? [holder] : [];
     });
     if (holders.length > 0) {
+      if (!holders.every((h) => waiting.includes(h))) continue;
       const waits = holders.flatMap((h) => book.of(h) ?? []);
       // The held gate proves that these need each other.
       const same = starts.findIndex(

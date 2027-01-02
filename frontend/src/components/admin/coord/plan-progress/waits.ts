@@ -76,6 +76,7 @@ function plain(key: string, line: string, impossible: string | null = null) {
     apart: null,
     dueAt: null,
     pullRequests: [],
+    plan: null,
     explain: [],
     impossible,
   };
@@ -212,13 +213,13 @@ const ORDER: readonly Condition["kind"][] = [
   "change",
 ];
 
-/** What a person has to do, then what starts a session, then the rest. */
+/** What starts a session, then the rest. What the operator himself has to do
+ *  goes before all of them, which `readPlanProgress` sees to. */
 function byImportance(a: Wait, b: Wait): number {
   const rank = (w: Wait) => {
     const kind = ORDER.indexOf(w.kind);
     return (
-      (w.follows === "nothing" && kind > 1 ? 100 : 0) +
-      (kind === -1 ? ORDER.length : kind)
+      (w.follows === "nothing" ? 100 : 0) + (kind === -1 ? ORDER.length : kind)
     );
   };
   return (

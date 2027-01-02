@@ -879,6 +879,36 @@ describe("RecordRow (R2, R4)", () => {
 // The row's identity is the LIST's key — a row may not derive a second one
 // ----------------------------------------------------------------------------
 
+describe("RecordRow labelWrapsWhenOpen", () => {
+  const cut = (expanded: boolean, labelWrapsWhenOpen?: boolean) => {
+    const { unmount } = render(
+      <RecordRow
+        label="A name that is longer than its line"
+        labelWrapsWhenOpen={labelWrapsWhenOpen}
+        expanded={expanded}
+        onToggle={() => {}}
+      />
+    );
+    const classes = screen
+      .getByText("A name that is longer than its line")
+      .className.split(" ");
+    unmount();
+    return [
+      classes.includes("truncate"),
+      classes.includes("@max-[36rem]/record-row:line-clamp-2"),
+    ];
+  };
+
+  it("shows the whole label in an open row, at every width", () => {
+    expect(cut(true, true)).toEqual([false, false]);
+  });
+
+  it("leaves a closed row, and a row that does not ask, as they are", () => {
+    expect(cut(false, true)).toEqual([true, true]);
+    expect(cut(true)).toEqual([true, true]);
+  });
+});
+
 describe("RecordRow identity inside a RecordList", () => {
   /** A row that re-derives its own (wrong) key, the way four surfaces did. */
   function SelfKeyingRow({
@@ -1269,6 +1299,19 @@ describe("HealthStrip (R1)", () => {
     expect(cls).toContain("text-amber-200");
     expect(cls).toContain("border-amber-500/35");
     expect(cls).not.toContain("text-red-");
+  });
+});
+
+describe("HealthStrip light", () => {
+  it("stays beside its headline where the strip wraps", () => {
+    const { container } = render(
+      <HealthStrip level="amber" headline="A long headline" detail="d" />
+    );
+    const light = container.querySelector("[aria-hidden]");
+    const line = screen.getByText("A long headline").parentElement;
+    expect(light?.parentElement).toBe(line);
+    expect(line?.className.split(" ")).not.toContain("flex-wrap");
+    expect(line).not.toContainElement(screen.getByText("d"));
   });
 });
 

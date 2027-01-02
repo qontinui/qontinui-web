@@ -43,6 +43,22 @@ describe("coordGates client", () => {
     );
   });
 
+  it("fetchGatesList asks for every gate of one plan", async () => {
+    fetchMock.mockResolvedValueOnce(json({ gates: [] }));
+    await gates.fetchGatesList(
+      {},
+      {
+        workUnitSlug: "2026-12-01-a-plan",
+        includeArchived: true,
+        limit: 500,
+        offset: 500,
+      }
+    );
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/operations/gates/list?limit=500&offset=500&work_unit_slug=2026-12-01-a-plan&include_archived=true"
+    );
+  });
+
   it("gatesListEnvelope reads the bound fields, null where unsaid", () => {
     expect(
       gates.gatesListEnvelope({

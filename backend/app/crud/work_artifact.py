@@ -851,6 +851,46 @@ async def work_unit_slugs_with_artifacts(
     return {s for s in (await db.execute(stmt)).scalars().all() if s}
 
 
+async def latest_status_by_work_unit_slug(
+    db: AsyncSession,
+    *,
+    org_id: UUID | None,
+    slugs: Sequence[str],
+    kind: str,
+) -> dict[str, str]:
+    """The ``status`` of the newest artifact of ``kind`` for each of ``slugs``.
+
+    ONE bounded query, for the same reason as
+    :func:`work_unit_slugs_with_artifacts`. No slugs, no query.
+
+    Several rows can hold one work unit, one per ``source_repo``. The one
+    written last speaks for it: ``updated_at``, then ``created_at``, then
+    ``id``, each descending. The last two only make a tie come out the same
+    way every time.
+
+    A slug without an artifact is absent from the result. An artifact without
+    a status has ``""``, as it is stored.
+    """
+    if not slugs:
+        return {}
+    stmt = (
+        select(WorkArtifact.work_unit_slug, WorkArtifact.status)
+        .distinct(WorkArtifact.work_unit_slug)
+        .where(
+            _org_scope(org_id),
+            WorkArtifact.kind == kind,
+            WorkArtifact.work_unit_slug.in_(list(slugs)),
+        )
+        .order_by(
+            WorkArtifact.work_unit_slug,
+            WorkArtifact.updated_at.desc(),
+            WorkArtifact.created_at.desc(),
+            WorkArtifact.id.desc(),
+        )
+    )
+    return {slug: status for slug, status in (await db.execute(stmt)).all() if slug}
+
+
 async def get_artifact(
     db: AsyncSession, artifact_id: UUID, *, org_id: UUID | None
 ) -> WorkArtifact | None:

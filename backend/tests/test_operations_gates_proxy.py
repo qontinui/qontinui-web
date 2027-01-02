@@ -153,6 +153,54 @@ class TestGetGatesList:
         called_params = instance.get.call_args.kwargs.get("params") or {}
         assert "exclude_orphans" not in called_params
 
+    @pytest.mark.parametrize(
+        ("query", "sent"),
+        [
+            (
+                "?work_unit_slug=2026-12-30-a-plan",
+                {"work_unit_slug": "2026-12-30-a-plan"},
+            ),
+            # As coord spells a flag, never Python's "True" and "False".
+            ("?include_archived=true", {"include_archived": "true"}),
+            ("?include_archived=1", {"include_archived": "true"}),
+            ("?include_archived=false", {"include_archived": "false"}),
+            ("?offset=100", {"offset": 100}),
+            # Zero is a value. A test for truth would drop it.
+            ("?offset=0", {"offset": 0}),
+            (
+                "?verdict=open&work_unit_slug=a&include_archived=true&limit=50&offset=50",
+                {
+                    "verdict": "open",
+                    "work_unit_slug": "a",
+                    "include_archived": "true",
+                    "limit": 50,
+                    "offset": 50,
+                },
+            ),
+            # What was not given is left out, so coord's own defaults apply.
+            ("", {}),
+            ("?verdict=open", {"verdict": "open"}),
+        ],
+    )
+    def test_the_gates_of_one_plan_are_asked_for_page_by_page(
+        self, auth_client: TestClient, query: str, sent: dict
+    ):
+        """The plan, the archived gates and the offset reach coord.
+
+        Dropped, each of them gives a page that looks like the one asked for:
+        every plan's gates, no archived ones, or the first page again.
+        """
+        with _patch_httpx() as MockClient:
+            instance = AsyncMock()
+            instance.get.return_value = _mock_response(
+                json_data={"gates": [], "count": 0}
+            )
+            _configure_mock_client(MockClient, instance)
+            resp = auth_client.get(f"{API_PREFIX}/gates/list{query}")
+        assert resp.status_code == 200
+        assert instance.get.call_args.args[0].endswith("/coord/gates")
+        assert instance.get.call_args.kwargs["params"] == sent
+
     def test_coord_unreachable_returns_502(self, auth_client: TestClient):
         with _patch_httpx() as MockClient:
             instance = AsyncMock()

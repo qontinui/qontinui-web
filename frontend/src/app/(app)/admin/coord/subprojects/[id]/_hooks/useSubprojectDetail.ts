@@ -36,7 +36,7 @@ import { useStampedFailure } from "@/components/admin/coord/subprojects/useStamp
 export const SUBPROJECT_DETAIL_POLL_MS = 60_000;
 
 /** Why coord said there is nothing to show. */
-export type SubprojectAbsence = "not_found" | "invalid_id";
+export type SubprojectAbsence = "not_found";
 
 interface Stamped {
   id: string;
@@ -91,11 +91,7 @@ export function useSubprojectDetail(id: string): SubprojectDetailState {
       // coord answered — the id names nothing — which is an answer, not a
       // failure: the record is dropped and the absence said.
       const absence: SubprojectAbsence | null =
-        status === 404 && !isRouteMissing(err)
-          ? "not_found"
-          : status === 422
-            ? "invalid_id"
-            : null;
+        status === 404 && !isRouteMissing(err) ? "not_found" : null;
       if (absence !== null) {
         settle(seq, { value: { id, detail: null, absence, readAt: readAt() } });
         succeed(id, seq);

@@ -9,6 +9,7 @@
  */
 
 import type { GateRow, ServedPlanWait } from "./types";
+import { phaseWords } from "./phaseLabels";
 import {
   askedWords,
   counted,
@@ -107,6 +108,8 @@ export interface Condition {
   dueAt: number | null;
   /** The pull requests it waits for. */
   pullRequests: { repo: string; number: number }[];
+  /** The name of the plan it waits for, when coord served it. */
+  plan: string | null;
   /** Whole sentences for the opened line. */
   explain: string[];
   /** Why it can never end; null when it still can. */
@@ -145,6 +148,7 @@ function condition(
     apart: null,
     dueAt: null,
     pullRequests: [],
+    plan: null,
     explain: [],
     impossible: null,
     ...more,
@@ -153,8 +157,8 @@ function condition(
 
 /** "for phase 15", "for phases 10, 11 and 12", or nothing. */
 function forPhases(phases: readonly string[]): string {
-  if (phases.length === 0) return "";
-  return ` for ${phases.length === 1 ? "phase" : "phases"} ${listWords(phases)}`;
+  const words = phaseWords(phases);
+  return words ? ` for ${words}` : "";
 }
 
 /** The last part of a path, which is what a person recognises. */
@@ -329,6 +333,7 @@ export function planWaitCondition(
     other.slug ?? key,
     `${title ? `“${title}”` : "Another plan"} ${reaches}`,
     {
+      plan: other.status === null ? null : other.slug,
       explain: [
         ...(other.class === "stalled"
           ? [

@@ -66,3 +66,33 @@ describe("CollapsiblePanel forceOpen", () => {
     expect(window.localStorage.getItem(KEY)).toBe("0");
   });
 });
+
+describe("CollapsiblePanel summaryWraps", () => {
+  const head = (summaryWraps?: boolean) => {
+    const { unmount } = render(
+      <CollapsiblePanel
+        title="Pull requests"
+        summary={<span>10 landed, 3 closed without landing</span>}
+        summaryWraps={summaryWraps}
+        defaultOpen={false}
+      >
+        body
+      </CollapsiblePanel>
+    );
+    const button = screen.getByRole("button", { name: /Pull requests/ });
+    const summary = screen.getByText(/10 landed/);
+    const seen = {
+      wraps: button.className.split(" ").includes("flex-wrap"),
+      direct: summary.parentElement === button,
+      name: button.textContent,
+    };
+    unmount();
+    return seen;
+  };
+
+  it("lets the closed line wrap only where it is asked to", () => {
+    const name = "Pull requests10 landed, 3 closed without landing";
+    expect(head(true)).toEqual({ wraps: true, direct: false, name });
+    expect(head()).toEqual({ wraps: false, direct: true, name });
+  });
+});

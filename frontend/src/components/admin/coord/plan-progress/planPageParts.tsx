@@ -1,0 +1,196 @@
+"use client";
+
+/** Small parts that the sections of a plan's page share. */
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { githubPrUrl } from "@/components/admin/coord/subprojects/subprojectStatus";
+import { pullRequestWords } from "./pullRequests";
+
+/** How many more lines one press shows. */
+const STEP = 20;
+
+/**
+ * The first lines of a list, and a button for more of them. One line alone is
+ * never folded away: the button would take its place.
+ */
+export function useShown<T>(items: readonly T[], first: number, what: string) {
+  const [extra, setExtra] = useState(0);
+  const most = first + extra;
+  const shown = items.slice(0, items.length <= most + 1 ? undefined : most);
+  const rest = items.length - shown.length;
+  const more =
+    rest > 0 ? (
+      <div className="flex items-center gap-3">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setExtra(extra + STEP)}
+        >
+          Show {Math.min(rest, STEP)} more
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          {shown.length} of {items.length} {what} shown
+        </span>
+      </div>
+    ) : null;
+  return { shown, more };
+}
+
+export function SectionHead({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <h3
+        id={id}
+        className="text-sm font-semibold uppercase tracking-wider text-muted-foreground"
+      >
+        {title}
+      </h3>
+      {children}
+    </div>
+  );
+}
+
+/** A press that opens something in place, or a link that reads as one. */
+export function TextButton({
+  onClick,
+  expanded,
+  children,
+  "data-testid": testId,
+}: {
+  onClick: () => void;
+  expanded?: boolean;
+  children: ReactNode;
+  "data-testid"?: string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="link"
+      className="h-auto min-h-6 whitespace-normal p-0 text-left text-xs text-muted-foreground underline hover:text-foreground"
+      aria-expanded={expanded}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** Text that may take a few lines. A press shows the rest when it is cut. */
+export function Clamped({
+  text,
+  clamp,
+  className,
+  as: Tag = "p",
+  "data-testid": testId,
+}: {
+  text: string;
+  /** The classes that cut it. */
+  clamp: string;
+  className: string;
+  as?: "p" | "h2";
+  "data-testid"?: string;
+}) {
+  const ref = useRef<HTMLParagraphElement & HTMLHeadingElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (node === null || open) return;
+    const measure = () => setCut(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [text, open]);
+  return (
+    <div className="min-w-0">
+      <Tag
+        ref={ref}
+        className={open ? className : `${className} ${clamp}`}
+        data-testid={testId}
+      >
+        {text}
+      </Tag>
+      {(cut || open) && (
+        <TextButton expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show all of it"}
+        </TextButton>
+      )}
+    </div>
+  );
+}
+
+/** The reason of a check can be a page of JSON. */
+const MOST_RAW = 600;
+
+/** Coord's own names, last in an opened line and at most three lines high. */
+export function RawNames({ children }: { children: string }) {
+  const text =
+    children.length > MOST_RAW ? `${children.slice(0, MOST_RAW)}…` : children;
+  return (
+    <p
+      className="m-0 line-clamp-3 break-all font-mono text-[10px] text-muted-foreground/60"
+      title={text}
+    >
+      {text}
+    </p>
+  );
+}
+
+export function PullRequestLink({
+  repo,
+  number,
+}: {
+  repo: string;
+  number: number | null;
+}) {
+  const words = pullRequestWords({ repo, number });
+  const href = number === null ? null : githubPrUrl(`${repo}#${number}`);
+  if (href === null) return <>{words}</>;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="underline underline-offset-2"
+    >
+      {words}
+    </a>
+  );
+}
+
+export function SessionLink({ id, name }: { id: string; name: string }) {
+  return (
+    <Link
+      href={`/sessions/${encodeURIComponent(id)}`}
+      className="font-medium underline underline-offset-2"
+    >
+      {name}
+    </Link>
+  );
+}
+
+/**
+ * What stands beside a name, for a row too narrow for the reason slot of
+ * `RecordRow`, which shows from 45rem.
+ */
+export function NarrowReason({ children }: { children: ReactNode }) {
+  return (
+    <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] @min-[45rem]/record-row:hidden">
+      {children}
+    </span>
+  );
+}

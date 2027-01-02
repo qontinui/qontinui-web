@@ -122,6 +122,17 @@ describe("the state of a plan", () => {
     ]);
   });
 
+  it("is being read while a question is, unless coord says what he is asked", () => {
+    const asked = {
+      gates: gates(question),
+      questions: new Map([["q", READING]]),
+    };
+    expect(stateOf(asked).kind).toBe("reading");
+    expect(stateOf({ ...asked, answer: read(answer()) }).kind).toBe(
+      "waits_then_stops"
+    );
+  });
+
   it("is being read while a part it needs is on its way", () => {
     expect(stateOf({ gates: READING })).toMatchObject({
       kind: "reading",
@@ -220,7 +231,7 @@ describe("the state of a plan", () => {
       tone: "grey",
       badge: "Start is due",
       sentence:
-        "A session has been due since 11:30 and has not started yet: its computer had no free place.",
+        "A session has been due since 11:30. Coord starts it when a computer has room.",
     });
     expect(stateOf({ gates: due(2) }).tone).toBe("amber");
   });

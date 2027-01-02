@@ -156,6 +156,7 @@ from app.services.plan_body_signal import (
     derive_body_provenance,
     resolve_body_knowledge,
 )
+from app.services.plan_document_status import resolve_document_statuses
 from app.websockets.auth_failure import classify_ws_auth_failure
 from app.websockets.safe_send import safe_close, safe_send_json
 
@@ -4283,9 +4284,16 @@ async def get_gates_list(
     resource_key: str | None = None,
     limit: int | None = None,
     exclude_orphans: str | None = None,
+    work_unit_slug: str | None = None,
+    include_archived: bool | None = None,
+    offset: int | None = None,
     tenant_id: UUID = Depends(get_tenant_id),
 ) -> Any:
     """List gates, optionally filtered by verdict.
+
+    ``work_unit_slug`` keeps only the gates of one plan. ``include_archived``
+    adds the gates that were put away some time after they ended. ``offset``
+    skips that many, for reading page by page.
 
     Forwards the operator bearer (fleet-auth P2/D6)."""
     params: dict[str, Any] = {}
@@ -4299,6 +4307,12 @@ async def get_gates_list(
         params["limit"] = limit
     if exclude_orphans is not None:
         params["exclude_orphans"] = exclude_orphans
+    if work_unit_slug is not None:
+        params["work_unit_slug"] = work_unit_slug
+    if include_archived is not None:
+        params["include_archived"] = "true" if include_archived else "false"
+    if offset is not None:
+        params["offset"] = offset
     return await _proxy_coord_get("/coord/gates", params=params, tenant_id=tenant_id)
 
 
@@ -5069,6 +5083,11 @@ async def get_coord_plan(
     The same annotation the list route applies, through the same helper and
     over a one-row page: the detail surface must not be able to disagree with
     the row the operator clicked to reach it.
+
+    ``document_status`` is the status line of the plan's own document in the
+    plan library. It is null without such a document, and when the library
+    could not be read, which ``document_status_read`` tells. Null never means
+    that the plan is not finished.
     """
     payload = await _proxy_coord_get(
         f"/coord/work-units/{slug}",
@@ -5079,6 +5098,9 @@ async def get_coord_plan(
         payload["body_signal"] = await _apply_body_signals(
             [payload["work_unit"]], db=db, user=actor, tenant_id=tenant_id
         )
+        plan = payload["work_unit"].get("slug")
+        statuses = await resolve_document_statuses(db, actor, slugs=[plan])
+        payload.update(statuses.fields_for(plan))
     return payload
 
 

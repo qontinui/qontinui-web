@@ -94,6 +94,7 @@ from app.api.v1.endpoints import (
     plan_library,
     plan_library_followups,
     plan_library_scan_roots,
+    plan_progress,
     presentation,
     project_files,
     project_images,
@@ -245,6 +246,17 @@ api_router.include_router(
 )
 # Wake an offline device from the web (Phase F.2 of scheduler reliability plan)
 api_router.include_router(runner_wake.router, prefix="/device", tags=["device-wake"])
+# How far plans got — coord's two progress reads, with the plan library's word
+# for each plan. A sibling module, so the operations package's hub file does
+# not grow.
+#
+# ORDER IS LOAD-BEARING: this router MUST be included before
+# ``operations.router``. FastAPI takes the first route that matches, and that
+# router has ``GET /plans/{slug}``, which would take "progress" for the name of
+# a plan. Pinned by ``tests/test_operations_plan_progress_proxy.py``.
+api_router.include_router(
+    plan_progress.router, prefix="/operations", tags=["operations"]
+)
 # Operations — fleet aggregation + cross-machine Claude session monitoring.
 api_router.include_router(operations.router, prefix="/operations", tags=["operations"])
 # Internal coord -> web service surface (no user auth; shared-secret gated).

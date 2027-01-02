@@ -4,7 +4,7 @@
  * Rows use the short forms of `components/console/time.ts`.
  */
 
-const MINUTE = 60_000;
+export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 

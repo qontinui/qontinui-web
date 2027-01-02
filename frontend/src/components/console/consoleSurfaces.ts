@@ -395,6 +395,20 @@ import {
   SUBPROJECT_SESSION_AUTHOR_GLYPH_KINDS,
   SUBPROJECT_SESSION_CLASS,
 } from "@/components/admin/coord/subprojects/subprojectStatus";
+// How far a plan got — plan
+// `2027-01-02-the-subproject-page-shows-how-far-its-plan-got` Phase 2: the
+// state of a plan, its phases and what it waits for.
+import {
+  PLAN_PHASE_ATTENTION_BY_STATE,
+  PLAN_PHASE_AUTHOR_GLYPH_STATES,
+  PLAN_PHASE_CLASS,
+  PLAN_STATE_ATTENTION_BY_TONE,
+  PLAN_STATE_AUTHOR_GLYPH_TONES,
+  PLAN_STATE_CLASS,
+  PLAN_WAIT_ATTENTION_BY_MARK,
+  PLAN_WAIT_AUTHOR_GLYPH_MARKS,
+  PLAN_WAIT_CLASS,
+} from "@/components/admin/coord/plan-progress/planProgressStatus";
 // Topics — plan
 // `2026-11-16-subproject-topics-agents-and-coord-group-subprojects-into-topics-without-the-operator`
 // Phase 8. A topic's headline rolled up from its confirmed member subprojects.
@@ -1110,6 +1124,39 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
       badgeClass: SUBPROJECT_GATE_CLASS,
       authorGlyphKinds:
         SUBPROJECT_GATE_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
+    },
+  },
+  // --- how far a plan got -----------------------------------------------------
+  {
+    // Keyed by the colour: a state's colour is worked out with its sentence,
+    // and one state can have two. Red is a plan that nothing is set to start
+    // or that waits for the operator.
+    surface: "the state of a plan (/admin/coord/subprojects/<plan>)",
+    module: "components/admin/coord/plan-progress/planProgressStatus.ts",
+    attentionByKind: PLAN_STATE_ATTENTION_BY_TONE,
+    palette: {
+      badgeClass: PLAN_STATE_CLASS,
+      authorGlyphKinds: PLAN_STATE_AUTHOR_GLYPH_TONES as ReadonlySet<string>,
+    },
+  },
+  {
+    surface: "the phases of a plan (/admin/coord/subprojects/<plan>)",
+    module: "components/admin/coord/plan-progress/planProgressStatus.ts",
+    attentionByKind: PLAN_PHASE_ATTENTION_BY_STATE,
+    palette: {
+      badgeClass: PLAN_PHASE_CLASS,
+      authorGlyphKinds: PLAN_PHASE_AUTHOR_GLYPH_STATES as ReadonlySet<string>,
+    },
+  },
+  {
+    // A wait that can never end is red only where nothing else can start the
+    // plan; elsewhere nobody is held up by it.
+    surface: "what a plan waits for (/admin/coord/subprojects/<plan>)",
+    module: "components/admin/coord/plan-progress/planProgressStatus.ts",
+    attentionByKind: PLAN_WAIT_ATTENTION_BY_MARK,
+    palette: {
+      badgeClass: PLAN_WAIT_CLASS,
+      authorGlyphKinds: PLAN_WAIT_AUTHOR_GLYPH_MARKS as ReadonlySet<string>,
     },
   },
   // --- topics -----------------------------------------------------------------

@@ -7,7 +7,12 @@
 
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
 import type { DeliveryView } from "@/lib/api/operations/coordPlans";
-import { readAsks, waitOfAsk, type AskReading } from "./asks";
+import {
+  questionsInReading,
+  readAsks,
+  waitOfAsk,
+  type AskReading,
+} from "./asks";
 import { blockedWords } from "./blockedWords";
 import { readChanges, type Change } from "./changes";
 import { startedAt } from "./gateRoles";
@@ -34,7 +39,7 @@ import {
   type PlanRecord,
 } from "./types";
 import { later } from "./waits";
-import { DAY, msOf } from "./words";
+import { DAY, msOf, withoutMarks } from "./words";
 
 /** Coord's own rule for a plan that stopped. */
 const QUIET_AFTER = 14 * DAY;
@@ -133,11 +138,17 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const record = valueOf(input.record);
   const proof = valueOf(input.proof);
   const gates = valueOf(input.gates);
-  const waits = readWaits(input);
+  const inOrder = readWaits(input);
   const pullRequests = readPullRequests(input);
   const sessions = readSessions(input);
-  const asks = readAsks(input, waits);
-  const his = new Set(asks?.flatMap(({ ask }) => waitOfAsk(ask, waits) ?? []));
+  const asks = readAsks(input, inOrder);
+  const his = new Set(
+    asks?.flatMap(({ ask }) => waitOfAsk(ask, inOrder) ?? [])
+  );
+  const waits = inOrder && {
+    ...inOrder,
+    waits: [...his, ...inOrder.waits.filter((w) => !his.has(w))],
+  };
   const phases = readPhases(record?.unit.metadata, proof, {
     waits,
     gates: gates?.rows ?? null,
@@ -159,16 +170,17 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     null;
   const facts: PlanFacts = {
     now: input.now,
-    reading: [
-      input.record,
-      input.proof,
-      input.citations,
-      input.gates,
-      input.answer,
-      input.workingNow,
-    ].some((part) => part.state === "reading")
-      ? "Reading the plan…"
-      : null,
+    reading:
+      [
+        input.record,
+        input.proof,
+        input.citations,
+        input.gates,
+        input.answer,
+        input.workingNow,
+      ].some((part) => part.state === "reading") || questionsInReading(input)
+        ? "Reading the plan…"
+        : null,
     status: statusOf(record),
     documentSays: documentSays(record?.documentStatus),
     confirmed: phases.confirmed,
@@ -197,7 +209,7 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
       pullRequests.every((p) => p.planTextOnly),
   };
   return {
-    title: planTitle(record?.unit.title, input.slug),
+    title: withoutMarks(planTitle(record?.unit.title, input.slug)),
     state: planStateOf(facts),
     asks,
     phases,

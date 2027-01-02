@@ -6,7 +6,7 @@
  * is the phase the work is for, not one that only has to come first.
  */
 
-import { withoutMarks } from "./words";
+import { listWords, withoutMarks } from "./words";
 
 const NUMBER = String.raw`\d+(?:\.\d+)?[a-z]?\b`;
 const AND = String.raw`\s*(?:\/|,|\+|&|\band\b|,\s*and\b)\s*(?:[Pp]hases?\s*)?`;
@@ -42,6 +42,15 @@ function numbersIn(text: string): string[] {
     if (one?.[1]) found.push(one[1]);
   }
   return [...new Set(found)];
+}
+
+const inOrder = new Intl.Collator("en", { numeric: true }).compare;
+
+/** "phase 3", "phases 3 and 4"; null without one. */
+export function phaseWords(phases: readonly string[]): string | null {
+  return phases.length === 0
+    ? null
+    : `${phases.length === 1 ? "phase" : "phases"} ${listWords([...phases].sort(inOrder))}`;
 }
 
 /** The phases a label names as the ones it is for; none when it names none. */

@@ -15100,6 +15100,10 @@ export interface paths {
          * Get Gates List
          * @description List gates, optionally filtered by verdict.
          *
+         *     ``work_unit_slug`` keeps only the gates of one plan. ``include_archived``
+         *     adds the gates that were put away some time after they ended. ``offset``
+         *     skips that many, for reading page by page.
+         *
          *     Forwards the operator bearer (fleet-auth P2/D6).
          */
         get: operations["api_v1_operations_gates_list_get"];
@@ -16167,6 +16171,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/plans/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plans Progress
+         * @description List plans with how far each one got.
+         *
+         *     The plans are those of one view, or those named in `slugs`. Each entry of
+         *     `plans` says how far the plan is, whether it waits for something and
+         *     whether anything starts it again.
+         *
+         *     Two fields come from the plan library:
+         *
+         *     - `document_status`, in every entry: the status line of the plan's own
+         *       document, for example `SHIPPED 2026-12-30`. It is null when the library
+         *       has no document of that name, and when the library could not be read.
+         *       **Null never means that the plan is not finished.**
+         *     - `document_status_read`, once, beside `plans`: whether the library could
+         *       be read. When it is false, every `document_status` is null.
+         *
+         *     A value that is not accepted is refused with a 400. Its body names the
+         *     parameter and the accepted values.
+         */
+        get: operations["api_v1_operations_plans_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/plans/throughput": {
         parameters: {
             query?: never;
@@ -16217,6 +16257,11 @@ export interface paths {
          *     The same annotation the list route applies, through the same helper and
          *     over a one-row page: the detail surface must not be able to disagree with
          *     the row the operator clicked to reach it.
+         *
+         *     ``document_status`` is the status line of the plan's own document in the
+         *     plan library. It is null without such a document, and when the library
+         *     could not be read, which ``document_status_read`` tells. Null never means
+         *     that the plan is not finished.
          */
         get: operations["api_v1_operations_plans_slug_get"];
         put?: never;
@@ -16343,6 +16388,41 @@ export interface paths {
          * @description Retract a phase attestation (the row stays, marked retracted).
          */
         delete: operations["api_v1_operations_plans_slug_phase_attestations_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/plans/{slug}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plan Progress
+         * @description Say how far one plan got, and whether anything starts it again.
+         *
+         *     The answer has one part per question: what happened last, what the operator
+         *     has to decide, what starts the plan again, which plans it waits for, its
+         *     pull requests, the sessions that worked on it, and who works on it now. Each
+         *     part says for itself whether it could be read.
+         *
+         *     Two fields come from the plan library:
+         *
+         *     - `document_status`: the status line of the plan's own document, for
+         *       example `SHIPPED 2026-12-30`. It is null when the library has no document
+         *       of that name, and when the library could not be read. **Null never means
+         *       that the plan is not finished.**
+         *     - `document_status_read`: whether the library could be read.
+         *
+         *     A plan that does not exist is a 404.
+         */
+        get: operations["api_v1_operations_plans_slug_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -85354,6 +85434,9 @@ export interface operations {
                 resource_key?: string | null;
                 limit?: number | null;
                 exclude_orphans?: string | null;
+                work_unit_slug?: string | null;
+                include_archived?: boolean | null;
+                offset?: number | null;
             };
             header?: never;
             path?: never;
@@ -86625,6 +86708,46 @@ export interface operations {
             };
         };
     };
+    api_v1_operations_plans_progress_get: {
+        parameters: {
+            query?: {
+                /** @description Which plans: `stopped` (the default), `ends_without_restart` or `needs_operator`. */
+                view?: string | null;
+                /** @description Only the stopped plans of this group, for example `one_phase_left`. */
+                group?: string | null;
+                /** @description Exactly these plans: their names, separated by commas. It cannot be combined with another parameter. */
+                slugs?: string | null;
+                /** @description The most plans to return at once. */
+                limit?: number | null;
+                /** @description How many plans of the view to skip. */
+                offset?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_operations_plans_throughput_get: {
         parameters: {
             query: {
@@ -86881,6 +87004,37 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_operations_plans_slug_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

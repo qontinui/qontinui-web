@@ -130,12 +130,16 @@ export function HealthStrip({
       // (polite + atomic) is what makes that audible; it never interrupts.
       role="status"
     >
-      <span
-        className={`inline-block h-2.5 w-2.5 rounded-full shrink-0 ${LIGHT_CLASS[level]}`}
-        aria-hidden
-      />
-      <span className={`text-[13px] font-semibold ${HEADLINE_CLASS[level]}`}>
-        {headline}
+      {/* One item of the strip: on a phone a long headline would otherwise
+          wrap as a whole and leave the light alone on the line above it. */}
+      <span className="flex min-w-0 gap-3 text-[13px]">
+        <span
+          className={`mt-[calc((1lh-0.625rem)/2)] h-2.5 w-2.5 rounded-full shrink-0 ${LIGHT_CLASS[level]}`}
+          aria-hidden
+        />
+        <span className={`min-w-0 font-semibold ${HEADLINE_CLASS[level]}`}>
+          {headline}
+        </span>
       </span>
       {detail && (
         <span className="text-xs text-muted-foreground">{detail}</span>

@@ -60,6 +60,10 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 
+vi.mock("@/components/admin/coord/plan-progress/PlanPage", () => ({
+  PlanPage: ({ slug }: { slug: string }) => <p>how far {slug} got</p>,
+}));
+
 import SubprojectDetailPage from "./page";
 
 const UNIT_ID = "11111111-1111-4111-8111-111111111111";
@@ -252,6 +256,31 @@ function detail(
     ...over,
   };
 }
+
+describe("what an address under /admin/coord/subprojects opens", () => {
+  it("is a plan for a name, and a session group for an id", async () => {
+    mockId = "2027-01-02-a-plan";
+    const { unmount } = render(<SubprojectDetailPage />);
+    expect(
+      screen.getByText("how far 2027-01-02-a-plan got")
+    ).toBeInTheDocument();
+    expect(fetchSubproject).not.toHaveBeenCalled();
+    unmount();
+    mockId = ID;
+    render(<SubprojectDetailPage />);
+    expect(
+      screen.getByTestId("coord-subproject-detail-page")
+    ).toBeInTheDocument();
+  });
+
+  it("reads a name as it was written, not as the address spells it", () => {
+    mockId = "a%20plan%2Fwith%20letters";
+    render(<SubprojectDetailPage />);
+    expect(
+      screen.getByText("how far a plan/with letters got")
+    ).toBeInTheDocument();
+  });
+});
 
 describe("/admin/coord/subprojects/[id]", () => {
   beforeEach(() => {

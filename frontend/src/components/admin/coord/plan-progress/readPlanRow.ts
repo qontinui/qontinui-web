@@ -13,7 +13,7 @@ import { lastChangeWords, type PlanFacts } from "./planFacts";
 import { planStateOf, type PlanState } from "./planState";
 import { documentSays, statusKindOf } from "./statusWords";
 import type { PhaseLeft, PlanRow } from "./types";
-import { msOf } from "./words";
+import { msOf, withoutMarks } from "./words";
 
 /** "3" and "the name" of "Phase 3 — the name". */
 export function phaseLeftOf(p: PhaseLeft): PhaseRef {
@@ -106,7 +106,7 @@ export interface PlanRowReading {
 
 export function readPlanRow(row: PlanRow, now: number): PlanRowReading {
   return {
-    title: planTitle(row.title, row.slug),
+    title: withoutMarks(planTitle(row.title, row.slug)),
     state: planStateOf(factsOfRow(row, now)),
   };
 }

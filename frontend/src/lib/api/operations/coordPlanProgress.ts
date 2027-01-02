@@ -236,8 +236,9 @@ export type PlansProgressQuery =
   | { view: PlansView; limit?: number }
   | { slugs: readonly string[] };
 
-/** How many names one read may ask for. */
-export const MOST_SLUGS = 200;
+/** The most names coord takes in one read: the web server on the way accepts at
+ *  most 16 KB for the address and all headers together. */
+export const MOST_SLUGS = 100;
 
 /** `GET /plans/progress` — the plans of one view, or plans by name. */
 export async function fetchPlansProgress(

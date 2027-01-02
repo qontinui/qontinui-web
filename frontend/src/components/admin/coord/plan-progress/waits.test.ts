@@ -256,14 +256,23 @@ describe("a session that is due", () => {
   const ended = (more: Partial<GateRow> = {}) =>
     gate({ ...STARTS, verdict: "cleared", cleared_at: hoursAgo(3), ...more });
 
-  it("is named with coord's reason", () => {
+  it.each(["coord_hold.paced:x", "at_cap:64", "thread_pressure:warn:x"])(
+    "waits for room, which is no fault, when coord notes %s",
+    (note) => {
+      expect(says([ended({ continuation_deferred_reason: note })])).toBe(
+        "A session has been due since 09:00. Coord starts it when a computer has room."
+      );
+    }
+  );
+
+  it("is named with what else holds it back", () => {
     expect(
-      says([ended({ continuation_deferred_reason: "coord_hold.paced:x" })])
+      says([ended({ continuation_deferred_reason: "unit_plan_held:x" })])
     ).toBe(
-      "A session has been due since 09:00 and has not started yet: its computer takes only a few new sessions at a time."
+      "A session has been due since 09:00. It has not started yet: another session holds this plan."
     );
     expect(says([ended({ cleared_at: hoursAgo(0.5) })])).toBe(
-      "A session has been due since 11:30 and has not started yet."
+      "A session has been due since 11:30. Coord starts it when a computer has room."
     );
   });
 
@@ -272,6 +281,27 @@ describe("a session that is due", () => {
     expect(says([holder, ended({ dispatch_held_by: ["holder"] })])).toBe(
       "The next session is set to start when #4760 lands in qontinui-coord."
     );
+  });
+
+  it("is not lost with its gate while an open gate holds it back", () => {
+    const putAway = ended({
+      archived_at: daysAgo(0),
+      dispatch_held_by: ["holder"],
+    });
+    const found = waitsOf([gate({ gate_id: "holder" }), putAway]);
+    expect(found.failed).toBeNull();
+    expect(found.starts).toHaveLength(1);
+    expect(waitsOf([putAway]).starts).toEqual([]);
+  });
+
+  it("is none while a gate that cannot move the plan holds it back", () => {
+    const alarm = gate({
+      gate_id: "holder",
+      predicate: { kind: "alert_open", alert_key: "x" },
+    });
+    expect(
+      waitsOf([alarm, ended({ dispatch_held_by: ["holder"] })])
+    ).toMatchObject({ starts: [], due: null, failed: null });
   });
 
   it.each([
@@ -306,7 +336,7 @@ describe("a session that is due", () => {
       },
     });
     expect(says([], { answer: read(due) })).toBe(
-      "A session has been due since 10:00 and has not started yet."
+      "A session has been due since 10:00. Coord starts it when a computer has room."
     );
   });
 });

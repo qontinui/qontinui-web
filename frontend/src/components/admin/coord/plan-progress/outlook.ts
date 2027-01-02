@@ -109,7 +109,10 @@ export function didNotStartWords(failed: FailedStart, now: number): string {
   return `A session was due ${onDayWords(failed.at, now)}, but it did not start: ${failed.reason}.`;
 }
 
-/** "A session has been due since 17:58 and has not started yet: …". */
+/** "A session has been due since 17:58. Coord starts it when …". */
 export function dueWords(due: DueStart, now: number): string {
-  return `A session has been due ${sinceWords(due.since, now)} and has not started yet${due.reason ? `: ${due.reason}` : ""}.`;
+  const next = due.reason
+    ? `It has not started yet: ${due.reason}.`
+    : "Coord starts it when a computer has room.";
+  return `A session has been due ${sinceWords(due.since, now)}. ${next}`;
 }

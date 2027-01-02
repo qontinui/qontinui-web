@@ -62,6 +62,12 @@ interface CollapsiblePanelProps {
   icon?: ReactNode;
   /** Status badges/counts kept visible in the header even when collapsed. */
   summary?: ReactNode;
+  /**
+   * Let the summary wrap, below the title when it has no room beside it. For a
+   * panel whose closed line says a whole sentence; badges and counts stay on
+   * the title's line without it.
+   */
+  summaryWraps?: boolean;
   /** Right-side controls (refresh, inputs). Rendered outside the toggle. */
   headerActions?: ReactNode;
   defaultOpen?: boolean;
@@ -87,6 +93,7 @@ export function CollapsiblePanel({
   titleAs: TitleTag = "h2",
   icon,
   summary,
+  summaryWraps = false,
   headerActions,
   defaultOpen = true,
   forceOpen = false,
@@ -143,7 +150,12 @@ export function CollapsiblePanel({
       {...rest}
     >
       <div className="flex items-center justify-between gap-2">
-        <CollapsibleTrigger className="flex items-center gap-2 min-w-0 text-left">
+        <CollapsibleTrigger
+          className={cn(
+            "flex items-center gap-2 min-w-0 text-left",
+            summaryWraps && "flex-1 flex-wrap gap-y-1"
+          )}
+        >
           <ChevronDown
             className={cn(
               "w-4 h-4 text-muted-foreground shrink-0 transition-transform",
@@ -155,7 +167,11 @@ export function CollapsiblePanel({
           <TitleTag className="text-sm font-semibold text-muted-foreground uppercase tracking-wider shrink-0">
             {title}
           </TitleTag>
-          {summary}
+          {summaryWraps ? (
+            <span className="min-w-0 grow basis-64">{summary}</span>
+          ) : (
+            summary
+          )}
         </CollapsibleTrigger>
         {headerActions && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">

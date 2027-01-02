@@ -82,14 +82,14 @@ const NARROW_LINE = [
  * `2rem` leaves the chevron and its gap their place on the label's line. The
  * child cap keeps an `inline-flex` label inside it, so its parts can truncate.
  */
-const NARROW_LABEL = [
+const NARROW_WHOLE_LABEL = [
   "@max-[36rem]/record-row:order-first",
   "@max-[36rem]/record-row:basis-[calc(100%-2rem)]",
-  "@max-[36rem]/record-row:line-clamp-2",
   "@max-[36rem]/record-row:whitespace-normal",
   "@max-[36rem]/record-row:[overflow-wrap:anywhere]",
   "@max-[36rem]/record-row:[&>*]:max-w-full",
 ].join(" ");
+const NARROW_LABEL = `${NARROW_WHOLE_LABEL} @max-[36rem]/record-row:line-clamp-2`;
 
 /**
  * The same three, for a row whose identity is its name (`identityIsName`): the
@@ -204,6 +204,12 @@ export interface RecordRowProps {
    * disagreement unreachable without a fourteen-file sweep.
    */
   rowKey?: string;
+  /**
+   * Show the whole label once the row is open. A closed row cuts it to its
+   * line; pass this where nothing in the opened part repeats it, so that
+   * opening the row is how a long one is read.
+   */
+  labelWrapsWhenOpen?: boolean;
   className?: string;
   "data-testid"?: string;
   /** Testid for the inline reason. Defaults to the pipeline's `row-reason`. */
@@ -223,9 +229,11 @@ export function RecordRow({
   children,
   rowKey,
   className,
+  labelWrapsWhenOpen = false,
   "data-testid": testId,
   reasonTestId = "row-reason",
 }: RecordRowProps) {
+  const whole = labelWrapsWhenOpen && expanded;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   // The list's key wins over the prop — see `rowKey`'s doc. `null` is the
   // context default and means "no enclosing list", so the prop is the only
@@ -276,7 +284,7 @@ export function RecordRow({
           </Badge>
         )}
         <span
-          className={`min-w-0 grow basis-48 truncate text-sm ${identityIsName ? NARROW_NAMED_LABEL : NARROW_LABEL}`}
+          className={`min-w-0 grow basis-48 ${whole ? "[overflow-wrap:anywhere]" : "truncate"} text-sm ${identityIsName ? NARROW_NAMED_LABEL : whole ? NARROW_WHOLE_LABEL : NARROW_LABEL}`}
         >
           {label}
         </span>

@@ -202,6 +202,46 @@ describe("the sessions of a plan", () => {
     );
   });
 
+  it("say what their last known time was", () => {
+    const lastOf = (more: Partial<ServedSession>) => {
+      const line = sessionsOf(session(more))?.lines[0];
+      return [line?.lastWas, line?.lastAt];
+    };
+    expect(lastOf({ last_report_at: daysAgo(3), ended_at: null })).toEqual([
+      "reported",
+      Date.parse(daysAgo(3)),
+    ]);
+    expect(
+      lastOf({ last_report_at: daysAgo(3), ended_at: daysAgo(2) })
+    ).toEqual(["ended", Date.parse(daysAgo(2))]);
+    expect(
+      lastOf({
+        started_at: daysAgo(9),
+        last_report_at: null,
+        ended_at: null,
+      })
+    ).toEqual(["started", Date.parse(daysAgo(9))]);
+  });
+
+  it("are counted exactly only while coord knows them all by name", () => {
+    const other = session({ session_id: "s-2" });
+    expect(sessionsOf(session(), other)).toMatchObject({
+      total: 2,
+      exact: true,
+    });
+    // The start of a gate and a pull request can be the same session.
+    expect(sessionsOf(session(), session(forgotten))).toMatchObject({
+      total: 2,
+      exact: false,
+    });
+    expect(last(session(), other, session(forgotten))).toBe(
+      "build the second part worked on it last, 16 days ago. Up to 2 others before."
+    );
+    expect(last(session(), session(forgotten))).toBe(
+      "build the second part worked on it last, 16 days ago. Up to 1 other before."
+    );
+  });
+
   it("are not said to have worked when they never reported", () => {
     expect(last(session({ ...forgotten, end: "never_reported" }))).toBe(
       "The last session was started for phase 2, 16 days ago, and never reported."

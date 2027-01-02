@@ -6,7 +6,7 @@
  */
 
 import { startedAt } from "./gateRoles";
-import { phasesNamedBy } from "./phaseLabels";
+import { phasesNamedBy, phaseWords } from "./phaseLabels";
 import {
   servedPart,
   valueOf,
@@ -14,7 +14,10 @@ import {
   type PlanProgressInput,
   type ServedSession,
 } from "./types";
-import { agoWords, counted, listWords, msOf, shortened } from "./words";
+import { agoWords, counted, msOf, shortened } from "./words";
+
+/** What a session's last known time stands for. */
+export type SessionMoment = "ended" | "reported" | "started";
 
 export interface SessionLine {
   key: string;
@@ -24,11 +27,12 @@ export interface SessionLine {
   computer: string | null;
   /** What it did for the plan: "started for phase 3". */
   what: string;
-  /** "phase 3"; null when it was not started for certain phases. */
-  phase: string | null;
+  /** The phases it was started for; none when it was for the whole plan. */
+  phases: string[];
   startedAt: number | null;
-  /** Its last report, or its start when it never reported. */
+  /** The latest time that is known of it. */
   lastAt: number | null;
+  lastWas: SessionMoment;
   /** How it ended, or that it has not. */
   end: string;
   /** False only for one that has not ended. */
@@ -43,6 +47,13 @@ export interface SessionReading {
   /** False when only those are known that the plan's gates started. */
   all: boolean;
   total: number;
+  /**
+   * False when `total` can be too high: the start by a gate and the pull
+   * request of one session are two lines once coord has forgotten the session,
+   * and nothing tells that they belong together. Nor can it be told of those
+   * that coord counts but does not send, which are the ones after the first 100.
+   */
+  exact: boolean;
   /** Sessions that coord cannot place in this project. Not in `total`. */
   unresolved: number;
   lines: SessionLine[];
@@ -51,16 +62,9 @@ export interface SessionReading {
 const NEVER = "never reported";
 const GAVE_UP = "gave up";
 
-/** "phase 3", "phases 3 and 4". */
-function phaseWords(phaseName: string | null | undefined): string | null {
-  const phases = phasesNamedBy(phaseName);
-  return phases.length === 0
-    ? null
-    : `${phases.length === 1 ? "phase" : "phases"} ${listWords(phases)}`;
-}
-
-function startedFor(phase: string | null): string {
-  return phase ? `started for ${phase}` : "started by one of its gates";
+function startedFor(phases: readonly string[]): string {
+  const words = phaseWords(phases);
+  return words ? `started for ${words}` : "started by one of its gates";
 }
 
 const SERVED_WHAT: Record<Exclude<ServedSession["via"], "gate">, string> = {
@@ -83,18 +87,28 @@ const INCOMPLETE: ReadonlySet<ServedSession["end"]> = new Set([
   "never_reported",
 ]);
 
+function lastOf(s: ServedSession): Pick<SessionLine, "lastAt" | "lastWas"> {
+  const moments: Pick<SessionLine, "lastAt" | "lastWas">[] = [
+    { lastWas: "ended", lastAt: msOf(s.ended_at) },
+    { lastWas: "reported", lastAt: msOf(s.last_report_at) },
+    { lastWas: "started", lastAt: msOf(s.started_at) },
+  ];
+  return moments.reduce((last, next) =>
+    (next.lastAt ?? 0) > (last.lastAt ?? 0) ? next : last
+  );
+}
+
 function ofServed(s: ServedSession, index: number): SessionLine {
-  const started = msOf(s.started_at);
-  const phase = s.via === "gate" ? phaseWords(s.phase_name) : null;
+  const phases = s.via === "gate" ? phasesNamedBy(s.phase_name) : [];
   return {
     key: s.session_id ?? `${s.gate_id ?? "session"}-${index}`,
     id: s.session_id,
     name: s.name,
     computer: s.computer,
-    what: s.via === "gate" ? startedFor(phase) : SERVED_WHAT[s.via],
-    phase,
-    startedAt: started,
-    lastAt: msOf(s.last_report_at) ?? msOf(s.ended_at) ?? started,
+    what: s.via === "gate" ? startedFor(phases) : SERVED_WHAT[s.via],
+    phases,
+    startedAt: msOf(s.started_at),
+    ...lastOf(s),
     end: s.end === null ? "how it ended is not known" : SERVED_END[s.end],
     over: s.end !== "open",
     closingLine: s.closing_line?.trim() || null,
@@ -111,16 +125,17 @@ const GATE_END: Readonly<Record<string, string>> = {
 function ofGate(g: GateRow): SessionLine {
   const at = startedAt(g);
   const end = GATE_END[g.continuation_state ?? ""];
-  const phase = phaseWords(g.phase_name);
+  const phases = phasesNamedBy(g.phase_name);
   return {
     key: g.gate_id,
     id: null,
     name: null,
     computer: null,
-    what: startedFor(phase),
-    phase,
+    what: startedFor(phases),
+    phases,
     startedAt: at,
     lastAt: at,
+    lastWas: "started",
     end: end ?? "no report yet",
     over: end !== undefined,
     closingLine: null,
@@ -137,6 +152,9 @@ export function readSessions(input: PlanProgressInput): SessionReading | null {
     return {
       all: true,
       total: served.total,
+      exact:
+        served.total === served.items.length &&
+        served.items.every((s) => s.session_id !== null),
       unresolved: served.unresolved,
       lines: served.items.map(ofServed).sort(newestFirst),
     };
@@ -146,7 +164,13 @@ export function readSessions(input: PlanProgressInput): SessionReading | null {
     .filter((g) => startedAt(g) !== null)
     .map(ofGate)
     .sort(newestFirst);
-  return { all: false, total: lines.length, unresolved: 0, lines };
+  return {
+    all: false,
+    total: lines.length,
+    exact: true,
+    unresolved: 0,
+    lines,
+  };
 }
 
 /** How many of the last ones ended without saying that they are done. */
@@ -168,7 +192,7 @@ function lastWords(last: SessionLine, now: number): string {
     return `The last session was ${last.what}${when}, and never reported.`;
   const did = last.name
     ? `${last.name} worked on it last`
-    : `The last session worked on ${last.phase ?? "it"}`;
+    : `The last session worked on ${phaseWords(last.phases) ?? "it"}`;
   return [
     did,
     when,
@@ -182,7 +206,7 @@ function lastWords(last: SessionLine, now: number): string {
 
 /** One line on who worked on the plan last; null when nobody is known to. */
 export function lastSessionWords(
-  { all, total, lines }: SessionReading,
+  { all, total, exact, lines }: SessionReading,
   now: number
 ): string | null {
   const [last] = lines;
@@ -193,6 +217,6 @@ export function lastSessionWords(
     return `Its gates started ${counted(total, "session")}${which && `, ${which}`}. Others are not known.`;
   }
   if (!last) return "No session is known to have worked on it.";
-  const before = total > 1 ? ` ${counted(total - 1, "other")} before.` : "";
-  return `${lastWords(last, now)}${before}`;
+  const before = `${exact ? "" : "Up to "}${counted(total - 1, "other")} before.`;
+  return `${lastWords(last, now)}${total > 1 ? ` ${before}` : ""}`;
 }

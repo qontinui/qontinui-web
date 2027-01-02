@@ -610,6 +610,63 @@ class TestBodySignalsOnTheWire:
         assert body["body_signal"]["miss_reason"] is None
         assert body["recent_history"] == []
 
+    @pytest.mark.parametrize(
+        ("library", "word", "was_read"),
+        [
+            ({"2026-12-30-a-plan": "SHIPPED 2026-12-30"}, "SHIPPED 2026-12-30", True),
+            ({}, None, True),
+            (RuntimeError("statement timeout"), None, False),
+        ],
+        ids=["a-document", "no-document", "not-read"],
+    )
+    def test_the_detail_route_says_what_the_plans_own_document_says(
+        self, auth_client: TestClient, library, word, was_read
+    ):
+        """Beside the body signal, for the same row and the same caller."""
+        slug = "2026-12-30-a-plan"
+        detail = {"work_unit": {"slug": slug, "status": "in_progress"}}
+        query = AsyncMock(
+            side_effect=library if isinstance(library, Exception) else None,
+            return_value=library,
+        )
+        service = "app.services.plan_document_status"
+        with (
+            _patch_httpx() as MockClient,
+            _patch_artifact_side(),
+            patch(f"{service}.resolve_personal_organization", AsyncMock()),
+            patch(f"{service}.crud.latest_status_by_work_unit_slug", query),
+        ):
+            instance = AsyncMock()
+            instance.get.side_effect = _coord_dispatch(detail)
+            _configure_mock_client(MockClient, instance)
+            resp = auth_client.get(f"{API_PREFIX}/plans/{slug}")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "body_signal" in body
+        assert body["document_status"] == word
+        assert body["document_status_read"] is was_read
+        assert query.await_args.kwargs["slugs"] == [slug]
+
+    def test_the_detail_route_without_a_user_has_not_read_the_document(self):
+        client = TestClient(_build_test_app(actor=None))
+        with _patch_httpx() as MockClient, _patch_artifact_side():
+            instance = AsyncMock()
+            instance.get.side_effect = _coord_dispatch({"work_unit": {"slug": "a"}})
+            _configure_mock_client(MockClient, instance)
+            body = client.get(f"{API_PREFIX}/plans/a").json()
+        assert body["document_status"] is None
+        assert body["document_status_read"] is False
+
+    def test_a_detail_of_another_shape_is_not_annotated(self, auth_client: TestClient):
+        """No body signal, so no word of the library either."""
+        with _patch_httpx() as MockClient, _patch_artifact_side():
+            instance = AsyncMock()
+            instance.get.side_effect = _coord_dispatch({"moved": "elsewhere"})
+            _configure_mock_client(MockClient, instance)
+            resp = auth_client.get(f"{API_PREFIX}/plans/a")
+        assert resp.json() == {"moved": "elsewhere"}
+
     def test_no_org_scoped_principal_is_unknown_not_a_401(self):
         """`/plans` must not narrow its auth as a side effect of the signal.
 

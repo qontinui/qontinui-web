@@ -170,6 +170,11 @@ export interface PlanHistoryEntry {
 export interface CoordPlanDetailResponse {
   work_unit?: CoordWorkUnit;
   recent_history?: PlanHistoryEntry[];
+  /** What the plan's own text says of its status, from the plan library. Null
+   *  means that no word is known, never that the plan is not finished. */
+  document_status?: string | null;
+  /** False when the plan library could not be read. */
+  document_status_read?: boolean;
 }
 
 /** `get_coord_plan_history` envelope. */
