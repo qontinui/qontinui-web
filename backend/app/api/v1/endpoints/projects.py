@@ -180,7 +180,7 @@ async def create_new_project(
             )
     else:
         # Use user's personal organization
-        personal_org = await permission_service.get_personal_organization(
+        personal_org = await permission_service.resolve_personal_organization(
             db, current_user.id
         )
         if not personal_org:
@@ -407,21 +407,23 @@ async def update_existing_project(
         update_fields=project_update.model_dump(exclude_unset=True),
     )
 
+    # Outside the ``try`` below: an access check that cannot read the database
+    # answers 503, and the blanket handler there would make it a 500.
+    logger.debug("update_project_getting_project")
+    project = await get_project(db, project_id=project_id)
+    if not project:
+        raise not_found_error("Project", "project")
+
+    # Check if user has edit access to this project
+    # Return 404 instead of 403 to prevent timing attacks that reveal project existence
+    logger.debug("update_project_checking_access")
+    has_access = await permission_service.can_user_access_project(
+        db, current_user.id, project_id, PermissionLevel.EDIT
+    )
+    if not has_access:
+        raise not_found_error("Project", "project")
+
     try:
-        logger.debug("update_project_getting_project")
-        project = await get_project(db, project_id=project_id)
-        if not project:
-            raise not_found_error("Project", "project")
-
-        # Check if user has edit access to this project
-        # Return 404 instead of 403 to prevent timing attacks that reveal project existence
-        logger.debug("update_project_checking_access")
-        has_access = await permission_service.can_user_access_project(
-            db, current_user.id, project_id, PermissionLevel.EDIT
-        )
-        if not has_access:
-            raise not_found_error("Project", "project")
-
         # Check if project is locked by another user
         logger.debug("update_project_checking_lock")
         await _refuse_if_locked_by_another_user(

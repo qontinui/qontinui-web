@@ -246,6 +246,9 @@ async def websocket_sync_endpoint(
             project_id=project_id,
             error=str(e),
         )
+        # Not the normal close below: an access check that could not read the
+        # database must not look like a session that ended by itself.
+        await safe_close(websocket, status.WS_1011_INTERNAL_ERROR)
 
     finally:
         # Cleanup

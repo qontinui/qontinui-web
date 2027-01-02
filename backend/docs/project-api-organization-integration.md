@@ -118,10 +118,10 @@ GET /api/v1/organizations/abc-123-def/projects?skip=0&limit=100
 
 ## Permission Service Updates
 
-### New Method: `get_personal_organization()`
+### New Method: `resolve_personal_organization()`
 
 ```python
-async def get_personal_organization(
+async def resolve_personal_organization(
     db: AsyncSession,
     user_id: UUID
 ) -> Optional[Organization]
@@ -132,6 +132,7 @@ async def get_personal_organization(
 **Implementation:**
 - Queries for organizations owned by user with slug containing "-personal"
 - Returns the personal organization or None if not found
+- Raises when the lookup itself fails
 
 ---
 
@@ -326,7 +327,7 @@ await permission_service.can_user_access_project(
 )
 
 # Get user's personal organization
-await permission_service.get_personal_organization(db, user_id)
+await permission_service.resolve_personal_organization(db, user_id)
 
 # Check organization membership
 await permission_service.check_organization_membership(

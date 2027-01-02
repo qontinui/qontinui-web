@@ -20,8 +20,7 @@ from app.services.permissions.helpers import (
 from app.services.permissions.organization_access import (
     can_user_manage_organization,
     check_organization_membership,
-    get_personal_organization,
-    get_user_organization_role,
+    resolve_personal_organization,
 )
 from app.services.permissions.project_access import (
     can_user_access_project,
@@ -78,11 +77,11 @@ class PermissionService:
     # Organization Access Methods
     # ========================================================================
 
-    async def get_personal_organization(
+    async def resolve_personal_organization(
         self, db: AsyncSession, user_id: UUID
     ) -> Organization | None:
         """Get user's personal organization."""
-        return await get_personal_organization(db, user_id)
+        return await resolve_personal_organization(db, user_id)
 
     async def check_organization_membership(
         self,
@@ -105,12 +104,6 @@ class PermissionService:
     ) -> bool:
         """Check if user has required role to manage an organization."""
         return await can_user_manage_organization(db, user_id, org_id, required_role)
-
-    async def get_user_organization_role(
-        self, db: AsyncSession, user_id: UUID, org_id: UUID
-    ) -> TeamRole | None:
-        """Get the user's role in an organization."""
-        return await get_user_organization_role(db, user_id, org_id)
 
     # ========================================================================
     # Helper Methods

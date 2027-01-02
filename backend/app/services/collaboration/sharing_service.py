@@ -63,67 +63,24 @@ class SharingService:
         Returns:
             True if user has access, False otherwise
         """
-        try:
-            permission_map = {
-                "view": PermissionLevel.VIEW,
-                "comment": PermissionLevel.COMMENT,
-                "edit": PermissionLevel.EDIT,
-                "admin": PermissionLevel.ADMIN,
-            }
+        permission_map = {
+            "view": PermissionLevel.VIEW,
+            "comment": PermissionLevel.COMMENT,
+            "edit": PermissionLevel.EDIT,
+            "admin": PermissionLevel.ADMIN,
+        }
 
-            required_level = permission_map.get(required_permission.lower())
-            if not required_level:
-                logger.warning(
-                    "invalid_permission_level",
-                    required_permission=required_permission,
-                )
-                return False
-
-            return await self.permission_service.can_user_access_project(
-                db, user_id, project_id, required_level
-            )
-
-        except Exception as e:
-            logger.error(
-                "access_check_failed",
-                error=str(e),
-                user_id=user_id,
-                project_id=project_id,
+        required_level = permission_map.get(required_permission.lower())
+        if not required_level:
+            logger.warning(
+                "invalid_permission_level",
+                required_permission=required_permission,
             )
             return False
 
-    async def get_user_project_permission(
-        self, db: AsyncSession, user_id: UUID, project_id: UUID
-    ) -> str | None:
-        """
-        Get user's permission level for a project.
-
-        Args:
-            db: Database session
-            user_id: User ID
-            project_id: Project ID
-
-        Returns:
-            Permission level string or None if no access
-        """
-        try:
-            level = await self.permission_service.get_user_permission_level(
-                db, user_id, project_id
-            )
-
-            if level is None:
-                return None
-
-            return level.value
-
-        except Exception as e:
-            logger.error(
-                "get_permission_level_failed",
-                error=str(e),
-                user_id=user_id,
-                project_id=project_id,
-            )
-            return None
+        return await self.permission_service.can_user_access_project(
+            db, user_id, project_id, required_level
+        )
 
     async def get_project_collaborators(
         self,

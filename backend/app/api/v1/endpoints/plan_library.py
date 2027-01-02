@@ -282,9 +282,8 @@ async def _resolve_org_id(db: AsyncSession, user: User) -> UUID | None:
     reason this returns ``None`` rather than inventing a per-user sentinel.
 
     Which is exactly why the lookup FAILING may not fall through to that same
-    bucket. ``resolve_personal_organization`` is used rather than the
-    swallowing ``get_personal_organization``: a statement timeout or a pool
-    blip during the org read on a fully-provisioned operator would otherwise
+    bucket. ``resolve_personal_organization`` raises then: a statement
+    timeout or a pool blip during the org read on a fully-provisioned operator would otherwise
     be indistinguishable from genuine absence, and would silently write the
     artifact into a scope shared with every other principal that degraded the
     same way. That is this module's own "an unavailable dependency is

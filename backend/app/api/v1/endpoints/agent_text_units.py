@@ -69,7 +69,7 @@ from app.services.agent_text_unit_service import (
 )
 from app.services.permissions.organization_access import (
     check_organization_membership,
-    get_personal_organization,
+    resolve_personal_organization,
 )
 
 router = APIRouter()
@@ -113,7 +113,7 @@ async def resolve_layer(
             )
         return organization_id
 
-    personal = await get_personal_organization(db, user.id)
+    personal = await resolve_personal_organization(db, user.id)
     if not personal:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
