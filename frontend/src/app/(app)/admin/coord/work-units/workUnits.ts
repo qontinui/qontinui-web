@@ -312,7 +312,7 @@ export function describeUnitsHeadline({
   pending: boolean;
   stale: boolean;
 }): {
-  level: "green" | "amber" | "red";
+  level: "green" | "amber" | "red" | "neutral";
   headline: string;
   detail?: string;
 } {
@@ -328,7 +328,8 @@ export function describeUnitsHeadline({
   // None found in a part of the list answers nothing.
   if (blocked.n === null || (blocked.n === 0 && blocked.floor)) {
     return {
-      level: "amber",
+      // Loading is no fault.
+      level: pending ? "neutral" : "amber",
       headline: pending
         ? "Checking what is blocked…"
         : "Unknown what is blocked",

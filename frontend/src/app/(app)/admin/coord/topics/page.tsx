@@ -422,7 +422,7 @@ function deriveHealth(i: {
   loaded: boolean;
   notReady: boolean;
 }): {
-  level: HealthStripLevel;
+  level: HealthStripLevel | "neutral";
   headline: string;
   detail?: string;
   seeSubprojects?: boolean;
@@ -434,7 +434,7 @@ function deriveHealth(i: {
           headline: "Topics could not be read",
           detail: "Whether any topic needs you is unknown.",
         }
-      : { level: "amber", headline: "Reading topics…" };
+      : { level: "neutral", headline: "Reading topics…" };
   }
   if (i.notReady) {
     return {

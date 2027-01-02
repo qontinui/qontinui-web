@@ -76,8 +76,16 @@ export const PLAN_TABS: readonly {
 
 const TAB_IDS: ReadonlySet<string> = new Set(PLAN_TABS.map((t) => t.id));
 
-export function parseTab(raw: string | null | undefined): PlanTab {
-  return raw && TAB_IDS.has(raw) ? (raw as PlanTab) : "all";
+/** The tabs, and before them a few plans of each group. */
+export type PlanPageTab = "overview" | PlanTab;
+
+/** An address without a tab is the overview; with a search it is every plan. */
+export function parsePageTab(
+  raw: string | null | undefined,
+  q: string
+): PlanPageTab {
+  if (raw && TAB_IDS.has(raw)) return raw as PlanTab;
+  return q === "" ? "overview" : "all";
 }
 
 export function isSessionTab(tab: PlanTab): tab is SessionTab {
@@ -394,13 +402,23 @@ export function libraryIsStale(
   return !Number.isNaN(ms) && now - ms > LIBRARY_STALE_MS;
 }
 
-export function describeWorkHeadline(live: LiveState): {
-  level: "green" | "amber";
+/**
+ * `library.blocked` is the number of plans whose document says blocked: null
+ * when it could not be read, undefined while it is read.
+ */
+export function describeWorkHeadline(
+  live: LiveState,
+  library: { blocked: number | null | undefined; failed: boolean }
+): {
+  level: "green" | "amber" | "neutral";
   headline: string;
   detail?: string;
 } {
   if (live.state === "pending") {
-    return { level: "amber", headline: "Checking which plans have a session…" };
+    return {
+      level: "neutral",
+      headline: "Checking which plans have a session…",
+    };
   }
   const c = live.state === "loaded" ? countWork(live.work) : null;
   if (live.state === "failed" || c === null || c.unread) {
@@ -413,10 +431,22 @@ export function describeWorkHeadline(live: LiveState): {
   const parts = [
     `${c.floor ? "at least " : ""}${c.noSession} in progress with no session reported`,
   ];
+  const { blocked } = library;
+  const unread = library.failed || blocked === null;
+  // A plan in progress that nobody works on stands still, as a blocked one.
+  const calm =
+    c.noSession === 0 &&
+    c.unknown === 0 &&
+    !c.floor &&
+    !live.refreshFailed &&
+    !unread &&
+    !blocked;
+  if (blocked) parts.push(`${blocked} blocked`);
+  if (unread) parts.push("part of the library could not be read");
   if (c.unknown > 0) parts.push(`${c.unknown} with sessions not read`);
   if (live.refreshFailed) parts.push("the last refresh failed");
   return {
-    level: live.refreshFailed || c.unknown > 0 ? "amber" : "green",
+    level: !calm ? "amber" : blocked === undefined ? "neutral" : "green",
     headline:
       c.working === 0 && !c.floor
         ? "No session has reported working on a plan"

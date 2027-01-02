@@ -252,7 +252,12 @@ describe("the list", () => {
     await screen.findByText("2027-01-01-new");
     const first = get.mock.calls
       .map(([u]) => String(u))
-      .find((u) => u.includes("/plan-library?") && u.endsWith("limit=50"));
+      .find(
+        (u) =>
+          u.includes("/plan-library?") &&
+          u.endsWith("limit=3") &&
+          !u.includes("status=")
+      );
     expect(first).toContain("kind=plan");
     await userEvent
       .setup()
@@ -423,6 +428,7 @@ describe("the list", () => {
             truncated: true,
             next_cursor: "c2",
           });
+    window.history.replaceState(null, "", "?tab=all");
     render(<CoordPlansPage />);
     expect(await screen.findByTestId("coord-plans-window")).toHaveTextContent(
       "1–1 of 2"
@@ -442,6 +448,7 @@ describe("the list", () => {
         truncated: true,
         next_cursor: "c2",
       });
+    window.history.replaceState(null, "", "?tab=all");
     render(<CoordPlansPage />);
     const older = async () => {
       await screen.findByTestId("coord-plans-window");
@@ -466,6 +473,26 @@ describe("the list", () => {
     await user.type(screen.getByTestId("coord-plans-search"), "gate");
     await waitFor(() => expect(asked("q=gate")).not.toHaveLength(0));
     expect(asked("q=gate").join()).not.toContain("cursor=");
+  });
+
+  it("opens on a few of each group; a search and a link with one go to every plan", async () => {
+    const user = userEvent.setup();
+    render(<CoordPlansPage />);
+    await list();
+    expect(screen.getByTestId("coord-plans-tab-overview")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await user.type(screen.getByTestId("coord-plans-search"), "gate");
+    await waitFor(() => expect(window.location.search).toBe("?tab=all&q=gate"));
+    expect(screen.queryByTestId("coord-plans-blocked")).toBeNull();
+
+    // As other pages link here.
+    act(() => window.history.replaceState(null, "", "?q=new"));
+    expect(screen.getByTestId("coord-plans-tab-all")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
   });
 
   it("says the read failed instead of 'no plans'", async () => {

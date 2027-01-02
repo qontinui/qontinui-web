@@ -276,9 +276,14 @@ describe("dossierStatus", () => {
       ).toBe("neutral");
     });
 
+    it("loading is information only, no fault", () => {
+      expect(
+        deriveDossiersHeadline({ ...base, loaded: false, counts: null }).level
+      ).toBe("neutral");
+    });
+
     it("every shape of not knowing is amber", () => {
       for (const unread of [
-        { loaded: false, counts: null },
         { counts: null },
         { unavailable: true },
         { failed: true },

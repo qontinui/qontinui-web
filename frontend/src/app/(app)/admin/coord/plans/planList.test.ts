@@ -75,16 +75,54 @@ describe("who works on a plan", () => {
   });
 });
 
+const NONE = { blocked: 0, failed: false };
+
 describe("the counts", () => {
   it("are a minimum when the list was cut off", () => {
     const state = live([row("a")], false);
     expect(countWork(state.work).floor).toBe(true);
-    expect(describeWorkHeadline(state).headline).toMatch(/^At least 0 plans/);
-    expect(describeWorkHeadline(state).detail).toMatch(/^at least 1 /);
+    expect(describeWorkHeadline(state, NONE).headline).toMatch(
+      /^At least 0 plans/
+    );
+    expect(describeWorkHeadline(state, NONE).detail).toMatch(/^at least 1 /);
+  });
+
+  it("stand still while a plan in progress has no session", () => {
+    expect(describeWorkHeadline(live([row("x")]), NONE).level).toBe("amber");
+    // Loading is no fault.
+    expect(describeWorkHeadline({ state: "pending" }, NONE).level).toBe(
+      "neutral"
+    );
+  });
+
+  it.each([
+    ["some are blocked", { blocked: 5, failed: false }, "amber", /5 blocked/],
+    [
+      "their number was not read",
+      { blocked: null, failed: false },
+      "amber",
+      /could not be read/,
+    ],
+    [
+      "the list was not read",
+      { blocked: 0, failed: true },
+      "amber",
+      /could not be read/,
+    ],
+    [
+      "their number is still read",
+      { blocked: undefined, failed: false },
+      "neutral",
+      /^0 in/,
+    ],
+  ] as const)("are not green while %s", (_, library, level, detail) => {
+    const h = describeWorkHeadline(live([]), library);
+    expect(h.level).toBe(level);
+    expect(h.detail).toMatch(detail);
   });
 
   it("are a real zero when nothing is in progress", () => {
-    expect(describeWorkHeadline(live([]))).toMatchObject({
+    expect(describeWorkHeadline(live([]), NONE)).toMatchObject({
       level: "green",
       headline: "No session has reported working on a plan",
     });

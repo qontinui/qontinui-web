@@ -254,7 +254,7 @@ export function deriveFollowupHealth(
     now = new Date(),
   }: { loaded: boolean; failed: boolean; now?: Date }
 ): FollowupHealth {
-  if (!loaded) return { level: "amber", headline: "Reading the follow-ups…" };
+  if (!loaded) return { level: "neutral", headline: "Reading the follow-ups…" };
   const waiting = totalOf(open);
   const details: string[] = [];
   let late = false;

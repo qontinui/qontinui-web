@@ -9,7 +9,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PlanListView } from "./PlanListView";
-import { parseTab } from "./planList";
+import { parsePageTab } from "./planList";
 import { RecordCheckView } from "./RecordCheckView";
 
 function PlansPage() {
@@ -26,12 +26,8 @@ function PlansPage() {
       </>
     );
   }
-  return (
-    <PlanListView
-      tab={parseTab(params.get("tab"))}
-      q={(params.get("q") ?? "").trim()}
-    />
-  );
+  const q = (params.get("q") ?? "").trim();
+  return <PlanListView tab={parsePageTab(params.get("tab"), q)} q={q} />;
 }
 
 export default function CoordPlansPage() {

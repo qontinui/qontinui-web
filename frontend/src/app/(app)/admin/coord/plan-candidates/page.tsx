@@ -276,7 +276,7 @@ function headlineOf(ready: ReadyState): {
   detail?: string;
 } {
   if (ready.state === "pending") {
-    return { level: "amber", headline: "Reading which plans are ready…" };
+    return { level: "neutral", headline: "Reading which plans are ready…" };
   }
   if (ready.state === "failed") {
     return {

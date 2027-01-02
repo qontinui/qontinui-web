@@ -59,10 +59,11 @@ import {
   isSessionTab,
   itemOfArtifact,
   libraryIsStale,
-  parseTab,
+  parsePageTab,
   sessionLabel,
   sessionTabItems,
   type PlanListItem,
+  type PlanPageTab,
   type PlanTab,
 } from "./planList";
 import { DEFAULT_THROUGHPUT_DAYS } from "./throughput";
@@ -242,9 +243,9 @@ function PlanGroup({
  * The address holds the tab and the search, so a reload, a link and the menu's
  * own "Plans" link all mean what they say.
  */
-function writeUrl(tab: PlanTab, q: string) {
+function writeUrl(tab: PlanPageTab, q: string) {
   const url = new URL(window.location.href);
-  if (tab === "all") url.searchParams.delete("tab");
+  if (tab === "overview") url.searchParams.delete("tab");
   else url.searchParams.set("tab", tab);
   if (q === "") url.searchParams.delete("q");
   else url.searchParams.set("q", q);
@@ -253,7 +254,18 @@ function writeUrl(tab: PlanTab, q: string) {
   window.history.replaceState(null, "", url);
 }
 
-export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
+export function PlanListView({
+  tab: pageTab,
+  q,
+}: {
+  tab: PlanPageTab;
+  q: string;
+}) {
+  /** The first screen answers "what is moving, what is stuck" before "new". */
+  const overview = pageTab === "overview";
+  const tab: PlanTab = pageTab === "overview" ? "all" : pageTab;
+  // Choosing a tab drops a search that was typed but not yet applied.
+  const [chosen, setChosen] = useState(0);
   /** The plan the "start a session" form is open for. Held here, not in the
    *  row: a refresh may move or drop the row while the form is being filled. */
   const [spawning, setSpawning] = useState<SpawnTarget | null>(null);
@@ -262,7 +274,7 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
   const { reset } = pager;
 
   // A new tab or search starts at its first page.
-  const question = `${tab}:${q}`;
+  const question = `${pageTab}:${q}`;
   const [asked, setAsked] = useState(question);
   if (asked !== question) {
     setAsked(question);
@@ -276,10 +288,8 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
     tab: sessionTab ? null : tab,
     q,
     cursor: pager.cursor,
-    limit: PAGE_SIZE,
+    limit: overview ? GROUP_SHOWN : PAGE_SIZE,
   });
-  /** The first screen answers "what is moving, what is stuck" before "new". */
-  const overview = tab === "all" && q === "";
   const blockedPage = useLibraryPage({
     tab: overview ? "blocked" : null,
     q: "",
@@ -307,8 +317,16 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
       throughput.refresh(),
     ]);
 
-  const onTab = (next: PlanTab) => writeUrl(next, q);
-  const onSearch = useCallback((next: string) => writeUrl(tab, next), [tab]);
+  const onTab = (next: PlanPageTab) => {
+    setChosen((was) => was + 1);
+    writeUrl(next, next === "overview" ? "" : q);
+  };
+  // The groups show a few plans each: a search needs a whole list.
+  const onSearch = useCallback(
+    (next: string) =>
+      writeUrl(pageTab === "overview" && next !== "" ? "all" : pageTab, next),
+    [pageTab]
+  );
 
   const items = useMemo(
     () =>
@@ -329,7 +347,7 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
     if (counts === null || counts.unread) return null;
     return id === "working" ? counts.working : counts.noSession;
   };
-  const tabs = PLAN_TABS.map((t) => ({
+  const listTabs = PLAN_TABS.map((t) => ({
     ...t,
     count: tabCount(t.id),
     countIsFloor: isSessionTab(t.id) && (counts?.floor ?? false),
@@ -341,9 +359,26 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
           : null,
   }));
 
-  const tabNote = tabs.find((t) => t.id === tab)?.countNote ?? null;
+  const tabs = [
+    {
+      id: "overview" as const,
+      label: "Overview",
+      title: "A few plans of each group.",
+    },
+    ...listTabs,
+  ];
 
-  const headline = describeWorkHeadline(live);
+  const tabNote = listTabs.find((t) => t.id === pageTab)?.countNote ?? null;
+
+  const headline = describeWorkHeadline(live, {
+    // The group on the overview polls; the totals do not.
+    blocked: !overview
+      ? totals.blocked
+      : blockedPage.failed
+        ? null
+        : blockedPage.data?.total,
+    failed: !sessionTab && page.failed,
+  });
   const failed = sessionTab
     ? live.state === "failed" || liveStale
     : page.failed;
@@ -399,7 +434,7 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
       />
 
       <div className="flex items-center gap-2">
-        <PlanSearchBox applied={q} onSearch={onSearch} />
+        <PlanSearchBox key={chosen} applied={q} onSearch={onSearch} />
         <RefreshButton
           onRefresh={refresh}
           label="Refresh plans"
@@ -410,13 +445,16 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
 
       <FilterTabs
         tabs={tabs}
-        active={tab}
+        active={pageTab}
         onChange={onTab}
         testIdPrefix="coord-plans-tab"
-        className="hidden flex-wrap items-center gap-1.5 sm:flex"
+        className="hidden flex-wrap items-center gap-1.5 sm:flex [&_[data-testid=coord-plans-tab-overview]>span]:hidden"
       />
       <div className="sm:hidden">
-        <Select value={tab} onValueChange={(v) => onTab(parseTab(v))}>
+        <Select
+          value={pageTab}
+          onValueChange={(v) => onTab(parsePageTab(v, ""))}
+        >
           <SelectTrigger
             className="w-full"
             aria-label="Which plans"
@@ -427,9 +465,9 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
           <SelectContent>
             {tabs.map((t) => (
               <SelectItem key={t.id} value={t.id}>
-                {t.label} ({t.count ?? "–"}
-                {t.countIsFloor && t.count !== null ? "+" : ""}
-                {t.countNote && t.count !== null ? "*" : ""})
+                {t.label}
+                {"count" in t &&
+                  ` (${t.count ?? "–"}${t.countIsFloor && t.count !== null ? "+" : ""}${t.countNote && t.count !== null ? "*" : ""})`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -477,9 +515,21 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
 
       <section className="space-y-2" data-testid="coord-plans-list">
         {overview && (
-          <h2 className="text-sm font-semibold">
-            All plans, most recently added first
-          </h2>
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-semibold">Most recently added</h2>
+            {(totals.all ?? 0) > GROUP_SHOWN && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0"
+                onClick={() => onTab("all")}
+                aria-label={`See all ${totals.all}: every plan`}
+              >
+                See all {totals.all}
+              </Button>
+            )}
+          </div>
         )}
         {stale && (
           <p
@@ -503,11 +553,11 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
         )}
         <RecordList
           // A new tab, search or page is a new list: nothing stays open.
-          key={`${tab}:${q}:${pager.pageIndex}`}
+          key={`${pageTab}:${q}:${pager.pageIndex}`}
           items={items}
           itemKey={(item) => item.key}
           loaded={loaded}
-          skeletonRows={8}
+          skeletonRows={overview ? GROUP_SHOWN : 8}
           empty={
             failed && !held ? (
               <span />
@@ -522,7 +572,7 @@ export function PlanListView({ tab, q }: { tab: PlanTab; q: string }) {
           }
           renderRow={renderRow}
         />
-        {window && (window.hasMore || pager.canPrev) && (
+        {!overview && window && (window.hasMore || pager.canPrev) && (
           <div className="flex items-center justify-between gap-2">
             <p
               className="text-xs text-muted-foreground"

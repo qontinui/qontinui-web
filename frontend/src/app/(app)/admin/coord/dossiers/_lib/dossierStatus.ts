@@ -571,7 +571,7 @@ export function deriveDossiersHeadline(input: {
     };
   }
   if (!input.loaded && !input.counts) {
-    return { level: "amber", headline: "Reading the recurring problems…" };
+    return { level: "neutral", headline: "Reading the recurring problems…" };
   }
   if (input.narrowed) {
     const n = input.narrowed.count;
