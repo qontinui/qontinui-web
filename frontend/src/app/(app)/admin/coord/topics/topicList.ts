@@ -65,7 +65,13 @@ export function topicReason(
   const { reason } = deriveTopicStatus(t);
   if (!reason) return null;
   const unread = UNREAD_REASON.exec(reason);
-  if (unread?.[1]) return { text: `In: ${unread[1]}`, subproject: unread[1] };
+  if (unread?.[1]) {
+    const holds = t.headline === "needs_you" || t.headline === "stalled";
+    return {
+      text: `${holds ? "Held up by" : "In"}: ${unread[1]}`,
+      subproject: unread[1],
+    };
+  }
   const none = NO_VERDICT.exec(reason);
   if (none)
     return {
@@ -245,7 +251,7 @@ export function reasonText(r: Pick<SubprojectReason, "summary">): string {
 }
 
 const REF_ACTION: Readonly<Record<string, string>> = {
-  question: "Answer it",
+  question: "Answer",
   gate: "Open the gate",
   session: "Open the session",
   subproject: "Open that subproject",
@@ -254,9 +260,13 @@ const REF_ACTION: Readonly<Record<string, string>> = {
 };
 
 /** Where to act on a reason: its first reference that opens somewhere. */
-export function reasonLink(
-  refs: readonly SubprojectRef[]
-): { href: string; text: string; external: boolean } | null {
+export function reasonLink(refs: readonly SubprojectRef[]): {
+  href: string;
+  text: string;
+  external: boolean;
+  /** The question it leads to, when it is one. */
+  question: string | null;
+} | null {
   for (const ref of refs) {
     const target = refTarget(ref);
     if (target.kind === "none") continue;
@@ -264,6 +274,7 @@ export function reasonLink(
       href: target.href,
       text: REF_ACTION[ref.type] ?? "Open",
       external: target.kind === "external",
+      question: ref.type === "question" ? ref.id : null,
     };
   }
   return null;

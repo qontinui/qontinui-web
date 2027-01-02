@@ -51,7 +51,6 @@ import {
   topicReadFailureWords,
   topicTabCounts,
   topicTabOf,
-  workingTitle,
   type TopicTab,
 } from "@/components/admin/coord/topics/topicStatus";
 import type { TopicSummary } from "@/lib/api/operations/coordTopics";
@@ -59,7 +58,6 @@ import { TopicRowDetail } from "./TopicRowDetail";
 import {
   blockerKey,
   blockerReach,
-  isUnconfirmed,
   matchesTopic,
   needsYouBlockers,
   oldestCheck,
@@ -68,6 +66,7 @@ import {
   sortTopics,
   topicReason,
 } from "./topicList";
+import { useKeptReads, type KeptRead } from "./_hooks/useKeptReads";
 import { useTopicsList } from "./_hooks/useTopicsList";
 
 /** Topics of one state on the first screen, before "See all". */
@@ -77,10 +76,19 @@ const PAGE_SIZE = 25;
 
 const GROUPS = TOPIC_TABS.filter((t) => t !== "all");
 
+/** The groups, or one of coord's states, or every topic in one list. */
+type PageTab = TopicTab | "overview";
+const PAGE_TABS: readonly PageTab[] = ["overview", ...TOPIC_TABS];
+
+/** A search without a tab is a search in everything. */
+function pageTabOf(raw: string | null | undefined, q: string): PageTab {
+  return PAGE_TABS.find((t) => t === raw) ?? (q === "" ? "overview" : "all");
+}
+
 /** The address holds the tab and the search, so a reload and a link keep them. */
-function writeUrl(tab: TopicTab, q: string) {
+function writeUrl(tab: PageTab, q: string) {
   const url = new URL(window.location.href);
-  if (tab === "all") url.searchParams.delete("tab");
+  if (tab === "overview") url.searchParams.delete("tab");
   else url.searchParams.set("tab", tab);
   if (q === "") url.searchParams.delete("q");
   else url.searchParams.set("q", q);
@@ -91,8 +99,10 @@ function writeUrl(tab: TopicTab, q: string) {
 
 export default function CoordTopicsPage() {
   const searchParams = useSearchParams();
-  const tab = topicTabOf(searchParams?.get("tab"));
   const q = searchParams?.get("q") ?? "";
+  const page = pageTabOf(searchParams?.get("tab"), q);
+  const overview = page === "overview";
+  const tab = topicTabOf(page);
   const state = useTopicsList();
   /** coord answered, but says its topic tables are not ready: every count
    *  and "none" it implies is unknown, not zero. */
@@ -102,7 +112,7 @@ export default function CoordTopicsPage() {
 
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const question = `${tab}:${q}`;
+  const question = `${page}:${q}`;
   const [asked, setAsked] = useState(question);
   if (asked !== question) {
     setAsked(question);
@@ -130,8 +140,20 @@ export default function CoordTopicsPage() {
       : inView.filter((t) => matchesTopic(t, needle));
   }, [inView, q]);
 
-  const onTab = (next: TopicTab) => writeUrl(next, q);
-  const onSearch = useCallback((next: string) => writeUrl(tab, next), [tab]);
+  const { keep, forget } = useKeptReads();
+  // Choosing a tab drops a search that was typed but not yet applied.
+  const [chosen, setChosen] = useState(0);
+
+  const onTab = (next: PageTab) => {
+    setChosen((was) => was + 1);
+    writeUrl(next, next === "overview" ? "" : q);
+  };
+  // The groups show a few topics each: a search needs a whole list.
+  const onSearch = useCallback(
+    (next: string) =>
+      writeUrl(page === "overview" && next !== "" ? "all" : page, next),
+    [page]
+  );
 
   /** The row to put the focus on once it is there: the button that was pressed
    *  is gone by then, and the focus with it. */
@@ -152,7 +174,7 @@ export default function CoordTopicsPage() {
     : q !== ""
       ? "counts every topic, not only what the search matches"
       : null;
-  const tabs = TOPIC_TABS.map((t) => ({
+  const stateTabs = TOPIC_TABS.map((t) => ({
     id: t,
     label: TOPIC_TAB_LABEL[t],
     count: counts[t],
@@ -161,19 +183,30 @@ export default function CoordTopicsPage() {
     attention: (t === "needs_you" || t === "stalled") && (counts[t] ?? 0) > 0,
     testId: `coord-topics-tab-${t}`,
   }));
+  const tabs = [
+    {
+      id: "overview" as const,
+      label: "Overview",
+      title: "The most pressing topics of each state.",
+      testId: "coord-topics-tab-overview",
+    },
+    ...stateTabs,
+  ];
 
   const loaded = state.loaded || state.failure !== null;
-  const overview = tab === "all" && q === "" && topics.length > 0;
   const health = deriveHealth({
     counts,
+    blockers: needsYouBlockers(topics),
     floor,
     failed: state.failure !== null,
     loaded: state.loaded,
     notReady,
   });
 
+  const oldest = oldestCheck(topics);
+
   const list: RecordListProps<TopicSummary>["renderRow"] = (t, ctx) => (
-    <TopicRow t={t} held={heldWith(t, reach)} {...ctx} />
+    <TopicRow t={t} held={heldWith(t, reach)} keep={keep} {...ctx} />
   );
   const expansion = {
     expandedKey: openKey,
@@ -190,16 +223,29 @@ export default function CoordTopicsPage() {
         level={health.level}
         headline={health.headline}
         detail={
-          health.detail ??
-          (served !== null && (
-            <StripDetail topics={topics} needsYou={counts.needs_you ?? 0} />
-          ))
+          <>
+            {health.detail}
+            {health.seeSubprojects && (
+              <>
+                {" "}
+                <Link
+                  className="underline"
+                  href="/admin/coord/subprojects?tab=needs_you"
+                >
+                  See the subprojects
+                </Link>
+                .
+              </>
+            )}
+            {oldest && ` Oldest check ${relativeTime(oldest)}.`}
+          </>
         }
         data-testid="coord-topics-strip"
       />
 
       <div className="flex items-center gap-2">
         <SearchBox
+          key={chosen}
           applied={q}
           onSearch={onSearch}
           placeholder="Find a topic"
@@ -207,7 +253,10 @@ export default function CoordTopicsPage() {
           data-testid="coord-topics-search"
         />
         <RefreshButton
-          onRefresh={state.refresh}
+          onRefresh={() => {
+            forget();
+            return state.refresh();
+          }}
           label="Refresh topics"
           title="Reads the topics again. The page also does so every minute."
           data-testid="coord-topics-refresh"
@@ -216,13 +265,13 @@ export default function CoordTopicsPage() {
 
       <FilterTabs
         tabs={tabs}
-        active={tab}
+        active={page}
         onChange={onTab}
         testIdPrefix="coord-topics-filter"
-        className="hidden flex-wrap items-center gap-1.5 sm:flex"
+        className="hidden flex-wrap items-center gap-1.5 sm:flex [&_[data-testid=coord-topics-tab-overview]>span]:hidden"
       />
       <div className="sm:hidden">
-        <Select value={tab} onValueChange={(v) => onTab(topicTabOf(v))}>
+        <Select value={page} onValueChange={(v) => onTab(pageTabOf(v, ""))}>
           <SelectTrigger
             {...NAVIGATION_ONLY_PROPS}
             className="w-full"
@@ -234,8 +283,9 @@ export default function CoordTopicsPage() {
           <SelectContent>
             {tabs.map((t) => (
               <SelectItem key={t.id} value={t.id}>
-                {t.label} ({countText(t.count)}
-                {floor && t.count !== null ? "+" : ""})
+                {t.label}
+                {"count" in t &&
+                  ` (${countText(t.count)}${floor && t.count !== null ? "+" : ""})`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -263,7 +313,7 @@ export default function CoordTopicsPage() {
         </p>
       )}
 
-      {overview ? (
+      {overview && topics.length > 0 ? (
         GROUPS.map((g) => (
           <TopicGroup
             key={g}
@@ -275,7 +325,13 @@ export default function CoordTopicsPage() {
               onTab(g);
             }}
             renderRow={(t, ctx) => (
-              <TopicRow t={t} held={heldWith(t, reach)} sayHeld {...ctx} />
+              <TopicRow
+                t={t}
+                held={heldWith(t, reach)}
+                sayHeld
+                keep={keep}
+                {...ctx}
+              />
             )}
             {...expansion}
           />
@@ -357,39 +413,20 @@ function heldWith(t: TopicSummary, reach: ReadonlyMap<string, number>): number {
   return key === null ? 0 : (reach.get(key) ?? 0);
 }
 
-/** What the headline number comes down to, and how old it is. */
-function StripDetail({
-  topics,
-  needsYou,
-}: {
-  topics: readonly TopicSummary[];
-  needsYou: number;
-}) {
-  const blockers = needsYouBlockers(topics);
-  const oldest = oldestCheck(topics);
-  return (
-    <>
-      {needsYou > blockers && (
-        <>
-          Those that need you name about{" "}
-          <Link className="underline" href="/admin/coord/subprojects">
-            {blockers} subproject{blockers === 1 ? "" : "s"}
-          </Link>
-          .{" "}
-        </>
-      )}
-      {oldest && `Oldest check ${relativeTime(oldest)}.`}
-    </>
-  );
-}
-
 function deriveHealth(i: {
   counts: Record<TopicTab, number | null>;
+  /** The subprojects behind the topics that need the operator. */
+  blockers: number;
   floor: boolean;
   failed: boolean;
   loaded: boolean;
   notReady: boolean;
-}): { level: HealthStripLevel; headline: string; detail?: string } {
+}): {
+  level: HealthStripLevel;
+  headline: string;
+  detail?: string;
+  seeSubprojects?: boolean;
+} {
   if (!i.loaded) {
     return i.failed
       ? {
@@ -410,17 +447,33 @@ function deriveHealth(i: {
   const stalled = i.counts.stalled ?? 0;
   const unknown = i.counts.unknown ?? 0;
   const plus = i.floor ? "+" : "";
-  const parts = [
-    needsYou > 0
-      ? `${needsYou}${plus} topic${needsYou === 1 && !i.floor ? " needs" : "s need"} you`
-      : "",
+  const held = `${needsYou}${plus} topic${needsYou === 1 && !i.floor ? "" : "s"}`;
+  const rest = [
     stalled > 0 ? `${stalled}${plus} stalled` : "",
     unknown > 0 ? `${unknown}${plus} unknown` : "",
   ].filter(Boolean);
-  if (needsYou + stalled > 0)
-    return { level: "red", headline: parts.join(", ") };
+  // What the operator can act on is the subproject: one is often behind twenty
+  // topics.
+  if (needsYou > 0) {
+    return {
+      level: "red",
+      // Coord names one subproject for each topic; a topic can have more.
+      headline: `At least ${i.blockers} subproject${i.blockers === 1 ? " waits" : "s wait"} for you`,
+      detail: `${held} ${needsYou === 1 && !i.floor ? "is" : "are"} held up.${rest.length > 0 ? ` Other topics: ${rest.join(", ")}.` : ""}`,
+      seeSubprojects: true,
+    };
+  }
+  if (stalled > 0)
+    return {
+      level: "amber",
+      headline: `${i.floor ? "None of the topics that were read needs you" : "No topic needs you"}, ${rest.join(", ")}`,
+    };
   if (i.failed) return { level: "amber", headline: "The last refresh failed" };
-  if (unknown > 0) return { level: "amber", headline: parts.join(", ") };
+  if (unknown > 0)
+    return {
+      level: "amber",
+      headline: `The state of ${unknown}${plus} topic${unknown === 1 && !i.floor ? "" : "s"} is unknown`,
+    };
   if (i.floor)
     return {
       level: "amber",
@@ -485,6 +538,7 @@ function TopicRow({
   t,
   held,
   sayHeld = false,
+  keep,
   expanded,
   onToggle,
 }: {
@@ -493,6 +547,7 @@ function TopicRow({
   held: number;
   /** Say so on the closed row: the others are not in this list. */
   sayHeld?: boolean;
+  keep: KeptRead;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -500,74 +555,50 @@ function TopicRow({
   const status = { ...deriveTopicStatus(t), reason };
   const title = readableTitle(t);
   const others = Math.max(held - 1, 0);
-  const total = t.subprojects_total;
+  const why = [
+    reason ?? t.summary,
+    sayHeld && others > 0
+      ? `also holds up ${others} other topic${others === 1 ? "" : "s"}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <RecordRow
       data-testid="coord-topic-row"
-      identity={
-        <span
-          className="inline-block text-right @min-[36rem]/record-row:min-w-[15ch]"
-          title={workingTitle(t)}
-          data-testid="coord-topic-row-size"
-        >
-          {countText(total)} subproject{total === 1 ? "" : "s"}
-        </span>
-      }
       label={
         <>
           <span title={t.slug === title ? title : `${title} (${t.slug})`}>
             {title}
           </span>
-          {t.summary && !expanded && (
+          {why !== "" && !expanded && (
             <span
-              className="hidden truncate text-xs text-muted-foreground @min-[36rem]/record-row:block"
-              title={t.summary}
+              className="block truncate text-xs text-muted-foreground @max-[36rem]/record-row:line-clamp-2 @max-[36rem]/record-row:whitespace-normal"
+              title={why}
+              data-testid="coord-topic-row-why"
             >
-              {t.summary}
+              {why}
             </span>
           )}
         </>
       }
-      status={
-        <>
-          {isUnconfirmed(t) && (
-            <span
-              className="shrink-0 text-xs text-muted-foreground"
-              title="Nobody has confirmed this topic yet."
-            >
-              unconfirmed
-            </span>
-          )}
-          {sayHeld && others > 0 && (
-            <span
-              className="shrink-0 text-xs text-muted-foreground"
-              title={`The same subproject also holds up ${others} other topic${others === 1 ? "" : "s"}.`}
-              data-testid="coord-topic-row-held"
-            >
-              and {others} more topic{others === 1 ? "" : "s"}
-            </span>
-          )}
-          <StatusBadge status={status} palette={TOPIC_HEADLINE_PALETTE} />
-        </>
-      }
-      reason={reason}
+      status={<StatusBadge status={status} palette={TOPIC_HEADLINE_PALETTE} />}
       attention={status.attention}
       time={
         <RowTime
-          at={t.last_activity_at}
-          verb="Last activity"
+          at={t.last_rollup_as_of}
+          verb="Checked"
+          prefix="checked "
           absent={{
-            label: t.last_rollup_as_of ? "no activity" : "activity unknown",
-            title: t.last_rollup_as_of
-              ? "coord reported no activity in this topic."
-              : "coord has not checked this topic yet.",
+            label: "never checked",
+            title: "coord has not checked this topic yet.",
           }}
         />
       }
       expanded={expanded}
       onToggle={onToggle}
     >
-      <TopicRowDetail t={t} others={others} />
+      <TopicRowDetail t={t} others={others} keep={keep} />
     </RecordRow>
   );
 }

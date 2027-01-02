@@ -22,12 +22,19 @@ import type {
 const fetchTopics = vi.fn();
 const fetchTopic = vi.fn();
 const fetchSubproject = vi.fn();
+const fetchSubprojects = vi.fn();
 vi.mock("@/lib/api/operations/coordTopics", () => ({
   fetchTopics: (...args: unknown[]) => fetchTopics(...args),
   fetchTopic: (...args: unknown[]) => fetchTopic(...args),
 }));
 vi.mock("@/lib/api/operations/coordSubprojects", () => ({
   fetchSubproject: (...args: unknown[]) => fetchSubproject(...args),
+  fetchSubprojects: (...args: unknown[]) => fetchSubprojects(...args),
+}));
+vi.mock("@/components/admin/coord/QuestionRecommendation", () => ({
+  QuestionRecommendation: ({ questionId }: { questionId: string }) => (
+    <p>recommendation for {questionId}</p>
+  ),
 }));
 
 let mockTab: string | null = null;
@@ -97,12 +104,14 @@ describe("CoordTopicsPage", () => {
     fetchTopics.mockReset();
     fetchTopic.mockReset();
     fetchSubproject.mockReset();
+    fetchSubprojects.mockReset();
+    fetchSubprojects.mockResolvedValue({ items: [] });
     mockTab = null;
     mockQuery = null;
     window.history.replaceState(null, "", "/admin/coord/topics");
   });
 
-  it("lists every topic with its badge, reason and size, and a red strip on a stall", async () => {
+  it("lists every topic with its badge, reason and check time, and an amber strip on a stall", async () => {
     fetchTopics.mockResolvedValue(
       list([
         topic(),
@@ -120,15 +129,20 @@ describe("CoordTopicsPage", () => {
     expect(screen.getByText("A calm topic")).toBeInTheDocument();
     expect(screen.getByTestId("coord-topics-strip")).toHaveAttribute(
       "data-health-level",
-      "red"
+      "amber"
+    );
+    expect(screen.getByTestId("coord-topics-strip")).toHaveTextContent(
+      "No topic needs you, 1 stalled"
     );
     expect(within(tabCount("stalled")).getByText("1")).toBeInTheDocument();
     expect(within(tabCount("all")).getByText("2")).toBeInTheDocument();
     // A measured zero is a 0, not a dash.
     expect(within(tabCount("done")).getByText("0")).toBeInTheDocument();
-    expect(screen.getAllByTestId("coord-topic-row-size")[0]).toHaveTextContent(
-      "3 subprojects"
+    const row = screen.getAllByTestId("coord-topic-row")[0]!;
+    expect(row).toHaveTextContent(
+      /^Subproject topicsqontinui-coord#4298 waits on a closed author/
     );
+    expect(row).toHaveTextContent(/checked \d+d ago/);
     expect(screen.getByTestId("coord-topics-unassigned")).toHaveTextContent(
       "Not covered here: 4 open subprojects are in no topic."
     );
@@ -240,7 +254,7 @@ describe("CoordTopicsPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("a topic never rolled up says its activity is unknown, not absent", async () => {
+  it("a topic never rolled up says it was never checked", async () => {
     fetchTopics.mockResolvedValue(
       list([
         topic({
@@ -252,8 +266,7 @@ describe("CoordTopicsPage", () => {
     );
     render(<CoordTopicsPage />);
     await screen.findByText("Subproject topics");
-    expect(screen.getByText("activity unknown")).toBeInTheDocument();
-    expect(screen.queryByText("no activity")).not.toBeInTheDocument();
+    expect(screen.getByText("never checked")).toBeInTheDocument();
   });
 
   it("asks coord for the whole list, not its default hundred", async () => {
@@ -322,15 +335,70 @@ describe("CoordTopicsPage", () => {
     expect(within(group).getByText("Large")).toBeInTheDocument();
     expect(within(group).getByText("Other")).toBeInTheDocument();
     expect(within(group).queryByText("Small")).not.toBeInTheDocument();
-    expect(within(group).getByText("and 1 more topic")).toBeInTheDocument();
+
     expect(within(group).getByText("See all 3")).toBeInTheDocument();
-    expect(within(group).getByText("In: Ship the thing")).toBeInTheDocument();
+    expect(
+      within(group).getByText(
+        "Held up by: Ship the thing · also holds up 1 other topic"
+      )
+    ).toBeInTheDocument();
     expect(group).not.toHaveTextContent("could not be read");
     expect(screen.getByTestId("coord-topics-strip")).toHaveTextContent(
-      "2 subprojects"
+      "At least 2 subprojects wait for you"
+    );
+    expect(screen.getByTestId("coord-topics-strip")).toHaveTextContent(
+      "3 topics are held up."
     );
     fireEvent.click(within(group).getByText("See all 3"));
     expect(window.location.search).toBe("?tab=needs_you");
+  });
+
+  it("vouches only for the topics that were read", async () => {
+    fetchTopics.mockResolvedValue({
+      ...list([topic({ headline: "stalled" })]),
+      truncated: true,
+    });
+    render(<CoordTopicsPage />);
+    const strip = screen.getByTestId("coord-topics-strip");
+    await waitFor(() =>
+      expect(strip).toHaveTextContent(
+        "None of the topics that were read needs you, 1+ stalled"
+      )
+    );
+  });
+
+  it("calls a topic never checked unknown, not unread", async () => {
+    fetchTopics.mockResolvedValue(
+      list([topic({ headline: null, last_rollup_as_of: null })])
+    );
+    render(<CoordTopicsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-topics-strip")).toHaveTextContent(
+        "The state of 1 topic is unknown"
+      )
+    );
+  });
+
+  it("'All' is one list, and a search goes to it", async () => {
+    mockTab = "all";
+    fetchTopics.mockResolvedValue(
+      list([
+        topic(),
+        topic({ id: "b", title: "A calm topic", headline: "done" }),
+      ])
+    );
+    const { unmount } = render(<CoordTopicsPage />);
+    await screen.findByText("A calm topic");
+    expect(screen.getByTestId("coord-topics-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("coord-topics-group-stalled")).toBeNull();
+    unmount();
+    mockTab = null;
+    render(<CoordTopicsPage />);
+    await screen.findByTestId("coord-topics-group-stalled");
+    fireEvent.change(screen.getByTestId("coord-topics-search"), {
+      target: { value: "calm" },
+    });
+    await waitFor(() => expect(window.location.search).toBe("?tab=all&q=calm"));
   });
 
   it("a search lists every match, by the tag name too", async () => {
@@ -432,16 +500,81 @@ describe("CoordTopicsPage", () => {
       expect(within(waits).getAllByRole("listitem")[0]).toHaveTextContent(
         "A question for you: Make it required?"
       );
-      expect(within(waits).getByText("Answer it")).toHaveAttribute(
-        "href",
-        "/admin/coord/questions/q1"
-      );
+      expect(
+        within(waits).getByRole("link", { name: "Answer" })
+      ).toHaveAttribute("href", "/admin/coord/questions/q1");
       expect(waits).not.toHaveTextContent("could not be read");
       expect(
         screen
           .getAllByTestId("coord-topic-stuck-link")
           .map((a) => a.getAttribute("href"))
       ).toEqual(["/admin/coord/subprojects/s1", "/admin/coord/subprojects/s0"]);
+    });
+
+    const question = {
+      kind: "needs_operator",
+      summary: "an operator question is waiting: Make it required?",
+      refs: [{ type: "question", id: "q1", label: "x" }],
+      detail: null,
+    };
+
+    it("shows the noted question at once, while coord still works out the rest", async () => {
+      fetchTopic.mockResolvedValue({ members: [member({})] });
+      fetchSubproject.mockReturnValue(new Promise(() => {}));
+      fetchSubprojects.mockResolvedValue({
+        items: [
+          {
+            id: "s1",
+            top_reason: question,
+            verdict_as_of: "2026-11-20T11:30:00Z",
+          },
+        ],
+      });
+      await open();
+      const pending = await screen.findByTestId("coord-topic-waits-pending");
+      await within(pending).findByText("A question for you: Make it required?");
+      expect(
+        within(pending).getByText("recommendation for q1")
+      ).toBeInTheDocument();
+      expect(
+        within(pending).getByRole("link", { name: "Answer" })
+      ).toHaveAttribute("href", "/admin/coord/questions/q1");
+      expect(pending).toHaveTextContent("Looking for more");
+      // The question stands before what the topic is about.
+      expect(
+        pending.compareDocumentPosition(
+          screen.getByTestId("coord-topic-facts")
+        ) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    });
+
+    it("keeps the noted question when the check fails", async () => {
+      fetchTopic.mockResolvedValue({ members: [member({})] });
+      fetchSubproject.mockRejectedValue(new Error("504"));
+      fetchSubprojects.mockResolvedValue({
+        items: [{ id: "s1", top_reason: question, verdict_as_of: null }],
+      });
+      await open();
+      expect(
+        await screen.findByTestId("coord-topic-waits-failed")
+      ).toHaveTextContent("Whether there is more could not be read.");
+      expect(
+        screen.getByText("A question for you: Make it required?")
+      ).toBeInTheDocument();
+    });
+
+    it("does not ask again for what it just read", async () => {
+      fetchTopic.mockResolvedValue({ members: [member({})] });
+      fetchSubproject.mockResolvedValue({
+        verdict: { headline: "needs_you", reasons: [question] },
+      });
+      await open();
+      await screen.findByTestId("coord-topic-waits");
+      fireEvent.click(screen.getByText("Subproject topics"));
+      fireEvent.click(screen.getByText("Subproject topics"));
+      await screen.findByTestId("coord-topic-waits");
+      expect(fetchSubproject).toHaveBeenCalledTimes(1);
+      expect(fetchTopic).toHaveBeenCalledTimes(1);
     });
 
     it("passes over a subproject that moved on and asks the next", async () => {
@@ -512,7 +645,6 @@ describe("CoordTopicsPage", () => {
         render(<CoordTopicsPage />);
         fireEvent.click(await screen.findByText("Subproject topics"));
         await screen.findByText("Left unfinished");
-        expect(screen.getByText("What holds it up")).toBeInTheDocument();
         expect(screen.getAllByTestId("coord-topic-stuck-link")).toHaveLength(2);
         expect(fetchSubproject).toHaveBeenCalledTimes(1);
       }

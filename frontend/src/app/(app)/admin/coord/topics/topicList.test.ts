@@ -58,7 +58,7 @@ describe("topicReason", () => {
         "Fix main: security job: gates could not be read: only the first 100 of 640 {json}: work_units could not be read: x",
     });
     expect(topicReason(t)).toEqual({
-      text: "In: Fix main: security job",
+      text: "Held up by: Fix main: security job",
       subproject: "Fix main: security job",
     });
   });
@@ -143,6 +143,7 @@ it("a reason links to its first reference that opens somewhere", () => {
     href: "https://github.com/o/r/pull/3",
     text: "Open the pull request",
     external: true,
+    question: null,
   });
   expect(reasonLink([])).toBeNull();
 });
