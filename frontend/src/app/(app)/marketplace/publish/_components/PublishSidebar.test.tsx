@@ -68,6 +68,7 @@ describe("PublishSidebar", () => {
     expect(
       screen.getByText(/new version number is chosen for you/)
     ).toBeInTheDocument();
+    expect(screen.queryByText(/code_content/)).not.toBeInTheDocument();
     expect(publish).toBeEnabled();
   });
 

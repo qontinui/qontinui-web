@@ -189,6 +189,37 @@ describe("BackendErrorMessage — structured", () => {
   });
 });
 
+describe("BackendErrorMessage — nextStep", () => {
+  it("stands in place of the envelope's sentence and action", () => {
+    const { container } = render(
+      <BackendErrorMessage
+        error={errorFor(
+          envelope({ kind: "open_page", target: "/settings" }, { detail: "d" })
+        )}
+        nextStep="Press the button again."
+      />
+    );
+    expect(
+      container.querySelector("[data-refusal-sentence]")!.textContent
+    ).toBe("Press the button again.");
+    expect(screen.queryByRole("link", { name: "Open page" })).toBeNull();
+    expect(container.querySelector("[data-refusal-detail]")!.textContent).toBe(
+      "d"
+    );
+  });
+
+  it("is ignored for a body without an envelope", () => {
+    render(
+      <BackendErrorMessage
+        error={new Error("Network down")}
+        nextStep="Press the button again."
+      />
+    );
+    expect(screen.getByText("Network down")).toBeInTheDocument();
+    expect(screen.queryByText("Press the button again.")).toBeNull();
+  });
+});
+
 describe("BackendErrorMessage — unstructured", () => {
   it("renders a pre-contract body exactly as the reader did before", () => {
     for (const [body, sentence] of [

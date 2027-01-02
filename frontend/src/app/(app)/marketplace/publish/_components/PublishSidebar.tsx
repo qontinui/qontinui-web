@@ -17,13 +17,22 @@ import { PublishVersionError } from "@/services/code-package-service";
 import type { PreCheckResult } from "../_hooks/usePublishPreCheck";
 import type { PublishFieldErrors } from "../types";
 
-/** Whether the refusal says the version number is already published. */
-function isTakenVersion(error: unknown): boolean {
-  return (
-    error instanceof BackendError &&
-    error.reading.kind === "refusal" &&
-    error.reading.refusal.discriminator === "package_version_exists"
-  );
+/**
+ * What the author does after a refusal whose generic next step names a request
+ * field. The form has no version field: it picks the number itself.
+ */
+function publishNextStep(error: unknown): string | undefined {
+  if (!(error instanceof BackendError) || error.reading.kind !== "refusal") {
+    return undefined;
+  }
+  switch (error.reading.refusal.discriminator) {
+    case "package_version_exists":
+      return "That version number is already published. You do not need to change anything: select Publish Package again, and the new version number is chosen for you.";
+    case "package_security_scan_failed":
+      return "The security scan refused this code. Correct the code and select Publish Package again. The new version number is chosen for you.";
+    default:
+      return undefined;
+  }
 }
 
 interface PublishSidebarProps {
@@ -164,24 +173,11 @@ export function PublishSidebar({
           <AlertDescription className="space-y-2">
             <BackendErrorMessage
               error={publishError}
-              // The same missing field, with nothing wrong in the code.
-              nextStep={
-                isTakenVersion(publishError)
-                  ? "You do not need to change anything. Select Publish Package again, and the new version number is chosen for you."
-                  : undefined
-              }
+              nextStep={publishNextStep(publishError)}
             />
             {publishError instanceof PublishVersionError &&
               publishError.issues.length > 0 && (
-                <>
-                  {/* The refusal asks for a new version number, which this
-                      form has no field for: it picks the number itself. */}
-                  <p>
-                    Correct the code and select Publish Package again. The new
-                    version number is chosen for you.
-                  </p>
-                  <ScanIssueList issues={publishError.issues} />
-                </>
+                <ScanIssueList issues={publishError.issues} />
               )}
           </AlertDescription>
         </Alert>
