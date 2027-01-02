@@ -1007,6 +1007,19 @@ describe("moving an annotation", () => {
       ]);
     });
 
+    it("writes a copy on a later pattern back where it is", async () => {
+      const later = image("image-1", ["region-1"]).patterns[0]!;
+      const first = { id: "first", fixed: false, searchRegions: [] };
+      start([{ ...image("image-1"), patterns: [first, later] }]);
+      await app.region(searchRegion({ name: "Renamed" }));
+      const saved = app.state(STATE).stateImages[0]!;
+      expect(saved.patterns[0]!.searchRegions).toEqual([]);
+      expect(saved.patterns[1]!.searchRegions).toEqual([
+        expect.objectContaining({ name: "Renamed", offsetX: 5 }),
+      ]);
+      expect(saved.searchRegions).toBeUndefined();
+    });
+
     it("is converted with the displays of the StateImage", async () => {
       start([image("image-1", ["region-1"]), bare]);
       await app.region(searchRegion({ saveToStateImageId: "image-2" }));

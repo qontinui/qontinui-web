@@ -53,27 +53,28 @@ export function writeSearchRegions(
   image: StateImage,
   regions: SearchRegion[]
 ): StateImage {
-  const [first, ...others] = image.patterns;
+  const [first] = image.patterns;
   const own = image.searchRegions ?? [];
   const newGoesToOwn =
     !first || (first.searchRegions.length === 0 && own.length > 0);
-  const isOwn = (region: SearchRegion) =>
-    !first?.searchRegions.some(byId(region.id)) &&
-    (own.some(byId(region.id)) || newGoesToOwn);
+  /** The index of the pattern to write to, or "own" for the StateImage. */
+  const homeOf = ({ id }: SearchRegion): number | "own" => {
+    if (first?.searchRegions.some(byId(id))) return 0;
+    if (own.some(byId(id))) return "own";
+    const holder = image.patterns.findIndex((pattern) =>
+      pattern.searchRegions.some(byId(id))
+    );
+    if (holder >= 0) return holder;
+    return newGoesToOwn ? "own" : 0;
+  };
 
-  const toOwn = regions.filter(isOwn);
-  const toFirst = regions.filter((region) => !isOwn(region));
-
-  const patterns: Pattern[] =
-    first && toFirst.length > 0
-      ? [
-          {
-            ...first,
-            searchRegions: withRegions(first.searchRegions, toFirst),
-          },
-          ...others,
-        ]
-      : image.patterns;
+  const toOwn = regions.filter((region) => homeOf(region) === "own");
+  const patterns: Pattern[] = image.patterns.map((pattern, index) => {
+    const here = regions.filter((region) => homeOf(region) === index);
+    return here.length > 0
+      ? { ...pattern, searchRegions: withRegions(pattern.searchRegions, here) }
+      : pattern;
+  });
   return {
     ...image,
     patterns,
