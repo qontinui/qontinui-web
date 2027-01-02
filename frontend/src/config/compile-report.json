@@ -731,36 +731,42 @@
       "path": "color.brand.primary",
       "name": "App blue",
       "used_for": "Links, switches and highlights inside the app.",
+      "state": "decided",
       "value": "#4A90D9"
     },
     {
       "path": "color.logo.cyan",
       "name": "Cyan",
       "used_for": "Where the logo's colours begin, and marks on the public website.",
+      "state": "decided",
       "value": "#2dc1ec"
     },
     {
       "path": "color.logo.blue",
       "name": "Blue",
       "used_for": "The main buttons, lines and underlines of the public website, and the logo.",
+      "state": "decided",
       "value": "#256eba"
     },
     {
       "path": "color.logo.indigo",
       "name": "Indigo",
       "used_for": "Lines, frames and numbered marks on the public website, and the logo.",
+      "state": "decided",
       "value": "#6647c1"
     },
     {
       "path": "color.logo.violet",
       "name": "Violet",
       "used_for": "Numbered marks on the public website, and the logo.",
+      "state": "decided",
       "value": "#8c18b3"
     },
     {
       "path": "color.logo.magenta",
       "name": "Magenta",
       "used_for": "Where the logo's colours end, and marks on the public website.",
+      "state": "decided",
       "value": "#c92cc6"
     }
   ]
