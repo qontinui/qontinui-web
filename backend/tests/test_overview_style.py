@@ -15,20 +15,29 @@ import base64
 import copy
 import hashlib
 import json
+import threading
+import weakref
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 
 from app.api.v1.endpoints import operations
 from app.overview import style as style_module
 from app.overview import style_routes
 from app.overview.coord_schedule import DEVICE_READ_DOORS
-from app.overview.style import CONTENT_TYPES, StyleService, kind_of, kinds_for
+from app.overview.style import (
+    CONTENT_TYPES,
+    OperatorStyleSource,
+    StyleService,
+    kind_of,
+    kinds_for,
+)
 from app.services.storage import ObjectStorageService
 from app.services.storage.local_backend import LocalBackend
 
@@ -261,8 +270,6 @@ def _app(
     tenant: UUID = TENANT,
     roles: tuple[str, ...] = ("operator",),
 ) -> FastAPI:
-    from types import SimpleNamespace
-
     from app.api.deps import get_async_db
     from app.overview.permissions import (
         OverviewCaller,
@@ -560,6 +567,98 @@ class TestStatesStayApart:
         assert _error(response)["reason"] == "tenant_mismatch"
         assert _objects(store) == []
 
+    @pytest.mark.parametrize(
+        ("change", "expected"),
+        [
+            ({"mirror": None}, {"mirror": "unknown", "name": "Qontinui"}),
+            ({"name_source": "guessed"}, {"mirror": "current", "name": "Qontinui"}),
+            ({"name": 7}, {"mirror": "current", "name": "odd"}),
+            ({"commit_time": "once"}, {"mirror": "current", "name": "Qontinui"}),
+        ],
+        ids=lambda value: next(iter(value)) if isinstance(value, dict) else None,
+    )
+    async def test_one_odd_entry_is_listed_from_what_is_understood(
+        self, coord: FakeCoord, change: dict[str, Any], expected: dict[str, str]
+    ) -> None:
+        coord.add("web")
+        coord.add("odd")
+        entry = coord.apps["odd"]["app"]
+        entry["name"] = "Qontinui"
+        entry.update(change)
+        if change == {"mirror": None}:
+            del entry["mirror"]
+        response = await _get("")
+        assert response.status_code == 200, response.text
+        web, odd = response.json()["apps"]
+        assert (web["app_id"], web["state"]) == ("web", "recorded")
+        assert (odd["app_id"], odd["repo"]) == ("odd", "qontinui/odd")
+        assert (odd["state"], odd["reason"]) == ("unreadable", "unparseable")
+        assert odd["look"] is None
+        assert {"mirror": odd["mirror"]["state"], "name": odd["name"]} == expected
+        assert odd["name_source"] == ("repository" if "name" in change else "declared")
+        # Its own page says the same.
+        assert (await _get("/odd")).json()["app"] == odd
+
+    async def test_a_repository_in_a_state_nobody_here_knows_hides_no_product(
+        self, coord: FakeCoord
+    ) -> None:
+        coord.add("web")
+        coord.unread = [{"repo": "qontinui/new", "state": "paused"}]
+        body = (await _get("")).json()
+        assert [a["app_id"] for a in body["apps"]] == ["web"]
+        assert [(u["repo"], u["state"]) for u in body["unread"]] == [
+            ("qontinui/new", "unreadable")
+        ]
+
+    async def test_a_recorded_product_without_its_look_is_not_recorded_to_the_reader(
+        self, coord: FakeCoord
+    ) -> None:
+        coord.add("web")
+        coord.apps["web"]["app"]["look"] = None
+        (app,) = (await _get("")).json()["apps"]
+        assert (app["state"], app["reason"]) == ("unreadable", "unparseable")
+
+    async def test_a_style_whose_record_cannot_be_read_names_no_file(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG})
+        coord.apps["web"]["compiled"]["media"][0]["category"] = "smells"
+        product = (await _get("/web")).json()
+        assert product["app"]["state"] == "unreadable"
+        assert product["app"]["reason"] == "unparseable"
+        assert product["app"]["look"] is None
+        assert product["compiled"] is None
+        file = await _get(f"/web/files/{_hash(PNG)}")
+        assert file.status_code == 503
+        assert _error(file)["reason"] == "unparseable"
+
+    async def test_an_answer_that_never_ends_is_given_up(
+        self,
+        coord: FakeCoord,
+        store: ObjectStorageService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """httpx limits each wait for more bytes, not the whole answer."""
+        monkeypatch.setattr(style_module, "READ_SECONDS", 0.05)
+        monkeypatch.setattr(style_module, "FILES_READ_SECONDS", 0.05)
+        coord.add("web", files={"logo.png": PNG})
+        for endless in ("/project-style", "/app", "/files"):
+
+            async def trickle(request: httpx.Request, end: str = endless) -> None:
+                if request.url.path.endswith(end):
+                    await asyncio.Event().wait()
+
+            coord.before = trickle
+            path = {
+                "/project-style": "",
+                "/app": "/web",
+                "/files": f"/web/files/{_hash(PNG)}",
+            }[endless]
+            response = await asyncio.wait_for(_get(path), timeout=5)
+            assert response.status_code == 503, endless
+            assert _error(response)["error"] == "style_could_not_read"
+            assert _error(response)["reason"] == "coord_unreachable"
+
 
 class _Answer(Exception):
     def __init__(self, status: int, body: dict[str, Any] | None) -> None:
@@ -698,6 +797,245 @@ class TestFiles:
         got = await _get(f"/web/files/{_hash(PNG)}", service=service)
         assert got.content == PNG
 
+    async def test_no_proxy_or_middleware_packs_the_bytes_again(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        from starlette.middleware.gzip import GZipMiddleware
+
+        big = PNG + b"a" * 4096
+        coord.add("web", files={"logo.png": big})
+        app = _app()
+        app.add_middleware(GZipMiddleware, minimum_size=500)
+        async with _client(app) as client:
+            response = await client.get(
+                f"{API}/web/files/{_hash(big)}", headers={"Accept-Encoding": "gzip"}
+            )
+        assert response.headers["Content-Encoding"] == "identity"
+        assert response.headers["Content-Length"] == str(len(big))
+        assert response.content == big
+
+    async def test_a_hash_in_capital_letters_is_the_same_hash(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        """coord lowers it, and refuses a request that does not."""
+        coord.add("web", files={"logo.png": PNG, "photo.jpg": JPEG})
+        document = coord.apps["web"]["compiled"]
+        document["media"][0]["sha256"] = _hash(PNG).upper()
+        coord.apps["web"]["app"]["logo"] = {
+            "path": "logo.png",
+            "sha256": _hash(PNG).upper(),
+        }
+        product = (await _get("/web")).json()
+        assert product["app"]["logo"]["sha256"] == _hash(PNG)
+        for data in (JPEG, PNG):
+            response = await _get(f"/web/files/{_hash(data)}")
+            assert response.content == data
+        asked = [h for read in coord.file_reads() for h in read]
+        assert set(asked) == {_hash(PNG), _hash(JPEG)}
+
+    async def test_a_hash_that_is_none_stops_no_other_file(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG, "photo.jpg": JPEG})
+        coord.apps["web"]["compiled"]["media"][1]["sha256"] = "photo"
+        assert (await _get(f"/web/files/{_hash(PNG)}")).content == PNG
+        assert coord.file_reads() == [[_hash(PNG)]]
+        response = await _get("/web/files/photo")
+        assert _error(response)["error"] == "style_file_not_named"
+
+    async def test_a_file_coord_says_is_not_declared_is_not_named(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG})
+        coord.files["web"].clear()
+        response = await _get(f"/web/files/{_hash(PNG)}")
+        assert response.status_code == 404
+        assert _error(response)["error"] == "style_file_not_named"
+        assert "reason" not in _error(response)
+
+    @pytest.mark.parametrize(
+        ("other", "reason"),
+        [
+            ({"state": "no_mirror", "reason": "not_registered"}, "not_registered"),
+            ({"state": "unreadable", "reason": "bad_json"}, "bad_json"),
+            ({"state": "unreadable", "reason": None}, "unreadable"),
+            # It reads another version of the product, which may name others.
+            ({"commit": "d" * 40}, "other_version"),
+        ],
+    )
+    async def test_a_coord_that_knows_the_product_less_well_decides_about_no_file(
+        self,
+        coord: FakeCoord,
+        store: ObjectStorageService,
+        other: dict[str, Any],
+        reason: str,
+    ) -> None:
+        """One server of coord answers for the product and another for its files.
+        The second says "not declared" of everything it cannot look up."""
+        coord.add("web", files={"logo.png": PNG})
+        known, files = copy.deepcopy(coord.apps["web"]), dict(coord.files["web"])
+
+        async def elsewhere(request: httpx.Request) -> None:
+            if request.url.path.endswith("/files"):
+                coord.apps["web"]["app"].update(other)
+                coord.files["web"].clear()
+
+        coord.before = elsewhere
+        service = StyleService()
+        response = await _get(f"/web/files/{_hash(PNG)}", service=service)
+        assert response.status_code == 503
+        assert _error(response)["error"] == "style_could_not_read"
+        assert _error(response)["reason"] == reason
+        # Nothing of it is kept: the next request is answered by the first.
+        coord.before = None
+        coord.apps["web"], coord.files["web"] = known, files
+        got = await _get(f"/web/files/{_hash(PNG)}", service=service)
+        assert got.content == PNG
+
+    async def test_a_file_of_another_size_than_recorded_is_refused_once(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG})
+        coord.apps["web"]["compiled"]["media"][0]["bytes"] = 7
+        service = StyleService()
+        for _ in range(2):
+            response = await _get(f"/web/files/{_hash(PNG)}", service=service)
+            assert _error(response)["reason"] == "hash_mismatch"
+        assert len(coord.file_reads()) == 1
+
+    async def test_a_damaged_copy_in_the_store_is_replaced(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG})
+        assert (await _get(f"/web/files/{_hash(PNG)}")).content == PNG
+        (object_path,) = _objects(store)
+        object_path.write_bytes(PNG[:5])
+        assert (await _get(f"/web/files/{_hash(PNG)}")).content == PNG
+        assert object_path.read_bytes() == PNG
+
+    async def test_a_large_animation_is_refused_unread_and_off_the_event_loop(
+        self,
+        coord: FakeCoord,
+        store: ObjectStorageService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        small = b'{"v": "5.5", "layers": []}'
+        large = small + b" " * 200
+        monkeypatch.setattr(style_module, "ANIMATION_MAX_BYTES", len(small))
+        parsed: list[tuple[int, threading.Thread]] = []
+        real = json.loads
+
+        def loads(data: Any, **kwargs: Any) -> Any:
+            if isinstance(data, bytes):
+                parsed.append((len(data), threading.current_thread()))
+            return real(data, **kwargs)
+
+        monkeypatch.setattr(
+            style_module, "json", SimpleNamespace(loads=loads, dumps=json.dumps)
+        )
+        coord.add("web", files={"video/a.json": small, "video/b.json": large})
+        assert (await _get(f"/web/files/{_hash(small)}")).content == small
+        response = await _get(f"/web/files/{_hash(large)}")
+        assert response.status_code == 404
+        assert _error(response)["reason"] == "too_large"
+        assert [size for size, _ in parsed] == [len(small)]
+        assert all(t is not threading.current_thread() for _, t in parsed)
+        assert kind_of(large) is None
+
+
+class TestWhatIsRemembered:
+    """One service for all projects: what it keeps, for whom and for how long."""
+
+    async def test_two_projects_with_a_product_of_one_name_read_their_own(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        service = StyleService()
+        mine = {"logo.png": PNG}
+        theirs = {"photo.jpg": JPEG}
+        for tenant, files in ((TENANT, mine), (OTHER_TENANT, theirs)):
+            coord.tenant_id = tenant
+            coord.add("web", files=files)
+            product = await _get("/web", service=service, tenant=tenant)
+            assert product.json()["tenant_id"] == str(tenant)
+            assert [m["path"] for m in product.json()["compiled"]["media"]] == list(
+                files
+            )
+        # Both are remembered now, and neither names the other's file.
+        coord.requests.clear()
+        for tenant, data in ((TENANT, JPEG), (OTHER_TENANT, PNG)):
+            response = await _get(
+                f"/web/files/{_hash(data)}", service=service, tenant=tenant
+            )
+            assert response.status_code == 404
+            assert _error(response)["error"] == "style_file_not_named"
+        assert coord.requests == []
+
+    async def test_a_product_is_read_again_after_twenty_seconds(
+        self, coord: FakeCoord
+    ) -> None:
+        now = [0.0]
+        service = StyleService(clock=lambda: now[0])
+        coord.add("web", files={"logo.png": PNG})
+        for at, reads in ((0.0, 1), (19.9, 1), (20.0, 2)):
+            now[0] = at
+            assert (await _get("/web", service=service)).status_code == 200
+            assert len(coord.requests) == reads, at
+
+    async def test_only_so_many_products_are_remembered_the_oldest_goes(
+        self, coord: FakeCoord, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(style_module, "APP_CACHE_MAX", 2)
+        service = StyleService(clock=lambda: 0.0)
+        for app_id in ("a", "b", "c"):
+            coord.add(app_id)
+            await _get(f"/{app_id}", service=service)
+        assert [key[2] for key in service._apps] == ["b", "c"]
+        coord.requests.clear()
+        for app_id in ("b", "c", "a"):
+            await _get(f"/{app_id}", service=service)
+        assert [r.url.params["app_id"] for r in coord.requests] == ["a"]
+
+    async def test_a_refusal_ends_with_the_version_it_was_about(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        now = [0.0]
+        service = StyleService(clock=lambda: now[0])
+        coord.add("web", files={"logo.png": PNG})
+        coord.refused[("web", _hash(PNG))] = "lfs_pointer"
+        response = await _get(f"/web/files/{_hash(PNG)}", service=service)
+        assert _error(response)["reason"] == "lfs_pointer"
+        # The repository has the file itself a moment later, in a new commit.
+        coord.refused.clear()
+        coord.apps["web"]["app"]["commit"] = "d" * 40
+        now[0] = 21.0
+        got = await _get(f"/web/files/{_hash(PNG)}", service=service)
+        assert got.content == PNG
+
+    async def test_a_reader_who_leaves_takes_the_answer_from_nobody(
+        self, coord: FakeCoord
+    ) -> None:
+        coord.add("web")
+        reached, release = asyncio.Event(), asyncio.Event()
+
+        async def slow(request: httpx.Request) -> None:
+            reached.set()
+            await release.wait()
+
+        coord.before = slow
+        service = StyleService()
+        source = OperatorStyleSource(TENANT)
+        leaves, stays = (
+            asyncio.create_task(service.product(source, TENANT, "web"))
+            for _ in range(2)
+        )
+        await reached.wait()
+        leaves.cancel()
+        await asyncio.wait({leaves})
+        assert leaves.cancelled()
+        release.set()
+        assert (await stays).app.app_id == "web"
+        assert len(coord.requests) == 1
+
 
 class TestTheStoreFills:
     async def test_all_missing_files_are_fetched_together_the_asked_one_first(
@@ -795,6 +1133,136 @@ class TestTheStoreFills:
         response = await _get(f"/web/files/{_hash(PNG)}")
         assert response.status_code == 503
         assert _error(response)["reason"] == "storage_unavailable"
+
+    async def test_a_store_that_does_not_answer_is_told_without_the_key(
+        self,
+        coord: FakeCoord,
+        store: ObjectStorageService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG})
+        assert (await _get(f"/web/files/{_hash(PNG)}")).status_code == 200
+
+        def refused(key: str) -> bool:
+            raise ConnectionError(f"no connection for {key}")
+
+        def vanished(key: str) -> dict[str, Any]:
+            raise HTTPException(404, detail=f"File not found: {key}")
+
+        def unopened(key: str) -> Any:
+            raise HTTPException(404, detail=f"File not found: {key}")
+
+        for name, failure in (
+            ("file_exists", refused),
+            ("get_file_metadata", vanished),
+            ("open_stream", unopened),
+        ):
+            with monkeypatch.context() as broken:
+                broken.setattr(store.backend, name, failure)
+                response = await _get(f"/web/files/{_hash(PNG)}")
+            assert response.status_code == 503, name
+            assert _error(response)["error"] == "style_could_not_read"
+            assert _error(response)["reason"] == "storage_unavailable"
+            assert _hash(PNG) not in response.text
+            assert "project-style/" not in response.text
+
+    async def test_coord_answering_none_of_the_files_is_not_asked_for_ever(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        coord.add("web", files={"logo.png": PNG, "photo.jpg": JPEG})
+
+        async def none(request: httpx.Request) -> None:
+            if request.url.path.endswith("/files"):
+                if len(coord.file_reads()) > 5:
+                    raise httpx.ConnectError("asked for ever", request=request)
+                raise _Answer(
+                    200,
+                    {
+                        "tenant_id": str(TENANT),
+                        "app": coord.apps["web"]["app"],
+                        "files": {},
+                        "remaining": [_hash(PNG), _hash(JPEG)],
+                    },
+                )
+
+        _answering(coord, none)
+        response = await _get(f"/web/files/{_hash(PNG)}")
+        assert response.status_code == 503
+        assert _error(response)["reason"] == "unparseable"
+        assert len(coord.file_reads()) == 1
+
+    async def test_at_most_three_answers_are_read_and_held_at_one_time(
+        self,
+        coord: FakeCoord,
+        store: ObjectStorageService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An answer may be 22 MB. Each product needs two, so that one which has
+        its first waits for its turn to read the second."""
+        names = [f"app{i}" for i in range(9)]
+        first = {}
+        for i, name in enumerate(names):
+            files = {f"{n}.png": PNG + bytes([i, n]) for n in range(20)}
+            coord.add(name, files=files)
+            first[name] = _hash(files["0.png"])
+
+        held: weakref.WeakSet[Any] = weakref.WeakSet()
+        reading = 0
+        most_read = most_held = 0
+        real = style_module._read
+
+        class Marked:
+            """Inside the answer, because a dict takes no weak reference."""
+
+        async def read(
+            read: Any, tenant_id: UUID, *, seconds: float | None = None
+        ) -> dict[str, Any]:
+            nonlocal reading, most_read, most_held
+            if seconds is None:
+                return await real(read, tenant_id)
+            reading += 1
+            most_read = max(most_read, reading)
+            await asyncio.sleep(0.01)
+            answer = await real(read, tenant_id, seconds=seconds)
+            reading -= 1
+            mark = Marked()
+            held.add(mark)
+            most_held = max(most_held, len(held))
+            return {**answer, "mark": mark}
+
+        monkeypatch.setattr(style_module, "_read", read)
+        service = StyleService()
+        got = await asyncio.gather(
+            *(
+                _get(f"/{name}/files/{sha256}", service=service)
+                for name, sha256 in first.items()
+            )
+        )
+        assert {r.status_code for r in got} == {200}
+        await _idle(service)
+        assert len(coord.file_reads()) == 2 * len(names)
+        assert most_read == 3, "three at a time, and no fewer"
+        assert most_held <= 3
+        assert len(held) == 0
+
+    async def test_a_failed_fetch_keeps_no_answer_behind(
+        self, coord: FakeCoord, store: ObjectStorageService
+    ) -> None:
+        """What it says is remembered; the frames it came through held it all."""
+        coord.add("web", files={"logo.png": PNG})
+
+        async def down(request: httpx.Request) -> None:
+            if request.url.path.endswith("/files"):
+                raise httpx.ReadTimeout("slow", request=request)
+
+        coord.before = down
+        service = StyleService()
+        await _get(f"/web/files/{_hash(PNG)}", service=service)
+        (fill,) = service._fills.values()
+        outcome = fill.outcomes[_hash(PNG)].result()
+        assert outcome is not None
+        assert outcome.__cause__ is None
+        assert outcome.__context__ is None
 
 
 async def _idle(service: StyleService) -> None:

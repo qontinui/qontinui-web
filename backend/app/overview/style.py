@@ -36,13 +36,13 @@ from collections import deque
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
 
 import httpx
 import structlog
 from fastapi import HTTPException
-from pydantic import BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, ValidationError
 
 from app.overview.coord_schedule import (
     CoordNotFound,
@@ -76,6 +76,14 @@ FILE_READS_AT_ONCE = 3
 #: coord answers a files request with up to 16 MiB of bytes, so it gets longer
 #: than the 5 s of a small JSON read.
 FILES_TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+#: The longest a whole read may take. httpx limits each wait for more bytes, so
+#: an answer that trickles would hold a reader, or one of the few file reads, for
+#: as long as it likes.
+READ_SECONDS = 10.0
+FILES_READ_SECONDS = 30.0
+#: The largest JSON that is parsed to see whether it is an animation. Parsing
+#: holds the interpreter, so 16 MB of it would stop every other request.
+ANIMATION_MAX_BYTES = 2 * 1024 * 1024
 
 #: What an answer of an unknown shape raises while it is read.
 _UNPARSEABLE = (KeyError, TypeError, ValueError, AttributeError)
@@ -205,6 +213,10 @@ MediaType = Literal["picture", "icon_container", "video", "animation", "font"]
 MediaOrigin = Literal["created", "generated", "licensed", "vendored", "unknown"]
 
 
+#: As coord reads it: a hash written in capital letters is the same hash.
+Sha256 = Annotated[str, AfterValidator(str.lower)]
+
+
 class StyleLookPart(BaseModel):
     part: LookPartId
     name: str
@@ -245,7 +257,7 @@ class StyleLook(BaseModel):
 class StyleLogo(BaseModel):
     path: str
     placement: Placement | None = None
-    sha256: str
+    sha256: Sha256
     content_type: str | None = None
     bytes: int | None = None
     alt: str | None = None
@@ -317,7 +329,7 @@ class StyleMedia(BaseModel):
     category: MediaCategory
     type: MediaType
     content_type: str
-    sha256: str
+    sha256: Sha256
     bytes: int
     title: str | None = None
     used_for: str | None = None
@@ -370,17 +382,40 @@ class StyleProduct(BaseModel):
 
 
 def _unusable(raw: dict[str, Any], reason: str) -> StyleApp:
-    """A product whose answer this reader does not understand: still listed,
-    as one that could not be read."""
+    """A product whose answer this reader does not understand: still listed, as
+    one that could not be read, with every fact about it that is understood."""
+    known = {
+        key: raw[key]
+        for key in (
+            "app_id",
+            "repo",
+            "root",
+            "name",
+            "name_source",
+            "commit",
+            "commit_time",
+            "mirror",
+        )
+        if key in raw
+    } | {"state": "unreadable", "reason": reason}
+    try:
+        return StyleApp.model_validate(known)
+    except ValidationError as exc:
+        odd = {error["loc"][0] for error in exc.errors()}
+    # Without an id or a repository there is no product to list: that raises.
+    instead: dict[str, Any] = {
+        "root": None,
+        "name": str(raw["repo"]).rpartition("/")[2],
+        "name_source": "repository" if "name" in odd else "declared",
+        "commit": None,
+        "commit_time": None,
+        # Not known to be the newest version.
+        "mirror": {"state": "unknown"},
+    }
+    if "name" in odd:
+        odd.add("name_source")
     return StyleApp.model_validate(
-        {
-            **raw,
-            "state": "unreadable",
-            "reason": reason,
-            "detail": None,
-            "look": None,
-            "logo": None,
-        }
+        known | {key: value for key, value in instead.items() if key in odd}
     )
 
 
@@ -419,6 +454,16 @@ def _product(raw: dict[str, Any]) -> StyleProduct:
         )
         return StyleProduct(
             tenant_id=tenant_id, app=_unusable(raw["app"], "unparseable")
+        )
+
+
+def _unread(raw: dict[str, Any]) -> StyleUnreadRepo:
+    try:
+        return StyleUnreadRepo.model_validate(raw)
+    except ValidationError:
+        logger.warning("overview_style_unread_repo_unparseable", repo=raw["repo"])
+        return StyleUnreadRepo(
+            repo=raw["repo"], state="unreadable", reason="unparseable"
         )
 
 
@@ -484,11 +529,18 @@ class DeviceStyleSource(DeviceSource):
 
 
 async def _read(
-    read: Coroutine[Any, Any, dict[str, Any]], tenant_id: UUID
+    read: Coroutine[Any, Any, dict[str, Any]],
+    tenant_id: UUID,
+    *,
+    seconds: float | None = None,
 ) -> dict[str, Any]:
     """One coord answer for ``tenant_id``, or the :class:`StyleRefusal` it is."""
     try:
-        answer = await read
+        async with asyncio.timeout(READ_SECONDS if seconds is None else seconds):
+            answer = await read
+    except TimeoutError as exc:
+        logger.warning("overview_style_read_too_slow")
+        raise could_not_read("coord_unreachable") from exc
     except CoordStillReading as exc:
         raise still_reading(exc.retry_after_seconds) from exc
     except CoordNotFound as exc:
@@ -510,7 +562,11 @@ async def read_list(source: CoordStyleSource, tenant_id: UUID) -> StyleList:
     answer = await _read(source.apps(), tenant_id)
     try:
         return StyleList.model_validate(
-            {**answer, "apps": [_app(raw).model_dump() for raw in answer["apps"]]}
+            {
+                **answer,
+                "apps": [_app(raw).model_dump() for raw in answer["apps"]],
+                "unread": [_unread(raw).model_dump() for raw in answer["unread"]],
+            }
         )
     except _UNPARSEABLE as exc:
         logger.warning("overview_style_list_unparseable", error=type(exc).__name__)
@@ -574,6 +630,8 @@ def _is_svg(data: bytes) -> bool:
 
 
 def _is_lottie(data: bytes) -> bool:
+    if len(data) > ANIMATION_MAX_BYTES:
+        return False
     try:
         value = json.loads(data)
     except (ValueError, RecursionError):
@@ -633,6 +691,14 @@ class StoredFile:
     size: int
     #: The path the product names it by.
     path: str
+
+
+@dataclass
+class _Named:
+    """One file the product names: under which paths, and of what size."""
+
+    paths: list[str] = field(default_factory=list)
+    sizes: set[int] = field(default_factory=set)
 
 
 @dataclass
@@ -725,13 +791,17 @@ class StyleService:
             if product.app.state == "not_recorded":
                 raise not_recorded(product.app.reason)
             raise could_not_read(product.app.reason or product.app.state)
-        named: dict[str, list[str]] = {}
+        named: dict[str, _Named] = {}
         # Files that ship come first; an editable original can wait.
         for media in sorted(
             product.compiled.media, key=lambda m: m.placement == "sources"
         ):
-            named.setdefault(media.sha256, []).append(media.path)
-        if _SHA256.fullmatch(sha256) is None or sha256 not in named:
+            # coord refuses a whole request for one hash that is none.
+            if _SHA256.fullmatch(media.sha256):
+                entry = named.setdefault(media.sha256, _Named())
+                entry.paths.append(media.path)
+                entry.sizes.add(media.bytes)
+        if sha256 not in named:
             raise file_not_named()
         stored = await asyncio.to_thread(_stored, tenant_id, sha256, named[sha256])
         if stored is None:
@@ -746,7 +816,7 @@ class StyleService:
         source: CoordStyleSource,
         tenant_id: UUID,
         app: StyleApp,
-        named: dict[str, list[str]],
+        named: dict[str, _Named],
         sha256: str,
     ) -> None:
         """Wait until ``sha256`` is in the store, or raise why it is not."""
@@ -794,7 +864,7 @@ class StyleService:
         source: CoordStyleSource,
         key: tuple[UUID, str],
         commit: str | None,
-        named: dict[str, list[str]],
+        named: dict[str, _Named],
         first: str,
     ) -> _Fill:
         loop = asyncio.get_running_loop()
@@ -809,7 +879,7 @@ class StyleService:
         fill: _Fill,
         source: CoordStyleSource,
         key: tuple[UUID, str],
-        named: dict[str, list[str]],
+        named: dict[str, _Named],
         queue: deque[str],
     ) -> None:
         tenant_id, app_id = key
@@ -832,27 +902,15 @@ class StyleService:
                 if not missing:
                     continue
                 async with self._file_reads:
-                    answer = await _read(source.files(app_id, missing), tenant_id)
-                    files: dict[str, Any] = answer["files"]
-                    for sha256 in missing:
-                        if sha256 in files:
-                            fill.settle(
-                                sha256,
-                                await asyncio.to_thread(
-                                    _keep,
-                                    tenant_id,
-                                    sha256,
-                                    named[sha256],
-                                    files[sha256],
-                                ),
-                            )
-                # coord stops several files together at 8 MiB and names the rest.
-                left = [sha256 for sha256 in missing if sha256 not in files]
+                    left = await self._keep_batch(fill, source, key, named, missing)
                 if len(left) == len(missing):
                     raise could_not_read("unparseable")
                 queue.extendleft(reversed(left))
         except StyleRefusal as refusal:
-            undecided = refusal
+            # It outlives this fetch: without the frames it came through, which
+            # may hold a whole answer.
+            undecided = refusal.with_traceback(None)
+            undecided.__cause__ = undecided.__context__ = None
         except Exception as exc:  # noqa: BLE001
             logger.exception("overview_style_fetch_failed", app_id=app_id)
             undecided = could_not_read(
@@ -865,34 +923,91 @@ class StyleService:
             for sha256 in fill.outcomes:
                 fill.settle(sha256, undecided)
 
+    async def _keep_batch(
+        self,
+        fill: _Fill,
+        source: CoordStyleSource,
+        key: tuple[UUID, str],
+        named: dict[str, _Named],
+        missing: list[str],
+    ) -> list[str]:
+        """Read ``missing`` from coord and keep what it serves. Returns the files
+        its answer has no word on: coord stops several files together at 8 MiB
+        and names the rest.
 
-def _stored(tenant_id: UUID, sha256: str, paths: list[str]) -> StoredFile | None:
-    """The stored copy of a file the product calls ``paths``, if there is one."""
-    for path in paths:
-        for kind in kinds_for(path):
-            key = content_addressed_key(STORE_PREFIX, tenant_id, sha256, f".{kind}")
-            if object_storage.file_exists(key):
+        The answer may be 22 MB. It lives in this call alone, which is inside
+        :attr:`_file_reads`, so no fetch holds one while it waits for its next
+        turn."""
+        tenant_id, app_id = key
+        answer = await _read(
+            source.files(app_id, missing), tenant_id, seconds=FILES_READ_SECONDS
+        )
+        app: dict[str, Any] = answer["app"]
+        if app["state"] != "recorded":
+            # Another coord server than the one that read the product: this one
+            # could not, so it does not know what the product names.
+            raise could_not_read(str(app.get("reason") or app["state"]))
+        same_version = app.get("commit") == fill.commit
+        files: dict[str, Any] = answer["files"]
+        for sha256 in missing:
+            if sha256 in files:
+                outcome = await asyncio.to_thread(
+                    _keep,
+                    tenant_id,
+                    sha256,
+                    named[sha256],
+                    files[sha256],
+                    same_version,
+                )
+                fill.settle(sha256, outcome)
+        return [sha256 for sha256 in missing if sha256 not in files]
+
+
+def _stored(tenant_id: UUID, sha256: str, named: _Named) -> StoredFile | None:
+    """The stored copy of a file the product names, if there is a whole one. A
+    copy of another size is damaged: it is fetched again and replaced."""
+    try:
+        for path in named.paths:
+            for kind in kinds_for(path):
+                key = content_addressed_key(STORE_PREFIX, tenant_id, sha256, f".{kind}")
+                if not object_storage.file_exists(key):
+                    continue
                 size = int(object_storage.get_file_metadata(key)["size"])
-                return StoredFile(key, CONTENT_TYPES[kind], size, path)
+                if size in named.sizes:
+                    return StoredFile(key, CONTENT_TYPES[kind], size, path)
+    except Exception as exc:  # noqa: BLE001
+        # Every store raises its own, and some name the key.
+        logger.exception("overview_style_store_failed")
+        raise could_not_read("storage_unavailable") from exc
     return None
 
 
 def _keep(
-    tenant_id: UUID, sha256: str, paths: list[str], answer: dict[str, Any]
+    tenant_id: UUID,
+    sha256: str,
+    named: _Named,
+    answer: dict[str, Any],
+    same_version: bool,
 ) -> StyleRefusal | None:
     """Put one file of coord's answer into the store. Returns why it was not."""
     encoded = answer.get("base64")
     if encoded is None:
         reason = str(answer["reason"])
+        if not same_version:
+            # Said about another version than the one that names this file.
+            return could_not_read("other_version")
         return file_not_named() if reason == "not_declared" else file_not_shown(reason)
     try:
         data = base64.b64decode(encoded, validate=True)
     except (binascii.Error, TypeError):
         return could_not_read("unparseable")
-    if hashlib.sha256(data).hexdigest() != sha256:
+    if hashlib.sha256(data).hexdigest() != sha256 or len(data) not in named.sizes:
         return file_not_shown("hash_mismatch")
+    kinds = {kind for path in named.paths for kind in kinds_for(path)}
+    if kinds == {"json"} and len(data) > ANIMATION_MAX_BYTES:
+        return file_not_shown("too_large")
     kind = kind_of(data)
-    if kind is None or not any(kind in kinds_for(path) for path in paths):
+    if kind is None or kind not in kinds:
         return file_not_shown("not_media")
     object_storage.put_content_addressed(
         data,
