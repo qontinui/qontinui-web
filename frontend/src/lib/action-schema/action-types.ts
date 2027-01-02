@@ -550,6 +550,9 @@ export const MULTI_OUTPUT_ACTIONS = {
 
   /** TRY_CATCH action: 2 outputs (success, error) */
   TRY_CATCH: 2,
+
+  /** LOOP action: 2 outputs (body, exit) */
+  LOOP: 2,
 } as const;
 
 /**
@@ -559,7 +562,11 @@ export function getActionOutputCount(
   actionType: string,
   config?: unknown
 ): number {
-  if (actionType === "IF" || actionType === "TRY_CATCH") {
+  if (
+    actionType === "IF" ||
+    actionType === "TRY_CATCH" ||
+    actionType === "LOOP"
+  ) {
     return MULTI_OUTPUT_ACTIONS[actionType];
   }
 

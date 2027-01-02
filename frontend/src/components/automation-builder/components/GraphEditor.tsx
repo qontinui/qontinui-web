@@ -10,6 +10,7 @@ import { useCallback, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { createLogger } from "@/lib/logger";
 import { WorkflowCanvas, type EdgeInfo } from "@/components/workflow-canvas";
+import { outputConnections } from "@/components/workflow-canvas/canvas-utils";
 import { NodePalette } from "@/components/workflow-canvas/NodePalette";
 import type {
   Workflow,
@@ -22,6 +23,8 @@ import type { GraphEditorProps } from "../types";
 
 const log = createLogger("GraphEditor");
 
+type OutputLists = Partial<Record<EdgeInfo["outputType"], Connection[][]>>;
+
 function GraphEditorInner({
   workflow,
   onSelectNode,
@@ -30,6 +33,16 @@ function GraphEditorInner({
 }: GraphEditorProps) {
   // Track selected edge for property editing
   const [selectedEdge, setSelectedEdge] = useState<EdgeInfo | null>(null);
+  // Found by its connection and not by its place, which changes when another
+  // line is deleted. A line that was deleted or moved has no panel any more.
+  const openEdge =
+    selectedEdge &&
+    outputConnections(workflow.connections, selectedEdge.sourceId, {
+      connectionType: selectedEdge.outputType,
+      outputIndex: selectedEdge.outputIndex,
+    }).includes(selectedEdge.connection)
+      ? selectedEdge
+      : null;
 
   /**
    * Handle workflow changes from canvas
@@ -69,38 +82,27 @@ function GraphEditorInner({
    */
   const handleEdgeUpdate = useCallback(
     (updatedConnection: Connection) => {
-      if (!selectedEdge) return;
+      if (!openEdge) return;
+      const { sourceId, outputType, outputIndex, connection } = openEdge;
+      const outputs = workflow.connections[sourceId] as OutputLists;
 
-      // Deep clone the connections object
-      const newConnections = JSON.parse(JSON.stringify(workflow.connections));
-
-      // Navigate to the correct connection and update it
-      const sourceConnections = newConnections[selectedEdge.sourceId];
-      if (sourceConnections) {
-        const outputArray = sourceConnections[selectedEdge.outputType];
-        if (
-          outputArray &&
-          outputArray[selectedEdge.outputIndex] &&
-          outputArray[selectedEdge.outputIndex][selectedEdge.connectionIndex]
-        ) {
-          outputArray[selectedEdge.outputIndex][selectedEdge.connectionIndex] =
-            updatedConnection;
-
-          const updatedWorkflow = {
-            ...workflow,
-            connections: newConnections,
-          };
-          onUpdateWorkflow(updatedWorkflow);
-
-          // Update selected edge with new connection data
-          setSelectedEdge({
-            ...selectedEdge,
-            connection: updatedConnection,
-          });
-        }
-      }
+      onUpdateWorkflow({
+        ...workflow,
+        connections: {
+          ...workflow.connections,
+          [sourceId]: {
+            ...outputs,
+            [outputType]: outputs[outputType]?.map((list, index) =>
+              index === outputIndex
+                ? list.map((c) => (c === connection ? updatedConnection : c))
+                : list
+            ),
+          },
+        },
+      });
+      setSelectedEdge({ ...openEdge, connection: updatedConnection });
     },
-    [selectedEdge, workflow, onUpdateWorkflow]
+    [openEdge, workflow, onUpdateWorkflow]
   );
 
   /**
@@ -162,10 +164,10 @@ function GraphEditorInner({
       </div>
 
       {/* Edge Properties Panel - slides in from right when edge is selected */}
-      {selectedEdge && (
+      {openEdge && (
         <div className="w-80 flex-shrink-0 border-l border-border-subtle">
           <EdgePropertiesPanel
-            edge={selectedEdge}
+            edge={openEdge}
             onUpdate={handleEdgeUpdate}
             onClose={handleCloseEdgePanel}
           />

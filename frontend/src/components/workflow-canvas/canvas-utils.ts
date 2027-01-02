@@ -216,7 +216,7 @@ export function parseSourceHandle(
 }
 
 /** The connections that leave one output of an action, in their order. */
-function outputConnections(
+export function outputConnections(
   connections: Connections,
   source: string,
   { connectionType, outputIndex }: SourceOutput
@@ -227,16 +227,15 @@ function outputConnections(
   return outputs?.[connectionType]?.[outputIndex] ?? [];
 }
 
-/** The workflow's own connection that a line stands for, and its place. */
+/** The workflow's own connection that a line stands for. */
 export function findConnection(
   workflow: Workflow,
   edge: CanvasEdge
-): { connection: Connection; index: number } {
+): Connection {
   const own = outputConnections(workflow.connections, edge.source, edge.data);
-  const same = own.indexOf(edge.data.connection);
-  const index =
-    same >= 0 ? same : own.findIndex((c) => c.action === edge.target);
-  return { connection: own[index] ?? edge.data.connection, index };
+  const { connection } = edge.data;
+  if (own.includes(connection)) return connection;
+  return own.find((c) => c.action === edge.target) ?? connection;
 }
 
 /**

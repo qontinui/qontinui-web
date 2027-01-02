@@ -87,6 +87,10 @@ describe("Action Output Count", () => {
     expect(getActionOutputCount("TRY_CATCH")).toBe(2);
   });
 
+  test("LOOP has 2 outputs (body/exit)", () => {
+    expect(getActionOutputCount("LOOP")).toBe(2);
+  });
+
   test("SWITCH outputs = cases.length + 1 (default)", () => {
     const config = {
       variable: "status",

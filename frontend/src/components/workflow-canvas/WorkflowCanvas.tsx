@@ -344,7 +344,7 @@ function WorkflowCanvasInner({
           source: newConnection.source,
           ...output,
           connection: {
-            ...own.connection,
+            ...own,
             action: newConnection.target,
             type: output.connectionType,
           },
@@ -385,17 +385,14 @@ function WorkflowCanvasInner({
         const { actions } = shownRef.current;
         const sourceAction = actions.find((a) => a.id === canvasEdge.source);
         const targetAction = actions.find((a) => a.id === canvasEdge.target);
-        const own = findConnection(shownRef.current, canvasEdge);
-
         const edgeInfo: EdgeInfo = {
           sourceId: canvasEdge.source,
           sourceName: sourceAction?.name || sourceAction?.type || "Unknown",
           targetId: canvasEdge.target,
           targetName: targetAction?.name || targetAction?.type || "Unknown",
-          connection: own.connection,
+          connection: findConnection(shownRef.current, canvasEdge),
           outputType: canvasEdge.data.connectionType,
           outputIndex: canvasEdge.data.outputIndex,
-          connectionIndex: own.index,
         };
 
         onEdgeClick(edgeInfo);

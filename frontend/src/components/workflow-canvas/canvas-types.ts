@@ -386,8 +386,6 @@ export interface EdgeInfo {
   outputType: "main" | "error" | "success" | "parallel";
   /** Output index */
   outputIndex: number;
-  /** Connection index within the output */
-  connectionIndex: number;
 }
 
 /**

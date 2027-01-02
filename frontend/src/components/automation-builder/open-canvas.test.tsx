@@ -480,6 +480,43 @@ describe("a line of the canvas", () => {
     ]);
   });
 
+  const two = () => {
+    const workflow = pair();
+    workflow.connections = { "wf-1-a": to("wf-1-b", "wf-1-c") };
+    return workflow;
+  };
+  const panel = () => screen.queryByText("Edge Properties");
+
+  it("closes its panel when it is deleted, and its neighbour stays", async () => {
+    const container = await openGraph([two()]);
+    fireEvent.click(line(container, "wf-1-a", "wf-1-b"));
+    expect(panel()).toBeInTheDocument();
+
+    await press(document.body, "Delete");
+
+    expect(panel()).toBeNull();
+    expect(lines("wf-1-a")?.map((c) => c.action)).toEqual(["wf-1-c"]);
+  });
+
+  it("closes its panel when it is moved", async () => {
+    const container = await openGraph([worded()]);
+    fireEvent.click(line(container, "wf-1-a", "wf-1-b"));
+
+    await moveLine(container);
+
+    expect(panel()).toBeNull();
+  });
+
+  it("takes words twice in the same panel", async () => {
+    const container = await openGraph([two()]);
+    fireEvent.click(line(container, "wf-1-a", "wf-1-c"));
+
+    typeLabel("first");
+    typeLabel("second");
+
+    expect(lines("wf-1-a")?.map((c) => c.label)).toEqual([undefined, "second"]);
+  });
+
   it("may be dropped where it was", async () => {
     const container = await openGraph([worded()]);
 
@@ -513,6 +550,23 @@ describe("a line of the canvas", () => {
     };
 
     expect(labels(await openGraph([looped]))).toBe("loopexit");
+  });
+
+  it("can be drawn out of a loop's exit", async () => {
+    const looped = pair();
+    looped.actions[0] = {
+      ...looped.actions[0]!,
+      type: "LOOP",
+      config: { loopType: "FOR", iterations: 2, actions: [] },
+    };
+    const container = await openGraph([looped]);
+
+    await connect(container, "wf-1-a", "wf-1-c", "main-1");
+
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(stored()?.connections["wf-1-a"]?.main?.[1]).toEqual([
+      { action: "wf-1-c", type: "main", index: 0 },
+    ]);
   });
 
   it("out of a switch names its case, loaded or drawn", async () => {

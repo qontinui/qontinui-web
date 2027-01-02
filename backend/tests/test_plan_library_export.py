@@ -395,7 +395,7 @@ class TestBulkExport:
         query = {filter_name: params[filter_name]}
         listed = await client.get(API_PREFIX, params=query)
         assert listed.status_code == 200, listed.text
-        exported = await client.get(f"{API_PREFIX}/export", params=query)
+        exported = await client.get("/api/v1/plan-library/export", params=query)
         assert exported.status_code == 200, exported.text
 
         manifest = json.loads(_open_archive(exported.content).read("manifest.json"))
