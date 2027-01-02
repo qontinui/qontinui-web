@@ -25,15 +25,6 @@ def _routes(app: FastAPI) -> list[tuple[int, Any]]:
     ]
 
 
-def _is_ours(indexed: tuple[int, Any]) -> bool:
-    """False for a cloud-control handler, which only its own repo can delete.
-
-    Its routers mount after this app's, so where both serve a path the dead
-    one is theirs. One that hides a route of ours is still reported.
-    """
-    return not indexed[1].endpoint.__module__.startswith("qontinui_cloud_control")
-
-
 @pytest.fixture(scope="module")
 def served() -> list[tuple[int, Any]]:
     from app.main import app
@@ -56,7 +47,6 @@ def test_no_two_routes_share_a_method_and_path(served: list[tuple[int, Any]]) ->
     dead = [
         f"{describe(second)} never runs: {describe(first)} serves the same paths"
         for first, second in duplicate_pairs(served)
-        if _is_ours(second)
     ]
     assert not dead, "Duplicate routes:\n" + "\n".join(dead)
 
@@ -69,7 +59,7 @@ def test_no_route_is_registered_after_one_that_matches_it(
     dead = [
         f"{describe(literal)} never runs: {describe(shadow)} matches it first"
         for literal, shadow in pairs
-        if literal[0] > shadow[0] and _is_ours(literal)
+        if literal[0] > shadow[0]
     ]
     assert not dead, "Shadowed routes:\n" + "\n".join(dead)
 

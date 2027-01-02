@@ -82185,56 +82185,6 @@
         ]
       }
     },
-    "/api/v1/admin/download-analytics": {
-      "get": {
-        "description": "Get runner download analytics.\n\nReturns aggregated download statistics including:\n- Total downloads and unique downloaders\n- Downloads by country, platform, browser\n- Daily download trends\n- UTM campaign attribution\n\nQuery params:\n    - days: Number of days to look back (default 30)",
-        "operationId": "api_v1_admin_download_analytics_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "days",
-            "required": false,
-            "schema": {
-              "default": 30,
-              "title": "Days",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Get Download Analytics Api V1 Admin Download Analytics Get"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          }
-        ],
-        "summary": "Get Download Analytics",
-        "tags": [
-          "admin",
-          "admin-downloads"
-        ]
-      }
-    },
     "/api/v1/admin/health/blacklist": {
       "get": {
         "description": "Get token blacklist statistics.\n\nReturns:\n- Storage mode (redis/memory/disabled)\n- Number of blacklisted tokens\n- Estimated size in MB\n- Redis keys count (if Redis mode)\n- Availability status",
@@ -128118,7 +128068,7 @@
     },
     "/api/v1/organizations": {
       "get": {
-        "description": "List all organizations the user is a member of.",
+        "description": "List all organizations the current user belongs to.",
         "operationId": "api_v1_organizations_get",
         "parameters": [
           {
@@ -128229,7 +128179,7 @@
     },
     "/api/v1/organizations/invitations/accept": {
       "post": {
-        "description": "Accept an organization invitation.",
+        "description": "Accept an invitation by token.\n\nAccepting a HELPER invite additionally attempts a best-effort coord\n``helper`` operator-role provisioning (helper-task-queue plan \u00a79.4) \u2014\nsee ``app.services.coord_helper_provisioning`` for what can and cannot\nsucceed today. Provisioning never blocks acceptance.",
         "operationId": "api_v1_organizations_invitations_accept_post",
         "requestBody": {
           "content": {
@@ -128246,7 +128196,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TeamMemberResponse"
+                  "$ref": "#/components/schemas/InvitationAcceptResponse"
                 }
               }
             },
@@ -128363,7 +128313,7 @@
     },
     "/api/v1/organizations/{organization_id}": {
       "delete": {
-        "description": "Delete organization (owner only).",
+        "description": "Delete organization. Owner only. Cannot delete personal organizations.",
         "operationId": "api_v1_organizations_organization_id_delete",
         "parameters": [
           {
@@ -128403,7 +128353,7 @@
         ]
       },
       "get": {
-        "description": "Get organization details.",
+        "description": "Get organization details. User must be a member.",
         "operationId": "api_v1_organizations_organization_id_get",
         "parameters": [
           {
@@ -128450,7 +128400,7 @@
         ]
       },
       "put": {
-        "description": "Update organization (admin only).",
+        "description": "Update organization settings. Requires admin role.",
         "operationId": "api_v1_organizations_organization_id_put",
         "parameters": [
           {
@@ -128509,7 +128459,7 @@
     },
     "/api/v1/organizations/{organization_id}/invitations": {
       "get": {
-        "description": "List organization invitations (admin only).",
+        "description": "List invitations. Requires admin role.",
         "operationId": "api_v1_organizations_organization_id_invitations_get",
         "parameters": [
           {
@@ -128583,7 +128533,7 @@
         ]
       },
       "post": {
-        "description": "Create and send an organization invitation (admin only).",
+        "description": "Invite an address and email it the link. Requires admin role.\n\nInviting an address that already has an unaccepted invitation renews it and\nsends the email again. A failed send keeps the invitation and answers\n``email_sent: false``, so the caller can send it again the same way.",
         "operationId": "api_v1_organizations_organization_id_invitations_post",
         "parameters": [
           {
@@ -128694,7 +128644,7 @@
     },
     "/api/v1/organizations/{organization_id}/members": {
       "get": {
-        "description": "List organization members.",
+        "description": "List organization members. User must be a member.",
         "operationId": "api_v1_organizations_organization_id_members_get",
         "parameters": [
           {
@@ -128768,7 +128718,7 @@
         ]
       },
       "post": {
-        "description": "Add a team member (admin only).",
+        "description": "Add a team member. Requires admin role.",
         "operationId": "api_v1_organizations_organization_id_members_post",
         "parameters": [
           {
@@ -128827,7 +128777,7 @@
     },
     "/api/v1/organizations/{organization_id}/members/{user_id}": {
       "delete": {
-        "description": "Remove team member (admin only, or self).",
+        "description": "Remove team member. Admin can remove others; any member can remove themselves.",
         "operationId": "api_v1_organizations_organization_id_members_user_id_delete",
         "parameters": [
           {
@@ -128877,7 +128827,7 @@
         ]
       },
       "put": {
-        "description": "Update team member role (admin only).",
+        "description": "Update team member role. Requires admin role.",
         "operationId": "api_v1_organizations_organization_id_members_user_id_put",
         "parameters": [
           {
@@ -128946,7 +128896,7 @@
     },
     "/api/v1/organizations/{organization_id}/projects": {
       "get": {
-        "description": "List all projects in an organization.\n\nUser must be a member of the organization to view its projects.\nReturns all projects where organization_id matches, regardless of\nindividual project access permissions.",
+        "description": "List all projects in an organization.\n\nUser must be a member of the organization to view its projects.\nReturns the organization's projects that the user can access.",
         "operationId": "api_v1_organizations_organization_id_projects_get",
         "parameters": [
           {
@@ -129022,7 +128972,7 @@
     },
     "/api/v1/organizations/{organization_id}/statistics": {
       "get": {
-        "description": "Get statistics for an organization.\n\nReturns member count, project count, active users today, and total workflows.\nUser must be a member of the organization to view statistics.",
+        "description": "Get organization statistics. User must be a member.",
         "operationId": "api_v1_organizations_organization_id_statistics_get",
         "parameters": [
           {

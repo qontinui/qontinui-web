@@ -468,35 +468,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/download-analytics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Download Analytics
-         * @description Get runner download analytics.
-         *
-         *     Returns aggregated download statistics including:
-         *     - Total downloads and unique downloaders
-         *     - Downloads by country, platform, browser
-         *     - Daily download trends
-         *     - UTM campaign attribution
-         *
-         *     Query params:
-         *         - days: Number of days to look back (default 30)
-         */
-        get: operations["api_v1_admin_download_analytics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/health/blacklist": {
         parameters: {
             query?: never;
@@ -19328,7 +19299,7 @@ export interface paths {
         };
         /**
          * List User Organizations
-         * @description List all organizations the user is a member of.
+         * @description List all organizations the current user belongs to.
          */
         get: operations["api_v1_organizations_get"];
         put?: never;
@@ -19354,7 +19325,12 @@ export interface paths {
         put?: never;
         /**
          * Accept Invitation
-         * @description Accept an organization invitation.
+         * @description Accept an invitation by token.
+         *
+         *     Accepting a HELPER invite additionally attempts a best-effort coord
+         *     ``helper`` operator-role provisioning (helper-task-queue plan §9.4) —
+         *     see ``app.services.coord_helper_provisioning`` for what can and cannot
+         *     succeed today. Provisioning never blocks acceptance.
          */
         post: operations["api_v1_organizations_invitations_accept_post"];
         delete?: never;
@@ -19412,18 +19388,18 @@ export interface paths {
         };
         /**
          * Get Organization
-         * @description Get organization details.
+         * @description Get organization details. User must be a member.
          */
         get: operations["api_v1_organizations_organization_id_get"];
         /**
          * Update Organization
-         * @description Update organization (admin only).
+         * @description Update organization settings. Requires admin role.
          */
         put: operations["api_v1_organizations_organization_id_put"];
         post?: never;
         /**
          * Delete Organization
-         * @description Delete organization (owner only).
+         * @description Delete organization. Owner only. Cannot delete personal organizations.
          */
         delete: operations["api_v1_organizations_organization_id_delete"];
         options?: never;
@@ -19440,13 +19416,17 @@ export interface paths {
         };
         /**
          * List Invitations
-         * @description List organization invitations (admin only).
+         * @description List invitations. Requires admin role.
          */
         get: operations["api_v1_organizations_organization_id_invitations_get"];
         put?: never;
         /**
          * Create Invitation
-         * @description Create and send an organization invitation (admin only).
+         * @description Invite an address and email it the link. Requires admin role.
+         *
+         *     Inviting an address that already has an unaccepted invitation renews it and
+         *     sends the email again. A failed send keeps the invitation and answers
+         *     ``email_sent: false``, so the caller can send it again the same way.
          */
         post: operations["api_v1_organizations_organization_id_invitations_post"];
         delete?: never;
@@ -19484,13 +19464,13 @@ export interface paths {
         };
         /**
          * List Organization Members
-         * @description List organization members.
+         * @description List organization members. User must be a member.
          */
         get: operations["api_v1_organizations_organization_id_members_get"];
         put?: never;
         /**
          * Add Team Member
-         * @description Add a team member (admin only).
+         * @description Add a team member. Requires admin role.
          */
         post: operations["api_v1_organizations_organization_id_members_post"];
         delete?: never;
@@ -19509,13 +19489,13 @@ export interface paths {
         get?: never;
         /**
          * Update Team Member
-         * @description Update team member role (admin only).
+         * @description Update team member role. Requires admin role.
          */
         put: operations["api_v1_organizations_organization_id_members_user_id_put"];
         post?: never;
         /**
          * Remove Team Member
-         * @description Remove team member (admin only, or self).
+         * @description Remove team member. Admin can remove others; any member can remove themselves.
          */
         delete: operations["api_v1_organizations_organization_id_members_user_id_delete"];
         options?: never;
@@ -19535,8 +19515,7 @@ export interface paths {
          * @description List all projects in an organization.
          *
          *     User must be a member of the organization to view its projects.
-         *     Returns all projects where organization_id matches, regardless of
-         *     individual project access permissions.
+         *     Returns the organization's projects that the user can access.
          */
         get: operations["api_v1_organizations_organization_id_projects_get"];
         put?: never;
@@ -19556,10 +19535,7 @@ export interface paths {
         };
         /**
          * Get Organization Statistics
-         * @description Get statistics for an organization.
-         *
-         *     Returns member count, project count, active users today, and total workflows.
-         *     User must be a member of the organization to view statistics.
+         * @description Get organization statistics. User must be a member.
          */
         get: operations["api_v1_organizations_organization_id_statistics_get"];
         put?: never;
@@ -63639,37 +63615,6 @@ export interface operations {
             };
         };
     };
-    api_v1_admin_download_analytics_get: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_v1_admin_health_blacklist_get: {
         parameters: {
             query?: never;
@@ -89832,7 +89777,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamMemberResponse"];
+                    "application/json": components["schemas"]["InvitationAcceptResponse"];
                 };
             };
             /** @description Validation Error */
