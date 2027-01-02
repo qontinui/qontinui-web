@@ -15,6 +15,7 @@
  * that validator narrows to.
  */
 
+import { pinned, type TenantPin } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
@@ -210,9 +211,16 @@ export interface OverlordFlowResponse extends FlowBlocks {
  * string (`window_hours`, and optionally `device_id`, `runner_port`,
  * `unchanged_min_passes`, `nudge_window_passes`, `group_by`).
  */
-export async function fetchOverlordFlow(query: string): Promise<unknown> {
+export async function fetchOverlordFlow(
+  query: string,
+  pin?: TenantPin
+): Promise<unknown> {
   const url = `${OPERATIONS_BASE}/coord/overlord/flow?${query}`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    ...pinned(pin),
+  });
   return readJson<unknown>(res, `GET ${url}`);
 }
 
@@ -275,15 +283,29 @@ export interface OverlordPassDetail {
  * string (`since`, `limit`, and optionally `device_id`, `runner_port`, `scope`,
  * `mode`, `offset`). Returned unparsed, for the same reason as the flow read.
  */
-export async function fetchOverlordPasses(query: string): Promise<unknown> {
+export async function fetchOverlordPasses(
+  query: string,
+  pin?: TenantPin
+): Promise<unknown> {
   const url = `${OPERATIONS_BASE}/coord/overlord/passes?${query}`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    ...pinned(pin),
+  });
   return readJson<unknown>(res, `GET ${url}`);
 }
 
 /** `GET /coord/overlord/passes/{pass_id}` — one pass with its rows. */
-export async function fetchOverlordPass(passId: string): Promise<unknown> {
+export async function fetchOverlordPass(
+  passId: string,
+  pin?: TenantPin
+): Promise<unknown> {
   const url = `${OPERATIONS_BASE}/coord/overlord/passes/${encodeURIComponent(passId)}`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    ...pinned(pin),
+  });
   return readJson<unknown>(res, `GET ${url}`);
 }

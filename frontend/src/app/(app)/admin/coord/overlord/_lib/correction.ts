@@ -152,25 +152,38 @@ function verdict(
   judgesFinish: boolean,
   words: string
 ): OverlordLabelBody {
+  const seen = line.verdict;
   return {
     intervention_id: line.id,
     ...sessionQuery(line.session),
     label_kind: judgesFinish && right !== "E" ? "false_finish" : "class",
     operator_label: right,
+    seen_verdict: seen && {
+      false_finish: seen.false_finish,
+      right_answer: seen.right_answer,
+      comment: seen.comment,
+    },
     ...(words ? { note: words } : {}),
   };
 }
 
 /**
  * "Right": the overlord's own answer. Null when there is nothing to agree with.
- * "Take back" sends the same: the ledger only adds, so it replaces what you said.
+ * "Settled" and "Take back" send the same with a `meaning`: the ledger only adds, so
+ * it replaces what you said.
  */
 export function agreement(
   line: Line,
-  judgesFinish: boolean
+  judgesFinish: boolean,
+  meaning?: OverlordLabelBody["meaning"]
 ): OverlordLabelBody | null {
   const own = ownAnswer(line);
-  return own && verdict(line, own, judgesFinish, "");
+  return (
+    own && {
+      ...verdict(line, own, judgesFinish, ""),
+      ...(meaning && { meaning }),
+    }
+  );
 }
 
 /** The verdict of an answer, with the operator's words; null when it has none. */
@@ -203,6 +216,7 @@ export function storedVerdict(
     agreed: !falseFinish && body.operator_label === line.answer,
     right_answer: body.operator_label ?? null,
     false_finish: falseFinish,
+    meaning: body.meaning ?? null,
     comment: body.note ?? null,
     at,
   };

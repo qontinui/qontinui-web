@@ -86,6 +86,7 @@ describe("verdictFor", () => {
       label_kind: "false_finish",
       operator_label: "B",
       note: "Ask me.",
+      seen_verdict: null,
     });
   });
 
@@ -94,6 +95,7 @@ describe("verdictFor", () => {
       ...decision,
       label_kind: "false_finish",
       operator_label: "A",
+      seen_verdict: null,
     });
   });
 
@@ -141,6 +143,7 @@ describe("verdictFor", () => {
       session_id: "c-1",
       label_kind: "class",
       operator_label: "E",
+      seen_verdict: null,
     });
     const unnamed = { id: null, coord_id: null, title: null };
     expect(
@@ -156,8 +159,23 @@ describe("agreement", () => {
       claude_code_session_id: sessionId(1),
       label_kind: "class",
       operator_label: "A",
+      seen_verdict: null,
     });
     expect(agreement(unreadableLine(1), false)).toBeNull();
+  });
+
+  it("says when it stands for a button that does not agree", () => {
+    const settled = agreement(workLeftLine(1, "gate"), false, "settled");
+    expect(settled?.meaning).toBe("settled");
+  });
+
+  it("names the verdict that you saw, so that no newer one is replaced", () => {
+    const wrong = after(finished, "work_left", "The release.", true);
+    expect(agreement(wrong, true)?.seen_verdict).toEqual({
+      false_finish: true,
+      right_answer: "A",
+      comment: "The release.",
+    });
   });
 
   it("never calls a finish right that the overlord took back itself", () => {
@@ -170,11 +188,11 @@ describe("taking back", () => {
   it("replaces what you said by the overlord's own answer", () => {
     const wrong = after(finished, "work_left", "The release.", true);
     expect(canTakeBack(wrong, null)).toBe(true);
-    const body = agreement(wrong, true);
+    const body = agreement(wrong, true, "taken_back");
     expect(body).toMatchObject({ label_kind: "class", operator_label: "E" });
     const verdict = body && storedVerdict(wrong, body, minutesAgo(0));
     const back = { ...wrong, verdict };
-    expect(verdictWords(back, null)).toBe("You agreed");
+    expect(verdictWords(back, null)).toBe("You took back what you had said");
     expect(canTakeBack(back, null)).toBe(false);
   });
 
@@ -192,6 +210,7 @@ describe("storedVerdict", () => {
       agreed: true,
       right_answer: "E",
       false_finish: false,
+      meaning: null,
       comment: null,
       at: minutesAgo(1),
     });
@@ -199,6 +218,7 @@ describe("storedVerdict", () => {
       agreed: false,
       right_answer: "A",
       false_finish: true,
+      meaning: null,
       comment: "The release.",
       at: minutesAgo(1),
     });

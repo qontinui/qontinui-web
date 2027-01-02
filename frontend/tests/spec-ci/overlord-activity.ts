@@ -50,6 +50,7 @@ export function overlordActivity(): OverlordActivity {
         false_finish: true,
         comment: "The release was never signed.",
         at: minutesAgo(5),
+        meaning: null,
       },
       check: made.finishCheck({ wrong: true, missed: finish.missed }),
     }),

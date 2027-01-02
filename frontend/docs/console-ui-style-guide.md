@@ -2092,7 +2092,8 @@ kind does, and why:
   while you wrote, `../_rules/_components/Conflict.tsx` shows the parts that
   differ, as they read now and as you wrote them. Choosing your text saves
   nothing: it goes back into the form on top of the present one, and "Save"
-  checks it like any other.
+  checks it like any other. The page compares just before it writes, so a change
+  that comes in between is reported afterwards and not prevented.
 - **What holds whatever you write stands in the form, above its buttons**
   (`_components/FormHints.tsx`): the limits that no rule and no comment can change, the rules
   with similar words, and the comments that count more. Whether two texts

@@ -1,5 +1,6 @@
 "use client";
 
+import { CoordAdminOnly } from "@/components/admin/coord/CoordAdminOnly";
 import { cn } from "@/lib/utils";
 import { useActivityPage } from "../_hooks/useActivityPage";
 import type { LineGroup } from "../_lib/activityLines";
@@ -92,6 +93,11 @@ export function Activity() {
           <p className="text-xs text-muted-foreground">
             The overlord does not look at a session that is set to “Hands off”,
             so it does not appear here.
+            {/* A member reads it at the top of the page. */}
+            <CoordAdminOnly>
+              {" "}
+              “You” on this page means the administrators of this project.
+            </CoordAdminOnly>
           </p>
         </div>
         {wide && open && <SidePanel line={open} page={page} />}

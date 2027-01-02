@@ -17,18 +17,23 @@ from app.schemas.overlord_activity import (
 from app.services.overlord_activity_text import missed_sentence
 from app.services.overlord_decision import Decision, object_of, time_of
 
-_BY_OPERATOR = ("operator_page", "operator_relayed")
+BY_OPERATOR = ("operator_page", "operator_relayed")
 
 
 def verdict_of(decision: Decision) -> ActivityVerdict | None:
-    if decision.label_kind is None or decision.label_source not in _BY_OPERATOR:
+    if decision.label_kind is None or decision.label_source not in BY_OPERATOR:
         return None
     label = decision.mapped_operator_label
     note = decision.evidence.get("label_note")
+    meaning = decision.evidence.get("label_meaning")
     return ActivityVerdict(
         agreed=decision.label_kind == "class" and label == decision.mapped_class,
         right_answer=label,
         false_finish=decision.label_kind == "false_finish",
+        # A label that came by another way may have carried the older one's along.
+        meaning=meaning
+        if meaning in ("settled", "taken_back") and label == decision.mapped_class
+        else None,
         comment=note if isinstance(note, str) else None,
         at=decision.recorded_at,
     )

@@ -247,9 +247,12 @@ def _finish(
     return "not_marked"
 
 
-#: In this order: "held: … none is closed since 14:02" speaks of an open tab.
-_TAB: tuple[tuple[re.Pattern[str], Literal["closed", "open"]], ...] = (
+#: In this order: "held: … none is closed since 14:02" speaks of an open tab, and
+#: "another runner may host it, or it has exited" does not say.
+_TAB: tuple[tuple[re.Pattern[str], Literal["closed", "open"] | None], ...] = (
     (re.compile(r"^held:", re.I), "open"),
+    (re.compile(r"\b(?:may|might|perhaps)\b", re.I), None),
+    (re.compile(r"\bnot (?:yet )?(?:closed|gone|exited)\b", re.I), "open"),
     (re.compile(r"\b(?:closed|gone|exited)\b", re.I), "closed"),
     (re.compile(r"^runner\b|\bown session\b", re.I), "open"),
 )
@@ -584,7 +587,11 @@ def build_activity(records: CoordRecords) -> OverlordActivity:
         (lines if known else may_need_you).append(_line(decision, records))
     groups = Counter(line.group for line in lines)
     results = Counter(line.result for line in lines)
-    verdicts = [verdict for look in looks if (verdict := verdict_of(look))]
+    verdicts = [
+        verdict
+        for look in looks
+        if (verdict := verdict_of(look)) and verdict.meaning is None
+    ]
     return OverlordActivity(
         read_at=records.read_at,
         hours=records.hours,

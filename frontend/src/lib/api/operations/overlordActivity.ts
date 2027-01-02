@@ -101,6 +101,8 @@ export interface ActivityVerdict {
   right_answer: "A" | "B" | "E" | null;
   /** They said that the finish was wrong. */
   false_finish: boolean;
+  /** The overlord's own answer was stored by one of these buttons: no agreement. */
+  meaning: "settled" | "taken_back" | null;
   comment: string | null;
   at: string;
 }
@@ -145,7 +147,7 @@ export interface ActivityLine {
    * changed meanwhile. `not_marked`: for another reason, or for none that was
    * recorded. Null: it was not tried.
    */
-  finish: 
+  finish:
     | "done"
     | "held_back"
     | "unread"

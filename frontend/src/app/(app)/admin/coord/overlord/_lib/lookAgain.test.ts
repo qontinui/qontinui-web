@@ -25,6 +25,7 @@ const verdict = (over: Partial<ActivityVerdict> = {}): ActivityVerdict => ({
   agreed: false,
   right_answer: "A",
   false_finish: true,
+  meaning: null,
   comment: null,
   at: minutesAgo(1),
   ...over,

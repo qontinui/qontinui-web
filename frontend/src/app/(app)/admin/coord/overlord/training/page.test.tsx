@@ -61,7 +61,7 @@ describe("the first screen", () => {
       "1 comment waits for your yes or no." +
         "All runs read your comments, last at 14:00." +
         " How often it judges as you would is not known yet: that takes 30 verdicts from you on Activity, and there are none yet." +
-        " Daily check of finishes: 249 of 256 right." +
+        " Finishes checked by the daily check or by you: 256, 7 of them wrong." +
         " As of 14:05."
     );
   });

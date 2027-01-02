@@ -105,15 +105,43 @@ describe("after agreeing, settling or taking back", () => {
       "Stored: it no longer waits for you."
     );
     expect(doneWords("take_back", halves(STORED, SAVED))).toBe(
-      "Taken back. No run reads your comment any more. The record only adds, so it now says that you agree."
+      "Taken back. No run reads your comment any more. The record only adds, so it now says that you took it back."
     );
     expect(doneWords("take_back", halves(null, SAVED))).toBe(
       "Taken back. No run reads your comment any more."
     );
     expect(doneWords("take_back", halves(STORED, null))).toBe(
-      "Taken back. The record only adds, so it now says that you agree."
+      "Taken back. The record only adds, so it now says that you took it back."
     );
     expect(troublesOf("take_back", halves(STORED, SAVED))).toEqual([]);
+  });
+
+  it("says that the words of an earlier answer stayed", () => {
+    for (const act of ["take_back", "agree"] as const) {
+      expect(troublesOf(act, halves(WITHOUT_WORDS, null))).toEqual([
+        {
+          half: "verdict",
+          message:
+            "Coord kept the words of the earlier answer with the decision.",
+          again: null,
+        },
+      ]);
+    }
+  });
+
+  it("does not offer to send an answer again that another one overtook", () => {
+    const overtaken: VerdictResult = {
+      state: "refused",
+      why: "another answer was given.",
+      overtaken: true,
+    };
+    expect(troublesOf("agree", halves(overtaken, null))).toEqual([
+      {
+        half: "verdict",
+        message: "Your answer was not stored: another answer was given.",
+        again: null,
+      },
+    ]);
   });
 
   it("says what still stands when taking back did not work", () => {
@@ -132,8 +160,8 @@ describe("after agreeing, settling or taking back", () => {
       {
         half: "verdict",
         message:
-          "What you said still stands in the record: coord could not be reached.",
-        again: "Records once more that you agree.",
+          "What you said was not taken back: coord could not be reached.",
+        again: "Records once more that you took it back.",
       },
     ]);
     expect(messages("take_back", halves({ state: "unknown" }, SAVED))).toEqual([

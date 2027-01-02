@@ -41,6 +41,7 @@ def test_a_verdict_agrees_when_it_names_the_same_answer() -> None:
         "agreed": True,
         "right_answer": "E",
         "false_finish": False,
+        "meaning": None,
         "comment": None,
     }
     note = {"label_note": "The docs are open."}
@@ -48,6 +49,7 @@ def test_a_verdict_agrees_when_it_names_the_same_answer() -> None:
         "agreed": False,
         "right_answer": "A",
         "false_finish": False,
+        "meaning": None,
         "comment": "The docs are open.",
     }
 
@@ -59,6 +61,7 @@ def test_a_false_finish_never_agrees() -> None:
             "agreed": False,
             "right_answer": answer,
             "false_finish": True,
+            "meaning": None,
             "comment": None,
         }
 
@@ -87,6 +90,19 @@ def test_verdicts_are_counted_over_every_look_of_the_window() -> None:
         look("E", hours_ago=90, **_label("E")),
     )
     assert activity.verdicts.model_dump() == {"given": 3, "agreed": 2}
+
+
+@pytest.mark.parametrize("meaning", ["settled", "taken_back"])
+def test_settled_and_taken_back_are_no_agreement(meaning: str) -> None:
+    """Both store the overlord's own answer, and neither judges it."""
+    line = look("E", evidence={"label_meaning": meaning}, **_label("E"))
+    activity = activity_of(line, look("E", hours_ago=2, **_label("E")))
+    assert activity.verdicts.model_dump() == {"given": 1, "agreed": 1}
+    verdict = line_of(line).verdict
+    assert verdict and verdict.meaning == meaning
+    other = look("E", evidence={"label_meaning": meaning}, **_label("A"))
+    verdict = line_of(other).verdict
+    assert verdict and verdict.meaning is None
 
 
 # ---- Checks ------------------------------------------------------------------

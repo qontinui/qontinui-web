@@ -45,6 +45,7 @@ import {
 import { UNKNOWN_FORM, whyNotRead } from "../_lib/whyNotRead";
 import { NARROW_ROW } from "./narrowRow";
 import { PanelTitle } from "./PanelTitle";
+import { useProject } from "../../_shared/useProject";
 import { PassRows } from "./PassRows";
 
 function PassDetailBody({
@@ -54,6 +55,7 @@ function PassDetailBody({
   passId: string;
   refreshNonce: number;
 }) {
+  const { pin } = useProject();
   const [detail, setDetail] = useState<PassDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,7 +63,7 @@ function PassDetailBody({
     let live = true;
     void (async () => {
       try {
-        const body = readPassDetail(await fetchOverlordPass(passId));
+        const body = readPassDetail(await fetchOverlordPass(passId, pin));
         if (!live) return;
         if (body) setDetail(body);
         setError(body ? null : UNKNOWN_FORM);
@@ -72,7 +74,7 @@ function PassDetailBody({
     return () => {
       live = false;
     };
-  }, [passId, refreshNonce]);
+  }, [passId, pin, refreshNonce]);
 
   if (error && !detail) {
     return (
@@ -204,6 +206,7 @@ function PassesList({
   hours: ActivityHours;
   refreshNonce: number;
 }) {
+  const { pin } = useProject();
   const [list, setList] = useState<PassList | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Only the newest read may land. */
@@ -215,7 +218,7 @@ function PassesList({
     void (async () => {
       try {
         const body = readPassList(
-          await fetchOverlordPasses(passesQuery(hours, Date.now()))
+          await fetchOverlordPasses(passesQuery(hours, Date.now()), pin)
         );
         if (reqRef.current !== req) return;
         if (body) setList(body);
@@ -228,7 +231,7 @@ function PassesList({
       // Unmounting (the panel closed) means nothing may land afterwards.
       reqRef.current += 1;
     };
-  }, [hours, refreshNonce]);
+  }, [hours, pin, refreshNonce]);
 
   if (error && !list) {
     return (

@@ -28,7 +28,7 @@ function counts(from: Entry | null): string {
     from?.state === "deleted"
       ? "This rule is deleted. Once you save your text, it is in force again. "
       : ""
-  }From the next run on, every run is told to decide such cases the way you say here.`;
+  }From the next run on, every run is told to decide such cases the way you say here. What the command says beyond your text, without contradicting it, stays in force.`;
 }
 
 /** The form for a rule: a new one, or one that you change. */

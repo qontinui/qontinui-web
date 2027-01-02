@@ -50,7 +50,8 @@ export function doneWords(act: Act, halves: Halves): string | null {
       return [
         "Taken back.",
         comment && "No run reads your comment any more.",
-        verdict && "The record only adds, so it now says that you agree.",
+        verdict &&
+          "The record only adds, so it now says that you took it back.",
       ]
         .filter(Boolean)
         .join(" ");
@@ -64,7 +65,7 @@ function verdictTrouble(act: Act, halves: Halves): Trouble | null {
     half: "verdict",
     message,
     again: back
-      ? "Records once more that you agree."
+      ? "Records once more that you took it back."
       : "Sends your answer once more.",
   });
   switch (verdict?.state) {
@@ -74,15 +75,22 @@ function verdictTrouble(act: Act, halves: Halves): Trouble | null {
           ? "No clear answer came back. What you said may still stand in the record."
           : "No clear answer came back. Your answer may have been stored."
       );
-    case "refused":
-      return trouble(
-        back
-          ? `What you said still stands in the record: ${verdict.why}`
-          : `Your answer was not stored: ${verdict.why}`
-      );
+    case "refused": {
+      const message = back
+        ? `What you said was not taken back: ${verdict.why}`
+        : `Your answer was not stored: ${verdict.why}`;
+      return verdict.overtaken
+        ? { half: "verdict", message, again: null }
+        : trouble(message);
+    }
     case "stored": {
       if (verdict.wordsKept) return null;
-      // Coord refuses these words every time.
+      // Coord refuses this every time.
+      if (act !== "correct") {
+        const message =
+          "Coord kept the words of the earlier answer with the decision.";
+        return { half: "verdict", message, again: null };
+      }
       const kept = comment?.ok ? " They are in your comment." : "";
       const message = `Coord did not keep your words with the decision.${kept}`;
       return { half: "verdict", message, again: null };

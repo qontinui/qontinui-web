@@ -68,12 +68,13 @@ from app.api.v1.endpoints.operations import (
 from app.core.config import settings
 from app.middleware.upstream_refusal import upstream_http_exception
 from app.models.user import User
-from app.schemas.overlord_labels import OverlordLabelRequest
+from app.schemas.overlord_labels import LabelKind, OverlordLabelRequest
 from app.services.coord_service_account import (
     CoordServiceAccountDisabledError,
     coord_service_account,
 )
 from app.services.overlord_ledger import COORD_TIMEOUT, LEDGER_PATH, PAGE
+from app.services.overlord_verdicts import BY_OPERATOR
 
 router = APIRouter()
 logger = structlog.get_logger(__name__)
@@ -218,6 +219,10 @@ class _CoordEntry(BaseModel):
     # evidence a row sends rather than merging it, so a label row carrying only
     # the note would erase the decision it grades.
     evidence: Any = None
+    # The verdict that stands, if there is one.
+    label_kind: str | None = None
+    label_source: str | None = None
+    operator_label: str | None = None
 
 
 class _CoordPage(BaseModel):
@@ -349,8 +354,42 @@ async def _scan_for_chain(
     )
 
 
-def _evidence_to_send(previous: Any, note: str | None) -> dict[str, Any] | None:
-    """The newest row's evidence with this label's ``label_note`` and no other.
+def _refuse_unseen_verdict(newest: _CoordEntry, payload: OverlordLabelRequest) -> None:
+    """409 when another verdict stands than the one the person had before them.
+
+    A label replaces the newest row with its words, so without this it would
+    take the words of another administrator away and nobody would be told.
+    """
+    if "seen_verdict" not in payload.model_fields_set:
+        return
+    stands = None
+    if newest.label_kind is not None and newest.label_source in BY_OPERATOR:
+        evidence = newest.evidence if isinstance(newest.evidence, dict) else {}
+        note = evidence.get("label_note")
+        stands = {
+            "false_finish": newest.label_kind == LabelKind.FALSE_FINISH,
+            "right_answer": newest.operator_label,
+            "comment": note if isinstance(note, str) else None,
+        }
+    # Their own verdict stands when the answer to the first try was lost.
+    expected = (payload.seen_verdict, payload.verdict())
+    if stands not in [seen and seen.model_dump() for seen in expected]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": "verdict_changed",
+                "message": (
+                    "another verdict was given on this decision meanwhile; "
+                    "no label was written"
+                ),
+            },
+        )
+
+
+def _evidence_to_send(
+    previous: Any, note: str | None, meaning: str | None
+) -> dict[str, Any] | None:
+    """The newest row's evidence with this label's words and meaning, and no other's.
 
     ``None`` when there is nothing to change: coord then carries the evidence
     over by itself.
@@ -368,8 +407,9 @@ def _evidence_to_send(previous: Any, note: str | None) -> dict[str, Any] | None:
     ``{label_note}`` alone would replace the row's whole evidence, storing a
     label row that carries none of the decision it grades.
     """
+    said = {"label_note": note, "label_meaning": meaning}
     if not isinstance(previous, dict):
-        if note is None:
+        if note is None and meaning is None:
             return None
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -382,9 +422,8 @@ def _evidence_to_send(previous: Any, note: str | None) -> dict[str, Any] | None:
                 ),
             },
         )
-    evidence = {key: value for key, value in previous.items() if key != "label_note"}
-    if note is not None:
-        evidence["label_note"] = note
+    evidence = {key: value for key, value in previous.items() if key not in said}
+    evidence |= {key: value for key, value in said.items() if value is not None}
     return evidence if evidence != previous else None
 
 
@@ -416,8 +455,9 @@ async def post_overlord_label(
 ) -> Any:
     """Append the operator's label to an intervention; return coord's new row.
 
-    With a ``note`` the answer also carries ``note_stored``, and on ``false``
-    ``note_refused`` (coord's ``{error, field}``): the label landed without it.
+    With a ``note`` the answer also carries ``note_stored``. It is ``false``, also
+    without a ``note``, when coord refused the evidence (``note_refused``, coord's
+    ``{error, field}``): the label landed, and the words of the row before stay.
     """
     headers = await ledger_credential(
         current_user, tenant_id, unavailable="operator labels unavailable"
@@ -441,13 +481,16 @@ async def post_overlord_label(
                     payload.session_id,
                     payload.claude_code_session_id,
                 )
+                _refuse_unseen_verdict(newest, payload)
                 body: dict[str, Any] = {
                     "intervention_id": str(payload.intervention_id),
                     "supersedes": str(newest.id),
                     **payload.coord_fields(),
                 }
                 if send_evidence:
-                    evidence = _evidence_to_send(newest.evidence, payload.note)
+                    evidence = _evidence_to_send(
+                        newest.evidence, payload.note, payload.meaning
+                    )
                     if evidence is not None:
                         body["evidence"] = evidence
                 posting = True
@@ -522,6 +565,7 @@ async def post_overlord_label(
         ) from exc
 
     assert resp is not None
+    words_matter = payload.note is not None or note_refused is not None
     if resp.status_code not in (200, 201):
         raise _refuse_coord(resp, posted=True)
     try:
@@ -535,7 +579,7 @@ async def post_overlord_label(
             ),
             "write_landed": True,
         }
-        if payload.note is not None:
+        if words_matter:
             # The proxy knows the note's fate even when coord's echo is lost.
             detail["note_stored"] = note_refused is None
             if note_refused is not None:
@@ -543,7 +587,7 @@ async def post_overlord_label(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY, detail=detail
         ) from exc
-    if payload.note is not None and isinstance(intervention, dict):
+    if words_matter and isinstance(intervention, dict):
         intervention = {**intervention, "note_stored": note_refused is None}
         if note_refused is not None:
             intervention["note_refused"] = note_refused

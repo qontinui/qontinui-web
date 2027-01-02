@@ -15,6 +15,7 @@ const verdict = {
   agreed: false,
   right_answer: "A" as const,
   false_finish: true,
+  meaning: null,
   comment: null,
   at: minutesAgo(1),
 };
@@ -85,10 +86,10 @@ describe("takeBackHint", () => {
   it("says what happens to your comment and to your verdict", () => {
     const comment = commentEntry();
     expect(takeBackHint(activityLine(1, { verdict }), comment)).toBe(
-      "“Take back” takes your comment out of force, and records that you agree, because the record only adds."
+      "“Take back” takes your comment out of force, and records that you took it back, because the record only adds."
     );
     expect(takeBackHint(activityLine(1, { verdict }), null)).toBe(
-      "“Take back” records that you agree, because the record only adds."
+      "“Take back” records that you took it back, because the record only adds."
     );
     expect(takeBackHint(unreadableLine(1), comment)).toBe(
       "“Take back” takes your comment out of force."

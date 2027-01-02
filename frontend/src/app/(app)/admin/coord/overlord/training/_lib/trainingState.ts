@@ -52,13 +52,13 @@ function judgement(activity: OverlordActivity): string {
   return `${how} is not known yet: that takes ${ENOUGH_VERDICTS} verdicts from you on Activity, and ${given === 0 ? none : some}.`;
 }
 
-function dailyCheck({ checks }: OverlordActivity): string {
-  const what = "Daily check of finishes";
+function finishes({ checks }: OverlordActivity): string {
+  const what = "Finishes checked by the daily check or by you";
   if (checks === null) return `${what}: not known.`;
   const { checked, wrong } = checks;
   return checked === 0
-    ? `${what}: none checked yet.`
-    : `${what}: ${times(checked - wrong)} of ${times(checked)} right.`;
+    ? `${what}: none yet.`
+    : `${what}: ${times(checked)}, ${times(wrong)} of them wrong.`;
 }
 
 /** What could not be read of the records. */
@@ -102,7 +102,7 @@ export function trainingState(
     level: calm ? "green" : "amber",
     headline: [waiting > 0 ? question : nothing, ...unread].join(" "),
     detail: activity
-      ? [...(read ? [read] : []), judgement(activity), dailyCheck(activity)]
+      ? [...(read ? [read] : []), judgement(activity), finishes(activity)]
       : [
           failed
             ? "Not known whether runs read your comments."

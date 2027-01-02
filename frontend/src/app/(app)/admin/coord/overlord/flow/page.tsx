@@ -53,8 +53,11 @@ import {
   type ActivityHours,
 } from "@/lib/api/operations/overlordActivity";
 import { fetchOverlordFlow } from "@/lib/api/operations/overlordFlow";
+import type { ProjectPin } from "@/services/http-client";
+import { PageWriteGuardProvider } from "../../prompt-documents/_components/PageWriteGuard";
 import { WINDOW_WORDS } from "../_lib/stateLine";
 import { NOT_KNOWN } from "../_lib/words";
+import { useProject } from "../_shared/useProject";
 import { ClosedSessionsPanel } from "./_components/ClosedSessionsPanel";
 import { PassesPanel } from "./_components/PassesPanel";
 import { UnchangedRow } from "./_components/UnchangedRow";
@@ -268,6 +271,21 @@ function unknownShareStats(v: FlowView | null): Stat[] {
 }
 
 export default function CoordOverlordFlowPage() {
+  return (
+    <PageWriteGuardProvider label="Session flow">
+      <FlowOfProject />
+    </PageWriteGuardProvider>
+  );
+}
+
+/** Starts anew with the project. */
+function FlowOfProject() {
+  const { pin } = useProject();
+  return <SessionFlow key={pin?.tenant} pin={pin} />;
+}
+
+/** Every read is made in the project of the page, whatever another tab shows. */
+function SessionFlow({ pin }: { pin: ProjectPin | undefined }) {
   const [hours, setHours] = useState<ActivityHours>(168);
   /** The last good answer for the current window. */
   const [view, setView] = useState<FlowView | null>(null);
@@ -281,14 +299,14 @@ export default function CoordOverlordFlowPage() {
   const fetchFlow = useCallback(async () => {
     const req = ++reqRef.current;
     try {
-      const body = readFlowBody(await fetchOverlordFlow(flowQuery(hours)));
+      const body = readFlowBody(await fetchOverlordFlow(flowQuery(hours), pin));
       if (reqRef.current !== req) return;
       if (body) setView(body);
       setError(body ? null : UNKNOWN_FORM);
     } catch (e) {
       if (reqRef.current === req) setError(whyNotRead(e));
     }
-  }, [hours]);
+  }, [hours, pin]);
 
   useEffect(() => {
     // A new window owns nothing the old one read: its numbers are about a

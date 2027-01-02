@@ -114,7 +114,8 @@ export function useCorrections(
       ]);
       keep({ ...(verdict && { verdict }), ...(comment && { comment }) }, false);
       const arrived = verdict?.state === "stored" || comment?.ok === true;
-      if (arrived) void reread();
+      const overtaken = verdict?.state === "refused" && verdict.overtaken;
+      if (arrived || overtaken) void reread();
       return arrived;
     },
     [reread]
@@ -123,13 +124,16 @@ export function useCorrections(
   const agree = useCallback(
     async (line: Line, judgesFinish: boolean | null): Promise<void> => {
       if (agreement(line, false) === null) return;
+      const settles = isUnasked(line);
+      const meaning = settles ? "settled" : undefined;
       const verdict = async () => {
         const finish = judgesFinish ?? (pin && (await readFinish(line, pin)));
-        const body = finish === undefined ? null : agreement(line, finish);
+        const body =
+          finish === undefined ? null : agreement(line, finish, meaning);
         return body ? sendVerdict(line, body) : RECORD_NOT_READ;
       };
       senders.current.set(line.id, { verdict, comment: null });
-      await send(line.id, isUnasked(line) ? "settle" : "agree");
+      await send(line.id, settles ? "settle" : "agree");
     },
     [pin, send, sendVerdict]
   );
@@ -145,7 +149,7 @@ export function useCorrections(
         comment:
           newest.current.state === "absent"
             ? null
-            : savesComment(() => newest.current, line, said, now),
+            : savesComment(() => newest.current, line, answer, said, now),
       });
       return send(line.id, "correct");
     },
@@ -154,7 +158,7 @@ export function useCorrections(
 
   const takeBack = useCallback(
     async (line: Line, judgesFinish: boolean): Promise<void> => {
-      const body = line.verdict && agreement(line, judgesFinish);
+      const body = line.verdict && agreement(line, judgesFinish, "taken_back");
       senders.current.set(line.id, {
         verdict: body && (() => sendVerdict(line, body)),
         comment: retiresComment(() => newest.current, line),

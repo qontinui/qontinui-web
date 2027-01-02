@@ -27,6 +27,7 @@ const verdict = {
   agreed: true,
   right_answer: "B" as const,
   false_finish: false,
+  meaning: null,
   comment: null,
   at: minutesAgo(1),
 };

@@ -84,6 +84,8 @@ class ActivityVerdict(_Answer):
     agreed: bool
     right_answer: Literal["A", "B", "E"] | None
     false_finish: bool
+    #: Why the overlord's own answer stands here without being agreement.
+    meaning: Literal["settled", "taken_back"] | None
     comment: str | None
     at: datetime
 

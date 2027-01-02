@@ -66,6 +66,6 @@ export function takeBackHint(line: Line, comment: Entry | null): string {
   const records = line.verdict !== null && agreement(line, false) !== null;
   const retires = comment && "takes your comment out of force";
   const agrees =
-    records && "records that you agree, because the record only adds";
+    records && "records that you took it back, because the record only adds";
   return `“Take back” ${[retires, agrees].filter(Boolean).join(", and ")}.`;
 }

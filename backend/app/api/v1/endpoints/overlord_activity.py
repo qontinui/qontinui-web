@@ -65,7 +65,7 @@ class _Doors:
 async def _build(
     user: User, tenant_id: UUID, hours: ActivityHours
 ) -> tuple[OverlordActivity, bool]:
-    """The answer, and that it may be kept."""
+    """The answer, and whether it may be kept: only when nothing is missing in it."""
     credential = await ledger_credential(
         user, tenant_id, unavailable="what the overlord did is unavailable"
     )
@@ -73,7 +73,8 @@ async def _build(
         doors = _Doors(client, tenant_id, credential)
         records = await read_records(doors, hours, datetime.now(UTC))
     # Up to a second of work for thirty days: not on the event loop.
-    return await asyncio.to_thread(build_activity, records), True
+    activity = await asyncio.to_thread(build_activity, records)
+    return activity, activity.complete
 
 
 @router.get("/activity")

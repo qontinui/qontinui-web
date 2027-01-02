@@ -62,7 +62,14 @@ export function saidInVerdict(line: Line): string | null {
 export function verdictWords(line: Line, comment: Entry | null): string | null {
   const said = comment ? saidInComment(line, comment) : saidInVerdict(line);
   if (said !== null) return `You said: ${said}`;
-  if (agrees(line)) return isUnasked(line) ? "You settled it" : "You agreed";
+  if (line.verdict?.meaning === "taken_back") {
+    return "You took back what you had said";
+  }
+  if (agrees(line)) {
+    return line.verdict?.meaning === "settled" || isUnasked(line)
+      ? "You settled it"
+      : "You agreed";
+  }
   return line.check?.wrong ? "Found wrong by the daily check" : null;
 }
 

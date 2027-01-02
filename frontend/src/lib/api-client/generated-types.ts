@@ -477,8 +477,9 @@ export interface paths {
          * Post Overlord Label
          * @description Append the operator's label to an intervention; return coord's new row.
          *
-         *     With a ``note`` the answer also carries ``note_stored``, and on ``false``
-         *     ``note_refused`` (coord's ``{error, field}``): the label landed without it.
+         *     With a ``note`` the answer also carries ``note_stored``. It is ``false``, also
+         *     without a ``note``, when coord refused the evidence (``note_refused``, coord's
+         *     ``{error, field}``): the label landed, and the words of the row before stay.
          */
         post: operations["api_v1_admin_coord_overlord_labels_post"];
         delete?: never;
@@ -28665,6 +28666,8 @@ export interface components {
             comment: string | null;
             /** False Finish */
             false_finish: boolean;
+            /** Meaning */
+            meaning: ("settled" | "taken_back") | null;
             /** Right Answer */
             right_answer: ("A" | "B" | "E") | null;
         };
@@ -46881,9 +46884,12 @@ export interface components {
              */
             intervention_id: string;
             label_kind: components["schemas"]["LabelKind"];
+            /** Meaning */
+            meaning?: ("settled" | "taken_back") | null;
             /** Note */
             note?: string | null;
             operator_label?: components["schemas"]["OperatorLabel"] | null;
+            seen_verdict?: components["schemas"]["SeenVerdict"] | null;
             /** Session Id */
             session_id?: string | null;
         };
@@ -54248,6 +54254,17 @@ export interface components {
              * @description Users with more than 3 devices
              */
             users_with_multiple_devices: number;
+        };
+        /**
+         * SeenVerdict
+         * @description The verdict that stood on the page when the person answered.
+         */
+        SeenVerdict: {
+            /** Comment */
+            comment: string | null;
+            /** False Finish */
+            false_finish: boolean;
+            right_answer: components["schemas"]["OperatorLabel"] | null;
         };
         /**
          * SemanticSearchRequest

@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ACTIVE_TENANT_STORAGE_KEY } from "@/services/http-client";
 import { WRITTEN_CODES, WRITTEN_STATES } from "./__fixtures__/codes";
 import {
   FULL_FLOW,
@@ -28,9 +29,9 @@ const fetchFlow = vi.fn();
 const fetchPasses = vi.fn();
 const fetchPass = vi.fn();
 vi.mock("@/lib/api/operations/overlordFlow", () => ({
-  fetchOverlordFlow: (query: string) => fetchFlow(query),
-  fetchOverlordPasses: (query: string) => fetchPasses(query),
-  fetchOverlordPass: (id: string) => fetchPass(id),
+  fetchOverlordFlow: (...sent: unknown[]) => fetchFlow(...sent),
+  fetchOverlordPasses: (...sent: unknown[]) => fetchPasses(...sent),
+  fetchOverlordPass: (...sent: unknown[]) => fetchPass(...sent),
 }));
 const fetchTitles = vi.fn();
 vi.mock("@/lib/api/operations/coordSubprojects", async (original) => ({
@@ -40,6 +41,8 @@ vi.mock("@/lib/api/operations/coordSubprojects", async (original) => ({
 
 import CoordOverlordFlowPage from "./page";
 
+/** The project of the page. */
+const PIN = { tenant: "t-page" };
 const B = "/api/v1/operations/coord/overlord/flow";
 
 function rejection(status: number, body: unknown): Error {
@@ -90,6 +93,7 @@ beforeEach(() => {
   fetchTitles.mockReset();
   fetchTitles.mockResolvedValue({ items: {}, missing: [] });
   window.localStorage.clear();
+  window.localStorage.setItem(ACTIVE_TENANT_STORAGE_KEY, "t-page");
 });
 
 describe("/admin/coord/overlord/flow", () => {
@@ -104,7 +108,8 @@ describe("/admin/coord/overlord/flow", () => {
     );
     expect(fetchFlow).toHaveBeenCalledTimes(1);
     expect(fetchFlow).toHaveBeenCalledWith(
-      "window_hours=168&unchanged_min_passes=3&group_by=overlord_version"
+      "window_hours=168&unchanged_min_passes=3&group_by=overlord_version",
+      PIN
     );
 
     // The unknown share is the LATEST pass's (5%), not the older one's (50%).
@@ -419,6 +424,16 @@ describe("/admin/coord/overlord/flow", () => {
     );
   });
 
+  it("goes on reading its own project after another tab switched", async () => {
+    fetchFlow.mockResolvedValue(FULL_FLOW);
+    render(<CoordOverlordFlowPage />);
+    await screen.findAllByTestId("overlord-flow-unchanged-row");
+    window.localStorage.setItem(ACTIVE_TENANT_STORAGE_KEY, "t-other");
+    await userEvent.click(screen.getByTestId("overlord-flow-window-24h"));
+    await waitFor(() => expect(fetchFlow).toHaveBeenCalledTimes(2));
+    expect(fetchFlow.mock.calls[1]?.[1]).toEqual(PIN);
+  });
+
   it("asks for each window's hours and drops the old numbers on a switch", async () => {
     fetchFlow.mockResolvedValueOnce(FULL_FLOW);
     render(<CoordOverlordFlowPage />);
@@ -428,7 +443,8 @@ describe("/admin/coord/overlord/flow", () => {
     await userEvent.click(screen.getByTestId("overlord-flow-window-24h"));
     await waitFor(() =>
       expect(fetchFlow).toHaveBeenLastCalledWith(
-        "window_hours=24&unchanged_min_passes=3&group_by=overlord_version"
+        "window_hours=24&unchanged_min_passes=3&group_by=overlord_version",
+        PIN
       )
     );
     // The 7d rows must not survive as the 24h answer: the new read failed
@@ -444,7 +460,8 @@ describe("/admin/coord/overlord/flow", () => {
     await userEvent.click(screen.getByTestId("overlord-flow-window-30d"));
     await waitFor(() =>
       expect(fetchFlow).toHaveBeenLastCalledWith(
-        "window_hours=720&unchanged_min_passes=3&group_by=overlord_version"
+        "window_hours=720&unchanged_min_passes=3&group_by=overlord_version",
+        PIN
       )
     );
     // What renders for 30d is the 30d answer, in 30d words.
@@ -979,6 +996,7 @@ describe("/admin/coord/overlord/flow", () => {
 
       const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       await waitFor(() => expect(fetchPasses).toHaveBeenCalledTimes(1));
+      expect(fetchPasses.mock.calls[0][1]).toEqual(PIN);
       expect(fetchPasses.mock.calls[0][0]).toMatch(/^since=.*&limit=200$/);
       const passes = await screen.findAllByTestId("overlord-flow-pass");
       expect(passes).toHaveLength(2);
@@ -986,7 +1004,7 @@ describe("/admin/coord/overlord/flow", () => {
       expect(fetchPass).not.toHaveBeenCalled();
 
       await user.click(within(passes[0]).getByRole("button"));
-      await waitFor(() => expect(fetchPass).toHaveBeenCalledWith("p-new"));
+      await waitFor(() => expect(fetchPass).toHaveBeenCalledWith("p-new", PIN));
       const rows = await screen.findAllByTestId("overlord-flow-pass-row");
       // The tabs that the round could not read lead.
       expect(rows[0]).toHaveTextContent("could not be read");

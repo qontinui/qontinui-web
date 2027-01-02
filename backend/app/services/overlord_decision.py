@@ -34,6 +34,7 @@ EVIDENCE_KEYS = (
     "handed_off_to",
     "handoff",
     "invoked_by",
+    "label_meaning",
     "label_note",
     "launcher",
     "owed",

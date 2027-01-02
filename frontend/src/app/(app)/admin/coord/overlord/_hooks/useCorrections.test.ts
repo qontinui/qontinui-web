@@ -48,6 +48,7 @@ const BLAMED: ActivityVerdict = {
   agreed: false,
   right_answer: "A",
   false_finish: true,
+  meaning: null,
   comment: null,
   at: minutesAgo(1),
 };
@@ -102,6 +103,7 @@ describe("Right", () => {
         claude_code_session_id: sessionId(1),
         label_kind: "class",
         operator_label: "E",
+        seen_verdict: null,
       },
       { tenant: "t-page" }
     );
@@ -121,7 +123,10 @@ describe("Right", () => {
     const { page } = await mount();
     await act(() => page().agree(line, null));
     expect(posted).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ label_kind: "false_finish" }),
+      expect.objectContaining({
+        label_kind: "false_finish",
+        meaning: "settled",
+      }),
       { tenant: "t-page" }
     );
     expect(page().of(line.id)?.done).toBe(
@@ -218,6 +223,19 @@ describe("Wrong", () => {
       done: "Your answer is stored with the decision.",
       troubles: [],
     });
+  });
+
+  it("reads the page again when another administrator answered first", async () => {
+    posted.mockRejectedValueOnce(
+      httpError(409, { detail: { error: "verdict_changed", message: "no" } })
+    );
+    const { page } = await mount();
+    await act(() => page().agree(LINE, true));
+    expect(page().of(LINE.id)).toMatchObject({
+      done: null,
+      troubles: [{ again: null }],
+    });
+    expect(reread).toHaveBeenCalledOnce();
   });
 
   it("says that the verdict did not arrive, and sends only that again", async () => {
@@ -340,19 +358,74 @@ describe("Change and Take back", () => {
     });
   });
 
+  it("keeps the sentences that you wrote on Training while the answer stays", async () => {
+    const typed = {
+      title: "A shop that is not open is not finished.",
+      right: "Look for the release first.",
+    };
+    coord.serve("The comments.", [commentEntry(typed).clause]);
+    const { yours, correct } = await mount();
+    await correct({ comment: "It was never released." });
+    expect(yours()).toMatchObject({
+      title: typed.title,
+      then: typed.right,
+      words: [{ text: "It was never released." }, expect.anything()],
+    });
+  });
+
+  it("writes new sentences for another answer, also over your own", async () => {
+    coord.serve("The comments.", [
+      commentEntry({ title: "Mine.", right: "Mine, too." }).clause,
+    ]);
+    const { yours, correct } = await mount();
+    await correct({ answer: "needs_you" });
+    expect(yours()?.title).toContain("needed a decision from the operator");
+    expect(yours()?.then).toContain("needs the operator");
+  });
+
+  it("lets a title that only repeats your words change with them", async () => {
+    const general = {
+      kind: "general" as const,
+      title: "“Made-up work 1”: Too early.",
+      words: "Too early.",
+      right: "",
+    };
+    coord.serve("The comments.", [commentEntry(general).clause]);
+    const { yours, correct } = await mount();
+    await correct({ answer: "something_else", comment: "Much too early." });
+    expect(yours()?.title).toBe("“Made-up work 1”: Much too early.");
+  });
+
+  it("shows what somebody else wrote into the comment meanwhile", async () => {
+    const before = commentEntry();
+    coord.serve("The comments.", [before.clause]);
+    const { troubles, correct } = await mount();
+    coord.serve("The comments.", [
+      commentEntry({ right: "Ask the shop owner first." }).clause,
+    ]);
+    await correct({ answer: "needs_you" });
+    expect(troubles()).toEqual([
+      expect.stringContaining("Ask the shop owner first.”"),
+    ]);
+  });
+
   it("takes the comment out of force, and the verdict back to the overlord's answer", async () => {
     coord.serve("The comments.", [commentEntry().clause]);
     const line = activityLine(1, { verdict: BLAMED });
     const { page, yours } = await mount();
     await act(() => page().takeBack(line, true));
     expect(posted).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ label_kind: "class", operator_label: "E" }),
+      expect.objectContaining({
+        label_kind: "class",
+        operator_label: "E",
+        meaning: "taken_back",
+      }),
       { tenant: "t-page" }
     );
     expect(yours()).toBeNull();
     expect(page().comments.entries[0]?.state).toBe("deleted");
     expect(page().of(LINE.id)?.done).toBe(
-      "Taken back. No run reads your comment any more. The record only adds, so it now says that you agree."
+      "Taken back. No run reads your comment any more. The record only adds, so it now says that you took it back."
     );
   });
 

@@ -4,7 +4,7 @@
  */
 
 import type { FollowUpResult } from "@/lib/api/operations/overlordActivity";
-import type { NewComment } from "../_rules/_lib/ruleModel";
+import type { Entry, NewComment } from "../_rules/_lib/ruleModel";
 import { ANSWERS, type AnswerId } from "./correction";
 import { shortId } from "./lineWords";
 import { forYou, type Line } from "./lists";
@@ -70,6 +70,16 @@ function titleOf(line: Line, answer: AnswerId, words: string): string {
     case "something_else":
       return `${session}: ${shortened(words, LONGEST_OPENING)}`;
   }
+}
+
+/** Its title only repeats the words, so it changes with them. */
+export function quotesWords({ kind, title, words }: Entry): boolean {
+  const said = words[0]?.text;
+  return (
+    kind === "general" &&
+    !!said &&
+    title.endsWith(`: ${shortened(said, LONGEST_OPENING)}`)
+  );
 }
 
 /** The page's words about the line, said to a run instead of to the operator. */

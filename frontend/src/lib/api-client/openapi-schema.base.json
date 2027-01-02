@@ -1603,6 +1603,21 @@
             "title": "False Finish",
             "type": "boolean"
           },
+          "meaning": {
+            "anyOf": [
+              {
+                "enum": [
+                  "settled",
+                  "taken_back"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meaning"
+          },
           "right_answer": {
             "anyOf": [
               {
@@ -1624,6 +1639,7 @@
           "agreed",
           "right_answer",
           "false_finish",
+          "meaning",
           "comment",
           "at"
         ],
@@ -40552,6 +40568,21 @@
           "label_kind": {
             "$ref": "#/components/schemas/LabelKind"
           },
+          "meaning": {
+            "anyOf": [
+              {
+                "enum": [
+                  "settled",
+                  "taken_back"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meaning"
+          },
           "note": {
             "anyOf": [
               {
@@ -40568,6 +40599,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/OperatorLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seen_verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeenVerdict"
               },
               {
                 "type": "null"
@@ -58312,6 +58353,44 @@
           "severity"
         ],
         "title": "SectionDrift",
+        "type": "object"
+      },
+      "SeenVerdict": {
+        "additionalProperties": false,
+        "description": "The verdict that stood on the page when the person answered.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "false_finish": {
+            "title": "False Finish",
+            "type": "boolean"
+          },
+          "right_answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "false_finish",
+          "right_answer",
+          "comment"
+        ],
+        "title": "SeenVerdict",
         "type": "object"
       },
       "SemanticSearchRequest": {
@@ -81733,7 +81812,7 @@
     },
     "/api/v1/admin/coord/overlord/labels": {
       "post": {
-        "description": "Append the operator's label to an intervention; return coord's new row.\n\nWith a ``note`` the answer also carries ``note_stored``, and on ``false``\n``note_refused`` (coord's ``{error, field}``): the label landed without it.",
+        "description": "Append the operator's label to an intervention; return coord's new row.\n\nWith a ``note`` the answer also carries ``note_stored``. It is ``false``, also\nwithout a ``note``, when coord refused the evidence (``note_refused``, coord's\n``{error, field}``): the label landed, and the words of the row before stay.",
         "operationId": "api_v1_admin_coord_overlord_labels_post",
         "requestBody": {
           "content": {

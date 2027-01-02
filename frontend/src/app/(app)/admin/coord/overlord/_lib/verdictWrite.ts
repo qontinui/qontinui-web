@@ -11,11 +11,11 @@ export type VerdictResult =
       state: "stored";
       /** The time coord wrote it down; null when the answer does not say. */
       at: string | null;
-      /** False: coord kept the verdict without your words. */
+      /** False: coord kept the verdict, and the words that stood there before. */
       wordsKept: boolean;
     }
-  /** `why` goes on after a colon. */
-  | { state: "refused"; why: string }
+  /** `why` goes on after a colon. `overtaken`: another verdict was given meanwhile. */
+  | { state: "refused"; why: string; overtaken?: true }
   /** No clear answer: it may have been stored. */
   | { state: "unknown" };
 
@@ -24,7 +24,9 @@ function stored(answer: Fields, withWords: boolean): VerdictResult {
   return {
     state: "stored",
     at: str(answer.recorded_at) ?? str(answer.observed_at),
-    wordsKept: !withWords || answer.note_stored === true,
+    wordsKept: withWords
+      ? answer.note_stored === true
+      : answer.note_stored !== false,
   };
 }
 
@@ -45,6 +47,9 @@ function routeDetail(err: unknown): Fields {
   }
 }
 
+const OVERTAKEN =
+  "another answer was given on this decision meanwhile. Look at it, and answer again if yours still holds.";
+
 const REASONS: Record<string, string> = {
   intervention_not_found: "coord does not hold this decision any more.",
   coord_unreachable: "coord could not be reached.",
@@ -58,6 +63,9 @@ export function verdictFailed(err: unknown, withWords: boolean): VerdictResult {
 
   const status = httpStatusOf(err);
   const said = str(detail.error);
+  if (said === "verdict_changed") {
+    return { state: "refused", why: OVERTAKEN, overtaken: true };
+  }
   const open =
     detail.write_may_have_landed === true ||
     (status === null

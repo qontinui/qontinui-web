@@ -29,10 +29,10 @@ describe("checksSentence", () => {
 
   it("says how many were wrong, and that only old finishes count as missed", () => {
     expect(sentence(CHECKS)).toBe(
-      "1,256 finishes checked, 7 wrong; 1,650 older than 72 hours not checked yet. Last check 25 December."
+      "1,256 finishes checked by the daily check or by you, 7 wrong; 1,650 older than 72 hours not checked yet. Last daily check 25 December."
     );
     expect(sentence({ ...CHECKS, checked: 0, wrong: 0, last_at: null })).toBe(
-      "0 finishes checked, 0 wrong; 1,650 older than 72 hours not checked yet. There was no check yet."
+      "0 finishes checked by the daily check or by you, 0 wrong; 1,650 older than 72 hours not checked yet. There was no daily check yet."
     );
   });
 

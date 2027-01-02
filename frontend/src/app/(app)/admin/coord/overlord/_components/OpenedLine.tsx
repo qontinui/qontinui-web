@@ -66,6 +66,7 @@ export function OpenedLine({ line, page }: { line: Line; page: ActivityPage }) {
               <CorrectionForm
                 line={line}
                 form={form}
+                written={comment}
                 takesComments={takesComments}
                 waits={waits}
                 busy={correction?.busy ?? false}

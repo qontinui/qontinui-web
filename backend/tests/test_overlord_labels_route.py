@@ -1196,3 +1196,110 @@ def test_the_label_lands_in_the_tenant_admin_was_checked_in() -> None:
     assert resp.status_code == 200, resp.json()
     sent = instance.post.call_args.kwargs["headers"]["X-Qontinui-Active-Tenant"]
     assert sent == str(_GATE_OTHER)
+
+
+# ---- The verdict that the person had before them ------------------------------
+
+_SEEN_NONE = {"intervention_id": _IID, "label_kind": "class", "operator_label": "E"}
+_THEIRS = {
+    "label_kind": "false_finish",
+    "label_source": "operator_page",
+    "operator_label": "A",
+}
+_THEIR_WORDS = {"executed": True, "label_note": "The docs are open."}
+
+
+def _page_with_verdict(**columns: Any) -> MagicMock:
+    page = _evidence_page(_THEIR_WORDS)
+    page.json.return_value["interventions"][0] |= {**_THEIRS, **columns}
+    return page
+
+
+_AS_SHOWN = {
+    "false_finish": True,
+    "right_answer": "A",
+    "comment": "The docs are open.",
+}
+
+
+@pytest.mark.parametrize("seen", [None, {**_AS_SHOWN, "comment": "Something else."}])
+def test_a_verdict_that_was_not_seen_is_never_replaced(seen: Any) -> None:
+    resp, inst = _drive(
+        {**_SEEN_NONE, "seen_verdict": seen}, gets=[_page_with_verdict()]
+    )
+    assert resp.status_code == 409, resp.json()
+    assert resp.json()["detail"]["error"] == "verdict_changed"
+    inst.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("seen", "page"),
+    [
+        (_AS_SHOWN, _page_with_verdict()),
+        # An agent's label is no verdict of an administrator.
+        (None, _page_with_verdict(label_source="agent")),
+        (None, _evidence_page({"executed": True})),
+    ],
+)
+def test_the_verdict_that_was_seen_is_replaced(seen: Any, page: MagicMock) -> None:
+    resp, inst = _drive(
+        {**_SEEN_NONE, "seen_verdict": seen},
+        gets=[page],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert "seen_verdict" not in inst.post.call_args.kwargs["json"]
+
+
+def test_a_repeated_answer_finds_its_own_first_try() -> None:
+    again = {
+        "intervention_id": _IID,
+        "label_kind": "false_finish",
+        "operator_label": "A",
+        "note": "The docs are open.",
+        "seen_verdict": None,
+    }
+    resp, _ = _drive(
+        again, gets=[_page_with_verdict()], posts=[_resp(201, {"intervention": _ROW})]
+    )
+    assert resp.status_code == 200, resp.json()
+
+
+def test_a_verdict_given_between_the_read_and_the_write_is_not_replaced() -> None:
+    conflict = _resp(409, {"error": "supersedes_not_latest", "latest_id": _NEWER})
+    resp, inst = _drive(
+        {**_SEEN_NONE, "seen_verdict": None},
+        gets=[_evidence_page({"executed": True}), _page_with_verdict()],
+        posts=[conflict],
+    )
+    assert resp.status_code == 409, resp.json()
+    assert resp.json()["detail"]["error"] == "verdict_changed"
+    assert inst.post.call_count == 1
+
+
+def test_what_an_own_answer_means_is_stored_and_goes_with_the_next_label() -> None:
+    old = {**_THEIR_WORDS, "label_meaning": "settled"}
+    for sent, kept in (
+        ({"meaning": "taken_back"}, {"label_meaning": "taken_back"}),
+        ({}, {}),
+    ):
+        resp, inst = _drive(
+            {**_SEEN_NONE, **sent},
+            gets=[_evidence_page(old)],
+            posts=[_resp(201, {"intervention": _ROW})],
+        )
+        assert resp.status_code == 200, resp.json()
+        sent_evidence = inst.post.call_args.kwargs["json"]["evidence"]
+        assert sent_evidence == {"executed": True, **kept}
+
+
+def test_words_that_coord_would_not_let_go_are_reported() -> None:
+    """Without the evidence coord keeps the row's, and so the words taken back."""
+    refusal = {"error": "overlord_intervention_field_too_large", "field": "evidence"}
+    resp, _ = _drive(
+        {**_SEEN_NONE, "meaning": "taken_back"},
+        gets=[_evidence_page(_THEIR_WORDS), _evidence_page(_THEIR_WORDS)],
+        posts=[_resp(422, refusal), _resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert resp.json()["note_stored"] is False

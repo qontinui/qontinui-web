@@ -53,6 +53,17 @@ export interface OverlordLabelBody {
   note?: string;
   session_id?: string;
   claude_code_session_id?: string;
+  /**
+   * The verdict on the page when the person answered; null for none. Another one
+   * that was given meanwhile is not replaced then.
+   */
+  seen_verdict?: {
+    false_finish: boolean;
+    right_answer: OperatorClassLabel | null;
+    comment: string | null;
+  } | null;
+  /** Why the overlord's own answer is stored without agreeing with it. */
+  meaning?: "settled" | "taken_back";
 }
 
 /** The query keys, in the order they are written into the URL. */

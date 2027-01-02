@@ -550,6 +550,10 @@ def test_older_runs_wrote_into_the_evidence_what_they_carried_out() -> None:
         ({"expected": "tab gone"}, "closed"),
         ("runner closes it on exit", "open"),
         ({"state": "held: the tab is the operator's own session"}, "open"),
+        ("unknown: another runner may host it, or it has exited", None),
+        ("not closed yet", "open"),
+        ("not yet closed", "open"),
+        ("unknown: no live process here (session already closed)", "closed"),
         ("held: every tab is judged and none is closed since 14:02", "open"),
     ],
 )

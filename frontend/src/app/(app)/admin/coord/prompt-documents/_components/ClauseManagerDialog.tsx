@@ -135,7 +135,7 @@ function ClauseManager({
     deleteClause,
     reorderClauses,
     importCandidates,
-    saveAttrs,
+    saveDefaultTier,
   } = useClauses("policy", name, { onAttrsSaved: onDocsReload });
 
   const [editorOpen, setEditorOpen] = useState(false);
@@ -144,8 +144,9 @@ function ClauseManager({
   const [deleteTarget, setDeleteTarget] = useState<Clause | null>(null);
 
   // As last saved: the document that was opened does not follow a save here.
-  const [attrs, setAttrs] = useState(document.attrs);
-  const savedTier = attrs?.default_tier ?? null;
+  const [savedTier, setSavedTier] = useState<ClauseTier | null>(
+    document.attrs?.default_tier ?? null
+  );
   const [defaultTier, setDefaultTier] = useState<ClauseTier | null>(savedTier);
 
   const existingIds = clauses.map((c) => c.clause_id);
@@ -170,8 +171,7 @@ function ClauseManager({
   };
 
   const saveTier = async () => {
-    const next = { ...attrs, default_tier: defaultTier };
-    if (await saveAttrs(next)) setAttrs(next);
+    if (await saveDefaultTier(defaultTier)) setSavedTier(defaultTier);
   };
 
   return (

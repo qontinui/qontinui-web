@@ -6,6 +6,7 @@ import type { ProjectPin } from "@/services/http-client";
 import {
   createPromptDocumentClause,
   deletePromptDocumentClause,
+  fetchPromptDocument,
   reorderPromptDocumentClauses,
   updatePromptDocumentAttrs,
   updatePromptDocumentClause,
@@ -14,7 +15,7 @@ import {
   TIER_STAYS,
   type ClauseCreate,
   type ClauseUpdate,
-  type PromptDocumentAttrs,
+  type ClauseTier,
   type PromptDocumentKind,
 } from "../types";
 import {
@@ -245,16 +246,17 @@ export function useClauses(
   };
 
   /**
-   * Edit the parent document's `attrs` (the category header editor writes
-   * `default_tier` here) via the prompt-document PATCH proxy. The merge is
-   * CLIENT-side — `ClauseManagerDialog` spreads `document.attrs` before
-   * overwriting keys — and the merged object is forwarded verbatim; the server
-   * REPLACES the stored attrs object with it wholesale.
+   * Sets the document's default tier. The server REPLACES the stored attrs with
+   * what is sent, so they are read anew: a preamble that somebody changed while
+   * the dialog was open stays.
    */
-  const saveAttrs = async (attrs: PromptDocumentAttrs): Promise<boolean> => {
+  const saveDefaultTier = async (tier: ClauseTier | null): Promise<boolean> => {
     if (blocked()) return false;
     try {
       setSaving(true);
+      const stored = await fetchPromptDocument(kind, name, projectPin);
+      if (blocked()) return false;
+      const attrs = { ...stored.attrs, default_tier: tier };
       // Safe to re-issue (`idempotent: true` in the client):
       // `update_prompt_document` replaces attrs in place with the merged
       // object; an attrs-only edit creates no version row.
@@ -282,6 +284,6 @@ export function useClauses(
     deleteClause,
     reorderClauses,
     importCandidates,
-    saveAttrs,
+    saveDefaultTier,
   };
 }

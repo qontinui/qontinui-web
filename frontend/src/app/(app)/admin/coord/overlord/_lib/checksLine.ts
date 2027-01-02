@@ -18,9 +18,9 @@ export function checksSentence(
   }
   const { checked, wrong, unchecked, due_after_hours, last_at } = checks;
   const last = last_at
-    ? ` Last check ${day(last_at, now)}.`
-    : " There was no check yet.";
-  return `${counted(checked, "finish", "finishes")} checked, ${wrong.toLocaleString("en-GB")} wrong; ${unchecked.toLocaleString("en-GB")} older than ${due_after_hours} hours not checked yet.${last}`;
+    ? ` Last daily check ${day(last_at, now)}.`
+    : " There was no daily check yet.";
+  return `${counted(checked, "finish", "finishes")} checked by the daily check or by you, ${wrong.toLocaleString("en-GB")} wrong; ${unchecked.toLocaleString("en-GB")} older than ${due_after_hours} hours not checked yet.${last}`;
 }
 
 /** What the daily check does, for whoever opens the line. */

@@ -112,6 +112,15 @@ def test_the_minute_begins_when_the_reading_does(clock: list[float]) -> None:
     assert _reads(coord) == 2
 
 
+def test_an_answer_with_a_gap_is_not_kept(clock: list[float]) -> None:
+    coord = Coord(rows(450))
+    coord.broken[200] = 2
+    assert not answer_of(coord)["complete"]
+    coord.broken.clear()
+    assert answer_of(coord)["complete"]
+    assert _reads(coord) == 2
+
+
 def test_fresh_reads_again_but_not_twice_in_ten_seconds(clock: list[float]) -> None:
     coord = Coord(rows(1))
     answer_of(coord)

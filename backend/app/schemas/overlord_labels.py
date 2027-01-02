@@ -18,7 +18,7 @@ list door also filters on, is the second hint.
 """
 
 from enum import StrEnum
-from typing import Any, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -35,6 +35,16 @@ class OperatorLabel(StrEnum):
     A = "A"  # owed work inside the session's autonomy
     B = "B"  # reserved to the operator by a served clause
     E = "E"  # nothing owed; every owed item landed or watched
+
+
+class SeenVerdict(BaseModel):
+    """The verdict that stood on the page when the person answered."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    false_finish: bool
+    right_answer: OperatorLabel | None
+    comment: str | None
 
 
 class OverlordLabelRequest(BaseModel):
@@ -58,6 +68,10 @@ class OverlordLabelRequest(BaseModel):
     # its list filter as one and refuses anything else with a 422, which
     # would refuse the label instead of falling back to the walk.
     claude_code_session_id: UUID | None = None
+    # Null: the person saw no verdict. Left out: the caller does not compare.
+    seen_verdict: SeenVerdict | None = None
+    # Two buttons store the overlord's own answer without agreeing with it.
+    meaning: Literal["settled", "taken_back"] | None = None
 
     @field_validator("session_id", "claude_code_session_id", mode="before")
     @classmethod
@@ -98,6 +112,14 @@ class OverlordLabelRequest(BaseModel):
         ):
             raise ValueError("operator_label 'E' is not valid for a false_finish label")
         return self
+
+    def verdict(self) -> SeenVerdict:
+        """This label as a page shows it."""
+        return SeenVerdict(
+            false_finish=self.label_kind is LabelKind.FALSE_FINISH,
+            right_answer=self.operator_label,
+            comment=self.note,
+        )
 
     def coord_fields(self) -> dict[str, Any]:
         """The label fields coord's append takes; ``label_source`` is not one."""

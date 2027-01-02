@@ -15,6 +15,7 @@ const verdict = (over: Partial<ActivityVerdict>): ActivityVerdict => ({
   agreed: false,
   right_answer: null,
   false_finish: false,
+  meaning: null,
   comment: null,
   at: minutesAgo(1),
   ...over,
@@ -93,6 +94,10 @@ describe("verdictWords", () => {
     expect(
       verdictWords(activityLine(1, { check, verdict: agreed }), null)
     ).toBe("You agreed");
+    const back = verdict({ agreed: true, meaning: "taken_back" });
+    expect(verdictWords(activityLine(1, { verdict: back }), null)).toBe(
+      "You took back what you had said"
+    );
     const right = { ...check, wrong: false };
     expect(verdictWords(activityLine(1, { check: right }), null)).toBeNull();
   });

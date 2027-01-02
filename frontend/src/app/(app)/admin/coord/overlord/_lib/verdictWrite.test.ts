@@ -30,9 +30,27 @@ describe("verdictStored", () => {
       wordsKept: true,
     });
   });
+
+  it("says that the words before stayed when nothing of yours was to be kept", () => {
+    expect(verdictStored({ id: "r", note_stored: false }, false)).toMatchObject(
+      { wordsKept: false }
+    );
+  });
 });
 
 describe("verdictFailed", () => {
+  it("is overtaken when another verdict was given meanwhile", () => {
+    const detail = {
+      error: "verdict_changed",
+      message: "no label was written",
+    };
+    expect(verdictFailed(failure(409, { detail }), true)).toMatchObject({
+      state: "refused",
+      overtaken: true,
+      why: expect.stringContaining("another answer was given"),
+    });
+  });
+
   it("is stored when only the answer was lost", () => {
     const detail = {
       error: "coord_malformed_label_response",
