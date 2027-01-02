@@ -130,10 +130,12 @@ export async function write(
 export const readAgain = (user: UserEvent) =>
   user.click(screen.getByRole("button", { name: "Read the comments again" }));
 
+let drawAgain: ReturnType<typeof render>["rerender"];
+
 /** Opens the page. */
 export function arrive(search = ""): UserEvent {
   arriveAt(`/admin/coord/overlord/training${search}`);
-  render(<OverlordTrainingPage />);
+  drawAgain = render(<OverlordTrainingPage />).rerender;
   return userEvent.setup();
 }
 
@@ -144,5 +146,7 @@ export async function visit(search = ""): Promise<UserEvent> {
     expect(part("state").textContent).not.toContain("Reading what the runs");
     expect(screen.queryByText("Looking in the records…")).toBeNull();
   });
+  // What an effect still has to do is done before this draws the page again.
+  drawAgain(<OverlordTrainingPage />);
   return user;
 }

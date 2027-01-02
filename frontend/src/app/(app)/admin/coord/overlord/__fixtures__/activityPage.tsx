@@ -131,10 +131,12 @@ export const isBefore = (one: HTMLElement, other: HTMLElement) =>
 /** Opens the page at this address, and waits until it has an answer. */
 export async function visit(address = ACTIVITY_PAGE): Promise<UserEvent> {
   arriveAt(address);
-  render(<OverlordActivityPage />);
+  const { rerender } = render(<OverlordActivityPage />);
   await waitFor(() =>
     expect(part("state").textContent).not.toContain("Reading")
   );
+  // What an effect still has to do is done before this draws the page again.
+  rerender(<OverlordActivityPage />);
   return userEvent.setup();
 }
 

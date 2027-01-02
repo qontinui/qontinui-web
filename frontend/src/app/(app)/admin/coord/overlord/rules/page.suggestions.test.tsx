@@ -64,9 +64,11 @@ describe("a suggestion for a rule", () => {
     const user = await openIt();
     await user.click(button("Replace today's rule"));
     await waitFor(() => expect(opened(TWICE_ID)).toHaveTextContent(REPLACED));
-    expect(linesUnder("Not sorted yet")).toEqual([
-      "It writes only once about the same thing not in use yet",
-    ]);
+    await waitFor(() =>
+      expect(linesUnder("Not sorted yet")).toEqual([
+        "It writes only once about the same thing not in use yet",
+      ])
+    );
     expect(headings()).not.toContain("Suggested1");
     expect(coord.rules.sent()).toMatchObject([
       { id: TWICE_ID },

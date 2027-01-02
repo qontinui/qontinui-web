@@ -223,10 +223,12 @@ export const readAgain = (user: UserEvent) =>
 /** Opens the page, and waits until the rules are read. */
 export async function visit(search = ""): Promise<UserEvent> {
   arriveAt(`/admin/coord/overlord/rules${search}`);
-  render(<OverlordRulesPage />);
+  const { rerender } = render(<OverlordRulesPage />);
   await waitFor(() =>
     expect(part("state").textContent).not.toContain("Reading the rules")
   );
+  // What an effect still has to do is done before this draws the page again.
+  rerender(<OverlordRulesPage />);
   return userEvent.setup();
 }
 

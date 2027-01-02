@@ -304,12 +304,15 @@ describe("somebody deleted the rule while you wrote", () => {
     remove();
     await readAgain(user);
     await waitFor(() =>
-      expect(row(TWICE_ID)).toHaveTextContent("not saved yet")
+      expect(part("state")).toHaveTextContent("last changed on 4 January")
     );
+    expect(row(TWICE_ID)).toHaveTextContent("not saved yet");
     expect(field("Then")).toHaveValue("It stops.");
     await user.click(part("cancel"));
-    expect(opened(TWICE_ID)).toHaveTextContent(
-      "Deleted on 4 January by an agent: too long."
+    await waitFor(() =>
+      expect(opened(TWICE_ID)).toHaveTextContent(
+        "Deleted on 4 January by an agent: too long."
+      )
     );
     await user.click(part("restore"));
     await waitFor(() =>
@@ -469,7 +472,7 @@ describe("somebody was faster with what you press", () => {
     expect(gone).toHaveTextContent(
       "What you wrote before is kept here: “too long”"
     );
-    expect(gone).toHaveFocus();
+    await waitFor(() => expect(gone).toHaveFocus());
   });
 
   it("keeps your reason when somebody else deleted the rule just before", async () => {

@@ -70,8 +70,10 @@ describe("“Is this right?”", () => {
     expect(listed()).toEqual(IN_ORDER);
     expect(maybe("yes")).toBeNull();
     expect(part("edit")).toBeVisible();
-    expect(opened(NOT_YOURS)).toContainElement(
-      document.activeElement as HTMLElement
+    await waitFor(() =>
+      expect(opened(NOT_YOURS)).toContainElement(
+        document.activeElement as HTMLElement
+      )
     );
   });
 

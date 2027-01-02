@@ -103,9 +103,11 @@ describe("“Ask for a change”", () => {
     const start = slowComputer();
     await ask();
     await waitFor(() => expect(spawned).toHaveBeenCalled());
-    expect(linesUnder(CLOSES)).toEqual([
-      `${TAB_CLOSES.trigger} change asked for`,
-    ]);
+    await waitFor(() =>
+      expect(linesUnder(CLOSES)).toEqual([
+        `${TAB_CLOSES.trigger} change asked for`,
+      ])
+    );
     expect(state()).toHaveTextContent("Nothing is held up.");
     start();
     await screen.findByTestId("overlord-rules-request");
@@ -243,9 +245,11 @@ describe("the session that got a request", () => {
     expect(state()).toHaveTextContent("Nothing is held up.");
     answers({ agent_session_id: sessionId(3) });
     await readAgain(user);
-    expect(
-      await screen.findByRole("link", { name: "Open session" })
-    ).toHaveAttribute("href", `/sessions/${sessionId(3)}`);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Open session" })
+      ).toHaveAttribute("href", `/sessions/${sessionId(3)}`)
+    );
   });
 
   it("waits for you when it never started, and can be tried again", async () => {

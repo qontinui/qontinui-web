@@ -272,7 +272,7 @@ describe("a new comment", () => {
     expect(opened(RESTART)).toBeVisible();
     expect(maybe("opened-it-asks-first")).toBeNull();
     expect(listed()).toContain("it-asks-first");
-    expect(asksBeforeYouLeave()).toBe(false);
+    await waitFor(() => expect(asksBeforeYouLeave()).toBe(false));
   });
 
   it("is reported by its title when it was stored and cannot be shown", async () => {
@@ -417,7 +417,7 @@ describe("a change", () => {
     ).toBeVisible();
     expect(opened(RESTART)).toBeVisible();
     expect(maybe(`opened-${RED_TESTS.id}`)).toBeNull();
-    expect(asksBeforeYouLeave()).toBe(false);
+    await waitFor(() => expect(asksBeforeYouLeave()).toBe(false));
   });
 
   it("is reported until you go on to something else", async () => {
