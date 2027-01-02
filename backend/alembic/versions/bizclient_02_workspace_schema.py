@@ -116,7 +116,7 @@ Downgrade
 ``workspace``, or an authorship column names a client.
 
 Revision ID: bizclient_02
-Revises: coord_ci_runs_head_sha_idx_02
+Revises: coord_hooks_04_drop_attempt_audits
 Create Date: 2026-12-28
 
 """
@@ -129,7 +129,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "bizclient_02"
-down_revision: str | Sequence[str] | None = "coord_ci_runs_head_sha_idx_02"
+down_revision: str | Sequence[str] | None = "coord_hooks_04_drop_attempt_audits"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
