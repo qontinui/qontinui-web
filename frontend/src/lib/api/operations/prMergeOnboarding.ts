@@ -575,15 +575,19 @@ export async function bindRepoTenant(
   body: RepoBindRequest
 ): Promise<RepoBindingResult | null> {
   const url = `${OPERATIONS_BASE}/pr-merge/onboarding/repo-bindings`;
-  const res = await httpClient.fetch(url, {
-    method: "POST",
-    body: JSON.stringify(body),
-    idempotent: false,
-    maxRetries: 0,
-  });
-  return readJson<RepoBindingResult>(res, `POST ${url}`, {
-    unparseable: "null",
-  });
+  try {
+    const res = await httpClient.fetch(url, {
+      method: "POST",
+      body: JSON.stringify(body),
+      idempotent: false,
+      maxRetries: 0,
+    });
+    return readJson<RepoBindingResult>(res, `POST ${url}`, {
+      unparseable: "null",
+    });
+  } finally {
+    forgetRegisteredRepos();
+  }
 }
 
 /**
@@ -596,15 +600,19 @@ export async function unbindRepoTenant(
   body: RepoUnbindRequest
 ): Promise<RepoBindingResult | null> {
   const url = `${OPERATIONS_BASE}/pr-merge/onboarding/repo-bindings`;
-  const res = await httpClient.fetch(url, {
-    method: "DELETE",
-    body: JSON.stringify(body),
-    idempotent: false,
-    maxRetries: 0,
-  });
-  return readJson<RepoBindingResult>(res, `DELETE ${url}`, {
-    unparseable: "null",
-  });
+  try {
+    const res = await httpClient.fetch(url, {
+      method: "DELETE",
+      body: JSON.stringify(body),
+      idempotent: false,
+      maxRetries: 0,
+    });
+    return readJson<RepoBindingResult>(res, `DELETE ${url}`, {
+      unparseable: "null",
+    });
+  } finally {
+    forgetRegisteredRepos();
+  }
 }
 
 // ----------------------------------------------------------------------------
@@ -862,10 +870,14 @@ export async function acceptStarterProfile(
   body: AcceptBody
 ): Promise<AcceptResponse> {
   const url = `${OPERATIONS_BASE}/pr-merge/onboarding/accept`;
-  const res = await httpClient.fetch(url, {
-    method: "POST",
-    body: JSON.stringify(body),
-    idempotent: false,
-  });
-  return readJson<AcceptResponse>(res, `POST ${url}`);
+  try {
+    const res = await httpClient.fetch(url, {
+      method: "POST",
+      body: JSON.stringify(body),
+      idempotent: false,
+    });
+    return readJson<AcceptResponse>(res, `POST ${url}`);
+  } finally {
+    forgetRegisteredRepos();
+  }
 }

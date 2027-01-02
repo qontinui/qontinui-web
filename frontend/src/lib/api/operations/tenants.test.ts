@@ -282,11 +282,11 @@ describe("tenants client", () => {
       await expect(list()).resolves.toEqual([row]);
       localStorage.removeItem(ACTIVE_TENANT_STORAGE_KEY);
       await expect(list()).resolves.toEqual([row]);
-      expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("headers");
+      expect(fetchMock.mock.calls[0]?.[1].headers).toBeUndefined();
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("ends an aborted caller's wait without failing the callers sharing its read", async () => {
+    it("rejects an aborted caller without failing the callers sharing its read", async () => {
       const list = await freshList();
       let settle: (res: Response) => void = () => {};
       fetchMock.mockReturnValueOnce(
@@ -311,12 +311,15 @@ describe("tenants client", () => {
       ["registerRepo", 502],
       ["removeRepo", 204],
       ["unenrollRepo", 204],
+      ["acceptStarterProfile", 502],
+      ["bindRepoTenant", 204],
+      ["unbindRepoTenant", 204],
     ] as const)(
       "asks again after %s answered %i, and drops a read begun before it",
       async (write, status) => {
         const list = await freshList();
         const { registerRepo, removeRepo } = await import("./repos");
-        const { unenrollRepo } = await import("./prMergeOnboarding");
+        const onboarding = await import("./prMergeOnboarding");
         let settle: (res: Response) => void = () => {};
         fetchMock
           .mockReturnValueOnce(
@@ -330,7 +333,19 @@ describe("tenants client", () => {
         await {
           registerRepo: () => registerRepo("p/s"),
           removeRepo: () => removeRepo("p/s"),
-          unenrollRepo: () => unenrollRepo("p/s", "why", "tenant-a"),
+          unenrollRepo: () => onboarding.unenrollRepo("p/s", "why", "tenant-a"),
+          acceptStarterProfile: () =>
+            onboarding.acceptStarterProfile(
+              {} as Parameters<typeof onboarding.acceptStarterProfile>[0]
+            ),
+          bindRepoTenant: () =>
+            onboarding.bindRepoTenant(
+              {} as Parameters<typeof onboarding.bindRepoTenant>[0]
+            ),
+          unbindRepoTenant: () =>
+            onboarding.unbindRepoTenant(
+              {} as Parameters<typeof onboarding.unbindRepoTenant>[0]
+            ),
         }
           [write]()
           .catch(() => {});

@@ -420,9 +420,11 @@ function selectedTenant(): string | null {
 }
 
 /**
- * Forget every held list, and any read still in flight, because a repo was
- * just registered or removed. Called whether or not the write reported
- * success: one that failed on the way back may still have landed.
+ * Forget every held list, and any read still in flight, because a write just
+ * changed which repos a tenant has. Called whether or not the write reported
+ * success: one that failed on the way back may still have landed. Enrolling an
+ * installation or restoring a repo does not call this: coord registers those
+ * after it has answered, so only the cache's own expiry covers them.
  */
 export function forgetRegisteredRepos(): void {
   _repoCache.clear();
@@ -446,7 +448,7 @@ function sharedRepoRead(): Promise<RegisteredRepo[]> {
       const res = await httpClient.fetch(url, {
         idempotent: true,
         // Pinned, so a retry sent after a switch still asks for this tenant.
-        ...pinned(tenant === null ? undefined : { tenant }),
+        headers: pinned(tenant === null ? undefined : { tenant }).headers,
       });
       if (!res.ok) {
         throw new SessionsApiError(
@@ -470,8 +472,9 @@ function sharedRepoRead(): Promise<RegisteredRepo[]> {
 }
 
 /**
- * The selected tenant's registered repos. `signal` ends this caller's wait and
- * never the request, which other callers may be waiting on too.
+ * The selected tenant's registered repos. An aborted caller is rejected once
+ * the read settles; `signal` never ends the request, which other callers may be
+ * waiting on too.
  */
 export async function listRegisteredRepos(
   signal?: AbortSignal
