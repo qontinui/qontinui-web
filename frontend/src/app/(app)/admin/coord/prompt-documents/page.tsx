@@ -35,11 +35,10 @@
  * It lives here — not behind its own nav entry — because what it enforces is
  * one of the documents listed above.
  *
- * Crawl-safety: a child of the `/admin/coord` layout, which gates the subtree on
- * `user?.is_superuser` and renders `null` otherwise — so the Spec-CI crawl (no
- * authenticated user) never mounts the body. Talks only to the always-registered
- * `httpClient` (no cloud-only extension slot), matching every sibling
- * admin/coord page.
+ * Crawl-safety: the `/admin/coord` layout gates nothing, so the Spec-CI crawl
+ * mounts the body. It has no coord there: the reads fail, and the sections say so.
+ * Talks only to the always-registered `httpClient` (no cloud-only extension slot),
+ * matching every sibling admin/coord page.
  *
  * ## Console style (Phase 3 ride-along) — R9 only
  *

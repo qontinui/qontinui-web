@@ -6,7 +6,7 @@ import type { SpecConfig } from "@qontinui/ui-bridge/specs";
 import { RunnerOfflineState } from "@/components/runner/RunnerOfflineState";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
-import { useAuth } from "@/contexts/auth-context";
+import { useActiveTenantCoordAdmin } from "@/components/admin/coord/CoordAdminOnly";
 import { useAiSettings } from "./_hooks/useAiSettings";
 import { ProviderSelector } from "./_components/ProviderSelector";
 import { ClaudeCliSettings } from "./_components/ClaudeCliSettings";
@@ -62,7 +62,7 @@ export default function AiSettingsPage() {
     handleDeleteApiKey,
   } = useAiSettings();
 
-  const { isCoordAdmin } = useAuth();
+  const isCoordAdmin = useActiveTenantCoordAdmin() === true;
 
   if (isOffline) {
     return <RunnerOfflineState />;

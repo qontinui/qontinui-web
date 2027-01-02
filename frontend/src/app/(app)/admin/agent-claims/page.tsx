@@ -9,7 +9,7 @@
  *  - Active claims (filter by kind + resource_key prefix)
  *  - Recent conflicts
  *  - Recent steals
- *  - Stale-claim alerts
+ *  - Gates
  */
 
 import { useRouter } from "next/navigation";
@@ -17,10 +17,9 @@ import { Button } from "@/components/ui/button";
 import AgentClaimsDashboard from "@/components/admin/agent-claims/AgentClaimsDashboard";
 
 export default function AgentClaimsPage() {
-  // Any authenticated tenant member may VIEW this observability dashboard.
-  // The parent `(app)` AppAuthGate handles unauthenticated redirects; the
-  // mutating gate approve/reject controls inside the dashboard gate on
-  // `isCoordAdmin`.
+  // Any authenticated tenant member may VIEW this observability dashboard; it
+  // has no control that writes. The parent `(app)` AppAuthGate handles
+  // unauthenticated redirects.
   const router = useRouter();
 
   return (

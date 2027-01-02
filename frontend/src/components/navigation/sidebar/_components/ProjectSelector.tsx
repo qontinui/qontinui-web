@@ -58,6 +58,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useTenant } from "@/contexts/tenant-context";
 import { CoordProjectCreateDialog } from "@/components/admin/coord/CoordProjectCreateDialog";
+import { mayLeave } from "@/components/overview/editing/leave-guard";
 import {
   PROJECT_NAME_DESCRIPTOR,
   RedactedText,
@@ -74,7 +75,7 @@ export function ProjectSelector({ isCollapsed }: ProjectSelectorProps) {
   const [createOpen, setCreateOpen] = useState(false);
 
   const onSwitch = (id: string) => {
-    if (id === activeTenantId) return;
+    if (id === activeTenantId || !mayLeave()) return;
     setActiveTenantId(id);
     if (typeof window !== "undefined") {
       window.location.reload();

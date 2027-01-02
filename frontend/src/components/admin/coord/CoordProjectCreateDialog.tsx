@@ -91,6 +91,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createTenant, TenantCreateError } from "@/lib/api/operations/tenants";
 import type { TenantCreateResponse } from "@/components/sessions/types";
+import { mayLeave } from "@/components/overview/editing/leave-guard";
 import { useTenant } from "@/contexts/tenant-context";
 import { NewProjectPoliciesField } from "./NewProjectPoliciesField";
 import { useNewProjectPolicies } from "./useNewProjectPolicies";
@@ -312,7 +313,7 @@ export function CoordProjectCreateDialog({
   };
 
   const handleOpenCreated = () => {
-    if (!created) return;
+    if (!created || !mayLeave()) return;
     setActiveTenantId(created.tenant_id);
     // The tenant list is fetched once on mount, so the new project is not in
     // memory yet. Reload to re-run that fetch in the new selection.

@@ -35,6 +35,7 @@ vi.mock("@/contexts/auth-context", () => ({
 
 vi.mock("@/contexts/tenant-context", () => ({
   useTenant: () => ({ refresh: vi.fn().mockResolvedValue(true) }),
+  useOptionalTenant: () => null,
 }));
 
 vi.mock("@qontinui/ui-bridge/react", () => ({

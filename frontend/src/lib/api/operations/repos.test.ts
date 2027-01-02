@@ -27,6 +27,16 @@ describe("repos", () => {
     ]);
   });
 
+  it("fetchRepos asks for the repositories of the project it is given", async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{"repos":[]}'));
+    await fetchRepos({ tenant: "t-page" });
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual({
+      method: "GET",
+      idempotent: true,
+      headers: { "X-Qontinui-Active-Tenant": "t-page" },
+    });
+  });
+
   it("registerRepo POSTs the slug and is never retried", async () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await expect(registerRepo("a/b")).resolves.toBeNull();

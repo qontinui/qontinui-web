@@ -26,6 +26,7 @@ import {
   CLAUSE_TIERS,
   TIER_DESCRIPTIONS,
   TIER_INHERIT,
+  TIER_STAYS,
   isRawClause,
   type Clause,
   type ClauseCreate,
@@ -271,8 +272,10 @@ export function ClauseEditorDialog({
     return knownIds.has(v) ? null : `No clause "${v}" in this document.`;
   };
 
+  const losesTier = Boolean(clause?.tier) && form.tier === null;
+
   const canSubmit = (() => {
-    if (saving) return false;
+    if (saving || losesTier) return false;
     if (!isEdit && (idError !== null || dupId)) return false;
     if (form.trigger.trim().length === 0) return false;
     if (form.action.trim().length === 0) return false;
@@ -415,13 +418,17 @@ export function ClauseEditorDialog({
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                {form.tier
-                  ? TIER_DESCRIPTIONS[form.tier]
-                  : defaultTier
-                    ? `Uses the category default — ${TIER_DESCRIPTIONS[defaultTier]}`
-                    : "Uses the category default (none set)."}
-              </p>
+              {losesTier ? (
+                <p className="text-xs text-destructive">{TIER_STAYS}</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {form.tier
+                    ? TIER_DESCRIPTIONS[form.tier]
+                    : defaultTier
+                      ? `Uses the category default — ${TIER_DESCRIPTIONS[defaultTier]}`
+                      : "Uses the category default (none set)."}
+                </p>
+              )}
             </div>
           </div>
 

@@ -17,7 +17,8 @@
  *
  * CoordNav comes from the /admin/coord layout. That layout does NOT admin-gate
  * — any authenticated tenant member may reach this page, including the
- * `connect` install CTA below. Mutations gate on `isCoordAdmin` per page.
+ * `connect` install CTA below. Of the wizard, the audit step alone is for
+ * administrators (`CoordAdminOnly`).
  *
  * ## Console style (Phase 3 ride-along) — checked, already satisfied
  *

@@ -7,6 +7,7 @@ import { devNavItems, OVERVIEW_GROUP } from "../nav-items";
 import { cloudNavItems } from "@cloud/nav-items";
 import { useAuth } from "@/contexts/auth-context";
 import { navEntryVisibleTo } from "@/components/admin/coord/coordNavModel";
+import { mayLeave } from "@/components/overview/editing/leave-guard";
 import { isActiveTenantCoordAdmin } from "@/lib/coord-admin";
 import { useTenant } from "@/contexts/tenant-context";
 import { useProductMode } from "@/contexts/product-mode-context";
@@ -252,7 +253,7 @@ export function useSidebarNavigation() {
 
   const handleNavigation = useCallback(
     (route: string, projectId: string | null) => {
-      router.push(buildRoute(route, projectId));
+      if (mayLeave()) router.push(buildRoute(route, projectId));
     },
     [router, buildRoute]
   );

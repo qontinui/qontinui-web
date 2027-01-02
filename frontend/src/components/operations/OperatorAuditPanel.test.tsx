@@ -33,6 +33,11 @@ vi.mock("@/contexts/auth-context", () => ({
     user: authState.user,
   }),
 }));
+// No project by default; a test may name the one on screen and its roles.
+const projects = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/contexts/tenant-context", () => ({
+  useOptionalTenant: () => projects.value,
+}));
 
 import { OperatorAuditPanel } from "./OperatorAuditPanel";
 import { NIL_OPERATOR_ID, type AuditRow } from "./operatorAudit";
@@ -71,6 +76,7 @@ beforeEach(() => {
   authState.isCoordAdmin = true;
   authState.loading = false;
   authState.user = { id: "u-1" };
+  projects.value = null;
 });
 
 async function openPanel() {
@@ -297,6 +303,39 @@ describe("OperatorAuditPanel — access and ordering", () => {
     // Give any stray effect a turn to fire.
     await new Promise((r) => setTimeout(r, 0));
     expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("asks about the tenant on screen: admin of another one is not enough", async () => {
+    projects.value = {
+      tenants: [
+        { id: "own", roles: ["admin", "operator"] },
+        { id: "shared", roles: ["operator"] },
+      ],
+      activeTenantId: "shared",
+    };
+    render(<OperatorAuditPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /Operator audit/i }));
+    expect(screen.getByTestId("operator-audit-admin-only")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getMock).not.toHaveBeenCalled();
+  });
+
+  it("sends no read and says nothing about access while your projects are read", async () => {
+    getMock.mockResolvedValue({ audit: [DRAIN_ROW], count: 1 });
+    projects.value = { tenants: [], activeTenantId: "own", loading: true };
+    const { rerender } = render(<OperatorAuditPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /Operator audit/i }));
+    expect(screen.queryByTestId("operator-audit-admin-only")).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getMock).not.toHaveBeenCalled();
+
+    projects.value = {
+      tenants: [{ id: "own", roles: ["admin"] }],
+      activeTenantId: "own",
+      loading: false,
+    };
+    rerender(<OperatorAuditPanel />);
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(1));
   });
 
   it("says nothing about access while the user is still loading", async () => {

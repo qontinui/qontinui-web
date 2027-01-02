@@ -9,19 +9,21 @@ import { useEffect, useRef } from "react";
  * - close/reload — the browser's own prompt (it writes its own words);
  * - an in-app link — a confirm, since the App Router never unloads the page
  *   and so the browser does not prompt;
+ * - a `router.push` or a reload by script — nothing here sees it coming, so
+ *   the code that does it asks {@link mayLeave} first;
  * - the browser's back button — a `popstate` cannot be cancelled, so while
  *   any guard is armed the page sits one history entry deep (a copy of the
- *   current entry, marked as ours). Back lands on the page's own entry, the
- *   same URL, so nothing visible moves; the confirm then either restores the
- *   guard entry (stay) or finishes the trip (leave). A guard entry left behind
- *   once nothing is unsaved is skipped the same way, so it never costs the
- *   reader a dead press of Back.
+ *   current entry, marked as ours). Back lands on the page's own entry; the
+ *   confirm then either goes forward to the guard entry again, which has the
+ *   address that was on screen (stay), or finishes the trip (leave). A guard
+ *   entry left behind once nothing is unsaved is skipped the same way, so it
+ *   never costs the reader a dead press of Back.
  *
- * Known limits, each failing safe (nothing is lost that the device does not
- * keep, `drafts.ts`):
+ * Known limits:
  *
  * - a jump of several entries at once (a long-press on Back) lands on another
- *   URL before anything can ask, so it is not stopped;
+ *   URL before anything can ask, so it is not stopped, and text that is not
+ *   kept on the device (`drafts.ts`) is lost;
  * - with nothing behind the page (a fresh tab), "leave" has nowhere to go
  *   back to, and the reader stays where they are;
  * - a guard that unmounts while its entry is on top (the editor replaced by
@@ -60,12 +62,31 @@ const guards = new Set<Guard>();
 /** The URL the current history entry guards, while the current entry is a
  *  guard entry; null otherwise. */
 let guardedHref: string | null = null;
-/** Set while a confirmed Back is finishing its trip, so a trip that leaves
- *  the document is not asked about a second time by the browser. */
+/** Set while a confirmed trip is under way, so a trip that leaves the
+ *  document is not asked about a second time by the browser. */
 let leaving = false;
+/** Set while a refused Back is on its way forward to the guard entry. */
+let returning = false;
 
 const armed = (): Guard | undefined =>
   [...guards].find((guard) => guard.active);
+
+/**
+ * May the page be left now? Asks when something is unsaved, in the words of
+ * the first armed guard. For code that leaves by a `router.push` or a reload.
+ */
+export function mayLeave(): boolean {
+  const guard = armed();
+  if (!guard) return true;
+  if (!window.confirm(guard.message)) return false;
+  // A trip with nowhere to go fires nothing that would clear the flag, so it
+  // lapses by itself: an unload prompt must not stay switched off.
+  leaving = true;
+  window.setTimeout(() => {
+    leaving = false;
+  }, 1000);
+  return true;
+}
 
 const isGuardState = (state: unknown): boolean =>
   typeof state === "object" &&
@@ -111,29 +132,26 @@ function armHistory() {
 
 function onPopState(event: PopStateEvent) {
   leaving = false;
+  if (returning) {
+    returning = false;
+    return;
+  }
   if (isGuardState(event.state)) {
     // Forward onto a guard entry: it guards again.
     guardedHref = window.location.href;
     return;
   }
   if (guardedHref === null) return;
-  const left = guardedHref;
-  guardedHref = null;
   // Several entries at once: already somewhere else, nothing to stop.
-  if (window.location.href !== left) return;
-  const guard = armed();
-  if (guard && !window.confirm(guard.message)) {
-    pushGuardEntry();
+  const oneBack = window.location.href === guardedHref;
+  if (oneBack && !mayLeave()) {
+    returning = true;
+    window.history.forward();
     return;
   }
+  guardedHref = null;
   // Finish the trip Back started (also how a spent guard entry is skipped).
-  // A back() with nowhere to go fires nothing that would clear the flag, so
-  // it lapses by itself: an unload prompt must not stay switched off.
-  leaving = true;
-  window.setTimeout(() => {
-    leaving = false;
-  }, 1000);
-  window.history.back();
+  if (oneBack) window.history.back();
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -143,8 +161,6 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
 }
 
 function onClick(event: MouseEvent) {
-  const guard = armed();
-  if (!guard) return;
   // A modified or non-primary click opens another tab: this page stays.
   if (
     event.button !== 0 ||
@@ -162,7 +178,7 @@ function onClick(event: MouseEvent) {
     withoutHash(window.location.href)
   )
     return;
-  if (!window.confirm(guard.message)) {
+  if (!mayLeave()) {
     event.preventDefault();
     event.stopPropagation();
   }
@@ -196,4 +212,5 @@ function unmount(guard: Guard) {
   document.removeEventListener("click", onClick, true);
   guardedHref = null;
   leaving = false;
+  returning = false;
 }

@@ -13,8 +13,8 @@
  * (`/api/v1/operations/coord/policies`), which resolves the tenant from the
  * operator bearer.
  *
- * Crawl-safety: this is a child of the `/admin/coord` layout, which gates the
- * whole subtree on `user?.is_superuser` and renders `null` otherwise. The
+ * Crawl-safety: this is a child of the `/admin/coord` layout, which lets every
+ * member of the project in and renders `null` without a signed-in user. The
  * Spec-CI crawl has no authenticated user, so the body never mounts — and it
  * talks ONLY to the always-registered `httpClient` (never a cloud-only
  * extension slot like `organizationService`), so there is no slot console.error

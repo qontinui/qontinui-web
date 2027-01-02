@@ -21,6 +21,7 @@ import { SidebarNav } from "./_components/SidebarNav";
 import { SidebarFooter } from "./_components/SidebarFooter";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { SidebarDrawer, SIDEBAR_DRAWER_ID } from "./SidebarDrawer";
+import { mayLeave } from "@/components/overview/editing/leave-guard";
 import { OperatorOnly, usePresentationMode } from "@/components/presentation";
 import { lensNavItems } from "./presentationNav";
 
@@ -90,6 +91,7 @@ const UnifiedSidebarContent: React.FC<UnifiedSidebarProps> = ({
   } = useSidebarOrganizations();
 
   const handleLogout = useCallback(async () => {
+    if (!mayLeave()) return;
     logout();
     router.push("/");
     toast.success("Logged out successfully");

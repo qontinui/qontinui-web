@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DestructiveButton } from "@/components/ui/destructive-button";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +41,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useClauses } from "../_hooks/useClauses";
-import { CLAUSE_HEADER } from "../_lib/clauseMerge";
+import { isClauseHeader } from "../_lib/clauseRows";
+import { TEXT_ONLY } from "../_lib/policyClauses";
 import { ClauseEditorDialog } from "./ClauseEditorDialog";
 import { ClauseImportDialog } from "./ClauseImportDialog";
 import {
@@ -66,13 +67,7 @@ interface ClauseManagerDialogProps {
   onDocsReload: () => void;
 }
 
-/**
- * The structured-clause manager for a `policy` prompt document: the ordered
- * clause list (status/tier badges + reorder), the clause editor, the YAML
- * candidate importer, and the category default-tier editor. All clause CRUD goes
- * through the coord clause-route proxy via `useClauses`, which takes the
- * prompt-documents page's write guard and pin from the page's provider.
- */
+/** The dialog around the clauses of one `policy` prompt document. */
 export function ClauseManagerDialog({
   open,
   onOpenChange,
@@ -80,9 +75,58 @@ export function ClauseManagerDialog({
   loadingBody,
   onDocsReload,
 }: ClauseManagerDialogProps) {
-  const name = document?.name ?? "";
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-h-[90vh] max-w-3xl overflow-y-auto"
+        data-testid="clause-manager"
+      >
+        <DialogHeader>
+          <DialogTitle>
+            Clauses — {document?.description ?? document?.name}
+          </DialogTitle>
+          <DialogDescription>
+            The individual rules inside this policy that AI agents follow, in
+            order. Changes save immediately and apply to every agent in your
+            workspace.
+          </DialogDescription>
+        </DialogHeader>
+
+        {loadingBody || !document ? (
+          <div className="py-12 text-center text-sm text-muted-foreground">
+            Loading document…
+          </div>
+        ) : (
+          // The key: what was read of one document never shows under another.
+          <ClauseManager
+            key={document.id}
+            document={document}
+            onDocsReload={onDocsReload}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * The clauses of one document: the ordered list (status/tier badges + reorder),
+ * the clause editor, the YAML candidate importer, and the category default-tier
+ * editor. All clause CRUD goes through the coord clause-route proxy via
+ * `useClauses`, which takes the prompt-documents page's write guard and pin from
+ * the page's provider.
+ */
+function ClauseManager({
+  document,
+  onDocsReload,
+}: {
+  document: PromptDocument;
+  onDocsReload: () => void;
+}) {
+  const { name } = document;
   const {
     clauses,
+    textOnly,
     loading,
     saving,
     error,
@@ -92,23 +136,20 @@ export function ClauseManagerDialog({
     reorderClauses,
     importCandidates,
     saveAttrs,
-  } = useClauses("policy", name, open && document !== null, {
-    onAttrsSaved: onDocsReload,
-  });
+  } = useClauses("policy", name, { onAttrsSaved: onDocsReload });
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<Clause | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Clause | null>(null);
 
-  const [defaultTier, setDefaultTier] = useState<ClauseTier | null>(null);
-  useEffect(() => {
-    setDefaultTier(document?.attrs?.default_tier ?? null);
-  }, [document]);
-
-  const tierDirty = (document?.attrs?.default_tier ?? null) !== defaultTier;
+  // As last saved: the document that was opened does not follow a save here.
+  const [attrs, setAttrs] = useState(document.attrs);
+  const savedTier = attrs?.default_tier ?? null;
+  const [defaultTier, setDefaultTier] = useState<ClauseTier | null>(savedTier);
 
   const existingIds = clauses.map((c) => c.clause_id);
+  const known = clauses.length > 0 || (!loading && !error);
 
   const openCreate = () => {
     setEditing(null);
@@ -129,151 +170,137 @@ export function ClauseManagerDialog({
   };
 
   const saveTier = async () => {
-    const attrs = {
-      ...(document?.attrs ?? {}),
-      default_tier: defaultTier,
-    };
-    await saveAttrs(attrs);
+    const next = { ...attrs, default_tier: defaultTier };
+    if (await saveAttrs(next)) setAttrs(next);
   };
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent
-          className="max-h-[90vh] max-w-3xl overflow-y-auto"
-          data-testid="clause-manager"
-        >
-          <DialogHeader>
-            <DialogTitle>Clauses — {document?.description ?? name}</DialogTitle>
-            <DialogDescription>
-              The individual rules inside this policy that AI agents follow, in
-              order. Changes save immediately and apply to every agent in your
-              workspace.
-            </DialogDescription>
-          </DialogHeader>
+      <div className="space-y-4 py-2">
+        {/* Category header editor — the per-category default tier. */}
+        <div className="flex items-end gap-3 rounded-lg border border-border bg-muted/30 p-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="category-default-tier">Category default tier</Label>
+            <Select
+              value={defaultTier ?? TIER_INHERIT}
+              onValueChange={(v) =>
+                setDefaultTier(v === TIER_INHERIT ? null : (v as ClauseTier))
+              }
+            >
+              <SelectTrigger
+                id="category-default-tier"
+                className="w-52"
+                data-testid="category-default-tier"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={TIER_INHERIT}>None</SelectItem>
+                {CLAUSE_TIERS.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {t}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <p className="flex-1 text-xs text-muted-foreground">
+            The autonomy level any rule below uses when it hasn&apos;t set its
+            own (the rules marked &ldquo;Inherit&rdquo;).{" "}
+            {defaultTier
+              ? TIER_DESCRIPTIONS[defaultTier]
+              : "No default set, so each rule uses only its own setting."}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={saveTier}
+            disabled={saving || defaultTier === savedTier}
+            data-testid="category-default-tier-save"
+          >
+            {saving && <Loader2 className="size-4 animate-spin" />}
+            Save
+          </Button>
+        </div>
 
-          {loadingBody || !document ? (
-            <div className="py-12 text-center text-sm text-muted-foreground">
-              Loading document…
-            </div>
-          ) : (
-            <div className="space-y-4 py-2">
-              {/* Category header editor — the per-category default tier. */}
-              <div className="flex items-end gap-3 rounded-lg border border-border bg-muted/30 p-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="category-default-tier">
-                    Category default tier
-                  </Label>
-                  <Select
-                    value={defaultTier ?? TIER_INHERIT}
-                    onValueChange={(v) =>
-                      setDefaultTier(
-                        v === TIER_INHERIT ? null : (v as ClauseTier)
-                      )
-                    }
-                  >
-                    <SelectTrigger
-                      id="category-default-tier"
-                      className="w-52"
-                      data-testid="category-default-tier"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={TIER_INHERIT}>None</SelectItem>
-                      {CLAUSE_TIERS.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {t}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <p className="flex-1 text-xs text-muted-foreground">
-                  The autonomy level any rule below uses when it hasn&apos;t set
-                  its own (the rules marked &ldquo;Inherit&rdquo;).{" "}
-                  {defaultTier
-                    ? TIER_DESCRIPTIONS[defaultTier]
-                    : "No default set, so each rule uses only its own setting."}
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={saveTier}
-                  disabled={saving || !tierDirty}
-                  data-testid="category-default-tier-save"
-                >
-                  {saving && <Loader2 className="size-4 animate-spin" />}
-                  Save
-                </Button>
-              </div>
+        {/* Toolbar */}
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            {known &&
+              `${clauses.length} clause${clauses.length === 1 ? "" : "s"}`}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setImportOpen(true)}
+              disabled={textOnly}
+              aria-describedby={textOnly ? "clauses-text-only" : undefined}
+              data-testid="clause-import-open"
+            >
+              <FileInput className="size-4" />
+              Import YAML
+            </Button>
+            <Button
+              size="sm"
+              onClick={openCreate}
+              disabled={textOnly}
+              aria-describedby={textOnly ? "clauses-text-only" : undefined}
+              data-testid="clause-new"
+            >
+              <Plus className="size-4" />
+              New clause
+            </Button>
+          </div>
+        </div>
 
-              {/* Toolbar */}
-              <div className="flex items-center justify-between">
-                <p className="text-sm text-muted-foreground">
-                  {clauses.length} clause{clauses.length === 1 ? "" : "s"}
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setImportOpen(true)}
-                    data-testid="clause-import-open"
-                  >
-                    <FileInput className="size-4" />
-                    Import YAML
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={openCreate}
-                    data-testid="clause-new"
-                  >
-                    <Plus className="size-4" />
-                    New clause
-                  </Button>
-                </div>
-              </div>
+        {error && (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <p className="text-sm text-amber-800 dark:text-amber-200">
+              Couldn&apos;t load clauses: {error}
+            </p>
+          </div>
+        )}
 
-              {error && (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                  <p className="text-sm text-amber-800 dark:text-amber-200">
-                    Couldn&apos;t load clauses: {error}
-                  </p>
-                </div>
-              )}
-
-              {loading && clauses.length === 0 ? (
-                <div className="py-10 text-center text-sm text-muted-foreground">
-                  Loading clauses…
-                </div>
-              ) : clauses.length === 0 && !error ? (
-                <div className="rounded-lg border border-dashed border-border py-10 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    No clauses yet. Add one, or import a{" "}
-                    <code>POLICY_CANDIDATES</code> block.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {clauses.map((c, i) => (
-                    <ClauseRow
-                      key={c.clause_id}
-                      clause={c}
-                      index={i}
-                      count={clauses.length}
-                      saving={saving}
-                      onEdit={() => openEdit(c)}
-                      onDelete={() => setDeleteTarget(c)}
-                      onMove={(dir) => move(i, dir)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+        {loading && clauses.length === 0 ? (
+          <div className="py-10 text-center text-sm text-muted-foreground">
+            Loading clauses…
+          </div>
+        ) : clauses.length === 0 && !error ? (
+          <div className="rounded-lg border border-dashed border-border px-4 py-10 text-center">
+            {textOnly ? (
+              <p
+                id="clauses-text-only"
+                className="text-sm text-muted-foreground"
+              >
+                No clauses yet. {TEXT_ONLY} Change the text instead, with
+                &ldquo;Edit document&rdquo;.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No clauses yet. Add one, or import a{" "}
+                <code>POLICY_CANDIDATES</code> block.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {clauses.map((c, i) => (
+              <ClauseRow
+                key={c.clause_id}
+                clause={c}
+                index={i}
+                count={clauses.length}
+                saving={saving}
+                onEdit={() => openEdit(c)}
+                onDelete={() => setDeleteTarget(c)}
+                onMove={(dir) => move(i, dir)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
 
       <ClauseEditorDialog
         open={editorOpen}
@@ -305,9 +332,10 @@ export function ClauseManagerDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete clause?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently deletes{" "}
-              <span className="font-medium">{deleteTarget?.clause_id}</span>.
-              This cannot be undone.
+              <span className="font-medium">{deleteTarget?.clause_id}</span>{" "}
+              goes out of the policy, and agents no longer follow it. An earlier
+              version of this document keeps its text: see &ldquo;Version
+              history&rdquo;.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -359,7 +387,7 @@ function ClauseRow({
     ? ((clause.body ?? "")
         .split(/\r?\n/)
         .map((l) => l.trim())
-        .find((l) => l.length > 0 && !CLAUSE_HEADER.test(l)) ?? "")
+        .find((l) => l.length > 0 && !isClauseHeader(l)) ?? "")
     : "";
 
   return (

@@ -7,7 +7,8 @@
  * AI-Dev coordination pages but must NOT see/use mutation controls. Wrap any
  * mutating control (kill-switch, rollout promote, plan transition, gate
  * approve/reject, tenant-config writes) in {@link CoordAdminOnly} so it only
- * renders for coord admins (`useAuth().isCoordAdmin`).
+ * renders for administrators of the project on screen
+ * ({@link useActiveTenantCoordAdmin}).
  *
  * The backend ALSO enforces admin (403 on the mutating endpoints), so this is
  * a UX layer — it keeps the surface honest by not showing controls a Developer
@@ -27,6 +28,26 @@
 import React from "react";
 import { Lock } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
+import { useOptionalTenant } from "@/contexts/tenant-context";
+import { isActiveTenantCoordAdmin } from "@/lib/coord-admin";
+
+/**
+ * Whether the viewer may change the project on screen: the question the backend's
+ * admin gate asks. Null while the viewer or their projects are still being read:
+ * show no control then, and do not say that they are no administrator.
+ *
+ * `useAuth().isCoordAdmin` is no answer to it. Everybody administers their own
+ * personal project, so it is true in projects where they are only a member; it
+ * counts here only where the projects cannot be read.
+ */
+export function useActiveTenantCoordAdmin(): boolean | null {
+  const { user, isCoordAdmin, loading } = useAuth();
+  const projects = useOptionalTenant();
+  if (loading) return null;
+  if (!projects) return isCoordAdmin;
+  if (projects.loading && projects.tenants.length === 0) return null;
+  return isActiveTenantCoordAdmin({ user, ...projects });
+}
 
 export function CoordAdminOnly({
   children,
@@ -35,9 +56,9 @@ export function CoordAdminOnly({
   children: React.ReactNode;
   fallback?: React.ReactNode;
 }) {
-  const { isCoordAdmin } = useAuth();
-  if (!isCoordAdmin) return <>{fallback}</>;
-  return <>{children}</>;
+  const mayChange = useActiveTenantCoordAdmin();
+  if (mayChange === null) return null;
+  return <>{mayChange ? children : fallback}</>;
 }
 
 /**
@@ -45,7 +66,11 @@ export function CoordAdminOnly({
  * `fallback` of {@link CoordAdminOnly} where a visible "why is this empty?"
  * cue helps the Developer-tier viewer.
  */
-export function ReadOnlyNotice({ label = "Administrator only" }: { label?: string }) {
+export function ReadOnlyNotice({
+  label = "Administrator only",
+}: {
+  label?: string;
+}) {
   return (
     <p
       className="text-xs text-muted-foreground flex items-center gap-1"

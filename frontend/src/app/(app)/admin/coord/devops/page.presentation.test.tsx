@@ -127,12 +127,13 @@ vi.mock("@/contexts/auth-context", () => ({
     user: { is_superuser: false, coord_is_admin: true },
   }),
 }));
-vi.mock("@/contexts/tenant-context", () => ({
-  useTenant: () => ({
+vi.mock("@/contexts/tenant-context", () => {
+  const useTenant = () => ({
     tenants: [{ id: "t-a", slug: "a", name: "A", roles: ["admin"] }],
     activeTenantId: "t-a",
-  }),
-}));
+  });
+  return { useTenant, useOptionalTenant: useTenant };
+});
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), {
     success: vi.fn(),

@@ -110,6 +110,7 @@ describe("useSidebarNavigation — AI Dev menu", () => {
       "Action items",
       "Tour",
       "Work",
+      "Overlord",
       "Merge",
       "Intent",
       "Regression Tests",

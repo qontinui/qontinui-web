@@ -1,8 +1,8 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useLeaveGuard } from "./leave-guard";
+import { mayLeave, useLeaveGuard } from "./leave-guard";
 
 function Guarded({
   active,
@@ -54,14 +54,25 @@ describe("the leave guard on the browser's Back", () => {
     expect(window.location.pathname).toBe("/overview/team/edit");
   });
 
-  it("asks on Back, and staying puts the guard entry back", () => {
+  it("asks on Back, and staying brings back the address that was on screen, every time", async () => {
+    back.mockRestore(); // The real history, with its real addresses.
+    window.history.replaceState({ router: true }, "", "/rules?rule=first");
     render(<Guarded active message="You have unsaved changes." />);
-    confirm.mockReturnValue(false);
-    pressBack();
+    // The page changes its address as you go on, and the mark is lost with it.
+    window.history.replaceState({ router: true }, "", "/rules?rule=second");
+    const askedAt: string[] = [];
+    confirm.mockImplementation(() => {
+      askedAt.push(window.location.search);
+      return false;
+    });
+
+    for (const times of [1, 2]) {
+      window.history.back();
+      await waitFor(() => expect(askedAt).toHaveLength(times));
+      await waitFor(() => expect(window.location.search).toBe("?rule=second"));
+    }
+    expect(askedAt).toEqual(["?rule=first", "?rule=first"]);
     expect(confirm).toHaveBeenCalledWith("You have unsaved changes.");
-    expect(back).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledTimes(2);
-    expect(window.history.state).toMatchObject({ [MARK]: true });
   });
 
   it("asks on Back, and leaving finishes the trip", () => {
@@ -173,6 +184,32 @@ describe("the leave guard on the browser's Back", () => {
     pressBack();
     expect(confirm).not.toHaveBeenCalled();
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe("mayLeave, for code that leaves by itself", () => {
+  const unload = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event;
+  };
+
+  it("asks nothing while nothing is unsaved", () => {
+    render(<Guarded active={false} />);
+    expect(mayLeave()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks once, and the browser does not ask again about the same trip", () => {
+    render(<Guarded active message="Lose it?" />);
+    confirm.mockReturnValue(false);
+    expect(mayLeave()).toBe(false);
+    expect(unload().defaultPrevented).toBe(true);
+
+    confirm.mockReturnValue(true);
+    expect(mayLeave()).toBe(true);
+    expect(unload().defaultPrevented).toBe(false);
+    expect(confirm.mock.calls).toEqual([["Lose it?"], ["Lose it?"]]);
   });
 });
 

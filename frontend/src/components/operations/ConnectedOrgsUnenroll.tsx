@@ -56,7 +56,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDestructiveDialog } from "@/components/ui/confirm-destructive-dialog";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { BackendErrorMessage, UNKNOWN_AMBER } from "@/components/console";
-import { useAuth } from "@/contexts/auth-context";
 import { useTenant } from "@/contexts/tenant-context";
 import { operationsErrorReading } from "@/lib/api/operations/base";
 import {
@@ -65,7 +64,6 @@ import {
   type AccountRepo,
   type UnenrollNotFoundBody,
 } from "@/lib/api/operations/prMergeOnboarding";
-import { isActiveTenantCoordAdmin } from "@/lib/coord-admin";
 import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
 import { readActiveTenantId } from "@/services/http-client";
 
@@ -666,25 +664,6 @@ export function UnenrollOutcomeLine({
         </p>
       );
   }
-}
-
-// ---------------------------------------------------------------------------
-// Who sees the controls
-// ---------------------------------------------------------------------------
-
-/**
- * Renders `children` only for an administrator OF THE ACTIVE TENANT — the
- * question the un-enroll and restore routes' gate asks
- * (`require_coord_tenant_admin_target` / `require_coord_tenant_admin`). Not
- * `CoordAdminOnly`, which answers "admin of ANY tenant" and would offer a
- * control that 403s (`lib/coord-admin.ts` names the trap). A rendering
- * boundary, not authorization: the backend decides.
- */
-export function ActiveTenantAdminOnly({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const { tenants, activeTenantId } = useTenant();
-  if (!isActiveTenantCoordAdmin({ user, tenants, activeTenantId })) return null;
-  return <>{children}</>;
 }
 
 // ---------------------------------------------------------------------------

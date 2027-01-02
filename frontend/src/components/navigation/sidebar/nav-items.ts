@@ -81,9 +81,9 @@ function coordLeafItem(leaf: NavLeaf, group?: string): NavItem {
     color: COORD_COLOR,
     // Console pages have detail routes (`/admin/coord/work-units/<slug>`)
     // that should keep their section highlighted. The one href that prefixes
-    // another (`/admin/coord/overlord`, before Session Flow's
-    // `/admin/coord/overlord/flow`) is an `exactMatch` leaf, matched on its
-    // own path only, so this cannot double-highlight.
+    // others (`/admin/coord/overlord`, before the overlord's other pages) is an
+    // `exactMatch` leaf, matched on its own path only, so this cannot
+    // double-highlight.
     matchPrefix: leaf.exactMatch !== true,
     adminOnly: leaf.operatorOnly,
     coordAdminOnly: leaf.coordAdminOnly,
@@ -116,7 +116,13 @@ function coordGroupItem(id: CoordGroupId, group: string): NavItem {
   };
 }
 
-type CoordGroupId = "work" | "merge" | "intent" | "devops" | "access";
+type CoordGroupId =
+  | "work"
+  | "overlord"
+  | "merge"
+  | "intent"
+  | "devops"
+  | "access";
 
 /** Sidebar group label for the Project Overview. `use-sidebar-navigation`
  *  moves this group to the very top of the menu, whatever else is shown. */
@@ -164,6 +170,7 @@ export const devNavItems: NavItem[] = [
   // ===========================================================================
   ...COORD_DIRECT_TABS.map((leaf) => coordLeafItem(leaf, "Coord")),
   coordGroupItem("work", "Coord"),
+  coordGroupItem("overlord", "Coord"),
   coordGroupItem("merge", "Coord"),
   coordGroupItem("intent", "Coord"),
   // Regression Tests — condition groups (natural-language checks) run on

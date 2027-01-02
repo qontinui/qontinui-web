@@ -15,7 +15,9 @@
  *   • Accept as clause → proposed — POST the proposed clause (status forced
  *     to `proposed`) to the Phase-2 clause-create proxy, which inserts the row
  *     and triggers coord's body recompile. On success the gap is marked handled
- *     (the underlying question is answered, when it is still pending).
+ *     (the underlying question is answered, when it is still pending). Off,
+ *     with the reason, where the policy has text that its first clause would
+ *     erase.
  *   • Dismiss — answer the question as dismissed (when still pending) and drop
  *     it from the list.
  *
@@ -37,7 +39,8 @@
  * `coord-gap-dismiss`.
  */
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,6 +64,10 @@ import {
   parseGapContext,
   type ProposedClause,
 } from "@/components/admin/coord/policy-gap";
+import {
+  TEXT_ONLY,
+  readClauses,
+} from "@/app/(app)/admin/coord/prompt-documents/_lib/policyClauses";
 
 /** One labelled row in the proposed-clause readout, omitted when empty. */
 function ClauseField({
@@ -94,17 +101,42 @@ export function GapRow({
 }) {
   const { user } = useAuth();
   const [busy, setBusy] = useState<null | "accept" | "dismiss">(null);
+  const [textOnly, setTextOnly] = useState(false);
+  const textOnlyId = useId();
 
   const parsed = parseGapContext(question.context);
+  const category = parsed?.gap.category ?? "(uncategorized)";
+  const acceptable = Boolean(parsed?.gap.proposed_clause?.clause_id);
+
+  useEffect(() => {
+    if (!expanded || !acceptable) return;
+    let dropped = false;
+    readClauses("policy", category).then(
+      (read) => {
+        if (!dropped) setTextOnly(read.textOnly);
+      },
+      // Not known: accepting reads it again, and says so when it cannot.
+      () => {}
+    );
+    return () => {
+      dropped = true;
+    };
+  }, [expanded, acceptable, category]);
+
   if (!parsed) return null;
 
   const { gap, originalContext } = parsed;
-  const category = gap.category ?? "(uncategorized)";
   const proposed: ProposedClause = gap.proposed_clause ?? {};
   const tierApplied = gap.tier_applied ?? proposed.tier ?? null;
   const answered = Boolean(question.responded_at);
   const operator = user?.email ?? "operator";
   const status = deriveGapStatus(question, category);
+  // It names buttons, and so only those that work.
+  const whatToDo = textOnly
+    ? "dismiss it, or change the policy's text instead."
+    : acceptable
+      ? "accept the clause below, or dismiss it."
+      : "there is no clause here that can be accepted, so dismiss it or author one in the prompt-documents editor.";
 
   /**
    * Mark the underlying question handled. A still-pending gap gets a durable
@@ -138,6 +170,11 @@ export function GapRow({
       };
       // The policy document's clause-create door — the gap's category IS
       // the policy document's name.
+      const policy = await readClauses("policy", category);
+      if (policy.textOnly) {
+        setTextOnly(true);
+        return;
+      }
       await createPromptDocumentClause("policy", category, body);
       await markHandled(
         `accepted as proposed clause '${proposed.clause_id ?? "(unnamed)"}' in policy/${category}`
@@ -180,7 +217,9 @@ export function GapRow({
       attention={status.attention}
       identity={category}
       label={
-        <span title={question.question}>{truncate(question.question, 160)}</span>
+        <span title={question.question}>
+          {truncate(question.question, 160)}
+        </span>
       }
       status={
         <span className="flex items-center gap-1.5 shrink-0">
@@ -210,19 +249,8 @@ export function GapRow({
                 className="text-xs text-muted-foreground"
                 data-testid="coord-gap-review-owed"
               >
-                Not blocking: coord already applied the category default
-                inline. A review is still owed —{" "}
-                {/* The second clause names BUTTONS, so it may only name the
-                    ones that work. `Accept` is disabled without a
-                    `clause_id` (see its own `disabled` below), and
-                    `hasClause` is satisfied by `trigger`/`action`/`bounds`/
-                    `escalate_if` alone — so keying this off `hasClause`
-                    would still point at a dead button. Ruling 2 moved the
-                    ask out of the hue and into the words, which is exactly
-                    what makes the words load-bearing enough to gate. */}
-                {proposed.clause_id
-                  ? "accept the clause below, or dismiss it."
-                  : "there is no clause here that can be accepted, so dismiss it or author one in the prompt-documents editor."}
+                Not blocking: coord already applied the category default inline.
+                A review is still owed — {whatToDo}
               </p>
             )}
           </>
@@ -257,11 +285,12 @@ export function GapRow({
           )
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
               onClick={onAccept}
-              disabled={busy !== null || !proposed.clause_id}
+              disabled={busy !== null || !proposed.clause_id || textOnly}
+              aria-describedby={textOnly ? textOnlyId : undefined}
               data-testid="coord-gap-accept"
               title={
                 proposed.clause_id
@@ -282,6 +311,22 @@ export function GapRow({
               <XCircle className="h-3.5 w-3.5 mr-1" />
               {busy === "dismiss" ? "Dismissing…" : "Dismiss"}
             </Button>
+            {textOnly && (
+              <p
+                id={textOnlyId}
+                className="m-0 basis-full text-xs text-muted-foreground"
+                data-testid="coord-gap-text-only"
+              >
+                {TEXT_ONLY}{" "}
+                <Link
+                  className="underline"
+                  href={`/admin/coord/prompt-documents?${new URLSearchParams({ kind: "policy", name: category })}`}
+                >
+                  Change the text instead
+                </Link>
+                .
+              </p>
+            )}
           </div>
         }
         history={

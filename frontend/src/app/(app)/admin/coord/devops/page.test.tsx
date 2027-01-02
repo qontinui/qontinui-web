@@ -143,12 +143,13 @@ const tenantState: {
   tenants: [{ id: "t-a", slug: "a", name: "A", roles: ["admin"] }],
   activeTenantId: "t-a",
 };
-vi.mock("@/contexts/tenant-context", () => ({
-  useTenant: () => ({
+vi.mock("@/contexts/tenant-context", () => {
+  const useTenant = () => ({
     tenants: tenantState.tenants,
     activeTenantId: tenantState.activeTenantId,
-  }),
-}));
+  });
+  return { useTenant, useOptionalTenant: useTenant };
+});
 
 // Nothing here asserts on toasts, but sonner's real module mounts a portal this
 // page has no business holding.

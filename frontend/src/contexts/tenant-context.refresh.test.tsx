@@ -8,6 +8,7 @@
  * while it runs.
  */
 
+import { StrictMode } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 
@@ -108,6 +109,34 @@ describe("TenantProvider.refresh", () => {
     expect(screen.getByTestId("error").textContent).toBe("none");
     expect(screen.getByTestId("names").textContent).toBe("Acme");
     expect(screen.getByTestId("loading").textContent).toBe("false");
+  });
+
+  it("keeps loading while the load that replaced an aborted one runs", async () => {
+    // StrictMode mounts twice in development, so the first load is aborted.
+    let release: (v: unknown) => void = () => undefined;
+    listTenantsMock.mockImplementation(
+      (signal: AbortSignal) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError"))
+          );
+          release = resolve;
+        })
+    );
+    render(
+      <StrictMode>
+        <TenantProvider>
+          <Probe />
+        </TenantProvider>
+      </StrictMode>
+    );
+    await act(async () => undefined);
+    expect(listTenantsMock).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("loading").textContent).toBe("true");
+
+    await act(async () => release(LIST("Acme")));
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("names").textContent).toBe("Acme");
   });
 
   it("a failed FIRST load is still a global error", async () => {

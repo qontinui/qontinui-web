@@ -19,6 +19,7 @@
  *             Verification /
  *             Agents / Agent Commands / Agent Skills / Prompt Log /
  *             History / Lands
+ *   Overlord ▸  Activity / Rules / Training / Session Flow
  *   Merge ▸   Pull Decisions / Automation Rules / Gate Clearance /
  *             Merge Settings°
  *   Intent ▸  Prompt Documents / Policies / Decision Policies /
@@ -62,9 +63,11 @@ import {
   BookOpen,
   Bot,
   Boxes,
+  ClipboardCheck,
   Compass,
   CornerDownRight,
   Cpu,
+  Crown,
   FileText,
   Files,
   FolderKanban,
@@ -75,6 +78,7 @@ import {
   GitFork,
   GitMerge,
   GitPullRequest,
+  GraduationCap,
   Hammer,
   Hand,
   HardDrive,
@@ -88,6 +92,7 @@ import {
   Library,
   Lightbulb,
   ListChecks,
+  ListOrdered,
   ListTodo,
   MessageSquare,
   NotebookText,
@@ -105,7 +110,6 @@ import {
   SlidersHorizontal,
   SquareTerminal,
   Stethoscope,
-  Tags,
   Timer,
   UserCog,
   Waves,
@@ -135,10 +139,10 @@ export interface NavLeaf {
   coordAdminOnly?: boolean;
   /**
    * Active on its own path only, never on `href + "/…"`. For the one leaf
-   * whose href PREFIXES another leaf's (`/admin/coord/overlord` and Session
-   * Flow's `/admin/coord/overlord/flow`): matched by prefix, both would light
-   * on the flow page. Every other leaf keeps prefix matching for its detail
-   * routes. See {@link isLeafActive}.
+   * whose href PREFIXES other leaves' (the overlord's Activity, before its
+   * Rules, Training and Session Flow): matched by prefix, both would light on
+   * theirs. Every other leaf keeps prefix matching for its detail routes. See
+   * {@link isLeafActive}.
    */
   exactMatch?: boolean;
 }
@@ -441,37 +445,6 @@ export const GROUPS: NavGroup[] = [
         testId: "coord-nav-unfinished",
       },
       {
-        // Beside Unfinished Sessions deliberately: both are about whether
-        // sessions reach the end of their work. This one is the overlord's
-        // own scorecard — time from a stop to its close, what a nudge led to,
-        // which sessions sat unchanged pass after pass — read from coord's
-        // per-pass triage ledger. Plan
-        // `2026-10-23-the-overlord-keeps-no-record-of-session-flow-so-its-development-runs-on-anecdote`,
-        // Phase 4.
-        href: "/admin/coord/overlord/flow",
-        label: "Session Flow",
-        icon: Waves,
-        testId: "coord-nav-overlord-flow",
-      },
-      {
-        // Beside Session Flow: the same overlord, read as its intervention
-        // ledger — the executed finishes awaiting a verdict, the escalation
-        // queue and every chain, each with a one-click class label (the
-        // `operator_page` label source). Plan
-        // `2026-10-01-overlord-session-supervisor-classifies-stops-and-absorbs-avoidable-escalations`,
-        // Phase 5. `coordAdminOnly` because both of its routes
-        // (`/admin/coord/overlord/interventions` and `…/labels`) are
-        // `require_coord_tenant_admin`. `exactMatch` because its href
-        // prefixes Session Flow's: matched by prefix, both would light on
-        // the flow page.
-        href: "/admin/coord/overlord",
-        label: "Overlord Ledger",
-        icon: Tags,
-        testId: "coord-nav-overlord-ledger",
-        coordAdminOnly: true,
-        exactMatch: true,
-      },
-      {
         // Sits beside Agents deliberately: Agents is the per-agent registry,
         // these two are the TEXT those agents are handed at spawn. Filing them
         // under "Merge" — where the other authoring surfaces (Policies, Prompt
@@ -513,6 +486,50 @@ export const GROUPS: NavGroup[] = [
         label: "Lands",
         icon: Anchor,
         testId: "coord-nav-lands",
+      },
+    ],
+  },
+  {
+    // What the overlord did, the rules it follows and the operator's comments
+    // it learns from, side by side. Plan
+    // `2027-01-01-overlord-activity-rules-and-training-in-web`.
+    //
+    // Every member may read all four; on the pages only an administrator gets
+    // the buttons that change something.
+    id: "overlord",
+    label: "Overlord",
+    icon: Crown,
+    items: [
+      {
+        // `exactMatch` because its href prefixes the three below.
+        href: "/admin/coord/overlord",
+        label: "Activity",
+        icon: ClipboardCheck,
+        testId: "coord-nav-overlord-ledger",
+        exactMatch: true,
+      },
+      {
+        href: "/admin/coord/overlord/rules",
+        label: "Rules",
+        icon: ListOrdered,
+        testId: "coord-nav-overlord-rules",
+      },
+      {
+        href: "/admin/coord/overlord/training",
+        label: "Training",
+        icon: GraduationCap,
+        testId: "coord-nav-overlord-training",
+      },
+      {
+        // The overlord's own scorecard: time from a stop to its close, what a
+        // nudge led to, which sessions sat unchanged pass after pass, read from
+        // coord's per-pass triage ledger. Plan
+        // `2026-10-23-the-overlord-keeps-no-record-of-session-flow-so-its-development-runs-on-anecdote`,
+        // Phase 4.
+        href: "/admin/coord/overlord/flow",
+        label: "Session Flow",
+        icon: Waves,
+        testId: "coord-nav-overlord-flow",
       },
     ],
   },

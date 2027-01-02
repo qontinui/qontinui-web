@@ -387,7 +387,7 @@ export async function reorderPromptDocumentClauses(
   const url = `${OPERATIONS_BASE}/coord/prompt-documents/${encodeURIComponent(kind)}/${encodeURIComponent(name)}/clauses/reorder`;
   const res = await httpClient.fetch(url, {
     method: "POST",
-    body: JSON.stringify({ clause_ids: clauseIds }),
+    body: JSON.stringify({ order: clauseIds }),
     idempotent: false,
     ...pinned(pin),
   });

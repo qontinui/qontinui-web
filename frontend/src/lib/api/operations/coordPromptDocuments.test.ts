@@ -157,7 +157,7 @@ const CASES: Case[] = [
     url: `${BASE}/prompt-documents/policy/${AWKWARD_ENC}/clauses/reorder`,
     init: {
       method: "POST",
-      body: '{"clause_ids":["b","a"]}',
+      body: '{"order":["b","a"]}',
       idempotent: false,
     },
   },

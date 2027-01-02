@@ -87,6 +87,7 @@ import { useCallback, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Lock, Users } from "lucide-react";
+import { useActiveTenantCoordAdmin } from "@/components/admin/coord/CoordAdminOnly";
 import { useAuth } from "@/contexts/auth-context";
 import { CollapsiblePanel } from "@/components/console";
 import { MyTenantsCard } from "./_components/MyTenantsCard";
@@ -100,7 +101,8 @@ import { CognitoGroupsSection } from "./_components/CognitoGroupsSection";
 // ===========================================================================
 
 export default function MembersPage() {
-  const { isCoordAdmin, user, loading } = useAuth();
+  const { user } = useAuth();
+  const isCoordAdmin = useActiveTenantCoordAdmin();
   // Bumped after any membership mutation so dependent sections refetch.
   const [refreshKey, setRefreshKey] = useState(0);
   const bump = useCallback(() => setRefreshKey((k) => k + 1), []);
@@ -109,7 +111,7 @@ export default function MembersPage() {
   const [slugKey, setSlugKey] = useState(0);
   const bumpSlugs = useCallback(() => setSlugKey((k) => k + 1), []);
 
-  if (loading) {
+  if (isCoordAdmin === null) {
     return (
       <div className="p-3 sm:p-6 space-y-4" data-testid="coord-members-page">
         <Skeleton className="h-24 w-full" />

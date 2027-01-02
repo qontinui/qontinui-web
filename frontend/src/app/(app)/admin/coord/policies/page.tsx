@@ -6,7 +6,7 @@
  * (master_enabled) + fleet table of tenants with non-default autonomy_level
  * opt-ins. Plan `2026-05-30-decision-engine-tenant-ui.md` Phase 2 (§6.4).
  *
- * Page gated by is_superuser via the coord admin layout.
+ * Every member of the project can read it: the coord layout asks for no more.
  *
  * ## Console style (Phase 3 Wave 4) — D2, on a shadcn `<Table>`
  *

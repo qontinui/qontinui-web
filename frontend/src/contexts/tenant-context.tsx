@@ -137,7 +137,8 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         }
         return false;
       } finally {
-        setLoading(false);
+        // An aborted load is no answer: the one that replaced it is under way.
+        if (!signal?.aborted) setLoading(false);
       }
     },
     []

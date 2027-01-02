@@ -75,8 +75,8 @@ vi.mock("@/contexts/auth-context", () => ({
     isCoordAdmin: true,
   }),
 }));
-vi.mock("@/contexts/tenant-context", () => ({
-  useTenant: () => ({
+vi.mock("@/contexts/tenant-context", () => {
+  const useTenant = () => ({
     tenants: [PROJECT],
     activeTenantId: PROJECT.id,
     isMultiTenant: false,
@@ -84,8 +84,9 @@ vi.mock("@/contexts/tenant-context", () => ({
     error: null,
     setActiveTenantId: () => undefined,
     refresh: async () => true,
-  }),
-}));
+  });
+  return { useTenant, useOptionalTenant: useTenant };
+});
 
 // The consent dialog's confirm is a `DestructiveButton`, which refuses
 // untrusted clicks, and jsdom cannot produce a trusted one. The gate itself is

@@ -238,7 +238,14 @@ function ReloadButton({
  * would ask twice. The settings sections waiting for the page's project point
  * to whichever notice is up rather than repeat it (`projectListFailed`).
  */
-export function PageWriteGuardProvider({ children }: { children: ReactNode }) {
+export function PageWriteGuardProvider({
+  label = "Prompt documents and their settings",
+  children,
+}: {
+  /** What a screen reader calls the group of the page's controls. */
+  label?: string;
+  children: ReactNode;
+}) {
   const {
     mountTenant,
     tenantContext,
@@ -429,9 +436,7 @@ export function PageWriteGuardProvider({ children }: { children: ReactNode }) {
           data-testid="prompt-documents-controls"
         >
           {/* The group's accessible name; the first legend, so it names it. */}
-          <legend className="sr-only">
-            Prompt documents and their settings
-          </legend>
+          <legend className="sr-only">{label}</legend>
           {children}
         </fieldset>
       </div>

@@ -9,16 +9,18 @@
  * than the amber badge it replaced.
  */
 
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { GapRow } from "./GapRow";
 import type { AgentQuestionRow } from "./questionStatus";
 
 vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ user: { email: "operator@local" } }),
 }));
+const fetchMock = vi.hoisted(() => vi.fn());
 vi.mock("@/services/service-factory", () => ({
-  httpClient: { fetch: vi.fn() },
+  httpClient: { fetch: fetchMock },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -45,11 +47,16 @@ function gap(
   };
 }
 
-function renderGap(clause: Record<string, unknown> | undefined, answered = true) {
+const onHandled = vi.fn();
+
+function renderGap(
+  clause: Record<string, unknown> | undefined,
+  answered = true
+) {
   render(
     <GapRow
       question={gap(clause, answered)}
-      onHandled={() => {}}
+      onHandled={onHandled}
       expanded
       onToggle={() => {}}
     />
@@ -87,5 +94,77 @@ describe("GapRow review-owed copy", () => {
     // A blocking gap is RED and the badge already carries the ask.
     renderGap({ clause_id: "x" }, false);
     expect(screen.queryByTestId("coord-gap-review-owed")).toBeNull();
+  });
+});
+
+/**
+ * Accepting a gap adds a clause to the policy its category names. Where that
+ * policy is only text, its first clause would erase the text.
+ */
+describe("GapRow on a policy that is only text", () => {
+  const CLAUSE = { clause_id: "retry-twin-502", action: "retry once" };
+  const sent = () =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+
+  /** Coord's policy: its clauses and its text. */
+  function serve(clauses: unknown[], body: string) {
+    fetchMock.mockImplementation(async (url: string) =>
+      Response.json(url.endsWith("/clauses") ? { clauses } : { body })
+    );
+  }
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    onHandled.mockReset();
+    vi.mocked(toast.error).mockReset();
+  });
+
+  it("offers no clause, says why, and leads to the text", async () => {
+    serve([], "Ask the operator first.");
+    renderGap(CLAUSE);
+    const why = await screen.findByTestId("coord-gap-text-only");
+    expect(why).toHaveTextContent(
+      "This policy has text that its first clause would erase."
+    );
+    expect(screen.getByTestId("coord-gap-accept")).toBeDisabled();
+    expect(screen.getByTestId("coord-gap-review-owed")).toHaveTextContent(
+      "A review is still owed — dismiss it, or change the policy's text instead."
+    );
+    expect(
+      screen.getByRole("link", { name: "Change the text instead" })
+    ).toHaveAttribute(
+      "href",
+      "/admin/coord/prompt-documents?kind=policy&name=escalation-bar"
+    );
+  });
+
+  it("looks once more before it adds one", async () => {
+    serve([{ clause_id: "first", position: 0 }], "");
+    renderGap(CLAUSE);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("coord-gap-accept")).toBeEnabled();
+
+    serve([], "Ask the operator first.");
+    fireEvent.click(screen.getByTestId("coord-gap-accept"));
+    await screen.findByTestId("coord-gap-text-only");
+    expect(sent()).toEqual([]);
+    expect(onHandled).not.toHaveBeenCalled();
+  });
+
+  it("adds none when the policy cannot be read, and says so", async () => {
+    fetchMock.mockRejectedValue(new Error("no answer"));
+    renderGap(CLAUSE);
+    fireEvent.click(screen.getByTestId("coord-gap-accept"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("no answer"));
+    expect(sent()).toEqual([]);
+    expect(onHandled).not.toHaveBeenCalled();
+  });
+
+  it("adds one to a policy that has clauses", async () => {
+    serve([{ clause_id: "first", position: 0 }], "");
+    renderGap(CLAUSE);
+    fireEvent.click(screen.getByTestId("coord-gap-accept"));
+    await waitFor(() => expect(onHandled).toHaveBeenCalledTimes(1));
+    expect(sent()).toHaveLength(1);
   });
 });

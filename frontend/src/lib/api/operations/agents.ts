@@ -20,7 +20,11 @@
  * resolve.
  */
 
-import type { HttpOptions } from "@/services/http-client";
+import {
+  pinned,
+  type HttpOptions,
+  type TenantPin,
+} from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
@@ -110,15 +114,45 @@ export async function fetchClaudeAccounts(): Promise<ClaudeAccountsPayload> {
  * blind retry could make two sessions. The one replay `httpClient` still makes
  * is a stale-token `401`: it refreshes the token and resends once. That is
  * safe, because a request refused at authentication never reached the handler.
+ * `pin` holds that replay, and the request itself, to one project.
  */
-export function spawnAgent(body: Record<string, unknown>): Promise<Response> {
+export function spawnAgent(
+  body: Record<string, unknown>,
+  pin?: TenantPin
+): Promise<Response> {
   return httpClient.fetch(`${OPERATIONS_BASE}/agents/spawn`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...pinned(pin).headers },
     body: JSON.stringify(body),
     idempotent: false,
     maxRetries: 0,
   });
+}
+
+/** One checkout of a spawned agent; coord names the session that works in it. */
+export interface SpawnedAgentWorktree {
+  /** `null` until the computer has reported the session it started. */
+  agent_session_id: string | null;
+  /** `allocated` | `active` | `merging` | `merged` | `abandoned`: given up. */
+  status?: string;
+}
+
+/**
+ * `GET /agents/{agent_id}` (`get_agent`) — the checkouts of an agent
+ * `spawnAgent` started, which is how its `agent_id` leads to its session. A 404
+ * says that coord holds no checkout for that id.
+ */
+export async function fetchSpawnedAgent(
+  agentId: string,
+  pin?: TenantPin
+): Promise<{ worktrees?: SpawnedAgentWorktree[] }> {
+  const url = `${OPERATIONS_BASE}/agents/${encodeURIComponent(agentId)}`;
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    ...pinned(pin),
+  });
+  return readJson<{ worktrees?: SpawnedAgentWorktree[] }>(res, `GET ${url}`);
 }
 
 /**

@@ -74,6 +74,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Building2, CheckCircle2, Loader2 } from "lucide-react";
 import { absoluteTime } from "@/components/console/time";
 import { UNKNOWN_AMBER } from "@/components/console";
+import { CoordAdminOnly } from "@/components/admin/coord/CoordAdminOnly";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { OperatorOnly } from "@/components/presentation";
 import {
@@ -87,7 +88,6 @@ import {
 } from "@/lib/api/operations/prMergeOnboarding";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "./coordPollError";
 import {
-  ActiveTenantAdminOnly,
   StopGoverningDialog,
   UnenrollOutcomeLine,
   coverageReturnHint,
@@ -406,7 +406,7 @@ function EnrolledRepoRow({
           of the ACTIVE tenant — the question the route's
           `require_coord_tenant_admin_target` asks. */}
       <OperatorOnly>
-        <ActiveTenantAdminOnly>
+        <CoordAdminOnly>
           <Button
             size="sm"
             variant="outline"
@@ -432,7 +432,7 @@ function EnrolledRepoRow({
               "Stop governing…"
             )}
           </Button>
-        </ActiveTenantAdminOnly>
+        </CoordAdminOnly>
       </OperatorOnly>
     </li>
   );
@@ -490,7 +490,7 @@ function UnenrolledRepoRow({
         // (profile writes, a possible bootstrap PR) and its route checks admin
         // in the active tenant (`require_coord_tenant_admin`).
         <OperatorOnly>
-          <ActiveTenantAdminOnly>
+          <CoordAdminOnly>
             <Button
               size="sm"
               variant="outline"
@@ -502,7 +502,7 @@ function UnenrolledRepoRow({
             >
               {restoring ? "Re-enrolling…" : "Re-enroll"}
             </Button>
-          </ActiveTenantAdminOnly>
+          </CoordAdminOnly>
         </OperatorOnly>
       )}
     </li>

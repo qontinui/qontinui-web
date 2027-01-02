@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { fetchAutoPublishStatus } from "@/lib/api/operations/coordPromptDocuments";
 import { readActiveTenantId } from "@/services/http-client";
@@ -40,6 +41,10 @@ import { isOwnerCopy } from "../_lib/ownerCopy";
 import { projectLabel } from "../_lib/projectLabel";
 import { upstreamBadge } from "../_lib/upstreamStatus";
 import { resolveDeepLink, type DeepLink } from "../_lib/deepLink";
+import {
+  COMMENTS_DOCUMENT,
+  RULES_DOCUMENT,
+} from "../../overlord/_rules/_lib/ruleModel";
 import {
   adoptAllCandidates,
   coordSaidNotSystemTenant,
@@ -404,6 +409,9 @@ function PromptDocumentListBody({
     useState<PromptDocumentSummary | null>(null);
   const [editing, setEditing] = useState<PromptDocument | null>(null);
   const [loadingBody, setLoadingBody] = useState(false);
+  // Counts the openings, so that a slow read of one document does not land in
+  // the dialog of the next.
+  const opening = useRef(0);
 
   /**
    * Open the create dialog — refused, like every dialog's opening, while
@@ -417,21 +425,30 @@ function PromptDocumentListBody({
 
   /** Open the freshly-created document straight into the editor. */
   const openCreated = (doc: PromptDocument) => {
+    opening.current += 1;
     setEditing(doc);
     setLoadingBody(false);
     setEditorOpen(true);
   };
 
+  /** Read the open document, unless another one is opened meanwhile. */
+  const readOpen = async (
+    kind: PromptDocumentKind,
+    name: string
+  ): Promise<void> => {
+    const asked = opening.current;
+    const full = await fetchDocument(kind, name);
+    if (asked !== opening.current) return;
+    if (full) setEditing(full);
+    setLoadingBody(false);
+  };
+
   /** The list carries no bodies — fetch the full document before editing. */
-  const loadFull = async (
-    doc: PromptDocumentSummary
-  ): Promise<PromptDocument | null> => {
+  const loadFull = (doc: PromptDocumentSummary): Promise<void> => {
+    opening.current += 1;
     setEditing(null);
     setLoadingBody(true);
-    const full = await fetchDocument(doc.kind, doc.name);
-    setEditing(full);
-    setLoadingBody(false);
-    return full;
+    return readOpen(doc.kind, doc.name);
   };
 
   const openEdit = async (doc: PromptDocumentSummary) => {
@@ -485,8 +502,7 @@ function PromptDocumentListBody({
     // document in front of the operator: re-reading it re-runs the dialog's
     // comparison against the version coord actually holds.
     if (outcome.refusal === "document_moved") {
-      const full = await fetchDocument(doc.kind, doc.name);
-      if (full) setEditing(full);
+      await readOpen(doc.kind, doc.name);
     }
     return false;
   };
@@ -562,10 +578,7 @@ function PromptDocumentListBody({
   ): Promise<boolean> => {
     if (!writeAllowed()) return false;
     const ok = await restoreVersion(kind, name, version, changeNote);
-    if (ok) {
-      const full = await fetchDocument(kind, name);
-      if (full) setEditing(full);
-    }
+    if (ok) await readOpen(kind, name);
     return ok;
   };
 
@@ -1282,6 +1295,12 @@ function PromptDocumentListBody({
   );
 }
 
+/** Policies whose clauses have a page of their own. */
+const CLAUSES_PAGE: Readonly<Record<string, string>> = {
+  [RULES_DOCUMENT]: "/admin/coord/overlord/rules",
+  [COMMENTS_DOCUMENT]: "/admin/coord/overlord/training",
+};
+
 interface DocumentRowProps {
   doc: PromptDocumentSummary;
   /** True while any document write is in flight — disables the access toggle. */
@@ -1347,6 +1366,7 @@ function DocumentRow({
   autoPublish,
   autoPublishEnabled,
 }: DocumentRowProps) {
+  const clausesPage = CLAUSES_PAGE[doc.name];
   // A document with a `default_source` has a shipped default the editor can
   // restore; one without is hand-authored with nothing to fall back to. A copy
   // of the owner's policy names its owner's text, which "Copy policies" above
@@ -1525,14 +1545,25 @@ function DocumentRow({
       )}
       {onClauses && (
         <Button
+          asChild={clausesPage !== undefined}
           variant="ghost"
           size="sm"
           className="h-8 w-8 p-0"
-          onClick={onClauses}
-          title="Structured clauses"
+          onClick={clausesPage === undefined ? onClauses : undefined}
+          title={
+            clausesPage === undefined
+              ? "Structured clauses"
+              : "Open the page of these clauses"
+          }
           data-testid={`doc-clauses-${doc.kind}-${doc.name}`}
         >
-          <ListTree className="size-4" />
+          {clausesPage === undefined ? (
+            <ListTree className="size-4" />
+          ) : (
+            <Link href={clausesPage}>
+              <ListTree className="size-4" />
+            </Link>
+          )}
         </Button>
       )}
       <Button

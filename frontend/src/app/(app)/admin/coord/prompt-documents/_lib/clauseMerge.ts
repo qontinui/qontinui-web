@@ -4,6 +4,7 @@ import type {
   ClauseMergePreview,
   MergeClauseSide,
 } from "../types";
+import { isClauseHeader } from "./clauseRows";
 
 /**
  * Pure helpers behind the `Merge clauses` panel (plan
@@ -52,15 +53,12 @@ export function clauseText(side: MergeClauseSide | undefined): string {
 /** `body` minus a leading `## clause:` header line (and blank lines after it). */
 export function withoutClauseHeader(body: string): string {
   const lines = body.split(/\r?\n/);
-  if (lines.length > 0 && CLAUSE_HEADER.test(lines[0] ?? "")) {
+  if (isClauseHeader(lines[0] ?? "")) {
     lines.shift();
     while (lines.length > 0 && (lines[0] ?? "").trim() === "") lines.shift();
   }
   return lines.join("\n");
 }
-
-/** A `## clause:` block header line. */
-export const CLAUSE_HEADER = /^\s*##\s*clause:/;
 
 /**
  * The side an entry will land as, given the plan's decision and — for a

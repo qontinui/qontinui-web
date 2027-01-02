@@ -23,17 +23,16 @@
  *
  * Auth posture, per `CoordLayout`'s own contract: the layout does NOT
  * admin-gate — any authenticated tenant member may VIEW these pages, and each
- * page gates its own MUTATIONS on `isCoordAdmin`. This page follows that: the
- * effective-authority matrix and the rule listing are readable by any member
- * (seeing who may clear a gate is diagnostic, not privileged), while every
- * control that writes a rule is wrapped in `CoordAdminOnly`. The coord proxy
- * enforces tenant-admin server-side regardless (`deny_unless_tenant_admin`),
- * so this is the UX half of a two-sided gate, never the only one.
+ * page gates its own MUTATIONS. This page follows that: the effective-authority
+ * matrix and the rule listing are readable by any member (seeing who may clear
+ * a gate is diagnostic, not privileged), while every control that writes a rule
+ * is wrapped in `CoordAdminOnly`. The coord proxy enforces tenant-admin
+ * server-side regardless (`deny_unless_tenant_admin`), so this is the UX half
+ * of a two-sided gate, never the only one.
  *
- * Crawl-safety: the `(app)` AppAuthGate redirects an unauthenticated visitor,
- * so the Spec-CI crawl never mounts this body; and it talks only to the
- * always-registered `httpClient` (never a cloud-only extension slot), so there
- * is no slot console.error for the crawl gate to catch.
+ * Crawl-safety: it talks only to the always-registered `httpClient` (never a
+ * cloud-only extension slot), so there is no slot console.error for the crawl
+ * gate to catch.
  */
 
 import { useState } from "react";

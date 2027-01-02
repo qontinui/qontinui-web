@@ -6,8 +6,8 @@
  * Plan `2026-05-19-coordinator-production-readiness.md` Phase 2 (Wave 2).
  *
  * Renders the CoordNav and routes the page body. It does NOT admin-gate:
- * any authenticated tenant member may VIEW these pages (see the note in the
- * component body) — pages gate their own mutations on `isCoordAdmin`. That
+ * any authenticated tenant member may VIEW these pages, and each page decides
+ * who sees its write controls (see the note in the component body). That
  * distinction is load-bearing for the connect-flow security reasoning in
  * `onboarding-status/page.tsx`, so do not restate it as "admin-gated".
  * Primary pages:
@@ -54,8 +54,9 @@ export default function CoordLayout({
   // Any authenticated tenant member may VIEW the coordination pages. The
   // parent `(app)` AppAuthGate already redirects truly-unauthenticated
   // visitors to /login, so no per-section auth guard is needed here.
-  // Mutation controls within each page gate on `isCoordAdmin` (read from
-  // useAuth) so non-admin "Developer"-tier members see read-only views.
+  // Write controls are each page's own to gate, with `CoordAdminOnly`: it asks
+  // about the project on screen. Where a page does not (Prompt documents,
+  // "Accept" on a policy gap), every member sees them and the backend refuses.
   return (
     <PresentationLens>
       <div

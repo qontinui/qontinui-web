@@ -28,18 +28,15 @@
  *
  * Auth posture, per `CoordLayout`'s own contract: the layout does NOT
  * admin-gate — any authenticated tenant member may VIEW these pages, and each
- * page gates its own MUTATIONS on `isCoordAdmin`. Reading which frame coord
- * serves for a domain is diagnostic; every control that writes a row is
- * wrapped in `CoordAdminOnly`. The coord proxy enforces tenant-admin
- * server-side (`require_coord_tenant_admin`) regardless, so this is the UX
- * half of a two-sided gate, never the only one.
+ * page gates its own MUTATIONS. Reading which frame coord serves for a domain
+ * is diagnostic; every control that writes a row is wrapped in
+ * `CoordAdminOnly`. The coord proxy enforces tenant-admin server-side
+ * (`require_coord_tenant_admin`) regardless, so this is the UX half of a
+ * two-sided gate, never the only one.
  *
- * Crawl-safety: this is a child of the `/admin/coord` layout, which gates the
- * whole subtree on `user?.is_superuser` and renders `null` otherwise, so the
- * Spec-CI crawl never mounts this body — and it talks ONLY to the
- * always-registered `httpClient` (never a cloud-only extension slot), so there
- * is no slot `console.error` for the crawl gate to catch. Same posture as
- * every existing admin/coord page.
+ * Crawl-safety: it talks ONLY to the always-registered `httpClient` (never a
+ * cloud-only extension slot), so there is no slot `console.error` for the crawl
+ * gate to catch. Same posture as every existing admin/coord page.
  *
  * ## Console style
  *

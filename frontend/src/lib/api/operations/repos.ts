@@ -8,6 +8,7 @@
  * non-2xx rejecting with `<METHOD> <url> failed: <status> - <body>`.
  */
 
+import { pinned, type TenantPin } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { OPERATIONS_BASE, readJson } from "./base";
 
@@ -24,10 +25,14 @@ export interface ReposResponse {
   repos: CanonicalRepo[];
 }
 
-/** `GET /repos` — the tenant's registered repositories. */
-export async function fetchRepos(): Promise<ReposResponse> {
+/** `GET /repos` — the registered repositories of the tenant, or of the pinned one. */
+export async function fetchRepos(pin?: TenantPin): Promise<ReposResponse> {
   const url = `${OPERATIONS_BASE}/repos`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    method: "GET",
+    idempotent: true,
+    ...pinned(pin),
+  });
   return readJson<ReposResponse>(res, `GET ${url}`);
 }
 

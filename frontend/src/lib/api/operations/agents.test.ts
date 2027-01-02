@@ -18,7 +18,8 @@ vi.mock("@/services/service-factory", () => ({
   },
 }));
 
-const { fetchClaudeAccounts, spawnAgent } = await import("./agents");
+const { fetchClaudeAccounts, fetchSpawnedAgent, spawnAgent } =
+  await import("./agents");
 
 describe("agents", () => {
   afterEach(() => {
@@ -74,6 +75,35 @@ describe("agents", () => {
     const res = new Response("not json", { status: 200 });
     fetchMock.mockResolvedValueOnce(res);
     await expect(spawnAgent({})).resolves.toBe(res);
+  });
+
+  it("spawnAgent keeps its content type and its single attempt under a pin", async () => {
+    await spawnAgent({}, { tenant: "t-page" });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      headers: {
+        "Content-Type": "application/json",
+        "X-Qontinui-Active-Tenant": "t-page",
+      },
+      maxRetries: 0,
+    });
+  });
+
+  it("fetchSpawnedAgent GETs the agent in the pinned project", async () => {
+    const body = { worktrees: [{ agent_session_id: null }] };
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(body), { status: 200 })
+    );
+    await expect(
+      fetchSpawnedAgent("agent/1", { tenant: "t-page" })
+    ).resolves.toEqual(body);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      "/api/v1/operations/agents/agent%2F1",
+      {
+        method: "GET",
+        idempotent: true,
+        headers: { "X-Qontinui-Active-Tenant": "t-page" },
+      },
+    ]);
   });
 });
 

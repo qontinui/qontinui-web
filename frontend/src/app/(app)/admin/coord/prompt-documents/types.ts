@@ -310,6 +310,8 @@ export const KIND_META: Record<
 export interface PromptDocumentAttrs {
   /** The tier clauses inherit when their own `tier` is null (see `ClauseTier`). */
   default_tier?: ClauseTier | null;
+  /** The introduction coord writes above the clauses. */
+  preamble?: string | null;
   /** Optional prose description mirrored into attrs by the category editor. */
   description?: string | null;
   [key: string]: unknown;
@@ -913,6 +915,10 @@ export const CLAUSE_TIERS: readonly ClauseTier[] = [
 /** The sentinel the tier `<Select>` uses for the null/"inherit" choice. */
 export const TIER_INHERIT = "__inherit__";
 
+/** Coord keeps a clause's tier when it is asked to take it away. */
+export const TIER_STAYS =
+  "A clause that has a tier cannot go back to “Inherit”. Choose another tier.";
+
 /**
  * Plain-language descriptions of each autonomy tier, for non-technical
  * operators. Surfaced as helper text under the tier selectors so the selected
@@ -982,8 +988,21 @@ export interface ClauseCreate {
 /** `PATCH …/clauses/:clause_id` body — every field optional. */
 export type ClauseUpdate = Partial<Omit<ClauseCreate, "clause_id">>;
 
-/** `GET …/clauses` response — coord returns the ordered array (or `{clauses}`). */
-export type ListClausesResponse = Clause[] | { clauses: Clause[] };
+/** A field coord holds no text for is `null` on the wire. */
+type NullableClauseText = "trigger" | "action" | "bounds" | "escalate_if";
+
+/** A clause as coord serves it; `clauseRows` turns it into a {@link Clause}. */
+export type ServedClause = Omit<Clause, NullableClauseText> & {
+  [K in NullableClauseText]: string | null;
+};
+
+/**
+ * `GET …/clauses` response — coord returns the ordered array (or `{clauses}`).
+ * `degraded` says coord could not look, so its empty list means nothing.
+ */
+export type ListClausesResponse =
+  | ServedClause[]
+  | { clauses: ServedClause[]; degraded?: string | null };
 
 /** One version row WITHOUT its body (the history-list shape). */
 export interface PromptDocumentVersionMeta {

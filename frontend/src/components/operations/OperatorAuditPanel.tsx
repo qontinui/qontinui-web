@@ -56,7 +56,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAuth } from "@/contexts/auth-context";
+import { useActiveTenantCoordAdmin } from "@/components/admin/coord/CoordAdminOnly";
 import { AlertTriangle, ScrollText } from "lucide-react";
 import {
   absoluteTime,
@@ -608,16 +608,11 @@ export function OperatorAuditPanel({
     setResourceKeyFilter("");
   }, []);
 
-  // Both the proxy and coord gate this feed on coord-tenant admin, so a
-  // non-admin read is a certain 403. It is not issued: the panel says who can
-  // read it instead. `isCoordAdmin` is false until the user loads, and the
-  // effect below re-runs when it turns true.
-  const { isCoordAdmin, loading: authLoading, user } = useAuth();
-  // `isCoordAdmin` is false while the user is still loading, which is NOT the
-  // same fact as "this user is not an admin". Only a loaded user who is not an
-  // admin gets the admin-only notice; until then the panel reads as loading.
-  const authResolved = !authLoading && user != null;
-  const confirmedNonAdmin = authResolved && !isCoordAdmin;
+  // Both the proxy and coord gate this feed on admin in the tenant on screen,
+  // so a non-admin read is a certain 403. It is not issued: the panel says who
+  // can read it instead. Null is "not known yet": the panel reads as loading,
+  // and the effect below re-runs when it is known.
+  const isCoordAdmin = useActiveTenantCoordAdmin();
 
   // Stale-response guard. A filter change or Refresh issues a new read while
   // an older one may still be in flight; only the NEWEST request may write
@@ -916,7 +911,7 @@ export function OperatorAuditPanel({
             </p>
           ) : null}
 
-          {confirmedNonAdmin ? (
+          {isCoordAdmin === false ? (
             <p
               className="text-xs text-muted-foreground"
               role="status"

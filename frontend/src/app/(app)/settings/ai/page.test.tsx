@@ -21,9 +21,15 @@ vi.mock("@/lib/runner-api", () => {
     runnerFailureMessage: (_e: unknown, fallback: string) => fallback,
   };
 });
-const auth = vi.hoisted(() => ({ isCoordAdmin: false }));
+const auth = vi.hoisted(() => ({
+  isCoordAdmin: false,
+  projects: null as unknown,
+}));
 vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ isCoordAdmin: auth.isCoordAdmin }),
+}));
+vi.mock("@/contexts/tenant-context", () => ({
+  useOptionalTenant: () => auth.projects,
 }));
 vi.mock("@/hooks/usePageSpecs", () => ({ usePageSpecs: () => {} }));
 vi.mock("@/lib/ui-bridge/use-discovered-specs", () => ({
@@ -74,6 +80,7 @@ const VIEW = {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.isCoordAdmin = false;
+  auth.projects = null;
   saveAiSettings.mockResolvedValue(undefined);
 });
 
@@ -132,4 +139,17 @@ describe("AiSettingsPage", () => {
       }
     }
   );
+
+  it("gives no link to a member of the project on screen who administers another one", async () => {
+    auth.isCoordAdmin = true;
+    auth.projects = {
+      tenants: [{ id: "shared", roles: ["developer"] }],
+      activeTenantId: "shared",
+    };
+    getAiSettings.mockResolvedValue(VIEW);
+    render(<AiSettingsPage />);
+    const src = await screen.findByTestId("source");
+    expect(src).toHaveTextContent("Managed by fleet policy");
+    expect(src.querySelector("a")).toBeNull();
+  });
 });

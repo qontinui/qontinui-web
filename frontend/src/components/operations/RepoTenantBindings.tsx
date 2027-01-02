@@ -28,7 +28,7 @@
  * Who sees what: all three routes are gated web-side by
  * `require_coord_tenant_admin_target` — admin IN THE ACTIVE TENANT. The card
  * asks that same question ({@link isActiveTenantCoordAdmin}), never the
- * any-tenant union `CoordAdminOnly` reads (`lib/coord-admin.ts` names the
+ * any-tenant union `useAuth().isCoordAdmin` (`lib/coord-admin.ts` names the
  * trap): a viewer who is not admin of the active tenant gets an
  * "Administrator only" notice, no list read (it could only 403) and no forms
  * (every submit would be refused).

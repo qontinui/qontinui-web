@@ -6,28 +6,26 @@ import type { ProjectPin } from "@/services/http-client";
 import {
   createPromptDocumentClause,
   deletePromptDocumentClause,
-  listPromptDocumentClauses,
   reorderPromptDocumentClauses,
   updatePromptDocumentAttrs,
   updatePromptDocumentClause,
 } from "@/lib/api/operations/coordPromptDocuments";
-import type {
-  Clause,
-  ClauseCreate,
-  ClauseUpdate,
-  ListClausesResponse,
-  PromptDocumentAttrs,
-  PromptDocumentKind,
+import {
+  TIER_STAYS,
+  type ClauseCreate,
+  type ClauseUpdate,
+  type PromptDocumentAttrs,
+  type PromptDocumentKind,
 } from "../types";
+import {
+  TEXT_ONLY,
+  readClauses,
+  type PolicyClauses,
+} from "../_lib/policyClauses";
 import { useRequiredPageWriteGuard } from "./usePageWriteGuardContext";
 
 function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
-}
-
-function unwrap(data: ListClausesResponse): Clause[] {
-  const list = Array.isArray(data) ? data : (data?.clauses ?? []);
-  return list.slice().sort((a, b) => a.position - b.position);
 }
 
 /** What `useClauses` is told beyond the document it manages. */
@@ -45,8 +43,8 @@ export interface UseClausesOptions {
  * (`coord/prompt-documents/:kind/:name/clauses` under `/operations`). Reads gate
  * on tenant membership; writes are tenant-admin-gated (coord re-checks).
  *
- * Only meaningful for `kind === "policy"` documents; the caller passes `enabled`
- * false for other kinds so the hook doesn't fetch.
+ * Only meaningful for `kind === "policy"` documents, and for one document: the
+ * caller mounts it anew for another.
  *
  * **Which project, and when nothing is written.** The hook is always under
  * the prompt-documents page's provider (`PageWriteGuardProvider`; the clause
@@ -63,7 +61,6 @@ export interface UseClausesOptions {
 export function useClauses(
   kind: PromptDocumentKind,
   name: string,
-  enabled: boolean,
   options: UseClausesOptions = {}
 ) {
   const { onAttrsSaved } = options;
@@ -77,33 +74,57 @@ export function useClauses(
   );
   /** Whether a write must not be sent: the page's guard says so. */
   const blocked = () => !page.writeAllowed();
-  const [clauses, setClauses] = useState<Clause[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [{ clauses, textOnly }, setPolicy] = useState<PolicyClauses>({
+    clauses: [],
+    textOnly: false,
+  });
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!enabled || !name) return;
     try {
       setLoading(true);
-      const data = await listPromptDocumentClauses(kind, name, projectPin);
-      setClauses(unwrap(data));
+      setPolicy(await readClauses(kind, name, projectPin));
       setError(null);
     } catch (err) {
       setError(message(err, "Failed to load clauses"));
     } finally {
       setLoading(false);
     }
-  }, [enabled, kind, name, projectPin]);
+  }, [kind, name, projectPin]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const createClause = async (body: ClauseCreate): Promise<boolean> => {
+  /**
+   * Whether a clause may be added now, read anew: to a policy that is only text
+   * none may be, and neither when that cannot be read. Says why not.
+   */
+  const mayAdd = async (): Promise<boolean> => {
     if (blocked()) return false;
     try {
+      const read = await readClauses(kind, name, projectPin);
+      setPolicy(read);
+      setError(null);
+      if (read.textOnly) {
+        toast.error(`Nothing was added. ${TEXT_ONLY}`);
+        return false;
+      }
+    } catch (err) {
+      toast.error(
+        `Nothing was added: the policy could not be read first. ${message(err, "")}`
+      );
+      return false;
+    }
+    return !blocked();
+  };
+
+  const createClause = async (body: ClauseCreate): Promise<boolean> => {
+    try {
       setSaving(true);
+      if (!(await mayAdd())) return false;
       await createPromptDocumentClause(kind, name, body, projectPin);
       toast.success("Clause created");
       await load();
@@ -121,6 +142,12 @@ export function useClauses(
     body: ClauseUpdate
   ): Promise<boolean> => {
     if (blocked()) return false;
+    const stored = clauses.find((c) => c.clause_id === clauseId);
+    if (body.tier === null && stored?.tier) {
+      // Coord would answer with success and keep the tier.
+      toast.error(`Nothing was saved. ${TIER_STAYS}`);
+      return false;
+    }
     try {
       setSaving(true);
       await updatePromptDocumentClause(kind, name, clauseId, body, projectPin);
@@ -181,6 +208,7 @@ export function useClauses(
     const failures: string[] = [];
     try {
       setSaving(true);
+      if (!(await mayAdd())) return 0;
       for (const c of candidates) {
         // Before EVERY create, not once before the loop: the project can be
         // switched in another tab while an import is part-way through, and
@@ -244,6 +272,7 @@ export function useClauses(
 
   return {
     clauses,
+    textOnly,
     loading,
     saving,
     error,
