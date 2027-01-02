@@ -13,68 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.discovery import Discovery
 from app.schemas.discovery import (
     DiscoveryAcceptRequest,
-    DiscoveryCreate,
-    DiscoveryFromRunner,
     DiscoveryRejectRequest,
     DiscoveryStats,
     DiscoveryUpdate,
 )
-
-
-async def create_discovery(
-    db: AsyncSession,
-    user_id: UUID,
-    discovery_data: DiscoveryCreate,
-) -> Discovery:
-    """Create a new discovery."""
-    discovery = Discovery(
-        user_id=user_id,
-        project_id=discovery_data.project_id,
-        runner_id=discovery_data.runner_id,
-        runner_name=discovery_data.runner_name,
-        config_id=discovery_data.config_id,
-        config_name=discovery_data.config_name,
-        discovery_type=discovery_data.discovery_type,
-        title=discovery_data.title,
-        description=discovery_data.description,
-        discovery_data=discovery_data.discovery_data,
-        evidence=discovery_data.evidence,
-        confidence=discovery_data.confidence,
-        runs_observed=discovery_data.runs_observed,
-        status="pending",
-    )
-    db.add(discovery)
-    await db.commit()
-    await db.refresh(discovery)
-    return discovery
-
-
-async def create_discovery_from_runner(
-    db: AsyncSession,
-    user_id: UUID,
-    runner_data: DiscoveryFromRunner,
-) -> Discovery:
-    """Create a discovery from runner submission."""
-    discovery = Discovery(
-        user_id=user_id,
-        project_id=runner_data.project_id,
-        runner_id=runner_data.runner_id,
-        runner_name=runner_data.runner_name,
-        config_id=runner_data.config_id,
-        config_name=runner_data.config_name,
-        discovery_type=runner_data.discovery_type,
-        title=runner_data.title,
-        description=runner_data.description,
-        discovery_data=runner_data.discovery_data,
-        evidence=runner_data.evidence,
-        confidence=runner_data.confidence,
-        runs_observed=runner_data.runs_observed,
-        status="pending",
-    )
-    db.add(discovery)
-    await db.commit()
-    await db.refresh(discovery)
-    return discovery
 
 
 async def get_discovery(

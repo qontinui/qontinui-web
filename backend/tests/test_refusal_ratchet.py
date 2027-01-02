@@ -112,7 +112,9 @@ from pathlib import Path
 #: answers a typed, retryable refusal.
 #: Lowered for the deleted ``GET`` route of a project's bare configuration: its
 #: not-found and its no-access refusal left with it. A deletion, not a conversion.
-BASELINE = 721
+#: 720 (from 721): the discovery create route was removed, and its 404 with it.
+#: A deletion, not a conversion.
+BASELINE = 720
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
