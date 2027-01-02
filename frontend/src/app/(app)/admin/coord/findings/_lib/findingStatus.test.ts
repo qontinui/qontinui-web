@@ -607,7 +607,7 @@ describe("deriveFindingsHealth", () => {
 
   it("says 'all' only of a list known to be whole", () => {
     const h = deriveFindingsHealth(base);
-    expect(h.level).toBe("green");
+    expect(h.level).toBe("neutral");
     expect(h.headline).toBe("4 findings, all that are kept");
     expect(h.readIsCurrent).toBe(true);
     expect(deriveFindingsHealth({ ...base, bound: more }).headline).toBe(
@@ -676,7 +676,7 @@ describe("deriveFindingsHealth", () => {
 
     it("says how far back the words were searched", () => {
       const h = deriveFindingsHealth({ ...base, bound: more, search });
-      expect(h.level).toBe("green");
+      expect(h.level).toBe("neutral");
       expect(h.headline).toBe("4 findings found for “web”");
       expect(h.detail).toMatch(/searched back 40 minutes/);
       expect(h.detail).toMatch(/older ones filed/);
@@ -687,7 +687,7 @@ describe("deriveFindingsHealth", () => {
       expect(deriveFindingsHealth({ ...nothing, bound: more }).level).toBe(
         "amber"
       );
-      expect(deriveFindingsHealth(nothing).level).toBe("green");
+      expect(deriveFindingsHealth(nothing).level).toBe("neutral");
     });
 
     it("never claims everything under the name when coord held some back", () => {
@@ -698,6 +698,15 @@ describe("deriveFindingsHealth", () => {
       });
       expect(h.detail).toMatch(/only the newest/);
       expect(h.detail).not.toMatch(/older ones filed/);
+    });
+
+    it("does not promise older ones when none were found", () => {
+      const h = deriveFindingsHealth({
+        ...base,
+        bound: more,
+        search: { q: "web", exact: "nothing" },
+      });
+      expect(h.detail).not.toMatch(/filed/);
     });
 
     it("is amber when the read by exact name failed", () => {

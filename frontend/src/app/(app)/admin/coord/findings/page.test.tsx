@@ -42,6 +42,10 @@ vi.mock("@/services/service-factory", () => ({
   },
 }));
 
+/** What the router says the address is; `null` outside one. */
+let routed: URLSearchParams | null = null;
+vi.mock("next/navigation", () => ({ useSearchParams: () => routed }));
+
 import { dossierHref } from "../dossiers/_lib/dossierDeepLink";
 import CoordFindingsPage from "./page";
 
@@ -67,9 +71,11 @@ const LAPSED = new Date(Date.now() - 9 * 86_400_000).toISOString();
 const CENTURY = new Date(Date.now() + 100 * 365 * 86_400_000).toISOString();
 
 function finding(over: Record<string, unknown> = {}) {
+  const title = "A created document sends no notice";
   return {
     finding_id: ID_A,
-    title: "A created document sends no notice",
+    // Rows with one title are one row: another finding has another title.
+    title: over.finding_id ? `${title} (${over.finding_id})` : title,
     body: "The console printed the uuid and nothing could open it.",
     kind: "observation",
     topic: "prompt-documents",
@@ -128,6 +134,7 @@ describe("CoordFindingsPage", () => {
     forYouGet.mockReset();
     forYouGet.mockResolvedValue(page([]));
     window.localStorage.clear();
+    routed = null;
     window.history.replaceState({}, "", "/");
   });
 
@@ -285,6 +292,86 @@ describe("CoordFindingsPage", () => {
     });
   });
 
+  it("makes findings with one title one row, each still to be read", async () => {
+    const again = (i: number, hours: number) =>
+      finding({
+        finding_id: `00000000-0000-4000-8000-00000000000${i}`,
+        title: i === 1 ? "Main is red" : "main is red",
+        body: `Text number ${i}.`,
+        created_at: new Date(Date.now() - hours * 3_600_000).toISOString(),
+      });
+    httpGet.mockResolvedValue(
+      page([again(1, 1), finding(), again(2, 2), again(3, 3)])
+    );
+    render(<CoordFindingsPage />);
+    const rows = await screen.findAllByTestId("coord-finding-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("3 times");
+    expect(rows[1]).not.toHaveTextContent("times");
+    // The line on top counts findings, not rows.
+    expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
+      /^4 findings/
+    );
+
+    await userEvent.click(within(rows[0]!).getByRole("button"));
+    expect(rows[0]).toHaveTextContent("Text number 1.");
+    await userEvent.click(
+      within(screen.getByTestId("coord-finding-members")).getAllByRole(
+        "button"
+      )[2]!
+    );
+    expect(rows[0]).toHaveTextContent("Text number 3.");
+    expect(
+      within(screen.getByTestId("coord-finding-members")).getAllByRole(
+        "button"
+      )[2]
+    ).toHaveFocus();
+  });
+
+  it("keeps the open finding when a newer one with its title arrives", async () => {
+    const red = (id: string, hours: number) =>
+      finding({
+        finding_id: id,
+        title: "Main is red",
+        body: `Text of ${id}.`,
+        created_at: new Date(Date.now() - hours * 3_600_000).toISOString(),
+      });
+    httpGet.mockResolvedValue(page([red(ID_A, 2)]));
+    render(<CoordFindingsPage />);
+    const row = await screen.findByTestId("coord-finding-row");
+    await userEvent.click(within(row).getByRole("button"));
+    expect(row).toHaveTextContent(`Text of ${ID_A}.`);
+
+    httpGet.mockResolvedValue(page([red(ID_B, 1), red(ID_A, 2)]));
+    await userEvent.click(screen.getByTestId("coord-findings-refresh"));
+    await waitFor(() => expect(row).toHaveTextContent("2 times"));
+    expect(row).toHaveTextContent(`Text of ${ID_A}.`);
+    // Closing it keeps the same row, and so the focus.
+    const button = row.querySelector<HTMLElement>("button[data-console-row]")!;
+    button.focus();
+    await userEvent.click(button);
+    expect(button).toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it("follows its address while it is open", async () => {
+    window.history.replaceState({}, "", "/?q=train&view=all");
+    routed = new URLSearchParams(window.location.search);
+    httpGet.mockResolvedValue(page([finding()]));
+    const { rerender } = render(<CoordFindingsPage />);
+    const box = screen.getByTestId("coord-findings-search");
+    await waitFor(() => expect(box).toHaveValue("train"));
+
+    // "Findings" pressed in the menu.
+    window.history.replaceState({}, "", "/");
+    routed = new URLSearchParams();
+    rerender(<CoordFindingsPage />);
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(screen.getByTestId("coord-findings-view")).toHaveTextContent(
+      "What was found"
+    );
+  });
+
   describe("written for you", () => {
     const note = (i: number, over: Record<string, unknown> = {}) =>
       finding({
@@ -309,6 +396,20 @@ describe("CoordFindingsPage", () => {
       await waitFor(() =>
         expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(4)
       );
+    });
+
+    it("stands after the search and before the list", async () => {
+      httpGet.mockResolvedValue(page([finding()]));
+      forYouGet.mockResolvedValue(page([note(1)]));
+      render(<CoordFindingsPage />);
+      const group = await screen.findByTestId("coord-findings-for-you");
+      const own = await screen.findByText("A created document sends no notice");
+      const follows = (a: Element, b: Element) =>
+        (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      expect(follows(screen.getByTestId("coord-findings-search"), group)).toBe(
+        true
+      );
+      expect(follows(group, own)).toBe(true);
     });
 
     it("shows a finding once when the list holds it too", async () => {
@@ -336,6 +437,9 @@ describe("CoordFindingsPage", () => {
       await waitFor(() =>
         expect(screen.getAllByTestId("coord-finding-row")).toHaveLength(2)
       );
+      expect(
+        screen.getByTestId("coord-findings-for-you-count")
+      ).toHaveTextContent("2 written for you");
 
       forYouGet.mockRejectedValue(new Error("GET … failed: 500 - boom"));
       await userEvent.click(screen.getByTestId("coord-findings-refresh"));
@@ -343,6 +447,23 @@ describe("CoordFindingsPage", () => {
         await screen.findByTestId("coord-findings-for-you-unknown")
       ).toHaveTextContent(/earlier read/i);
       expect(screen.getByText("Decision 2")).toBeInTheDocument();
+    });
+
+    it("says where the only one is when the link opened it", async () => {
+      const linked = note(1);
+      window.history.replaceState({}, "", `/?id=${linked.finding_id}`);
+      httpGet.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes("finding_id=") ? page([linked]) : page([])
+        )
+      );
+      forYouGet.mockResolvedValue(page([linked]));
+      render(<CoordFindingsPage />);
+      await waitFor(() =>
+        expect(screen.getByTestId("coord-findings-for-you")).toHaveTextContent(
+          "the new one stands above"
+        )
+      );
     });
 
     it("folds to one line when none is new", async () => {
@@ -376,6 +497,11 @@ describe("CoordFindingsPage", () => {
       expect(
         await screen.findByTestId("coord-findings-for-you-unknown")
       ).toHaveTextContent(/could not be read/i);
+      const strip = screen.getByTestId("coord-findings-health");
+      expect(strip).toHaveAttribute("data-health-level", "amber");
+      expect(strip).toHaveTextContent(
+        "What was written for you could not be read."
+      );
     });
   });
 
@@ -419,6 +545,36 @@ describe("CoordFindingsPage", () => {
       expect(screen.getByTestId("coord-findings-health")).toHaveTextContent(
         /2 findings found for “plan lanes”/
       );
+    });
+
+    it.each([
+      ["says so when older ones came with the name", "investigation", true],
+      ["not when all it brought is left out", "status", false],
+    ])("%s", async (_, kind, said) => {
+      httpGet.mockImplementation((url: string) =>
+        Promise.resolve(
+          String(url).includes("resource_keys=")
+            ? page([{ ...old, kind }], {
+                bound_kind: "complete",
+                truncated: false,
+              })
+            : page([finding({ title: "Lanes wait", topic: "plan-lanes" })], {
+                bound_kind: "at_least",
+                truncated: true,
+                next_cursor: "c1",
+              })
+        )
+      );
+      window.history.replaceState({}, "", "/?q=plan+lanes");
+      render(<CoordFindingsPage />);
+      const strip = screen.getByTestId("coord-findings-health");
+      await waitFor(() =>
+        expect(strip).toHaveTextContent(
+          `${said ? "2 findings" : "1 finding"} found for`
+        )
+      );
+      await waitFor(() => expect(strip).not.toHaveTextContent("Still looking"));
+      expect(strip.textContent?.includes("Also older ones")).toBe(said);
     });
 
     it("does not call an empty search over part of the store an all-clear", async () => {
@@ -1690,7 +1846,7 @@ describe("CoordFindingsPage", () => {
       expect(screen.queryByTestId("coord-findings-total")).toBeNull();
     });
 
-    it("turns the strip amber on an UNKNOWN bound, and green on a complete one", async () => {
+    it("turns the strip amber on an UNKNOWN bound, and neutral on a complete one", async () => {
       httpGet.mockResolvedValue(page(rowsFrom(0, 50)));
       const { unmount } = render(<CoordFindingsPage />);
       await screen.findAllByTestId("coord-finding-row");
@@ -1710,7 +1866,7 @@ describe("CoordFindingsPage", () => {
       await waitFor(() =>
         expect(screen.getByTestId("coord-findings-health")).toHaveAttribute(
           "data-health-level",
-          "green"
+          "neutral"
         )
       );
     });

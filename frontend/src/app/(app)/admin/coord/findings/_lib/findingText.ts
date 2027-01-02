@@ -130,6 +130,52 @@ export function displayTitle(row: Pick<CoordFindingRow, "title">): string {
   return bare === "" ? title : bare;
 }
 
+/** What makes findings one row: their title. One without a title is alone. */
+export function titleKey(
+  row: Pick<CoordFindingRow, "title" | "finding_id">
+): string {
+  return (row.title ?? "").trim()
+    ? displayTitle(row).toLowerCase()
+    : row.finding_id;
+}
+
+/** Findings with one title: one row. */
+export interface FindingGroup {
+  key: string;
+  /** The one the row shows. */
+  lead: CoordFindingRow;
+  /** Every loaded one with this title, the lead among them. */
+  members: readonly CoordFindingRow[];
+}
+
+/**
+ * One group for each title among `rows`, led by the first. Its members come
+ * from `loaded`, so the count is the same wherever the row stands.
+ */
+export function groupByTitle(
+  rows: readonly CoordFindingRow[],
+  loaded: readonly CoordFindingRow[]
+): FindingGroup[] {
+  const all = new Map<string, Map<string, CoordFindingRow>>();
+  for (const row of [...loaded, ...rows]) {
+    const key = titleKey(row);
+    const group = all.get(key) ?? new Map<string, CoordFindingRow>();
+    if (!group.has(row.finding_id)) group.set(row.finding_id, row);
+    all.set(key, group);
+  }
+  const groups = new Map<string, FindingGroup>();
+  for (const lead of rows) {
+    const key = titleKey(lead);
+    if (groups.has(key)) continue;
+    groups.set(key, {
+      key,
+      lead,
+      members: [...(all.get(key)?.values() ?? [lead])],
+    });
+  }
+  return [...groups.values()];
+}
+
 /**
  * The text as markdown that reads as it was written. Agents write half
  * markdown: lists and code are meant, but a line break is meant too (markdown

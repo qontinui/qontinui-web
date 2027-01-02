@@ -5,7 +5,7 @@
  * document with links to the things it is about.
  */
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Check, Copy } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +17,7 @@ import {
   RecordRow,
   RowTime,
   StatusBadge,
+  absoluteTime,
   relativeTime,
 } from "@/components/console";
 import { MarkdownView } from "@/components/overview/MarkdownView";
@@ -82,9 +83,12 @@ function CopyLink({ id }: { id: string }) {
 
 function FindingDetail({
   finding,
+  others,
   onSearch,
 }: {
   finding: CoordFindingRow;
+  /** The choice between findings with this title; none for a single one. */
+  others?: ReactNode;
   onSearch: (q: string) => void;
 }) {
   const id = finding.finding_id;
@@ -105,12 +109,15 @@ function FindingDetail({
         <div className="max-w-[80ch] space-y-3">
           {/* The line above is cut on most rows; the whole title is here. */}
           <p className="font-medium [overflow-wrap:anywhere]">{title}</p>
+          {others}
           {body === "" ? (
             <p className="text-muted-foreground">
               This finding has a title only.
             </p>
           ) : (
             <div
+              // Another finding of the group starts at its own top.
+              key={id}
               className={
                 long
                   ? "max-h-[60vh] overflow-y-auto rounded-md border border-border bg-background/40 px-4 py-3"
@@ -186,7 +193,7 @@ function FindingDetail({
               <Link href={`/sessions/${author}`}>Session that wrote it</Link>
             </Button>
           )}
-          <CopyLink id={id} />
+          <CopyLink key={id} id={id} />
         </div>
       }
       history={
@@ -216,40 +223,67 @@ function FindingDetail({
 }
 
 export function FindingRow({
-  finding,
+  finding: lead,
+  members = [lead],
+  openId = null,
   ctx,
   showKind,
   onSearch,
 }: {
   finding: CoordFindingRow;
+  /** Every finding with this title, newest first; the row stands for all. */
+  members?: readonly CoordFindingRow[];
+  /** The finding that is open, by id: one of the members, or another row's. */
+  openId?: string | null;
   ctx: { expanded: boolean; onToggle: () => void };
   /** Off where every row is of one sort: the same word on each says nothing. */
   showKind: boolean;
   onSearch: (q: string) => void;
 }) {
-  const status = deriveFindingStatus(finding);
-  const title = displayTitle(finding);
-  const kind = kindLabel(finding.kind);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const finding =
+    [chosen, openId]
+      .map((id) => members.find((m) => m.finding_id === id))
+      .find((m) => m !== undefined) ?? lead;
+  const status = deriveFindingStatus(lead);
+  const title = displayTitle(lead);
+  const kind = kindLabel(lead.kind);
   // "operator-notify" only says whom it is for; its sort says more.
-  const forYou = finding.topic === OPERATOR_TOPIC;
-  const topic = forYou ? (kind ?? "For you") : displayTopic(finding);
-  const sort = showKind && !forYou ? kind : null;
+  const forYou = lead.topic === OPERATOR_TOPIC;
+  const topic = forYou ? "" : displayTopic(lead);
+  const sort = showKind || forYou ? kind : null;
 
   return (
     <RecordRow
-      identity={
+      label={
         <span
-          className="max-w-[11rem] truncate"
-          title={topic}
-          data-finding-kind={finding.kind ?? undefined}
-          data-finding-triage={triageOf(finding)}
+          title={title}
+          data-finding-kind={lead.kind ?? undefined}
+          data-finding-triage={triageOf(lead)}
         >
-          {topic || "—"}
+          {title}
         </span>
       }
-      label={<span title={title}>{title}</span>}
       status={
         <>
+          {members.length > 1 && (
+            <Badge
+              variant="outline"
+              className={`shrink-0 text-[11px] ${INERT}`}
+              title={`${members.length} shown here have this title`}
+              data-testid="coord-finding-times"
+            >
+              {members.length} times
+            </Badge>
+          )}
+          {topic !== "" && (
+            <span
+              className="max-w-[11rem] truncate text-xs text-muted-foreground"
+              title={`Subject: ${topic}`}
+            >
+              {topic}
+            </span>
+          )}
           {sort !== null && (
             <Badge
               variant="outline"
@@ -264,13 +298,44 @@ export function FindingRow({
           )}
         </>
       }
-      time={<RowTime at={finding.created_at} verb="Written" />}
+      time={<RowTime at={lead.created_at} verb="Written" prefix="written " />}
       attention={status.attention}
       expanded={ctx.expanded}
       onToggle={ctx.onToggle}
       data-testid="coord-finding-row"
     >
-      <FindingDetail finding={finding} onSearch={onSearch} />
+      <FindingDetail
+        finding={finding}
+        onSearch={onSearch}
+        others={
+          members.length > 1 && (
+            <div
+              className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+              role="group"
+              aria-label="Findings with this title"
+              data-testid="coord-finding-members"
+            >
+              {members.length} shown here with this title:
+              {members.map((m) => (
+                <Button
+                  {...NAVIGATION_ONLY_PROPS}
+                  key={m.finding_id}
+                  type="button"
+                  size="sm"
+                  variant={
+                    m.finding_id === finding.finding_id ? "secondary" : "ghost"
+                  }
+                  className="h-auto px-2 py-1 text-xs"
+                  aria-pressed={m.finding_id === finding.finding_id}
+                  onClick={() => setChosen(m.finding_id)}
+                >
+                  {absoluteTime(m.created_at)}
+                </Button>
+              ))}
+            </div>
+          )
+        }
+      />
     </RecordRow>
   );
 }

@@ -592,6 +592,8 @@ export type ExactSearch =
   | "partial"
   | "unknown"
   | "read"
+  /** All of it read, and it added nothing older that is on screen. */
+  | "nothing"
   | "none";
 
 /**
@@ -600,8 +602,9 @@ export type ExactSearch =
  *
  * R1: every number is one the page already holds. R6: a count nobody managed to
  * read is a dash, and every shape of not-knowing is amber, including not
- * knowing whether the list is whole. Never red: nothing on a reader is a
- * demand. A search that found nothing is amber too, unless everything kept was
+ * knowing whether the list is whole. Otherwise neutral: a list that was read
+ * says nothing about whether things are well. Never red: nothing on a reader is
+ * a demand. A search that found nothing is amber too, unless everything kept was
  * searched: "none" over a part of the store is not an all-clear.
  */
 export function deriveFindingsHealth(input: {
@@ -633,7 +636,7 @@ export function deriveFindingsHealth(input: {
   /** The search in force, and how its read by exact name went. */
   search: { q: string; exact: ExactSearch } | null;
 }): {
-  level: HealthStripLevel;
+  level: HealthStripLevel | "neutral";
   headline: string;
   detail: string;
   badges: HealthBadge[];
@@ -696,6 +699,7 @@ export function deriveFindingsHealth(input: {
       partial: "Of those filed under this name, only the newest are here.",
       unknown: "Whether more are filed under this name is unknown.",
       read: "Also older ones filed under exactly this name.",
+      nothing: "",
       none: "",
     }[search.exact];
     return {
@@ -704,7 +708,7 @@ export function deriveFindingsHealth(input: {
         bound.kind === "unknown" ||
         (shown === 0 && !whole)
           ? "amber"
-          : "green",
+          : "neutral",
       headline: `${count} found for “${search.q}”`,
       detail: [words, whole ? "" : name].filter(Boolean).join(" "),
       badges,
@@ -720,7 +724,7 @@ export function deriveFindingsHealth(input: {
         ? `${visit.newRows === 0 ? "None" : visit.newRows} new since you last looked, ${visit.ago} ago.`
         : `You last looked ${visit.ago} ago: older new ones are not loaded yet.`;
   return {
-    level: bound.kind === "unknown" ? "amber" : "green",
+    level: bound.kind === "unknown" ? "amber" : "neutral",
     headline: whole
       ? shown === 0
         ? count

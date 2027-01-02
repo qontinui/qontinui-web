@@ -23,11 +23,12 @@
  * the search is two things: the loaded rows by words, and one read of
  * everything filed under exactly that name. The strip says how far each went.
  *
- * The address is read once on mount from `window.location`, not through
- * `useSearchParams`: a one-shot read is not worth a Suspense boundary.
+ * The page follows its address: the menu, Back and a link change the search,
+ * the choice and the linked finding while it is open.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,13 +69,16 @@ import {
   createdMs,
   displayTopic,
   exactNames,
+  groupByTitle,
   isProgressReport,
   matchesSearch,
   nextVisit,
   oldestMs,
   reposOf,
   spanWords,
+  titleKey,
   viewOf,
+  type FindingGroup,
   type FindingsView,
 } from "./_lib/findingText";
 import { readBody, rowsOf, useFindingsRead } from "./_lib/useFindingsRead";
@@ -124,15 +128,26 @@ export default function CoordFindingsPage() {
     useState<FindingsUnavailableKind | null>(null);
   const [linkedAnswered, setLinkedAnswered] = useState(false);
 
+  const address = useSearchParams()?.toString() ?? "";
+  /** The search in force, for the address to be compared with. */
+  const qRef = useRef("");
   useEffect(() => {
+    // `address` only says that it changed: the page's own writes reach it late,
+    // and by then the operator can have typed on.
     const params = new URLSearchParams(window.location.search);
-    const id = params.get("id");
-    if (id) setLinkedId(id);
+    setLinkedId(params.get("id") || null);
     setViewId(viewOf(params.get("view")).id);
     const search = params.get("q")?.trim() ?? "";
-    setTyped(search);
-    setQ(search);
+    if (search !== qRef.current) {
+      qRef.current = search;
+      setTyped(search);
+      setQ(search);
+      setLimit(ROWS_SHOWN);
+    }
     setReady(true);
+  }, [address]);
+
+  useEffect(() => {
     try {
       const visit = nextVisit(
         window.localStorage.getItem(VISIT_KEY),
@@ -197,6 +212,7 @@ export default function CoordFindingsPage() {
     const text = next.trim();
     if (isFindingId(text)) {
       setTyped("");
+      qRef.current = "";
       setQ("");
       setLinkedId(text);
       // The same id again, after closing its row, opens it again.
@@ -204,6 +220,7 @@ export default function CoordFindingsPage() {
       writeUrl({ id: text, q: null });
       return;
     }
+    qRef.current = text;
     setQ(text);
     setLimit(ROWS_SHOWN);
     writeUrl({ q: text });
@@ -337,15 +354,22 @@ export default function CoordFindingsPage() {
   const isNew = (r: CoordFindingRow) =>
     previousVisit === null || (createdMs(r) ?? 0) > previousVisit;
   const forYouNew = showForYou ? forYou.rows.filter(isNew) : [];
-  const forYouShown = forYouNew
-    .filter((r) => r.finding_id !== linkedRow?.finding_id)
+  // Each title stands once on the page, with everything loaded under it.
+  const pool = [
+    ...(linkedRow ? [linkedRow] : []),
+    ...(showForYou ? forYou.rows : []),
+    ...answer,
+  ].sort(byNewest);
+  const linkedGroup = linkedRow ? groupByTitle([linkedRow], pool) : [];
+  const forYouShown = groupByTitle(forYouNew, pool)
+    .filter((g) => g.key !== linkedGroup[0]?.key)
     .slice(0, FOR_YOU_SHOWN);
-
-  // Each finding stands once on the page: two rows of one id would open
-  // together.
-  const above = new Set(forYouShown.map((r) => r.finding_id));
-  if (linkedRow) above.add(linkedRow.finding_id);
-  const listed = answer.filter((r) => !above.has(r.finding_id));
+  const above = new Set([...linkedGroup, ...forYouShown].map((g) => g.key));
+  const forYouCount = forYouShown.reduce(
+    (n, g) => n + forYou.rows.filter((r) => titleKey(r) === g.key).length,
+    0
+  );
+  const listed = groupByTitle(answer, pool).filter((g) => !above.has(g.key));
   const visible = listed.slice(0, limit);
   const rest = listed.length - visible.length;
 
@@ -381,15 +405,36 @@ export default function CoordFindingsPage() {
                 : !exact.loaded
                   ? "loading"
                   : exact.bound?.kind === "complete"
-                    ? "read"
+                    ? answer.some(
+                        (r) =>
+                          (createdMs(r) ?? Infinity) < (oldest ?? 0) &&
+                          exact.rows.some((e) => e.finding_id === r.finding_id)
+                      )
+                      ? "read"
+                      : "nothing"
                     : exact.bound?.kind === "at_least"
                       ? "partial"
                       : "unknown",
           },
   });
+  const forYouUnread = forYou.failed || forYou.unavailable !== null;
+  const forYouBadge: HealthBadge[] =
+    health.readIsCurrent && !forYouUnread && forYouNew.length > 0
+      ? [
+          {
+            key: "for-you",
+            label: `${forYouNew.length}${forYou.hasOlder && forYouNew.length === forYou.rows.length ? "+" : ""} ${previousVisit === null ? "" : "new "}written for you`,
+            tone: "default",
+            onClick: () => chooseView("you"),
+            navigationOnly: true,
+            "data-testid": "coord-findings-for-you-count",
+          },
+        ]
+      : [];
   const badges: HealthBadge[] =
     health.readIsCurrent && hiddenProgress > 0
       ? [
+          ...forYouBadge,
           ...health.badges,
           {
             key: "progress",
@@ -400,7 +445,7 @@ export default function CoordFindingsPage() {
             "data-testid": "coord-findings-show-progress",
           },
         ]
-      : health.badges;
+      : [...forYouBadge, ...health.badges];
 
   const caveat = triageFilterCaveat(view.triaged ?? null);
   const unavailableSevere = isFindingsUnavailableSevere(list.unavailableKind);
@@ -448,113 +493,48 @@ export default function CoordFindingsPage() {
   };
   const goingOn = list.loadingMore || exact.loadingMore;
 
-  const renderRow = (f: CoordFindingRow, ctx: RecordListRenderContext) => (
+  // A part that was not read is said beside the rest, whatever the list says.
+  const unreadParts = [
+    showForYou && forYouUnread
+      ? `What was written for you could not be read${forYou.rows.length > 0 ? " again" : ""}.`
+      : "",
+    linkedFailed || linkedDegradeSevere
+      ? `The linked finding could not be read${linkedRow ? " again" : ""}.`
+      : "",
+    pagingError !== null ? "Older ones could not be read." : "",
+  ].filter((part) => part !== "" && health.readIsCurrent);
+
+  const renderRow = (g: FindingGroup, ctx: RecordListRenderContext) => (
     <FindingRow
-      finding={f}
+      finding={g.lead}
+      members={g.members}
+      openId={expanded}
       ctx={ctx}
       showKind={view.kind === undefined}
       onSearch={searchFor}
     />
   );
-  const rowsOfList = (items: CoordFindingRow[]) => ({
+  const rowsOfList = (items: FindingGroup[]) => ({
     items,
-    itemKey: (f: CoordFindingRow) => f.finding_id,
-    expandedKey: expanded,
-    onExpandedKeyChange: setExpanded,
+    itemKey: (g: FindingGroup) => g.key,
+    // What is open is a finding: a newer one with its title must not take over.
+    expandedKey:
+      items.find((g) => g.members.some((m) => m.finding_id === expanded))
+        ?.key ?? null,
+    onExpandedKeyChange: (key: string | null) =>
+      setExpanded(items.find((g) => g.key === key)?.lead.finding_id ?? null),
     renderRow,
   });
 
   return (
     <div className="space-y-4 p-3 sm:p-6" data-testid="coord-findings-page">
       <HealthStrip
-        level={health.level}
+        level={unreadParts.length > 0 ? "amber" : health.level}
         headline={health.headline}
-        detail={health.detail}
+        detail={[...unreadParts, health.detail].filter(Boolean).join(" ")}
         badges={badges}
         data-testid="coord-findings-health"
       />
-
-      {linkedId && (
-        <section className="space-y-2">
-          <div className="flex items-baseline justify-between gap-3">
-            <p
-              className={cn(
-                "text-sm",
-                linkedDegradeSevere ? "text-amber-200" : "text-muted-foreground"
-              )}
-              role="status"
-              data-testid="coord-findings-linked"
-              data-severe={linkedDegradeSevere}
-            >
-              {findingLinkNotice({
-                invalid: linkedInvalid,
-                found: linkedRow !== null,
-                expired: linkedRow ? isExpired(linkedRow) : false,
-                outsideFilters: linkedLeftOut,
-                beyondLoadedPage: linkedNotInList,
-                loading: linkedLoading || !linkedAnswered,
-                error: linkedFailed,
-                unavailable: linkedDegraded,
-                unavailableKind: linkedDegradeKind,
-              })}
-            </p>
-            <Button
-              {...NAVIGATION_ONLY_PROPS}
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto shrink-0 p-0"
-              onClick={closeLinked}
-              aria-label="Close the linked finding"
-              data-testid="coord-findings-linked-close"
-            >
-              Close
-            </Button>
-          </div>
-          {linkedRow && <RecordList {...rowsOfList([linkedRow])} />}
-        </section>
-      )}
-
-      {showForYou && (forYou.failed || forYou.unavailable !== null) && (
-        <p
-          className="text-sm text-amber-200"
-          data-testid="coord-findings-for-you-unknown"
-        >
-          {forYou.rows.length > 0
-            ? "Findings written for you could not be read again. These are from the earlier read."
-            : "Whether agents wrote findings for you could not be read."}
-        </p>
-      )}
-      {showForYou && forYou.rows.length > 0 && (
-        <section className="space-y-2" data-testid="coord-findings-for-you">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="text-sm font-semibold">
-              Written for you
-              {forYouNew.length === 0 && (
-                <span className="font-normal text-muted-foreground">
-                  : none new since you last looked
-                </span>
-              )}
-            </h2>
-            {forYou.rows.length > forYouShown.length && (
-              <Button
-                {...NAVIGATION_ONLY_PROPS}
-                type="button"
-                variant="link"
-                size="sm"
-                className="h-auto shrink-0 p-0"
-                onClick={() => chooseView("you")}
-                aria-label={`See all ${forYou.rows.length}${forYou.hasOlder ? "+" : ""} findings written for you`}
-                data-testid="coord-findings-for-you-all"
-              >
-                See all {forYou.rows.length}
-                {forYou.hasOlder ? "+" : ""}
-              </Button>
-            )}
-          </div>
-          <RecordList {...rowsOfList(forYouShown)} />
-        </section>
-      )}
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -633,7 +613,93 @@ export default function CoordFindingsPage() {
             {caveat}
           </p>
         )}
+      </section>
 
+      {linkedId && (
+        <section className="space-y-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <p
+              className={cn(
+                "text-sm",
+                linkedDegradeSevere ? "text-amber-200" : "text-muted-foreground"
+              )}
+              role="status"
+              data-testid="coord-findings-linked"
+              data-severe={linkedDegradeSevere}
+            >
+              {findingLinkNotice({
+                invalid: linkedInvalid,
+                found: linkedRow !== null,
+                expired: linkedRow ? isExpired(linkedRow) : false,
+                outsideFilters: linkedLeftOut,
+                beyondLoadedPage: linkedNotInList,
+                loading: linkedLoading || !linkedAnswered,
+                error: linkedFailed,
+                unavailable: linkedDegraded,
+                unavailableKind: linkedDegradeKind,
+              })}
+            </p>
+            <Button
+              {...NAVIGATION_ONLY_PROPS}
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto shrink-0 p-0"
+              onClick={closeLinked}
+              aria-label="Close the linked finding"
+              data-testid="coord-findings-linked-close"
+            >
+              Close
+            </Button>
+          </div>
+          {linkedRow && <RecordList {...rowsOfList(linkedGroup)} />}
+        </section>
+      )}
+
+      {showForYou && forYouUnread && (
+        <p
+          className="text-sm text-amber-200"
+          data-testid="coord-findings-for-you-unknown"
+        >
+          {forYou.rows.length > 0
+            ? "Findings written for you could not be read again. These are from the earlier read."
+            : "Whether agents wrote findings for you could not be read."}
+        </p>
+      )}
+      {showForYou && forYou.rows.length > 0 && (
+        <section className="space-y-2" data-testid="coord-findings-for-you">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-sm font-semibold">
+              Written for you
+              {forYouShown.length === 0 && (
+                <span className="font-normal text-muted-foreground">
+                  {forYouNew.length === 0
+                    ? ": none new since you last looked"
+                    : ": the new one stands above"}
+                </span>
+              )}
+            </h2>
+            {forYou.rows.length > forYouCount && (
+              <Button
+                {...NAVIGATION_ONLY_PROPS}
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto shrink-0 p-0"
+                onClick={() => chooseView("you")}
+                aria-label={`See all ${forYou.rows.length}${forYou.hasOlder ? "+" : ""} findings written for you`}
+                data-testid="coord-findings-for-you-all"
+              >
+                See all {forYou.rows.length}
+                {forYou.hasOlder ? "+" : ""}
+              </Button>
+            )}
+          </div>
+          <RecordList {...rowsOfList(forYouShown)} />
+        </section>
+      )}
+
+      <section className="space-y-2">
         {list.error && (
           <p
             className="text-sm text-destructive"
