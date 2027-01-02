@@ -54,10 +54,20 @@ describe("parsePlanPhase", () => {
     expect(parsePlanPhase("kickoff")).toBeUndefined();
   });
 
-  it("rejects a value coord's u32 cannot represent", () => {
+  it.each([
+    ["2026-07 cleanup", "a date"],
+    ["2026 cleanup", "a year"],
+    ["Phase 4-5", "a range"],
+    ["Phases 4 and 5", "two phases"],
+    ["Phase 4.2", "a part of a phase"],
+    ["Phase 6, part 1: compare the numbers", "a phase and its part"],
+  ])("does not guess a phase out of %j (%s)", (phase) => {
+    expect(parsePlanPhase(phase)).toBeUndefined();
+  });
+
+  it("omits a number coord's u32 cannot hold", () => {
     // Sending this would 422 the whole spawn — the exact failure mode the
     // parsing exists to prevent — so it degrades to "no phase".
-    expect(parsePlanPhase("4294967295")).toBe(4294967295);
     expect(parsePlanPhase("4294967296")).toBeUndefined();
     expect(parsePlanPhase("99999999999999999999")).toBeUndefined();
   });

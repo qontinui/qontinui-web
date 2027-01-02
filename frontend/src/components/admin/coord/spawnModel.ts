@@ -275,20 +275,15 @@ export function weeklyReading(row: {
  *
  *  The input is deliberately free text ("the plan owns phase
  *  nomenclature") but coord types the field `Option<u32>`. So: take the
- *  leading integer, and return `undefined` when there is none so the
- *  caller OMITS the key rather than sending a string.
- *
- *  The range check is not paranoia: `u32` is the constraint, so a phase
- *  like "99999999999" parses fine in JS and then 422s on coord for the
- *  very reason this exists. Out of range → omit, same as no digits. */
-const U32_MAX = 4294967295;
-
+ *  number only when the text holds exactly one and it is short enough to be
+ *  a phase. A date, a year, a range or a part of a phase ("2026-07",
+ *  "Phase 4-5", "Phase 4.2") gives `undefined`, and the caller OMITS the key
+ *  rather than sending a string or a phase nobody named. Three digits always
+ *  fit a `u32`. */
 export function parsePlanPhase(phase: string): number | undefined {
-  const digits = phase.trim().match(/\d+/)?.[0];
-  if (digits === undefined) return undefined;
-  const n = Number(digits);
-  if (!Number.isInteger(n) || n < 0 || n > U32_MAX) return undefined;
-  return n;
+  const [number, another] = phase.match(/\d+/g) ?? [];
+  if (number === undefined || another !== undefined) return undefined;
+  return number.length <= 3 ? Number(number) : undefined;
 }
 
 /** Build the `POST /agents/spawn` body.
