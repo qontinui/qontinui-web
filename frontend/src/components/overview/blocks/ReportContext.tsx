@@ -231,7 +231,8 @@ export function useBlockIdState(base: string): {
 
 const BindingContext = createContext<string | null>(null);
 
-function failureOf(err: unknown): ReportFailure {
+/** A failed read of a report, as every source says it. */
+export function failureOf(err: unknown): ReportFailure {
   const message = err instanceof Error ? err.message : String(err);
   return err instanceof ResourceError
     ? {
@@ -408,11 +409,23 @@ export function ReportProvider({
   views,
   bound,
   fetchOthers = true,
+  owned,
   children,
 }: {
   views: readonly ReportView[];
   bound?: string | null;
   fetchOthers?: boolean;
+  /**
+   * A report the page itself reads, whose view is not (or is no longer) among
+   * `views`: its state is the page's, so the provider never loads that slug on
+   * its own and never falls back to an older load of it. `retry` reads it
+   * again.
+   */
+  owned?: {
+    slug: string;
+    load: Exclude<ReportLoad, { state: "ready" }>;
+    retry: () => Promise<void>;
+  };
   children: ReactNode;
 }) {
   const enclosing = useContext(SourceContext);
@@ -422,26 +435,42 @@ export function ReportProvider({
     [views]
   );
   const { get: getOwn, request: requestOwn, retry: retryOwn } = own;
+  // A block asks again whenever `request` changes, so it changes only with
+  // what decides who reads a slug, never because a load landed: a read that
+  // fails lands too, and would be asked for again without end. A slug holds no
+  // space, so the joined list names the reports the page answers for exactly,
+  // whether it holds their view yet or not.
+  const answeredHere = [
+    ...new Set([...known.keys(), ...(owned ? [owned.slug] : [])]),
+  ]
+    .sort()
+    .join(" ");
+  const requestOther = enclosing ? enclosing.request : requestOwn;
+  const request = useCallback(
+    (slug: string) => {
+      if (fetchOthers && !answeredHere.split(" ").includes(slug))
+        requestOther(slug);
+    },
+    [answeredHere, fetchOthers, requestOther]
+  );
   const source = useMemo<ReportSource>(
     () => ({
       get: (slug) => {
         const view = known.get(slug);
         if (view) return { state: "ready", view };
+        if (owned?.slug === slug) return owned.load;
         if (!fetchOthers) return MISSING;
         if (enclosing) return enclosing.get(slug);
         return getOwn(slug);
       },
-      request: (slug) => {
-        if (known.has(slug) || !fetchOthers) return;
-        if (enclosing) enclosing.request(slug);
-        else requestOwn(slug);
-      },
+      request,
       retry: (slug) => {
+        if (owned?.slug === slug) return owned.retry();
         if (known.has(slug) || !fetchOthers) return Promise.resolve();
         return enclosing ? enclosing.retry(slug) : retryOwn(slug);
       },
     }),
-    [known, fetchOthers, enclosing, getOwn, requestOwn, retryOwn]
+    [known, owned, fetchOthers, enclosing, getOwn, request, retryOwn]
   );
   const binding =
     bound !== undefined

@@ -12,8 +12,11 @@ import {
   deleteFile,
   fetchChangeLog,
   fetchFileBlob,
+  fetchReportVersion,
+  fetchReportVersions,
   ResourceError,
   revertPage,
+  revertReport,
   uploadFile,
   VersionConflictError,
   writeSettings,
@@ -104,6 +107,62 @@ describe("overview write calls send what the server reads", () => {
     await expect(revertPage("p1", 1, 2)).rejects.toBeInstanceOf(
       VersionConflictError
     );
+  });
+
+  it("revertReport restores the named version, written on the version on screen", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ item: { id: "r1", version: 3 } }), {
+        status: 200,
+      })
+    );
+    await expect(revertReport("r 1", 1, 2)).resolves.toEqual({
+      id: "r1",
+      version: 3,
+    });
+    const { url, init } = lastCall();
+    expect(url).toBe(
+      "https://api.test/api/v1/overview/reports/r%201/versions/1/revert"
+    );
+    expect(init.method).toBe("POST");
+    expect(init.headers).toMatchObject({
+      "If-Match": '"2"',
+      "X-Overview-Source": "ui",
+    });
+  });
+
+  it("reads a report's versions, and one of them, from its own address", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ version: 4 }), { status: 200 })
+    );
+    await expect(fetchReportVersions("r 1")).resolves.toEqual({ version: 4 });
+    expect(lastCall().url).toBe(
+      "https://api.test/api/v1/overview/reports/r%201/versions"
+    );
+    await fetchReportVersion("r 1", 4);
+    expect(lastCall().url).toBe(
+      "https://api.test/api/v1/overview/reports/r%201/versions/4"
+    );
+    expect(lastCall().init.method).toBe("GET");
+  });
+
+  it("carries the rules a refused write broke", async () => {
+    const violations = [{ slot: "body_md", kind: "email" }];
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: "report_rejected",
+          message: "The report breaks the report contract in 1 place(s)",
+          violations,
+          violation_count: 1,
+        }),
+        { status: 422 }
+      )
+    );
+    await expect(revertPage("p1", 1, 2)).rejects.toMatchObject({
+      status: 422,
+      code: "report_rejected",
+      violations,
+    });
   });
 
   it("deleteFile names the file and its version", async () => {

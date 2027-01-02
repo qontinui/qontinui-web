@@ -118,22 +118,6 @@ async def test_create_monthly_partitions():
             if status not in ["created", "already_exists"]:
                 raise AssertionError(f"Unexpected status: {status}")
 
-        # Test analytics_events
-        print("\n[analytics_events]")
-        for months_ahead in range(3):
-            target_date = current_date + timedelta(days=months_ahead * 30)
-            year = target_date.year
-            month = target_date.month
-
-            result = await create_monthly_partition(db, "analytics_events", year, month)
-            status = result["status"]
-            partition_name = result["partition_name"]
-
-            print(f"  {partition_name}: {status}")
-
-            if status not in ["created", "already_exists"]:
-                raise AssertionError(f"Unexpected status: {status}")
-
     print("\n✓ Monthly partitions created successfully")
 
 

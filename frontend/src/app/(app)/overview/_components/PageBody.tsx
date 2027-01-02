@@ -17,7 +17,7 @@ import type { SaveResult } from "@/components/overview/editing/useResource";
 import type { WikiLinkOptions } from "@/components/overview/wiki-links";
 import type { PageRecord } from "../_lib/pages";
 import { Backlinks } from "./Backlinks";
-import { PageHistory } from "./PageHistory";
+import { PageHistory, pageHistorySource } from "./PageHistory";
 
 function asText(page: PageRecord): EditableText {
   return {
@@ -116,6 +116,8 @@ export function PageBody({
         page={page}
         canEdit={canEdit}
         onRestored={onReplaced}
+        source={pageHistorySource}
+        noun="page"
         uiBridgeId={`${uiBridgeId}.history`}
       />
       <Backlinks

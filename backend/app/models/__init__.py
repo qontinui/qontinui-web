@@ -11,7 +11,6 @@ from app.models.action_execution import (
 )
 from app.models.agent_text_unit import AgentTextUnit, AgentTextUnitVersion
 from app.models.ai_prompt import AIPromptTemplate, PromptSequence
-from app.models.analytics_event import AnalyticsEvent
 from app.models.annotation import Annotation, AnnotationSet
 from app.models.app_deploy_state import AppDeployState
 from app.models.app_registry import App
@@ -58,7 +57,6 @@ from app.models.design_refs import DESIGN_REFS_MODELS  # noqa: F401
 from app.models.detected_issue import DetectedIssue
 from app.models.device import Device
 from app.models.device_connection import DeviceConnection
-from app.models.device_session import DeviceSession
 from app.models.discovered_state import DiscoveredState
 from app.models.discovery import Discovery
 from app.models.edit_command import EditCommand
@@ -145,7 +143,6 @@ from app.models.render_log import (
 from app.models.runner_release import RunnerReleaseHighWater
 from app.models.scheduled_workflow_run import ScheduledWorkflowRun
 from app.models.screenshot_input_association import ScreenshotInputAssociation
-from app.models.session_activity import SessionActivity
 from app.models.session_artifact import SessionArtifact
 from app.models.skill import Skill
 from app.models.snapshot import (
@@ -271,9 +268,6 @@ __all__ = [
     # Usage and Storage
     "UsageMetric",
     "StorageUsage",
-    # Sessions and Activity
-    "DeviceSession",
-    "SessionActivity",
     # Audit
     "AuditLog",
     # UI Bridge co-pilot audit (§4.8)
@@ -286,8 +280,6 @@ __all__ = [
     "GithubRateBudget",
     # Newest verified runner release (web.runner_release_high_water)
     "RunnerReleaseHighWater",
-    # Analytics
-    "AnalyticsEvent",
     # Detected Issues
     "DetectedIssue",
     # Finding Category Configs

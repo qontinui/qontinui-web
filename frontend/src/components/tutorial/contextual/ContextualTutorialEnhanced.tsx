@@ -8,13 +8,19 @@
 
 "use client";
 
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import { AnimatePresence } from "framer-motion";
 import { useTutorialStore } from "@/stores/tutorial-store";
 import { evaluateTutorialCondition } from "@/lib/safe-eval";
 import { useTutorialEvents } from "@/hooks/tutorial/useTutorialEvents";
 import { useTutorialKeyboard } from "@/hooks/tutorial/useTutorialKeyboard";
-import type { Tutorial, TourState } from "@/types/tutorial";
+import type { Tutorial, TourState, TutorialStep } from "@/types/tutorial";
 import { SpotlightOverlay } from "./SpotlightOverlay";
 import { TutorialTooltip } from "./TutorialTooltip";
 import { CenteredTooltip } from "./CenteredTooltip";
@@ -73,13 +79,44 @@ export const ContextualTutorialEnhanced: React.FC<
   const tutorial = propTutorial ?? storeTutorial;
   const isActive = propIsActive ?? storeIsOpen;
 
-  const [validationStatus, setValidationStatus] =
-    useState<ValidationStatus>("idle");
+  const [validation, setValidation] = useState<{
+    step: TutorialStep | null;
+    status: ValidationStatus;
+  }>({ step: null, status: "idle" });
   const [completedStepIds, setCompletedStepIds] = useState<string[]>([]);
   const [showSuccessAnimation, setShowSuccessAnimation] = useState(false);
   const [tourData] = useState<Record<string, unknown>>({});
 
   const currentStep = getCurrentStep();
+
+  // A status describes the step it was set on, never the one shown after it.
+  const validationStatus =
+    validation.step === currentStep ? validation.status : "idle";
+  const setValidationStatus = useCallback(
+    (status: ValidationStatus) => setValidation({ step: currentStep, status }),
+    [currentStep]
+  );
+
+  const propIsActiveRef = useRef(propIsActive);
+  useEffect(() => {
+    propIsActiveRef.current = propIsActive;
+    return () => {
+      propIsActiveRef.current = false;
+    };
+  }, [propIsActive]);
+
+  // Whether the tutorial is still open on the step this render showed. Ask
+  // before acting on anything awaited: the user may have navigated, closed or
+  // switched tutorials meanwhile. Coming back to the same step counts as still
+  // being on it, as in the store's nextStep.
+  const isStillOnStep = useCallback(() => {
+    const latest = useTutorialStore.getState();
+    return (
+      (propIsActiveRef.current ?? latest.isOpen) &&
+      latest.currentTutorial === storeTutorial &&
+      latest.currentStepIndex === currentStepIndex
+    );
+  }, [storeTutorial, currentStepIndex]);
 
   // Build tour state for event filters
   const tourState = useMemo<TourState>(
@@ -104,6 +141,8 @@ export const ContextualTutorialEnhanced: React.FC<
       }
     }
 
+    if (!isStillOnStep()) return;
+
     // Mark step as completed
     setCompletedStepIds((prev) =>
       prev.includes(currentStep.id) ? prev : [...prev, currentStep.id]
@@ -121,7 +160,15 @@ export const ContextualTutorialEnhanced: React.FC<
     } else {
       nextStep();
     }
-  }, [currentStep, isLastStep, nextStep, completeTutorial, onComplete]);
+  }, [
+    currentStep,
+    isStillOnStep,
+    setValidationStatus,
+    isLastStep,
+    nextStep,
+    completeTutorial,
+    onComplete,
+  ]);
 
   // Event-driven progression
   const {
@@ -142,7 +189,7 @@ export const ContextualTutorialEnhanced: React.FC<
     onNext: handleNext,
     onPrevious: handlePrevious,
     onClose: handleClose,
-    onComplete: handleStepComplete,
+    onComplete: handleNext,
     enabled: enableKeyboard && isActive && !isWaiting,
     isFirstStep: isFirstStep(),
     isLastStep: isLastStep(),
@@ -194,7 +241,8 @@ export const ContextualTutorialEnhanced: React.FC<
     }
   }, [currentStep, isActive]);
 
-  // Handle validation for interactive steps
+  // Handle validation for interactive steps. False when a required condition is
+  // not met, and when the user left the step while its condition was pending.
   const validateStep = useCallback(async () => {
     if (!currentStep?.validation) {
       return true;
@@ -204,23 +252,25 @@ export const ContextualTutorialEnhanced: React.FC<
 
     const { condition, optional = false } = currentStep.validation;
 
+    let isValid = false;
     try {
       // Evaluate validation condition by registered name
-      const isValid = await evaluateTutorialCondition(condition);
-
-      if (isValid) {
-        setValidationStatus("success");
-        return true;
-      } else {
-        setValidationStatus("failure");
-        return optional;
-      }
+      isValid = await evaluateTutorialCondition(condition);
     } catch (error) {
       console.error("Validation error:", error);
-      setValidationStatus("failure");
-      return optional;
     }
-  }, [currentStep]);
+
+    if (!isStillOnStep()) {
+      // Coming back to this step must not find it still validating.
+      setValidation((latest) =>
+        latest.step === currentStep ? { step: null, status: "idle" } : latest
+      );
+      return false;
+    }
+
+    setValidationStatus(isValid ? "success" : "failure");
+    return isValid || optional;
+  }, [currentStep, isStillOnStep, setValidationStatus]);
 
   // Handle next step with validation
   async function handleNext() {
@@ -275,7 +325,7 @@ export const ContextualTutorialEnhanced: React.FC<
       setShowSuccessAnimation(false);
       goToStep(stepIndex);
     },
-    [goToStep]
+    [goToStep, setValidationStatus]
   );
 
   // Expose notifyAction globally for components to use

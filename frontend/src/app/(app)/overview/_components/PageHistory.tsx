@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MarkdownView } from "@/components/overview/MarkdownView";
+import { isWithheld, Served } from "@/components/overview/blocks/served";
 import { useFocusAfterRender } from "@/components/overview/editing/focus";
 import {
   VersionConflictError,
@@ -17,38 +18,76 @@ import {
   fetchPageVersion,
   fetchPageVersions,
   revertPage,
+  type RequestOptions,
 } from "@/components/overview/editing/api";
 import {
   useOverviewPin,
   usePinnedState,
 } from "@/components/overview/view-context";
 import { formatRelativeTime } from "@/lib/time-utils";
-import type {
-  PageRecord,
-  PageVersionList,
-  PageVersionRecord,
-} from "../_lib/pages";
+import type { PageRecord, PageVersionList } from "../_lib/pages";
 
 type Loadable<T> =
   | { state: "loading" }
   | { state: "error"; message: string }
   | { state: "ready"; value: T };
 
+/** What a past version shows: its title, its summary when the record has one,
+ *  and its text — everything restoring it would bring back. */
+export interface VersionView {
+  version: number;
+  title: string;
+  summary?: string;
+  body_md: string;
+}
+
+/**
+ * Where a record's versions are read and restored. Pages use
+ * `pageHistorySource`; reports pass their own, over `/reports/{id}/versions`.
+ */
+export interface HistorySource<R> {
+  list: (id: string, options: RequestOptions) => Promise<PageVersionList>;
+  one: (
+    id: string,
+    version: number,
+    options: RequestOptions
+  ) => Promise<VersionView>;
+  revert: (
+    id: string,
+    version: number,
+    current: number,
+    options: RequestOptions
+  ) => Promise<R>;
+}
+
+export const pageHistorySource: HistorySource<PageRecord> = {
+  list: (id, options) => fetchPageVersions<PageVersionList>(id, options),
+  one: (id, version, options) =>
+    fetchPageVersion<VersionView>(id, version, options),
+  revert: (id, version, current, options) =>
+    revertPage<PageRecord>(id, version, current, options),
+};
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function PageHistory({
+export function PageHistory<R extends { id: string; version: number }>({
   page,
   canEdit,
   onRestored,
   uiBridgeId,
+  source,
+  noun,
 }: {
-  page: PageRecord;
+  page: R;
   canEdit: boolean;
-  /** The page as the restore (or a newer save somebody else made) left it. */
-  onRestored: (page: PageRecord) => void;
+  /** The record as the restore (or a newer save somebody else made) left it. */
+  onRestored: (page: R) => void;
   uiBridgeId: string;
+  source: HistorySource<R>;
+  /** What the record is called in the sentences about it ("page"). */
+  noun: string;
 }) {
   const pin = useOverviewPin();
   const [open, setOpen] = useState(false);
@@ -58,7 +97,7 @@ export function PageHistory({
       state: "loading",
     }
   );
-  const [shown, setShown] = usePinnedState<Loadable<PageVersionRecord> | null>(
+  const [shown, setShown] = usePinnedState<Loadable<VersionView> | null>(
     pin,
     null
   );
@@ -88,7 +127,7 @@ export function PageHistory({
     if (!open) return;
     let live = true;
     setVersions({ state: "loading" });
-    fetchPageVersions<PageVersionList>(page.id, { pin }).then(
+    source.list(page.id, { pin }).then(
       (value) => live && setVersions({ state: "ready", value }),
       (err: unknown) =>
         live && setVersions({ state: "error", message: errorText(err) })
@@ -96,13 +135,13 @@ export function PageHistory({
     return () => {
       live = false;
     };
-  }, [open, page.id, page.version, pin, setVersions]);
+  }, [open, page.id, page.version, source, pin, setVersions]);
 
   const view = (version: number) => {
     const request = (viewing.current += 1);
     setNotice(null);
     setShown({ state: "loading" });
-    fetchPageVersion<PageVersionRecord>(page.id, version, { pin }).then(
+    source.one(page.id, version, { pin }).then(
       (value) =>
         request === viewing.current && setShown({ state: "ready", value }),
       (err: unknown) =>
@@ -115,24 +154,21 @@ export function PageHistory({
     setRestoring(true);
     setNotice(null);
     try {
-      const saved = await revertPage<PageRecord>(
-        page.id,
-        version,
-        page.version,
-        { pin }
-      );
+      const saved = await source.revert(page.id, version, page.version, {
+        pin,
+      });
       onRestored(saved);
       closeVersion();
       announce(
         saved.version === page.version
-          ? `Version ${version} already matches the page, so nothing changed.`
+          ? `Version ${version} already matches the ${noun}, so nothing changed.`
           : `Version ${version} is restored, as version ${saved.version}.`
       );
     } catch (err) {
       if (err instanceof VersionConflictError) {
-        onRestored(err.current as PageRecord);
+        onRestored(err.current as R);
         announce(
-          "Somebody saved this page since you opened it, so nothing was restored. Their version is shown now; restore again if you still want to."
+          `Somebody saved this ${noun} since you opened it, so nothing was restored. Their version is shown now; restore again if you still want to.`
         );
       } else {
         announce(describeWriteFailure(err));
@@ -233,7 +269,8 @@ export function PageHistory({
             >
               <div className="mb-3 flex flex-wrap items-center gap-3">
                 <p className="text-foreground">
-                  Version {shown.value.version}: {shown.value.title}
+                  Version {shown.value.version}:{" "}
+                  <Served text={shown.value.title} />
                 </p>
                 {canEdit && (
                   <Button
@@ -255,7 +292,19 @@ export function PageHistory({
                   Close
                 </Button>
               </div>
-              {shown.value.body_md.trim() ? (
+              {shown.value.summary && (
+                <p
+                  className="mb-3 text-muted-foreground"
+                  data-ui-bridge-id={`${uiBridgeId}.shown-summary`}
+                >
+                  Summary: <Served text={shown.value.summary} />
+                </p>
+              )}
+              {isWithheld(shown.value.body_md) ? (
+                <p>
+                  <Served text={shown.value.body_md} />
+                </p>
+              ) : shown.value.body_md.trim() ? (
                 // A past version as it was written: a block fence shows its
                 // source, never today's data under an old version's name.
                 <MarkdownView headingOffset={2} liveBlocks={false}>

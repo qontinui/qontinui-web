@@ -26,10 +26,6 @@ async def run_all_cleanup_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
 
     # Import cleanup tasks
     from app.worker.tasks import (
-        archive_old_analytics_to_s3,
-        cleanup_expired_device_sessions,
-        cleanup_expired_sessions,
-        cleanup_old_analytics_events,
         cleanup_old_automation_data,
         cleanup_old_screenshots,
         cleanup_orphaned_sessions,
@@ -45,14 +41,10 @@ async def run_all_cleanup_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
 
     # Run each cleanup task
     tasks = [
-        ("sessions", cleanup_expired_sessions),
-        ("device_sessions", cleanup_expired_device_sessions),
-        ("analytics_events", cleanup_old_analytics_events),
         ("token_blacklist", cleanup_token_blacklist),
         ("automation_data", cleanup_old_automation_data),
         ("orphaned_sessions", cleanup_orphaned_sessions),
         ("screenshots", cleanup_old_screenshots),
-        ("analytics_archive", archive_old_analytics_to_s3),
     ]
 
     for task_name, task_func in tasks:
@@ -64,10 +56,8 @@ async def run_all_cleanup_tasks(ctx: dict[str, Any]) -> dict[str, Any]:
             if result.get("status") in ("success", "partial_success"):
                 results["total_deleted"] += result.get("deleted_count", 0)
                 results["total_deleted"] += result.get("total_records_deleted", 0)
-                results["total_deleted"] += result.get("events_deleted", 0)
 
                 results["total_archived"] += result.get("sessions_archived", 0)
-                results["total_archived"] += result.get("events_archived", 0)
 
             if result.get("status") != "success":
                 # Mark overall status as partial success if any task fails

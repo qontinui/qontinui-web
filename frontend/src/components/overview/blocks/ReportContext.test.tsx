@@ -68,7 +68,12 @@ import { ResourceError } from "@/components/overview/editing/api";
 import { ReportProvider, landLoad, type ReportLoad } from "./ReportContext";
 import { OverviewViewProvider, teamOverviewView } from "../view-context";
 import { InPageBody, fence } from "./__fixtures__/render";
-import { SLUG, reportRead, reportView } from "./__fixtures__/reportView";
+import {
+  OTHER_SLUG,
+  SLUG,
+  reportRead,
+  reportView,
+} from "./__fixtures__/reportView";
 
 /** The console, on the project and project list the stores hold. */
 function InConsole({ children }: { children: ReactNode }) {
@@ -316,6 +321,85 @@ describe("a report that failed to load", () => {
     await waitFor(() => expect(shows("Alpha review")).toBe(true));
     expect(api.listResource).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+});
+
+describe("a report the page does not hold, inside a ReportProvider", () => {
+  const settle = () =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+  const page = (slug: string) => (
+    <ReportProvider views={[viewTitled("Alpha review")]} bound={SLUG}>
+      <InPageBody body={fence("report-items", `report: ${slug}`)} />
+    </ReportProvider>
+  );
+
+  it("is read once when its read fails, however often the page renders", async () => {
+    api.listResource.mockRejectedValue(
+      new Error("GET /api/v1/overview/reports failed: 500 - boom")
+    );
+    const { rerender } = render(page(OTHER_SLUG));
+    await screen.findByRole("button", { name: "Try again" });
+    await settle();
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+    rerender(page(OTHER_SLUG));
+    await settle();
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not read again when the page's own report arrives", async () => {
+    api.listResource.mockRejectedValue(
+      new Error("GET /api/v1/overview/reports failed: 500 - boom")
+    );
+    const body = (
+      <InPageBody body={fence("report-items", `report: ${OTHER_SLUG}`)} />
+    );
+    const { rerender } = render(
+      <ReportProvider
+        views={[]}
+        bound={SLUG}
+        owned={{
+          slug: SLUG,
+          load: { state: "loading" },
+          retry: async () => {},
+        }}
+      >
+        {body}
+      </ReportProvider>
+    );
+    await screen.findByRole("button", { name: "Try again" });
+    rerender(
+      <ReportProvider views={[viewTitled("Alpha review")]} bound={SLUG}>
+        {body}
+      </ReportProvider>
+    );
+    await settle();
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+  });
+
+  it("is read once when the providers are nested", async () => {
+    api.listResource.mockRejectedValue(
+      new Error("GET /api/v1/overview/reports failed: 500 - boom")
+    );
+    render(<ReportProvider views={[]}>{page(OTHER_SLUG)}</ReportProvider>);
+    await screen.findByRole("button", { name: "Try again" });
+    await settle();
+    expect(api.listResource).toHaveBeenCalledTimes(1);
+  });
+
+  it("is asked for once the page stops holding it", async () => {
+    serve(viewTitled("Alpha read again"));
+    const { rerender } = render(page(SLUG));
+    await settle();
+    expect(api.listResource).not.toHaveBeenCalled();
+    rerender(
+      <ReportProvider views={[]} bound={SLUG}>
+        <InPageBody body={BLOCK} />
+      </ReportProvider>
+    );
+    await waitFor(() => expect(shows("Alpha read again")).toBe(true));
+    expect(api.listResource).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -6,7 +6,8 @@
  * D3.3; Phase 1's "a small real form on an existing tenant-policy … surface").
  *
  * A title renders in presentation mode only when every repository it belongs
- * to has a FIRST-PARTY owner and it holds none of the CONFIDENTIAL terms.
+ * to has a FIRST-PARTY owner, it holds none of the CONFIDENTIAL terms and it
+ * is not about a security advisory.
  * This panel shows the two lists in force and lets an admin of the active
  * project replace the project's stored half of them:
  *
@@ -305,9 +306,9 @@ function ScopePanel({
             <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
               What presentation mode may show. A title (a plan, pull request,
               session or finding) is shown only when every repository it belongs
-              to has one of the first-party owners and it contains none of the
-              confidential terms; anything else is replaced by a plain
-              description of what it is.
+              to has one of the first-party owners, it contains none of the
+              confidential terms and it is not about a security advisory;
+              anything else is replaced by a plain description of what it is.
             </p>
           </div>
         </div>

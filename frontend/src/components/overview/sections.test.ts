@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { devNavItems } from "@/components/navigation/sidebar/nav-items";
 import {
   OVERVIEW_CLIENT_KEYS,
   OVERVIEW_ROOT,
@@ -11,11 +12,12 @@ import {
 const BASE = "/workspace/u/overview";
 
 describe("the overview's sections, wherever it is mounted", () => {
-  it("names exactly the ten sections a customer's view can hide", () => {
+  it("names exactly the eleven sections a customer's view can hide", () => {
     expect([...OVERVIEW_CLIENT_KEYS].sort()).toEqual(
       [
         "summary",
         "objectives",
+        "reports",
         "timeline",
         "costs",
         "team",
@@ -58,6 +60,7 @@ describe("the overview's sections, wherever it is mounted", () => {
       [
         "/overview",
         "/overview/objectives",
+        "/overview/reports",
         "/overview/timeline",
         "/overview/financials",
         "/overview/team",
@@ -82,5 +85,48 @@ describe("the overview's sections, wherever it is mounted", () => {
     expect(rebaseOverviewHref("/overview/wiki/x", OVERVIEW_ROOT)).toBe(
       "/overview/wiki/x"
     );
+  });
+});
+
+/**
+ * The overview's pages are ONE list that the sidebar and the overview's own
+ * sub-navigation are both built from (plan
+ * `2026-11-07-interactive-stakeholder-reports-in-the-project-overview`
+ * Phase 3): Reports is in it, after Objectives, and so in both.
+ */
+describe("the Reports section", () => {
+  it("is listed after Objectives, as an available page", () => {
+    const ids = OVERVIEW_SECTIONS.map((s) => s.id);
+    expect(ids.indexOf("overview-reports")).toBe(
+      ids.indexOf("overview-objectives") + 1
+    );
+    const reports = OVERVIEW_SECTIONS.find((s) => s.id === "overview-reports");
+    expect(reports).toMatchObject({
+      label: "Reports",
+      route: "/reports",
+      available: true,
+    });
+  });
+
+  it.each([OVERVIEW_ROOT, BASE])(
+    "owns the report pages under %s, not the Summary",
+    (base) => {
+      expect(findOverviewSection(`${base}/reports`, base)?.id).toBe(
+        "overview-reports"
+      );
+      expect(
+        findOverviewSection(`${base}/reports/platform-review`, base)?.id
+      ).toBe("overview-reports");
+    }
+  );
+
+  it("is in the sidebar, in the same place", () => {
+    const sidebar = devNavItems
+      .filter((i) => i.id.startsWith("overview-"))
+      .map((i) => i.id);
+    expect(sidebar).toEqual(OVERVIEW_SECTIONS.map((s) => s.id));
+    const item = devNavItems.find((i) => i.id === "overview-reports");
+    expect(item?.route).toBe("/overview/reports");
+    expect(item?.matchPrefix).toBe(true);
   });
 });

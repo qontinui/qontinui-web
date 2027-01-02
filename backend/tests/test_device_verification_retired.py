@@ -53,6 +53,7 @@ RETIRED_FILES = (
     "app/worker/queue.py",
     "app/api/v1/endpoints/auth/helpers.py",
     "app/api/v1/endpoints/auth/verification.py",
+    "app/services/device_session_service.py",
     "templates/emails/device_verification.html",
     "templates/emails/device_verification.txt",
     "templates/emails/email_verification.html",
@@ -149,20 +150,6 @@ def test_resend_device_verification_is_not_found_over_http(live_app: Any) -> Non
 def test_retired_files_are_absent() -> None:
     present = [rel for rel in RETIRED_FILES if (BACKEND_DIR / rel).exists()]
     assert not present, f"retired device-verification files are back: {present}"
-
-
-def test_device_session_service_defines_no_verification_method() -> None:
-    names = _defined_names(APP_DIR / "services" / "device_session_service.py")
-    retired = {
-        "generate_verification_token",
-        "verify_device_by_token",
-        "get_device_session_by_token",
-        "is_device_verified",
-    }
-    assert not names & retired, (
-        "device_session_service.py defines retired device-verification methods: "
-        f"{sorted(names & retired)}"
-    )
 
 
 def test_worker_package_defines_no_mail_or_report_task() -> None:

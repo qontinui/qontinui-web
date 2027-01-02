@@ -9,7 +9,7 @@
  * does, so what the writer previews is what the reader will see.
  */
 
-import { useId, useState } from "react";
+import { useId, useState, type RefObject } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { MarkdownView } from "@/components/overview/MarkdownView";
 import type { WikiLinkOptions } from "@/components/overview/wiki-links";
@@ -24,6 +24,8 @@ export function MarkdownEditor({
   describedBy,
   headingOffset = 2,
   autoFocus,
+  textRef,
+  viewRef,
   wikiLinks,
 }: {
   value: string;
@@ -36,6 +38,10 @@ export function MarkdownEditor({
   /** Passed to the preview so its headings sit under the page's. */
   headingOffset?: number;
   autoFocus?: boolean;
+  /** The text box, while "Write" is showing. */
+  textRef?: RefObject<HTMLTextAreaElement | null>;
+  /** The button of the view that is showing ("Write" or "Preview"). */
+  viewRef?: RefObject<HTMLButtonElement | null>;
   /** Render `[[links]]` in the preview as the page will. */
   wikiLinks?: WikiLinkOptions;
 }) {
@@ -43,6 +49,7 @@ export function MarkdownEditor({
   const id = useId();
   const tab = (which: "write" | "preview", text: string) => (
     <button
+      ref={mode === which ? viewRef : undefined}
       type="button"
       onClick={() => setMode(which)}
       aria-pressed={mode === which}
@@ -70,6 +77,7 @@ export function MarkdownEditor({
             {label}
           </label>
           <Textarea
+            ref={textRef}
             id={id}
             value={value}
             onChange={(e) => onChange(e.target.value)}

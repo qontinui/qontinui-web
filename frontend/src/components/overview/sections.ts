@@ -12,6 +12,7 @@
 import {
   BookOpen,
   CalendarRange,
+  ChartLine,
   FileText,
   LayoutDashboard,
   Presentation,
@@ -31,6 +32,7 @@ import {
 export type OverviewClientKey =
   | "summary"
   | "objectives"
+  | "reports"
   | "timeline"
   | "costs"
   | "team"
@@ -83,6 +85,15 @@ const SECTIONS: readonly Omit<OverviewSection, "clientKey">[] = [
     icon: Target,
     description:
       "What the project is aiming for, and how each measure is doing",
+    available: true,
+  },
+  {
+    id: "overview-reports",
+    label: "Reports",
+    route: "/reports",
+    icon: ChartLine,
+    description:
+      "Progress reports for stakeholders, with a timeline of how things changed",
     available: true,
   },
   {

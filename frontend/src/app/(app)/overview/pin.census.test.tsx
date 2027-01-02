@@ -29,6 +29,10 @@ import {
   WIKI_SLUG,
   serveOverview,
 } from "@/components/overview/__fixtures__/overviewServer";
+import {
+  REPORT_ID,
+  SLUG as REPORT_SLUG,
+} from "@/components/overview/blocks/__fixtures__/reportView";
 import type { OverviewView } from "@/components/overview/view-context";
 import {
   REFUTATION_FINDING,
@@ -74,6 +78,8 @@ import TeamPage from "./team/page";
 import EstimateEditorPage from "./team/edit/page";
 import DocumentsPage from "./documents/page";
 import DocumentPage from "./documents/[id]/page";
+import ReportsPage from "./reports/page";
+import ReportPage from "./reports/[slug]/page";
 import WikiIndexPage from "./wiki/page";
 import WikiPage from "./wiki/[slug]/page";
 
@@ -180,6 +186,24 @@ const PAGES: PageCase[] = [
       "overview/reports/report-platform-review/view",
       "overview/objectives",
       "overview/schedule",
+    ],
+  },
+  {
+    name: "Reports",
+    path: "/reports",
+    Page: ReportsPage,
+    asks: ["overview/reports", "overview/report-snapshots"],
+  },
+  {
+    name: "one report",
+    path: `/reports/${REPORT_SLUG}`,
+    Page: ReportPage,
+    params: { slug: REPORT_SLUG },
+    asks: [
+      "overview/reports",
+      `overview/reports/${REPORT_ID}`,
+      `overview/reports/${REPORT_ID}/view`,
+      "overview/report-snapshots",
     ],
   },
   {
@@ -423,6 +447,25 @@ describe("what a customer's page writes", () => {
     });
     expect(elsewhere(B)).toEqual([]);
   });
+
+  it("reads a report's history and restores a version in B", async () => {
+    const page = casesNamed("one report");
+    render(pageIn(B, page));
+    await settled(page);
+    await press("overview.reports.history.toggle");
+    await press("overview.reports.history.view-1");
+    await press("overview.reports.history.restore");
+    await waitFor(() =>
+      expect(
+        server.sent
+          .filter((r) => r.path.includes("/versions"))
+          .map((r) => `${r.method} ${r.path.replace(/.*\/versions/, "")}`)
+      ).toEqual(expect.arrayContaining(["GET ", "GET /1", "POST /1/revert"]))
+    );
+    await settled(page);
+    expect(elsewhere(B)).toEqual([]);
+    expect(server.unanswered).toEqual([]);
+  });
 });
 
 /** Click a control once it is there and takes clicks. */
@@ -508,6 +551,22 @@ const WRITES: {
     page: "one document",
     act: () => rewrite("overview.document.body"),
     sends: `PATCH pages/${DOCUMENT_ID}`,
+  },
+  {
+    does: "saves a report's text",
+    page: "one report",
+    act: () => rewrite("overview.reports.narrative.body"),
+    sends: `PATCH reports/${REPORT_ID}`,
+  },
+  {
+    does: "withdraws a report's stop",
+    page: "one report",
+    act: async () => {
+      await press("overview.reports.stops.stop-1.withdraw");
+      type("overview.reports.stops.stop-1.reason", "Wrong data");
+      await press("overview.reports.stops.stop-1.withdraw-confirm");
+    },
+    sends: "PATCH report-snapshots/stop-1",
   },
   {
     does: "saves the estimate",

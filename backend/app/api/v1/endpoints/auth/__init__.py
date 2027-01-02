@@ -9,7 +9,7 @@ local JWT login/refresh/logout + password-change endpoints are gone.
 Remaining endpoints:
 - ``/users/me`` override (enriches the user with coord tenant identity)
 - fastapi-users user-management router (profile read/update)
-- Device management (list, rename, trust and revoke device sessions)
+- Cross-IdP account linking (list, link and unlink identities)
 
 There is deliberately NO bootstrap/first-admin route. ``POST
 /bootstrap-first-admin`` took no authentication at all and promoted an
@@ -24,7 +24,6 @@ Plan: ``2026-08-01-web-bootstrap-superuser-routes-are-live-http-surface``.
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.deps import get_current_active_user_async
-from app.api.v1.endpoints.auth.devices import router as devices_router
 from app.api.v1.endpoints.auth.identities import router as identities_router
 from app.auth.config import fastapi_users
 from app.models.user import User as UserModel
@@ -121,7 +120,5 @@ router.include_router(
     tags=["users"],
 )
 
-# Include the device-management sub-router.
-router.include_router(devices_router, tags=["auth"])
 # Cross-IdP account linking (paths: /api/v1/auth/identities*).
 router.include_router(identities_router, tags=["auth-identities"])

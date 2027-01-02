@@ -1020,13 +1020,13 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["verify", "release", "operate"],
-      "description": "A CloudTrail-shaped audit stream from the local AWS-compatible cloud, attributing every control-plane call to its session.",
+      "description": "Every call made inside a world, recorded by its recording proxy or the substrate ledger's world namespace and attributed to the session that made it.",
       "research_status": "not-yet",
       "research_doc": "theory/interventional-twin.md",
       "query_kind": "none",
       "coord_query_tool": null,
       "observer_module": null,
-      "plan": "2026-10-11-local-cloud-as-twin-substrate"
+      "areas": ["development-substrate"]
     },
     {
       "id": "cloud_world",
@@ -1035,14 +1035,13 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["verify", "release"],
-      "description": "Consistent snapshots and copy-on-write forks of the local cloud — the worlds a rehearsal runs in. A world is an instance dimension, not a sub-space.",
+      "description": "Forks of the development substrate, and vendor doubles behind a recording proxy — the worlds a rehearsal runs in. An instance dimension, not a sub-space.",
       "research_status": "not-yet",
       "research_doc": "theory/interventional-twin.md",
       "query_kind": "none",
       "coord_query_tool": null,
       "observer_module": null,
-      "plan": "2026-10-11-local-cloud-as-twin-substrate",
-      "areas": ["clone-factory"]
+      "areas": ["development-substrate"]
     },
     {
       "id": "rehearsal",
@@ -1051,14 +1050,13 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["verify", "release"],
-      "description": "Effect prediction by executing an action in a fork of the local cloud, with fault injection and deterministic replay.",
+      "description": "Effect prediction by executing an action in a world before production sees it, compared with what production then did.",
       "research_status": "not-yet",
       "research_doc": "theory/interventional-twin.md",
       "query_kind": "none",
       "coord_query_tool": null,
       "observer_module": null,
-      "plan": "2026-10-11-local-cloud-as-twin-substrate",
-      "areas": ["clone-factory"]
+      "areas": ["development-substrate"]
     },
     {
       "id": "conformance",
@@ -1067,14 +1065,13 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["verify"],
-      "description": "Substrate fidelity τ — the measured conformance of the local cloud to the real service per operation family, from clone evidence.",
+      "description": "Substitution fidelity τ — how closely a vendor double matches the real service per operation family, by the conformance kit. A fork has no vendor term.",
       "research_status": "not-yet",
       "research_doc": "theory/interventional-twin.md",
       "query_kind": "none",
       "coord_query_tool": null,
       "observer_module": null,
-      "plan": "2026-10-11-local-cloud-as-twin-substrate",
-      "areas": ["clone-factory"]
+      "areas": ["clone-factory", "development-substrate"]
     },
     {
       "id": "authz",
@@ -1083,13 +1080,12 @@
       "layer": "coord",
       "twin": "environment",
       "stages": ["verify", "operate"],
-      "description": "AWS-IAM section of Ξ_Auth — a fold, kept as its own row only to be found: granted vs needed vs exercised IAM, evaluated by the local cloud's policy evaluator.",
+      "description": "AWS-IAM section of Ξ_Auth — a fold, kept as its own row only to be found: granted vs needed vs exercised IAM.",
       "research_status": "not-yet",
       "research_doc": "theory/interventional-twin.md",
       "query_kind": "none",
       "coord_query_tool": null,
-      "observer_module": null,
-      "plan": "2026-10-11-local-cloud-as-twin-substrate"
+      "observer_module": null
     },
     {
       "id": "vendor",
@@ -1104,7 +1100,7 @@
       "query_kind": "none",
       "coord_query_tool": null,
       "observer_module": null,
-      "plan": "2026-10-11-local-cloud-as-twin-substrate"
+      "areas": ["clone-factory", "development-substrate"]
     }
   ]
 }

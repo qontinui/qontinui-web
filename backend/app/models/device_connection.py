@@ -7,10 +7,7 @@ signal lives on the unified ``coord.devices`` row.
 
 This module replaces the legacy ``RunnerSession`` model — Phase 5 of the
 Unified Devices Registry plan (``coord.machines`` + ``auth.runners`` →
-``coord.devices``). The renamed table is ``coord.device_connections``;
-the rename specifically avoids colliding with the user-fingerprinting
-``DeviceSession`` model (``auth.device_sessions``) which is unrelated
-and stays in place.
+``coord.devices``). The renamed table is ``coord.device_connections``.
 """
 
 from datetime import datetime

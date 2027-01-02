@@ -246,6 +246,41 @@ describe("useResourceRecord", () => {
     expect(state.state === "ready" && state.item).toEqual(theirs);
   });
 
+  it("ignores a save that lands after the page moved to another record", async () => {
+    const other = { ...vision, id: "product_intent:other", body: "other" };
+    api.getResource.mockImplementation(async (_path: string, id: string) => ({
+      item: id === other.id ? other : vision,
+      can_edit: true,
+    }));
+    const hook = renderHook(
+      ({ id }: { id: string }) =>
+        useResourceRecord<Doc>("intent-documents", id, {
+          hold: false,
+          reloadKey: "t1",
+        }),
+      { initialProps: { id: vision.id } }
+    );
+    await waitFor(() => expect(hook.result.current.record.state).toBe("ready"));
+    let land: (saved: Doc) => void = () => {};
+    api.updateResource.mockReturnValue(
+      new Promise<Doc>((resolve) => {
+        land = resolve;
+      })
+    );
+    const pending = hook.result.current.update({ body: "late" }, 3);
+    hook.rerender({ id: other.id });
+    const shown = () => {
+      const { record: held } = hook.result.current;
+      return held.state === "ready" ? held.item : null;
+    };
+    await waitFor(() => expect(shown()).toEqual(other));
+    await act(async () => {
+      land({ ...vision, version: 4, body: "late" });
+      await pending;
+    });
+    expect(shown()).toEqual(other);
+  });
+
   it("passes the server's reason through, so the caller can offer its fix", async () => {
     const hook = await record();
     api.updateResource.mockRejectedValue(

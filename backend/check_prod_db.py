@@ -66,7 +66,6 @@ def check_production_database(database_url: str):
             print("3. NEW TABLES (should NOT exist before migration)")
             print("-" * 40)
             new_tables = [
-                "analytics_events",
                 "region_analysis_jobs",
                 "fused_regions",
                 "region_analyzer_results",

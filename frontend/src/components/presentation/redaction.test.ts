@@ -193,6 +193,12 @@ describe("redactionVerdict", () => {
       "2000-01-03-pnpm-audit-in-example-app",
       "Run cargo audit in example-app",
       "pip-audit in example-app",
+      "Fix 3 vulns in example-parser",
+      "Bump example-parser for a vuln",
+      "Security upgrade for example-framework",
+      "yarn audit findings in example-app",
+      "GO-2000-0001 in example-parser",
+      "cargo-deny ban in example-app",
     ]) {
       expect(redactionVerdict({ ...firstParty, text }, READY), text).toEqual({
         show: false,
@@ -209,6 +215,8 @@ describe("redactionVerdict", () => {
       "Copy section headings",
       "The security page of the settings",
       "Audit the npm scripts",
+      "Logo-2000-1 assets for the settings page",
+      "Upgrade the security settings page",
     ]) {
       expect(redactionVerdict({ ...firstParty, text }, READY), text).toEqual({
         show: true,

@@ -1,12 +1,22 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { Suspense, useState, useCallback } from "react";
 import { TrendingUp, Package, Sparkles } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PackageCard } from "@/components/marketplace/PackageCard";
 import { PackageSearchBar } from "@/components/marketplace/PackageSearchBar";
 import { InstallDialog } from "@/components/marketplace/InstallDialog";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,6 +24,7 @@ import {
   usePopularPackages,
   useInstalledPackages,
   useInstallPackage,
+  useUninstallPackage,
 } from "@/hooks/useCodePackages";
 import { useProjects } from "@/hooks/use-projects";
 import type {
@@ -22,11 +33,20 @@ import type {
   InstallStatus,
 } from "@/types/code-packages";
 import { RequireProject } from "@/components/require-project";
+import { useAutomation } from "@/contexts/automation-context";
 
 export default function MarketplacePage() {
+  // useSearchParams needs a Suspense boundary at prerender.
+  return (
+    <Suspense fallback={null}>
+      <Marketplace />
+    </Suspense>
+  );
+}
+
+function Marketplace() {
   const router = useRouter();
   const [searchFilters, setSearchFilters] = useState<SearchFilters>({
-    sort_by: "popular",
     page: 1,
     limit: 20,
   });
@@ -38,6 +58,14 @@ export default function MarketplacePage() {
     null
   );
   const [installStatus, setInstallStatus] = useState<InstallStatus>("idle");
+  // Kept after closing, so the dialog does not blank while it animates out.
+  // The project is the one whose list offered the removal.
+  const [uninstallTarget, setUninstallTarget] = useState<{
+    pkg: CodePackage;
+    projectId: string;
+    projectName: string;
+  } | null>(null);
+  const [uninstallDialogOpen, setUninstallDialogOpen] = useState(false);
 
   // Queries
   const { data: searchResult, isLoading: isLoadingSearch } =
@@ -45,13 +73,22 @@ export default function MarketplacePage() {
   const { data: popularPackages, isLoading: isLoadingPopular } =
     usePopularPackages();
   const { data: projects } = useProjects();
-  const { data: installedPackages } = useInstalledPackages(
-    projects?.[0]?.id || "",
-    !!projects?.[0]?.id
-  );
+  const { projectId: contextProjectId } = useAutomation();
+  const searchParams = useSearchParams();
+  const selectedProjectId = contextProjectId || searchParams?.get("project");
+  // The first project stands in when the selected one is not in the list
+  // (none selected, or imported data).
+  const installedProject =
+    projects?.find((p) => p.id === selectedProjectId) ?? projects?.[0];
+  const {
+    data: installedPackages,
+    isLoading: isLoadingInstalled,
+    isError: installedFailed,
+  } = useInstalledPackages(installedProject?.id || "", !!installedProject?.id);
 
   // Mutations
   const installPackageMutation = useInstallPackage();
+  const uninstallPackageMutation = useUninstallPackage();
 
   const handleSearch = useCallback((filters: SearchFilters) => {
     setSearchFilters((prev) => ({
@@ -89,6 +126,31 @@ export default function MarketplacePage() {
     }
   };
 
+  const handleUninstallClick = (pkg: CodePackage) => {
+    if (!installedProject) return;
+    uninstallPackageMutation.reset();
+    setUninstallTarget({
+      pkg,
+      projectId: installedProject.id,
+      projectName: installedProject.name,
+    });
+    setUninstallDialogOpen(true);
+  };
+
+  const handleUninstall = async () => {
+    if (!uninstallTarget) return;
+
+    try {
+      await uninstallPackageMutation.mutateAsync({
+        packageId: uninstallTarget.pkg.id,
+        projectId: uninstallTarget.projectId,
+      });
+      setUninstallDialogOpen(false);
+    } catch (error) {
+      console.error("[MarketplacePage] Failed to uninstall package:", error);
+    }
+  };
+
   const handleViewDetails = (pkg: CodePackage) => {
     router.push(`/marketplace/${pkg.slug}`);
   };
@@ -112,7 +174,11 @@ export default function MarketplacePage() {
         : searchResult?.packages || [];
 
   const isLoading =
-    selectedTab === "popular" ? isLoadingPopular : isLoadingSearch;
+    selectedTab === "popular"
+      ? isLoadingPopular
+      : selectedTab === "installed"
+        ? isLoadingInstalled
+        : isLoadingSearch;
 
   return (
     <RequireProject pageName="Marketplace">
@@ -201,6 +267,19 @@ export default function MarketplacePage() {
                 packages={displayedPackages}
                 isLoading={isLoading}
                 onInstall={handleInstallClick}
+                onUninstall={handleUninstallClick}
+                emptyState={
+                  // Offline pauses the query: no data and no error.
+                  installedFailed || !installedPackages
+                    ? {
+                        title: "Couldn't load installed packages",
+                        hint: `The list for ${installedProject?.name ?? "this project"} could not be read.`,
+                      }
+                    : {
+                        title: "No installed packages",
+                        hint: `Nothing is installed in ${installedProject?.name ?? "this project"}.`,
+                      }
+                }
                 onViewDetails={handleViewDetails}
                 isPackageInstalled={isPackageInstalled}
               />
@@ -242,6 +321,50 @@ export default function MarketplacePage() {
             )}
         </div>
 
+        <AlertDialog
+          open={uninstallDialogOpen}
+          onOpenChange={(open) => {
+            // Closing would not stop a request already sent.
+            if (!uninstallPackageMutation.isPending) {
+              setUninstallDialogOpen(open);
+            }
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                Uninstall {uninstallTarget?.pkg.name}?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                It is removed from the project {uninstallTarget?.projectName}.
+                You can install it again later.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {uninstallPackageMutation.error && (
+              <p role="alert" className="text-sm text-destructive">
+                {uninstallPackageMutation.error.message}
+              </p>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={uninstallPackageMutation.isPending}>
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={uninstallPackageMutation.isPending}
+                onClick={(e) => {
+                  // Stay open until the server answers, so a refusal is seen.
+                  e.preventDefault();
+                  void handleUninstall();
+                }}
+              >
+                {uninstallPackageMutation.isPending
+                  ? "Uninstalling..."
+                  : "Uninstall"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         {selectedPackage && (
           <InstallDialog
             key={selectedPackage.id}
@@ -271,7 +394,9 @@ interface PackageGridProps {
   isLoading: boolean;
   onInstall: (pkg: CodePackage) => void;
   onViewDetails: (pkg: CodePackage) => void;
+  onUninstall?: (pkg: CodePackage) => void;
   isPackageInstalled: (packageId: string) => boolean;
+  emptyState?: { title: string; hint: string };
 }
 
 function PackageGrid({
@@ -279,7 +404,12 @@ function PackageGrid({
   isLoading,
   onInstall,
   onViewDetails,
+  onUninstall,
   isPackageInstalled,
+  emptyState = {
+    title: "No packages found",
+    hint: "Try adjusting your search filters or check back later for new packages.",
+  },
 }: PackageGridProps) {
   if (isLoading) {
     return (
@@ -299,12 +429,9 @@ function PackageGrid({
       <div className="flex flex-col items-center justify-center py-16 text-center">
         <Package className="w-16 h-16 text-muted-foreground mb-4" />
         <h3 className="text-xl font-semibold text-muted-foreground mb-2">
-          No packages found
+          {emptyState.title}
         </h3>
-        <p className="text-muted-foreground">
-          Try adjusting your search filters or check back later for new
-          packages.
-        </p>
+        <p className="text-muted-foreground">{emptyState.hint}</p>
       </div>
     );
   }
@@ -317,6 +444,7 @@ function PackageGrid({
           package={pkg}
           onInstall={onInstall}
           onViewDetails={onViewDetails}
+          onUninstall={onUninstall}
           isInstalled={isPackageInstalled(pkg.id)}
         />
       ))}

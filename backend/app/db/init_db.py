@@ -7,7 +7,6 @@ from app.core.config import settings
 # Import Base and all models to register them with SQLAlchemy metadata
 from app.db.base import Base  # noqa: F401
 from app.db.base_class import (  # noqa: F401
-    AnalyticsEvent,
     Annotation,
     AnnotationSet,
     AuditLog,
@@ -15,7 +14,6 @@ from app.db.base_class import (  # noqa: F401
     ClipboardEntry,
     Device,
     DeviceConnection,
-    DeviceSession,
     DomainKnowledge,
     ErrorMonitorEntry,
     ExtractionAnnotation,
@@ -23,7 +21,6 @@ from app.db.base_class import (  # noqa: F401
     PhaseResult,
     Project,
     ScheduledWorkflowRun,
-    SessionActivity,
     SharedFile,
     SnapshotAction,
     StorageUsage,
