@@ -12,14 +12,7 @@
  *   page loads through `<img>`, but which is also a same-origin document when
  *   opened directly.
  *
- * A third kind arrives from outside: a DECLARED file ({@link DECLARED_PROFILE}),
- * a logo or a picture that a product's own repository names in its style
- * (plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it,
- * Phase 5). It is shown through `<img>` with a `data:` address only, never
- * inline, so its profile admits what drawing programs write and {@link
- * serializeSvg} is not for it.
- *
- * All are checked against an ALLOWLIST, never a denylist: a denylist of
+ * Both are checked against an ALLOWLIST, never a denylist: a denylist of
  * spellings cannot keep up with the HTML parser an inline SVG goes through.
  * The text is parsed as XML (a parse error, a DTD, a stray top-level node or
  * a second root is refused); every element must be one of the SVG-namespace
@@ -75,9 +68,6 @@ export interface SvgProfile {
   colours: "tokens" | "tokens_or_hex";
   /** The root's `version` attribute, which a trace carries. */
   allowVersion: boolean;
-  /** A file somebody else drew: gradients, masks, text, styles and references
-   *  inside the file as well. See {@link DECLARED_PROFILE}. */
-  declared?: true;
 }
 
 /** The profile of an agent-authored SVG, rendered inline. */
@@ -90,20 +80,6 @@ export const PUBLISHED_PROFILE: SvgProfile = {
   allowText: false,
   colours: "tokens_or_hex",
   allowVersion: true,
-};
-
-/**
- * The profile of a file a product declares as its own, shown through `<img>`
- * with a `data:` address. It admits gradients, `defs`, `clipPath`, `mask`,
- * text, named colours, `style` with paint properties only and references to an
- * `#id` of the same file. It refuses scripts, `foreignObject`, event handlers,
- * every reference that leaves the file, and a DTD.
- */
-export const DECLARED_PROFILE: SvgProfile = {
-  allowText: true,
-  colours: "tokens_or_hex",
-  allowVersion: true,
-  declared: true,
 };
 
 const DRAWING = new Set([
@@ -119,19 +95,6 @@ const DRAWING = new Set([
 ]);
 const DESCRIPTIVE = new Set(["title", "desc", "metadata"]);
 const TEXT = new Set(["text", "tspan"]);
-/** What a declared file may hold besides the three sets above. */
-const DECLARED_ELEMENTS = new Set([
-  "defs",
-  "linearGradient",
-  "radialGradient",
-  "stop",
-  "clipPath",
-  "mask",
-  "pattern",
-  "symbol",
-  "use",
-  "style",
-]);
 
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:px|%)?$/;
 const NUMBERS = /^[0-9eE.,+\-\s]*$/;
@@ -210,164 +173,6 @@ const TEXT_ATTRIBUTES: Readonly<Record<string, (v: string) => boolean>> = {
 /** Studio's `COLOUR_ATTRIBUTES` that are also in its `ATTRIBUTES`. */
 const COLOUR_ATTRIBUTES = new Set(["fill", "stroke"]);
 
-const XLINK_NS = "http://www.w3.org/1999/xlink";
-const XML_NS = "http://www.w3.org/XML/1998/namespace";
-
-const LENGTH =
-  /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:px|%|em|ex|rem|pt|pc|mm|cm|in)?$/;
-/** A reference to a part of the same file, the only kind there is. */
-const LOCAL_REFERENCE = /^#[\w.:-]+$/;
-const LOCAL_URL = /url\(\s*(["']?)#[\w.:-]+\1\s*\)/g;
-/** `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, a colour's name, or a colour
- *  function of numbers. */
-const ANY_COLOUR =
-  /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+|(?:rgb|hsl)a?\([0-9.,%/\sdeg+-]*\))$/i;
-const PAINT = (v: string) => {
-  const own = v.replace(LOCAL_URL, "").trim();
-  return own === "" ? v.trim() !== "" : ANY_COLOUR.test(own);
-};
-const REFERENCE_OR_NONE = (v: string) =>
-  v === "none" || (v.trim() !== "" && v.replace(LOCAL_URL, "").trim() === "");
-const WORDS = matches(/^[a-zA-Z0-9.,%\s-]+$/);
-const UNITS = oneOf("userSpaceOnUse", "objectBoundingBox");
-const isLength = matches(LENGTH);
-const lengths = (v: string) =>
-  v.trim() !== "" &&
-  v
-    .trim()
-    .split(/[\s,]+/)
-    .every(isLength);
-
-/** What a declared file may set by attribute and, for the same names, in a
- *  `style`. */
-const PRESENTATION: Readonly<Record<string, (v: string) => boolean>> = {
-  fill: PAINT,
-  stroke: PAINT,
-  color: PAINT,
-  "stop-color": PAINT,
-  "stop-opacity": isLength,
-  opacity: isLength,
-  "fill-opacity": isLength,
-  "stroke-opacity": isLength,
-  "fill-rule": WORDS,
-  "clip-rule": WORDS,
-  "stroke-width": isLength,
-  "stroke-linecap": WORDS,
-  "stroke-linejoin": WORDS,
-  "stroke-miterlimit": isLength,
-  "stroke-dasharray": (v) => v === "none" || lengths(v),
-  "stroke-dashoffset": isLength,
-  "paint-order": WORDS,
-  "vector-effect": WORDS,
-  "shape-rendering": WORDS,
-  "text-rendering": WORDS,
-  "image-rendering": WORDS,
-  "color-interpolation": WORDS,
-  "mix-blend-mode": WORDS,
-  isolation: WORDS,
-  display: WORDS,
-  visibility: WORDS,
-  overflow: WORDS,
-  "enable-background": WORDS,
-  "clip-path": REFERENCE_OR_NONE,
-  mask: REFERENCE_OR_NONE,
-  "font-family": matches(/^[\w\s,'".-]+$/),
-  "font-size": WORDS,
-  "font-weight": WORDS,
-  "font-style": WORDS,
-  "font-variant": WORDS,
-  "font-stretch": WORDS,
-  "letter-spacing": WORDS,
-  "word-spacing": WORDS,
-  "line-height": WORDS,
-  "text-anchor": WORDS,
-  "text-align": WORDS,
-  "text-decoration": WORDS,
-  "dominant-baseline": WORDS,
-  "alignment-baseline": WORDS,
-  "baseline-shift": WORDS,
-  "writing-mode": WORDS,
-};
-
-/** The other attributes of a declared file. */
-const DECLARED_ATTRIBUTES: Readonly<Record<string, (v: string) => boolean>> = {
-  id: matches(/^[\w.:-]+$/),
-  class: matches(/^[\w\s-]*$/),
-  style: isPaintStyle,
-  type: oneOf("text/css"),
-  href: matches(LOCAL_REFERENCE),
-  version: matches(/^1\.[012]$/),
-  baseProfile: WORDS,
-  preserveAspectRatio: WORDS,
-  pathLength: isLength,
-  offset: isLength,
-  gradientUnits: UNITS,
-  gradientTransform: matches(TRANSFORM),
-  spreadMethod: WORDS,
-  fx: isLength,
-  fy: isLength,
-  fr: isLength,
-  clipPathUnits: UNITS,
-  maskUnits: UNITS,
-  maskContentUnits: UNITS,
-  patternUnits: UNITS,
-  patternContentUnits: UNITS,
-  patternTransform: matches(TRANSFORM),
-  ...Object.fromEntries(
-    [
-      "width",
-      "height",
-      "cx",
-      "cy",
-      "r",
-      "rx",
-      "ry",
-      "x1",
-      "y1",
-      "x2",
-      "y2",
-    ].map((name) => [name, isLength])
-  ),
-  // In text these place each letter.
-  ...Object.fromEntries(
-    ["x", "y", "dx", "dy", "rotate"].map((name) => [name, lengths])
-  ),
-};
-
-/** `a: b; c: d` of {@link PRESENTATION} names and values only. */
-function isPaintStyle(css: string): boolean {
-  return css.split(";").every((declaration) => {
-    if (declaration.trim() === "") return true;
-    const at = declaration.indexOf(":");
-    const name = declaration.slice(0, Math.max(at, 0)).trim();
-    return (
-      Object.hasOwn(PRESENTATION, name) &&
-      (PRESENTATION[name] as (v: string) => boolean)(
-        declaration.slice(at + 1).trim()
-      )
-    );
-  });
-}
-
-/** A `<style>` of plain rules: names of classes, ids and elements, each with
- *  paint properties only. No at-rule, so nothing is imported. */
-function isPaintSheet(css: string): boolean {
-  const rules = css.replace(/\/\*[\s\S]*?\*\//g, "").split("}");
-  const rest = rules.pop() ?? "";
-  return (
-    rest.trim() === "" &&
-    rules.every((rule) => {
-      const [selector, body, more] = rule.split("{");
-      return (
-        more === undefined &&
-        body !== undefined &&
-        /^[\w\s.,#-]+$/.test(selector ?? "") &&
-        isPaintStyle(body)
-      );
-    })
-  );
-}
-
 /** The namespace declarations a document may carry: SVG as the default, and
  *  the three prefixes the IPTC marker's XMP uses. */
 const DECLARATIONS: Readonly<Record<string, string>> = {
@@ -375,12 +180,6 @@ const DECLARATIONS: Readonly<Record<string, string>> = {
   "xmlns:x": X_NS,
   "xmlns:rdf": RDF_NS,
   "xmlns:Iptc4xmpExt": IPTC_NS,
-};
-
-const DECLARED_DECLARATIONS: Readonly<Record<string, string>> = {
-  "xmlns:svg": SVG_NS,
-  "xmlns:xlink": XLINK_NS,
-  "xmlns:xml": XML_NS,
 };
 
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
@@ -405,9 +204,8 @@ function isDeclaration(attr: Attr): boolean {
   return attr.namespaceURI === XMLNS_NS;
 }
 
-function checkDeclaration(attr: Attr, profile?: SvgProfile): void {
-  const declared = profile?.declared ? DECLARED_DECLARATIONS : {};
-  if ((DECLARATIONS[attr.name] ?? declared[attr.name]) !== attr.value) {
+function checkDeclaration(attr: Attr): void {
+  if (DECLARATIONS[attr.name] !== attr.value) {
     throw new SvgRefused(
       `namespace declaration ${attr.name}="${attr.value}" is not allowed`
     );
@@ -423,24 +221,6 @@ function checkColour(value: string, profile: SvgProfile): boolean {
   );
 }
 
-/** One attribute of a declared file. */
-function isDeclaredAttribute(attr: Attr): boolean {
-  const { name, value } = attr;
-  if (attr.namespaceURI === XLINK_NS)
-    return attr.localName === "href"
-      ? LOCAL_REFERENCE.test(value)
-      : attr.localName === "type" && value === "simple";
-  if (attr.namespaceURI === XML_NS)
-    return attr.localName === "space" && /^(?:default|preserve)$/.test(value);
-  if (attr.namespaceURI !== null) return false;
-  // Notes a drawing program leaves for itself; nothing reads them here.
-  if (/^data-[a-z0-9-]+$/.test(name)) return true;
-  for (const allowed of [DECLARED_ATTRIBUTES, PRESENTATION, ATTRIBUTES])
-    if (Object.hasOwn(allowed, name))
-      return (allowed[name] as (v: string) => boolean)(value);
-  return false;
-}
-
 function checkAttributes(
   el: Element,
   profile: SvgProfile,
@@ -448,15 +228,7 @@ function checkAttributes(
 ): void {
   for (const attr of Array.from(el.attributes)) {
     if (isDeclaration(attr)) {
-      checkDeclaration(attr, profile);
-      continue;
-    }
-    if (profile.declared) {
-      if (CONTROL.test(attr.value) || !isDeclaredAttribute(attr)) {
-        throw new SvgRefused(
-          `<${el.localName}> attribute ${attr.name} or its value is not allowed`
-        );
-      }
+      checkDeclaration(attr);
       continue;
     }
     if (attr.namespaceURI !== null) {
@@ -593,8 +365,7 @@ function checkElement(
     el.namespaceURI === SVG_NS &&
     (DRAWING.has(name) ||
       DESCRIPTIVE.has(name) ||
-      (profile.allowText && TEXT.has(name)) ||
-      (profile.declared && DECLARED_ELEMENTS.has(name)));
+      (profile.allowText && TEXT.has(name)));
   if (!allowed) {
     throw new SvgRefused(`element <${el.nodeName}> is not allowed`);
   }
@@ -613,13 +384,11 @@ function checkElement(
     return;
   }
   checkAttributes(el, profile, isRoot);
-  if (name === "use") checkUse(el);
-  const textHolder =
-    name === "title" || name === "desc" || name === "style" || TEXT.has(name);
+  const textHolder = name === "title" || name === "desc" || TEXT.has(name);
   for (const node of Array.from(el.childNodes)) {
     switch (node.nodeType) {
       case ELEMENT:
-        if (name === "title" || name === "desc" || name === "style") {
+        if (name === "title" || name === "desc") {
           throw new SvgRefused(`<${name}> holds text only`);
         }
         if (TEXT.has(name) && (node as Element).localName !== "tspan") {
@@ -635,9 +404,6 @@ function checkElement(
         if (!textHolder && text.trim() !== "") {
           throw new SvgRefused(`<${name}> holds no text`);
         }
-        if (name === "style" && !isPaintSheet(text)) {
-          throw new SvgRefused("<style> holds more than paint properties");
-        }
         break;
       }
       case COMMENT:
@@ -649,20 +415,6 @@ function checkElement(
       default:
         throw new SvgRefused(`a node of type ${node.nodeType} is not allowed`);
     }
-  }
-}
-
-/** A `<use>` draws a part that has no `<use>` of its own: nested ones multiply,
- *  and a few lines could then draw millions of shapes. */
-function checkUse(el: Element): void {
-  const id = (
-    el.getAttribute("href") ?? el.getAttributeNS(XLINK_NS, "href")
-  )?.slice(1);
-  const part = Array.from(el.ownerDocument.getElementsByTagName("*")).find(
-    (candidate) => candidate.getAttribute("id") === id
-  );
-  if (part && (part === el || part.getElementsByTagName("use").length > 0)) {
-    throw new SvgRefused("a <use> of a part that holds a <use>");
   }
 }
 
@@ -679,9 +431,7 @@ export function checkSvg(
   if (doc.getElementsByTagName("parsererror").length > 0) {
     throw new SvgRefused("not a well-formed XML document");
   }
-  const top = Array.from(doc.childNodes).filter(
-    (node) => !(profile.declared && node.nodeType === COMMENT)
-  );
+  const top = Array.from(doc.childNodes);
   const root = doc.documentElement;
   if (top.length !== 1 || root === null || top[0] !== root) {
     throw new SvgRefused(

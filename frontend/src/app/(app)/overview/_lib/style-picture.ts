@@ -7,7 +7,7 @@
  * nothing and belongs to no site.
  */
 
-import { DECLARED_PROFILE, checkSvg } from "@/lib/image-slots/svg-allowlist";
+import { checkDeclaredSvg } from "@/lib/image-slots/svg-declared";
 
 const SVG = "image/svg+xml";
 /** What browsers draw, of the kinds a product may declare. */
@@ -34,7 +34,7 @@ export async function pictureAddress(blob: Blob): Promise<PictureAddress> {
   if (type === SVG) {
     const text = await blob.text();
     try {
-      checkSvg(text, DECLARED_PROFILE, (xml) =>
+      checkDeclaredSvg(text, (xml) =>
         new DOMParser().parseFromString(xml, SVG)
       );
     } catch {
