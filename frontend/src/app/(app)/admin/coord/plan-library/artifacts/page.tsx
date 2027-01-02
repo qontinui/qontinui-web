@@ -21,7 +21,7 @@ import Link from "next/link";
 import { HealthStrip } from "@/components/console";
 import { PlanLibraryList } from "../_components/PlanLibraryList";
 import { LatestReports } from "../_components/LatestReports";
-import { describeReports } from "../_components/latestReports";
+import { describeReports } from "../_components/regularReports";
 import { useLatestReports } from "../_hooks/useLatestReports";
 
 export default function PlanLibraryArtifactsPage() {

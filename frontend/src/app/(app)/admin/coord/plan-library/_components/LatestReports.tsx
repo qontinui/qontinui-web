@@ -24,7 +24,7 @@ import {
   isLate,
   reportDay,
   type RegularReport,
-} from "./latestReports";
+} from "./regularReports";
 
 const EARLIER_SHOWN = 7;
 const SEEN_KEY = "artifact-library:read-report:";

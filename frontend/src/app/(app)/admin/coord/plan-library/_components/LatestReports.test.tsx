@@ -31,7 +31,7 @@ vi.mock("./ArtifactDetailPanel", () => ({
 
 import { useLatestReports } from "../_hooks/useLatestReports";
 import { LatestReports as Section } from "./LatestReports";
-import { describeReports } from "./latestReports";
+import { describeReports } from "./regularReports";
 
 function LatestReports() {
   return <Section reports={useLatestReports()} />;

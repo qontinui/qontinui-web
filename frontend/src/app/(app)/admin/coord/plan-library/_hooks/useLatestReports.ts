@@ -15,7 +15,7 @@ import type {
 import {
   REGULAR_REPORTS,
   type RegularReport,
-} from "../_components/latestReports";
+} from "../_components/regularReports";
 
 const API = "/api/v1/plan-library";
 /** The list route's own maximum page. */
