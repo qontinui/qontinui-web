@@ -57,10 +57,28 @@ describe("CommandSafetyRewritePanel", () => {
     expect(text).toMatch(
       /When Claude Code would stop to ask about a risky shell command, the agent is told how to rewrite it instead/
     );
-    expect(text).toMatch(/Turning this off restores Claude Code.s prompts/);
+    expect(text).toMatch(
+      /Turning this off restores Claude Code.s prompts, which the .Accept permission prompts automatically. setting on this page then handles/
+    );
     expect(text).toMatch(
       /applies to terminals and agent sessions started after it/
     );
+  });
+
+  it("off says the accept-permission-prompts setting then handles the prompt", () => {
+    usePolicyMock.mockReturnValue(
+      hookState({ ...ON_TENANT, effective_level: "off" })
+    );
+    render(<CommandSafetyRewritePanel />);
+
+    const blurb =
+      screen.getByTestId("command-safety-rewrite-blurb").textContent ?? "";
+    expect(blurb).toMatch(
+      /decided by .Accept permission prompts automatically. on this page/
+    );
+    expect(blurb).toMatch(/runs as written/);
+    expect(blurb).toMatch(/left on screen, or denied in a headless session/);
+    expect(blurb).not.toMatch(/stops the session/);
   });
 
   it("shows the resolved level and writes the other one", () => {

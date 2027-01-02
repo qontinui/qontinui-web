@@ -24,7 +24,7 @@ const LEVEL_COPY: Record<
   off: {
     label: "Off",
     blurb:
-      "Claude Code's own safety prompts are back: a risky shell command stops the session until someone answers the prompt.",
+      "Claude Code's own safety prompts are back. What happens to one is then decided by “Accept permission prompts automatically” on this page: while that is on, the runner accepts the prompt and the risky command runs as written; otherwise the prompt is left on screen, or denied in a headless session.",
   },
 };
 
@@ -99,7 +99,8 @@ export function CommandSafetyRewritePanel() {
               the agent is told how to rewrite it instead, so an unattended
               session keeps working rather than waiting on a prompt nobody is
               there to answer. Turning this off restores Claude Code&apos;s
-              prompts.
+              prompts, which the &ldquo;Accept permission prompts
+              automatically&rdquo; setting on this page then handles.
             </p>
             <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
               A change applies to terminals and agent sessions started{" "}
