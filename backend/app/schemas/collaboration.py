@@ -493,4 +493,10 @@ class OrganizationStatistics(BaseSchema):
     active_users_today: int = Field(
         0, description="Number of users active in last 24 hours"
     )
-    total_workflows: int = Field(0, description="Total number of workflows")
+    total_workflows: int = Field(
+        0,
+        description=(
+            "Number of unified workflows in the organization's projects. Workflows "
+            "stored inside a project's configuration are not counted."
+        ),
+    )

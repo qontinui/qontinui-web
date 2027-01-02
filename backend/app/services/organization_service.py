@@ -7,6 +7,10 @@ Provides functionality for:
 - Team member operations
 """
 
+import re
+import unicodedata
+from uuid import uuid4
+
 import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +19,23 @@ from app.models.organization import Organization, TeamMember, TeamRole
 from app.models.user import User
 
 logger = structlog.get_logger(__name__)
+
+#: The bounds of ``OrganizationCreate.slug``; generated slugs keep to them too.
+SLUG_MIN_LENGTH = 3
+SLUG_MAX_LENGTH = 63
+
+
+def organization_slug(name: str) -> str:
+    """The slug an organization's name gives: ASCII letters and digits joined by
+    hyphens, in the form ``OrganizationCreate.slug`` accepts.
+
+    Accents are folded. A name that leaves too little, such as one in another
+    script, gets ``org-`` and eight random hex digits.
+    """
+    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", folded.lower()).strip("-")
+    slug = slug[:SLUG_MAX_LENGTH].rstrip("-")
+    return slug if len(slug) >= SLUG_MIN_LENGTH else f"org-{uuid4().hex[:8]}"
 
 
 class OrganizationService:
@@ -138,6 +159,8 @@ class OrganizationService:
         """
         Generate a unique slug by appending numbers if necessary.
 
+        The base is cut so that the number fits within ``SLUG_MAX_LENGTH``.
+
         Args:
             db: Database session
             base_slug: Base slug to start with
@@ -155,7 +178,9 @@ class OrganizationService:
             if not result.scalar_one_or_none():
                 return slug
 
-            slug = f"{base_slug}-{counter}"
+            suffix = f"-{counter}"
+            stem = base_slug[: SLUG_MAX_LENGTH - len(suffix)].rstrip("-")
+            slug = f"{stem}{suffix}"
             counter += 1
 
 

@@ -19,6 +19,7 @@ from app.models.organization import (
     TeamRole,
 )
 from app.models.project import Project
+from app.models.unified_workflow import UnifiedWorkflow
 from app.models.user import User
 
 
@@ -447,6 +448,19 @@ class ProjectStatisticsRepository:
         """Count projects in an organization."""
         result = await db.execute(
             select(func.count(Project.id)).filter(Project.organization_id == org_id)
+        )
+        return result.scalar() or 0
+
+    async def count_workflows(self, db: AsyncSession, org_id: UUID) -> int:
+        """Count the unified workflows of an organization's projects.
+
+        ``UnifiedWorkflow.project_id`` has no foreign key; the join leaves out
+        workflows whose project is gone.
+        """
+        result = await db.execute(
+            select(func.count(UnifiedWorkflow.id))
+            .join(Project, Project.id == UnifiedWorkflow.project_id)
+            .where(Project.organization_id == org_id)
         )
         return result.scalar() or 0
 

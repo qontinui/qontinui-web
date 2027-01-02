@@ -46623,7 +46623,7 @@ export interface components {
             project_count: number;
             /**
              * Total Workflows
-             * @description Total number of workflows
+             * @description Number of unified workflows in the organization's projects. Workflows stored inside a project's configuration are not counted.
              * @default 0
              */
             total_workflows: number;

@@ -39710,7 +39710,7 @@
           },
           "total_workflows": {
             "default": 0,
-            "description": "Total number of workflows",
+            "description": "Number of unified workflows in the organization's projects. Workflows stored inside a project's configuration are not counted.",
             "title": "Total Workflows",
             "type": "integer"
           }
@@ -126819,7 +126819,7 @@
         ]
       },
       "put": {
-        "description": "Update team member role. Requires admin role.",
+        "description": "Update a team member. Requires admin role; the owner's role is fixed.",
         "operationId": "api_v1_organizations_organization_id_members_user_id_put",
         "parameters": [
           {

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_active_user_async
+from app.core.audit import audit_logger
 from app.core.config import settings
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.middleware.rate_limit import (
@@ -19,7 +20,12 @@ from app.middleware.rate_limit import (
     get_signed_in_user_identifier,
     user_limiter,
 )
-from app.models.organization import Organization, OrganizationInvitation, TeamRole
+from app.models.organization import (
+    Organization,
+    OrganizationInvitation,
+    TeamMember,
+    TeamRole,
+)
 from app.models.user import User
 from app.repositories.organization import (
     invitation_repo,
@@ -43,7 +49,7 @@ from app.schemas.collaboration import (
 )
 from app.services.collaboration_service import collaboration_service
 from app.services.coord_helper_provisioning import provision_coord_helper_role
-from app.services.organization_service import organization_service
+from app.services.organization_service import organization_service, organization_slug
 from app.services.permissions.organization_access import (
     can_user_manage_organization,
     check_organization_membership,
@@ -91,7 +97,7 @@ async def create_organization(
     slug = organization_in.slug
     if not slug:
         slug = await organization_service._generate_unique_slug(
-            db, organization_in.name.lower().replace(" ", "-")
+            db, organization_slug(organization_in.name)
         )
     elif await organization_repo.slug_exists(db, slug):
         raise HTTPException(
@@ -234,6 +240,7 @@ async def list_organization_members(
 )
 async def add_team_member(
     *,
+    request: Request,
     db: AsyncSession = Depends(get_async_db),
     organization_id: UUID,
     member_in: TeamMemberCreate,
@@ -255,8 +262,18 @@ async def add_team_member(
             detail={"error": "ALREADY_MEMBER", "message": "User is already a member"},
         )
     user = await db.get(User, member_in.user_id)
-    if user:
-        await invitation_repo.delete_unaccepted(db, organization_id, user.email)
+    if not user:
+        raise not_found_error("User")
+    await invitation_repo.delete_unaccepted(db, organization_id, user.email)
+    await _audit_membership_change(
+        db,
+        request,
+        current_user,
+        "add_member",
+        organization_id,
+        member_in.user_id,
+        member_in.role,
+    )
     member = await team_member_repo.add_member(
         db,
         organization_id,
@@ -276,23 +293,44 @@ async def add_team_member(
 @router.put("/{organization_id}/members/{user_id}", response_model=TeamMemberResponse)
 async def update_team_member(
     *,
+    request: Request,
     db: AsyncSession = Depends(get_async_db),
     organization_id: UUID,
     user_id: UUID,
     member_update: TeamMemberUpdate,
     current_user: User = Depends(get_current_active_user_async),
 ) -> Any:
-    """Update team member role. Requires admin role."""
+    """Update a team member. Requires admin role; the owner's role is fixed."""
     if not await can_user_manage_organization(
         db, current_user.id, organization_id, TeamRole.ADMIN
     ):
         raise forbidden_error("Admin role required to update members")
+    org = await organization_repo.lock(db, organization_id)
+    if not org:
+        raise not_found_error("Organization")
     member = await team_member_repo.get_membership(db, organization_id, user_id)
     if not member:
         raise not_found_error("Team member", "user")
-    if member.role == TeamRole.OWNER.value and current_user.id != user_id:
+    # Neither column takes null, so null leaves the field as it is.
+    update_data = {
+        field: value
+        for field, value in member_update.model_dump(exclude_unset=True).items()
+        if value is not None
+    }
+    new_role = update_data.get("role")
+    if _is_owner_membership(org, member) and (new_role or current_user.id != user_id):
         raise forbidden_error("Cannot change the owner's role")
-    update_data = member_update.model_dump(exclude_unset=True)
+    if new_role and new_role != member.role:
+        await _audit_membership_change(
+            db,
+            request,
+            current_user,
+            "change_role",
+            organization_id,
+            user_id,
+            new_role,
+            old_role=cast(str, member.role),
+        )
     member = await team_member_repo.update_member(db, member, update_data)
     logger.info("member_updated", org_id=organization_id, user_id=user_id)
     return _member_response(member)
@@ -303,6 +341,7 @@ async def update_team_member(
 )
 async def remove_team_member(
     *,
+    request: Request,
     db: AsyncSession = Depends(get_async_db),
     organization_id: UUID,
     user_id: UUID,
@@ -314,11 +353,23 @@ async def remove_team_member(
         db, current_user.id, organization_id, TeamRole.ADMIN
     ):
         raise forbidden_error("Admin role required to remove other members")
+    org = await organization_repo.lock(db, organization_id)
+    if not org:
+        raise not_found_error("Organization")
     member = await team_member_repo.get_membership(db, organization_id, user_id)
     if not member:
         raise not_found_error("Team member", "user")
-    if member.role == TeamRole.OWNER.value:
+    if _is_owner_membership(org, member):
         raise forbidden_error("Cannot remove the organization owner")
+    await _audit_membership_change(
+        db,
+        request,
+        current_user,
+        "remove_member",
+        organization_id,
+        user_id,
+        cast(str, member.role),
+    )
     await team_member_repo.remove_member(db, member)
     logger.info(
         "member_removed", org_id=organization_id, user_id=user_id, by=current_user.id
@@ -536,6 +587,15 @@ async def accept_invitation(
     if existing:
         await invitation_repo.mark_accepted(db, invitation)
         return await _accept_response(db, existing, org)
+    await _audit_membership_change(
+        db,
+        request,
+        current_user,
+        "add_member",
+        inv_org_id,
+        current_user.id,
+        cast(str, invitation.role),
+    )
     member = await invitation_repo.accept(db, invitation, current_user.id)
     logger.info(
         "invitation_accepted",
@@ -572,18 +632,49 @@ async def get_organization_statistics(
         raise forbidden_error("You are not a member of this organization")
     member_count = await team_member_repo.count_members(db, organization_id)
     project_count = await project_stats_repo.count_by_organization(db, organization_id)
+    workflow_count = await project_stats_repo.count_workflows(db, organization_id)
     active_today = await team_member_repo.count_active_today(db, organization_id)
     return OrganizationStatistics(
         member_count=member_count,
         project_count=project_count,
         active_users_today=active_today,
-        total_workflows=0,
+        total_workflows=workflow_count,
     )
 
 
 # ============================================================================
 # Helpers
 # ============================================================================
+
+
+async def _audit_membership_change(
+    db: AsyncSession,
+    request: Request,
+    actor: User,
+    action: str,
+    organization_id: UUID,
+    target_user_id: UUID,
+    role: str,
+    old_role: str | None = None,
+) -> None:
+    """Record a membership change. Call it BEFORE the repository method: that
+    one commits, and this only flushes, so the change and its row land together.
+    """
+    await audit_logger.log_team_membership_change(
+        db,
+        user_id=actor.id,
+        action=action,
+        organization_id=organization_id,
+        target_user_id=target_user_id,
+        role=role,
+        old_role=old_role,
+        request=request,
+    )
+
+
+def _is_owner_membership(org: Organization, member: TeamMember) -> bool:
+    """Whether this is the owner's membership, by the organization or by role."""
+    return bool(member.user_id == org.owner_id or member.role == TeamRole.OWNER.value)
 
 
 def _invitation_used_error() -> HTTPException:
