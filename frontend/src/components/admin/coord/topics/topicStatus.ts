@@ -153,6 +153,7 @@ export function deriveMemberHeadline(
 export type TopicTab =
   | "needs_you"
   | "stalled"
+  | "unknown"
   | "working"
   | "waiting"
   | "done"
@@ -161,6 +162,7 @@ export type TopicTab =
 export const TOPIC_TABS: readonly TopicTab[] = [
   "needs_you",
   "stalled",
+  "unknown",
   "working",
   "waiting",
   "done",
@@ -170,6 +172,7 @@ export const TOPIC_TABS: readonly TopicTab[] = [
 export const TOPIC_TAB_LABEL: Record<TopicTab, string> = {
   needs_you: "Needs you",
   stalled: "Stalled",
+  unknown: "Unknown",
   working: "Working",
   waiting: "Waiting",
   done: "Done",
@@ -184,16 +187,16 @@ export function topicTabOf(raw: string | null | undefined): TopicTab {
 }
 
 /** Does this topic belong in this tab? A topic never rolled up (or with a
- *  headline this build does not know) is listed under All only. */
+ *  headline this build does not know) is unknown. */
 export function inTopicTab(t: Pick<TopicSummary, "headline">, tab: TopicTab) {
   if (tab === "all") return true;
-  return headlineKindOf(t.headline) === tab;
+  return (headlineKindOf(t.headline) ?? "unknown") === tab;
 }
 
 /**
- * Each tab's count, from the topics coord served. coord lists every topic in
- * one read (no pagination), so a count of the loaded list is the count — but
- * only once a read answered: before that every count is `null`, which renders
+ * Each tab's count, from the topics coord served. The page asks for as
+ * many as coord gives in one answer, so a count of the loaded list is the count
+ * (a floor when coord says it cut the list) — but only once a read answered: before that every count is `null`, which renders
  * `–`, never 0 (R6).
  */
 export function topicTabCounts(
@@ -221,25 +224,10 @@ export function workingTitle(
   return `${t.subprojects_working} of ${t.subprojects_total} subproject${t.subprojects_total === 1 ? "" : "s"} working`;
 }
 
-/**
- * Which lifecycle states the list holds. The page sends no `status`, so
- * coord's default decides which topics are listed; this sentence says so and
- * names what it served, so a filtered-out state is not mistaken for none.
- */
-export function lifecycleWords(
-  topics: readonly Pick<TopicSummary, "status">[]
-): string {
-  const by = new Map<string, number>();
-  for (const t of topics) by.set(t.status, (by.get(t.status) ?? 0) + 1);
-  const parts = [...by.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([status, n]) => `${status} ${n}`);
-  return `Listed under coord's default lifecycle filter${parts.length > 0 ? ` (${parts.join(", ")})` : ""}; topics in other states may not be shown.`;
-}
-
 const EMPTY_VIEW: Record<TopicTab, string> = {
   needs_you: "No topic needs you",
   stalled: "No topic is stalled",
+  unknown: "No topic is unknown",
   working: "No topic is working",
   waiting: "No topic is waiting",
   done: "No topic is done",
@@ -254,14 +242,18 @@ export function describeEmptyTopics(i: {
   loadedRows: number;
   /** `false` when coord answered `tables_ready: false`; absent is ready. */
   tablesReady?: boolean;
+  /** coord cut the list, so a topic that is not here may still exist. */
+  cut?: boolean;
 }): string {
   if (i.failure && !i.loaded)
     return `Whether any topic is in this view is unknown: ${topicReadFailureWords(i.failure)}.`;
   if (i.tablesReady === false)
     return "Whether any topic is in this view is unknown: coord's topic tables are not ready.";
   if (i.query && i.loadedRows > 0)
-    return `No topic in this view matches "${i.query}".`;
-  return `${EMPTY_VIEW[i.tab]}.`;
+    return `No topic in this view matches "${i.query}"${i.cut ? " among those that were read" : ""}.`;
+  return i.cut
+    ? `${EMPTY_VIEW[i.tab]} among those that were read; there may be more.`
+    : `${EMPTY_VIEW[i.tab]}.`;
 }
 
 // ─────────────────────────────── intent anchor ─────────────────────────────

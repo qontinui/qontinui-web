@@ -4,7 +4,6 @@ import {
   deriveTopicStatus,
   inTopicTab,
   intentRefWords,
-  lifecycleWords,
   sortMembers,
   topicReadFailureWords,
   topicTabCounts,
@@ -67,6 +66,7 @@ describe("tabs and counts", () => {
     expect(counts).toEqual({
       needs_you: 0,
       stalled: 1,
+      unknown: 1,
       working: 1,
       waiting: 0,
       done: 0,
@@ -74,8 +74,10 @@ describe("tabs and counts", () => {
     });
   });
 
-  it("a topic never rolled up is listed under All only", () => {
+  it("a topic never rolled up is listed under Unknown and All", () => {
     expect(inTopicTab({ headline: null }, "all")).toBe(true);
+    expect(inTopicTab({ headline: null }, "unknown")).toBe(true);
+    expect(inTopicTab({ headline: "frobbed" }, "unknown")).toBe(true);
     expect(inTopicTab({ headline: null }, "done")).toBe(false);
   });
 
@@ -134,18 +136,6 @@ describe("members", () => {
 it("a pending migration says topics are not available yet", () => {
   expect(topicReadFailureWords({ kind: "migration_pending" })).toBe(
     "topics not available yet (migration pending)"
-  );
-});
-
-it("names the lifecycle filter and the states the list served", () => {
-  expect(
-    lifecycleWords([
-      { status: "proposed" },
-      { status: "active" },
-      { status: "active" },
-    ])
-  ).toBe(
-    "Listed under coord's default lifecycle filter (active 2, proposed 1); topics in other states may not be shown."
   );
 });
 

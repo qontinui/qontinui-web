@@ -2,8 +2,9 @@
  * useTopicsList — `GET /operations/topics`, one read of every topic with its
  * cached rollup, re-read every 60 s while the tab is visible.
  *
- * coord serves the whole list in one answer (no pagination), so the page's
- * tabs filter it client-side and count what it holds. Three states, kept
+ * coord does not page this list: it answers up to `limit` topics, 100 unless
+ * asked for more, and says `truncated` when it cut the list. So the page asks
+ * for the most coord gives, and its tabs filter and count what came. Three states, kept
  * apart (style guide R6):
  *
  * - **unread** — nothing has answered: every count is `null` (`–`);
@@ -28,6 +29,9 @@ import {
 import { useStampedFailure } from "@/components/admin/coord/subprojects/useStampedFailure";
 
 export const TOPICS_POLL_MS = 60_000;
+
+/** The most topics coord gives in one answer. */
+export const TOPICS_LIMIT = 500;
 
 /** The one question this hook asks; the failure tracker is keyed on it. */
 const LIST = "list" as const;
@@ -60,7 +64,7 @@ export function useTopicsList(): TopicsListState {
     const seq = issue();
     try {
       const list = await fetchTopics(
-        new URLSearchParams(),
+        new URLSearchParams({ limit: String(TOPICS_LIMIT) }),
         COORD_DASHBOARD_POLL_OPTIONS
       );
       if (cancelled.current) return;

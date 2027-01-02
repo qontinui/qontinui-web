@@ -55,6 +55,8 @@ export interface TopicListResponse {
   tables_ready: boolean;
   /** Subprojects no topic holds; `null` when coord did not compute it. */
   unassigned_subprojects: number | null;
+  /** coord cut the list at the `limit` asked for, so more topics may exist. */
+  truncated?: boolean;
   topics: TopicSummary[];
 }
 
