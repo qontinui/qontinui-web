@@ -34,7 +34,9 @@ const PAGE_LIMIT = 500;
 const MAX_PAGES = 4;
 
 async function readStatus(
-  status: string
+  status: string,
+  /** False once the page was left: no further page is asked for. */
+  wanted: () => boolean
 ): Promise<{ rows: ReadyPlanRow[]; complete: boolean }> {
   const rows: ReadyPlanRow[] = [];
   let cursor: WalkCursor | null = null;
@@ -58,6 +60,7 @@ async function readStatus(
     rows.push(...got);
     cursor = body.next_cursor ?? null;
     if (cursor === null) return { rows, complete: got.length < PAGE_LIMIT };
+    if (!wanted()) break;
   }
   return { rows, complete: false };
 }
@@ -84,7 +87,9 @@ export function useReadyPlans(): {
   const read = useCallback(
     async ({ isNewest, isCurrentQuestion }: ReadGuard) => {
       try {
-        const lists = await Promise.all(READY_STATUSES.map(readStatus));
+        const lists = await Promise.all(
+          READY_STATUSES.map((status) => readStatus(status, isNewest))
+        );
         if (!isNewest()) return;
         setReady({
           state: "loaded",

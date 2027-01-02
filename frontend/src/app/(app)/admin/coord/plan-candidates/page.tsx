@@ -291,7 +291,9 @@ function headlineOf(ready: ReadyState): {
   const floor = ready.complete ? "" : "at least ";
   const parts: string[] = [];
   if (startable.length > 0) {
-    parts.push("agents start some by themselves, which ones is not known here");
+    parts.push(
+      "agents may start some by themselves, which ones is not known here"
+    );
   }
   if (waiting.length > 0) {
     parts.push(`${floor}${waiting.length} more name another plan first`);

@@ -149,6 +149,8 @@ export function useGuardedPoll({
   onQuestionChange?: () => void;
 }): GuardedPoll {
   const questionGen = useRef(0);
+  /** The page was left: nobody waits for an answer any more. */
+  const left = useRef(false);
   const reqGen = useRef(0);
   const pollInFlight = useRef(false);
 
@@ -170,6 +172,7 @@ export function useGuardedPoll({
     // `read`'s identity IS the question, so this effect re-runs exactly when
     // the question changes — and that, with its cleanup, is the one place the
     // generation moves.
+    left.current = false;
     questionGen.current += 1;
     const question = questionGen.current;
     const release = () => {
@@ -187,6 +190,7 @@ export function useGuardedPoll({
     }, intervalMs);
     return () => {
       clearInterval(id);
+      left.current = true;
       // Nobody is there to read the answer: a read of many pages stops at its
       // next page instead of going on after the operator has left.
       questionGen.current += 1;
@@ -195,7 +199,9 @@ export function useGuardedPoll({
   }, [issue, intervalMs, onQuestionChange]);
 
   const refresh = useCallback(
-    (also?: () => Promise<unknown>) => {
+    (also?: () => Promise<unknown>): Promise<unknown> => {
+      // A save answered after the operator left asks nothing again.
+      if (left.current) return Promise.resolve();
       const tookLock = !pollInFlight.current;
       if (tookLock) pollInFlight.current = true;
       const question = questionGen.current;

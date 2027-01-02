@@ -488,6 +488,17 @@ describe("describeSpawnRefusal — the rest", () => {
     expect(r.remedy).toMatch(/Choose a computer/);
   });
 
+  it("does not claim that nothing started when a server error names no reason", () => {
+    for (const status of [500, 520, 524]) {
+      const r = describeSpawnRefusal(status, "upstream broke", pin);
+      expect(r.kind).toBe("outcome_unknown");
+      expect(r.detail).toBe("upstream broke");
+    }
+    expect(
+      describeSpawnRefusal(500, envelope({ error: "db_down" }), pin).kind
+    ).toBe("other");
+  });
+
   it("falls back to the status and coord's code for anything else", () => {
     const r = describeSpawnRefusal(
       400,

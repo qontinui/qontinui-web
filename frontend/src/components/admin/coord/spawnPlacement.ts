@@ -436,6 +436,17 @@ export function describeSpawnRefusal(
     };
   }
 
+  // Any other server error without coord's own code: the request may have been
+  // carried out and only its answer lost, so "not started" would be a guess.
+  if (status >= 500 && code === "") {
+    return outcomeUnknownRefusal(
+      (body !== null
+        ? str(body.message) || str(body.detail) || text
+        : text
+      ).slice(0, 300)
+    );
+  }
+
   const fallbackDetail =
     body !== null
       ? str(body.detail) || str(body.hint) || str(body.message) || text

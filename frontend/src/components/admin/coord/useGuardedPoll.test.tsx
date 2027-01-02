@@ -30,6 +30,20 @@ describe("useGuardedPoll", () => {
     expect(answers).toHaveLength(2);
   });
 
+  it("asks nothing when a save is answered after the page was left", async () => {
+    const read = vi.fn(async () => {});
+    const also = vi.fn(async () => {});
+    const { result, unmount } = renderHook(() =>
+      useGuardedPoll({ read, intervalMs: 60_000 })
+    );
+    await act(() => result.current.refresh(also));
+    expect(read).toHaveBeenCalledTimes(2);
+    unmount();
+    await result.current.refresh(also);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(also).toHaveBeenCalledTimes(1);
+  });
+
   it("stops the read of the question before, and goes on with the new one", async () => {
     const old = pagedRead();
     const next = pagedRead();

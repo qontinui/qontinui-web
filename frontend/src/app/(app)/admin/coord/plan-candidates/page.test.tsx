@@ -131,7 +131,7 @@ describe("what to start next", () => {
     expect(headline()).toHaveTextContent("1 more name another plan first");
     // Nothing waits for the operator: information only.
     expect(headline()).toHaveTextContent(
-      "agents start some by themselves, which ones is not known here"
+      "agents may start some by themselves, which ones is not known here"
     );
     expect(headline()).toHaveAttribute("data-health-level", "neutral");
     const [first] = rowsIn("coord-candidates-first");
