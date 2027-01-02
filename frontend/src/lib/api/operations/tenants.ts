@@ -29,10 +29,7 @@ import type {
   TenantRenameRequest,
   TenantRenameResponse,
 } from "@/components/sessions/types";
-import {
-  ACTIVE_TENANT_HEADER,
-  readActiveTenantId,
-} from "@/services/http-client";
+import { pinned, readActiveTenantId } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { parseRegisteredRepos } from "./registeredRepos";
 import { OPERATIONS_BASE } from "./base";
@@ -422,27 +419,34 @@ function selectedTenant(): string | null {
   return readActiveTenantId() || null;
 }
 
-export async function listRegisteredRepos(
-  signal?: AbortSignal
-): Promise<RegisteredRepo[]> {
+/**
+ * Forget every held list, and any read still in flight, because a repo was
+ * just registered or removed. Called whether or not the write reported
+ * success: one that failed on the way back may still have landed.
+ */
+export function forgetRegisteredRepos(): void {
+  _repoCache.clear();
+  _repoInflight.clear();
+}
+
+/** The selected tenant's list: held for 30 s, and read once for all callers. */
+function sharedRepoRead(): Promise<RegisteredRepo[]> {
   const tenant = selectedTenant();
   const cached = _repoCache.get(tenant);
   if (cached && Date.now() - cached.fetchedAt < REPO_CACHE_TTL_MS) {
-    return cached.repos;
+    return Promise.resolve(cached.repos);
   }
   const pending = _repoInflight.get(tenant);
   if (pending) return pending;
 
-  const read = (async () => {
+  const isCurrent = () => _repoInflight.get(tenant) === read;
+  const read: Promise<RegisteredRepo[]> = (async () => {
     try {
       const url = `${OPERATIONS_BASE}/repos`;
       const res = await httpClient.fetch(url, {
-        signal,
         idempotent: true,
         // Pinned, so a retry sent after a switch still asks for this tenant.
-        ...(tenant === null
-          ? {}
-          : { headers: { [ACTIVE_TENANT_HEADER]: tenant } }),
+        ...pinned(tenant === null ? undefined : { tenant }),
       });
       if (!res.ok) {
         throw new SessionsApiError(
@@ -452,15 +456,27 @@ export async function listRegisteredRepos(
       }
       const { repos } = parseRegisteredRepos(await res.json(), `GET ${url}`);
       // No selection cannot be pinned: a retry may have carried one made since.
-      if (tenant !== null || selectedTenant() === null) {
+      if (isCurrent() && (tenant !== null || selectedTenant() === null)) {
         _repoCache.set(tenant, { repos, fetchedAt: Date.now() });
       }
       return repos;
     } finally {
-      _repoInflight.delete(tenant);
+      if (isCurrent()) _repoInflight.delete(tenant);
     }
   })();
   _repoInflight.set(tenant, read);
 
   return read;
+}
+
+/**
+ * The selected tenant's registered repos. `signal` ends this caller's wait and
+ * never the request, which other callers may be waiting on too.
+ */
+export async function listRegisteredRepos(
+  signal?: AbortSignal
+): Promise<RegisteredRepo[]> {
+  const repos = await sharedRepoRead();
+  signal?.throwIfAborted();
+  return repos;
 }

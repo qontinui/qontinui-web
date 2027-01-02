@@ -27,6 +27,7 @@
 
 import type { HttpOptions } from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
+import { forgetRegisteredRepos } from "./tenants";
 import { OPERATIONS_BASE, readJson } from "./base";
 
 // ----------------------------------------------------------------------------
@@ -405,13 +406,17 @@ export async function unenrollRepo(
 ): Promise<void> {
   if (!tenantId.trim()) throw new UnpinnedTenantError(repo);
   const url = `${OPERATIONS_BASE}/pr-merge/onboarding/repos/${repo}?reason=${encodeURIComponent(reason)}`;
-  const res = await httpClient.fetch(url, {
-    method: "DELETE",
-    idempotent: false,
-    maxRetries: 0,
-    headers: { "X-Qontinui-Active-Tenant": tenantId },
-  });
-  await readJson<unknown>(res, `DELETE ${url}`, { unparseable: "null" });
+  try {
+    const res = await httpClient.fetch(url, {
+      method: "DELETE",
+      idempotent: false,
+      maxRetries: 0,
+      headers: { "X-Qontinui-Active-Tenant": tenantId },
+    });
+    await readJson<unknown>(res, `DELETE ${url}`, { unparseable: "null" });
+  } finally {
+    forgetRegisteredRepos();
+  }
 }
 
 // ----------------------------------------------------------------------------

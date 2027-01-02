@@ -203,7 +203,7 @@ describe("tenants client", () => {
       await expect(list()).resolves.toEqual([row]);
       await expect(list()).resolves.toEqual([row]);
       expect(fetchMock.mock.calls).toEqual([
-        ["/api/v1/operations/repos", { signal: undefined, idempotent: true }],
+        ["/api/v1/operations/repos", { idempotent: true }],
       ]);
     });
 
@@ -285,5 +285,61 @@ describe("tenants client", () => {
       expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("headers");
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+
+    it("ends an aborted caller's wait without failing the callers sharing its read", async () => {
+      const list = await freshList();
+      let settle: (res: Response) => void = () => {};
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          settle = resolve;
+        })
+      );
+      const leaving = new AbortController();
+      const left = list(leaving.signal);
+      const staying = list();
+      leaving.abort();
+      settle(json({ repos: [row] }));
+      await expect(left).rejects.toMatchObject({ name: "AbortError" });
+      await expect(staying).resolves.toEqual([row]);
+      expect(fetchMock.mock.calls).toEqual([
+        ["/api/v1/operations/repos", { idempotent: true }],
+      ]);
+    });
+
+    it.each([
+      ["registerRepo", 204],
+      ["registerRepo", 502],
+      ["removeRepo", 204],
+      ["unenrollRepo", 204],
+    ] as const)(
+      "asks again after %s answered %i, and drops a read begun before it",
+      async (write, status) => {
+        const list = await freshList();
+        const { registerRepo, removeRepo } = await import("./repos");
+        const { unenrollRepo } = await import("./prMergeOnboarding");
+        let settle: (res: Response) => void = () => {};
+        fetchMock
+          .mockReturnValueOnce(
+            new Promise<Response>((resolve) => {
+              settle = resolve;
+            })
+          )
+          .mockResolvedValueOnce(new Response(null, { status }))
+          .mockResolvedValueOnce(json({ repos: [row, other] }));
+        const before = list();
+        await {
+          registerRepo: () => registerRepo("p/s"),
+          removeRepo: () => removeRepo("p/s"),
+          unenrollRepo: () => unenrollRepo("p/s", "why", "tenant-a"),
+        }
+          [write]()
+          .catch(() => {});
+        settle(json({ repos: [row] }));
+        await before;
+        await expect(list()).resolves.toEqual([row, other]);
+        await expect(list()).resolves.toEqual([row, other]);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+      }
+    );
   });
 });
