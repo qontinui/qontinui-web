@@ -270,6 +270,7 @@
   "tests/test_declare_setup_death.py": 46.7,
   "tests/test_deletes_on_migrated_schema.py": 24.9,
   "tests/test_depcensus_01_dependency_census_and_advisories_migration.py": 7.8,
+  "tests/test_dependency_exposures_01_exposures_readings_reports_migration.py": 12.0,
   "tests/test_design_refs_01_migration.py": 33.2,
   "tests/test_design_refs_api.py": 58.3,
   "tests/test_dev_dashboard_recent_crash.py": 4.0,
