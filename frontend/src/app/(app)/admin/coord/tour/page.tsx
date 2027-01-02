@@ -6,29 +6,31 @@
  *
  * The tour walks the REAL pages: each stop is a lens surface's own route
  * (`LENS_SURFACES`, in that order), opened in presentation mode — never
- * embedded, re-rendered or forked here. This page shows the walk before it
- * starts: the tour's caption, "Start the tour" (a tour link to the first stop
- * that can be presented), and every stop in order with its own page's
- * caption and whether it can be presented yet. A stop's state is read from
+ * embedded, re-rendered or forked here. A stop's state is read from
  * `PRESENTATION_READY_ROUTES`, so a page joins the tour by itself the day its
  * phase registers it. Once started, the tour bar `PresentationLens` mounts
  * above every lens page carries the tour from stop to stop.
  *
- * It renders in operator mode too — the operator starts the tour here — and
- * every link on it carries `?present=1` and the tour marker whichever mode it
- * is in. It reads nothing: the stops and their states come from the code, so
- * the page has no unknown to report.
+ * Two readers share the page. The operator starts the tour here, often with
+ * the audience already watching, so "Start the tour" comes first in both
+ * modes, then the stops in order, each one a way in, then what the tour
+ * leaves out. What only the presenter needs — how to move, how to come back,
+ * why a page is left out, whether titles will show (`TourTitlesCheck`) — is
+ * on screen in operator mode alone.
+ *
+ * Every tour link carries `?present=1` and the tour marker whichever mode the
+ * page is in. Presenting, the page reads nothing; in operator mode it reads
+ * the presentation scope, through the store the lens itself uses.
  *
  * Registered presentation-ready (`presentationReadiness.ts`), proven by
- * `page.presentation.test.tsx`. Console style (`console-ui-style-guide.md`
- * §3.12): in operator mode the console header's crumb is the page's title
- * (R9), and while presenting the tour's caption opens the page, as on the UI
- * Bridge dashboard.
+ * `page.presentation.test.tsx`. In operator mode the console header's crumb
+ * is the page's title (`console-ui-style-guide.md` R9).
  */
 
-import { Caption, tourStops } from "@/components/presentation";
+import { OperatorOnly, tourStops } from "@/components/presentation";
 import { TourStart } from "./_components/TourStart";
 import { TourStopList } from "./_components/TourStopList";
+import { TourTitlesCheck } from "./_components/TourTitlesCheck";
 
 export default function TourPage() {
   const stops = tourStops();
@@ -37,8 +39,10 @@ export default function TourPage() {
       className="max-w-3xl space-y-4 p-3 sm:p-6"
       data-testid="coord-tour-page"
     >
-      <Caption id="tour.page" level={2} />
       <TourStart stops={stops} />
+      <OperatorOnly>
+        <TourTitlesCheck />
+      </OperatorOnly>
       <TourStopList stops={stops} />
     </div>
   );

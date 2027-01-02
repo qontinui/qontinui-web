@@ -1,120 +1,144 @@
 "use client";
 
-import { INERT } from "@/components/console";
-import { Badge } from "@/components/ui/badge";
+import { Fragment } from "react";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import {
   Caption,
-  TOUR_LABELS,
-  captionEntry,
+  TourLink,
   isReachableStop,
-  type CaptionKey,
+  usePresentationMode,
   type TourStop,
 } from "@/components/presentation";
 import { cn } from "@/lib/utils";
 
-/** A stop's state on the tour page: its page can be presented, or not yet. */
-export type TourStopState = "ready" | "not-presentable";
-
-/** Each state's caption: the badge is its title, the key below the list its sentences. */
-const STATE_CAPTION: Readonly<Record<TourStopState, CaptionKey>> = {
-  ready: "tour.ready",
-  "not-presentable": "tour.not-presentable",
-};
-
 /**
- * Both states are calm (R3: neither is anyone's move now) and say what they
- * are in words; the dashed edge is the `draft` treatment — provisional, not
- * wrong.
- */
-const STATE_CLASS: Readonly<Record<TourStopState, string>> = {
-  ready: INERT,
-  "not-presentable": cn(INERT, "border-dashed"),
-};
-
-export function tourStopState(stop: TourStop): TourStopState {
-  return isReachableStop(stop) ? "ready" : "not-presentable";
-}
-
-function StopStateBadge({ state }: { state: TourStopState }) {
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        "text-[11px] font-semibold whitespace-nowrap",
-        STATE_CLASS[state]
-      )}
-      data-tour-state-badge={state}
-    >
-      {captionEntry(STATE_CAPTION[state]).title}
-    </Badge>
-  );
-}
-
-/**
- * The tour page's ordered stop list (plan
- * `2026-10-23-console-presentation-spaces` D5, Phase 8): every stop in tour
- * order, each with its own page's caption — title, one-liner and, while
- * presenting, why it matters — and its state. A stop that is not presentable
- * keeps its place, labelled, and its caption is BRIEF: why its page matters
- * would describe content the tour does not show (the rule
- * `PresentationPage`'s placeholder follows). Under the list, what each state
- * that occurs means.
+ * The stops the tour opens, in order, and the pages it leaves out (plan
+ * `2026-10-23-console-presentation-spaces` D5, Phase 8).
  *
- * Nothing here is a link: the one way into the tour is "Start the tour", and
- * the tour bar moves between stops from there.
+ * Each stop's title is a tour link, so the operator can look at one stop
+ * before a demo, or take the tour up again in the middle. The numbers count
+ * the stops the tour opens, as the tour bar's "Stop k of N" does, so one stop
+ * has one number. Each carries its own page's sentence; why it matters is
+ * said by the page itself when the tour gets there.
+ *
+ * A page that cannot be presented is never a stop and never a tour link, and
+ * it is named rather than dropped. Its own page opens from here in operator
+ * mode only.
  */
 export function TourStopList({ stops }: { stops: readonly TourStop[] }) {
-  const ready = stops.filter(isReachableStop).length;
-  const states = (["ready", "not-presentable"] as const).filter((state) =>
-    stops.some((stop) => tourStopState(stop) === state)
-  );
+  const { presenting } = usePresentationMode();
+  const ready = stops.filter(isReachableStop);
+  const leftOut = stops.filter((stop) => !isReachableStop(stop));
   return (
-    <section className="space-y-3" data-testid="coord-tour-stops">
-      <Caption id="tour.stops" level={2} persistent />
-      <p
-        className="m-0 text-sm text-foreground"
-        data-testid="coord-tour-ready-count"
-      >
-        {TOUR_LABELS.readyCount(ready, stops.length)}
-      </p>
-      <ol
-        className="m-0 list-none divide-y divide-border p-0"
-        data-testid="coord-tour-stop-list"
-      >
-        {stops.map((stop) => {
-          const state = tourStopState(stop);
-          return (
-            <li
-              key={stop.surface.id}
-              className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3"
-              data-tour-stop={stop.surface.id}
-              data-tour-stop-state={state}
-            >
-              <Caption
-                id={stop.surface.captionKey}
-                level={3}
-                persistent
-                brief={state !== "ready"}
-                className="min-w-0 flex-1"
-              />
-              <StopStateBadge state={state} />
-            </li>
-          );
-        })}
-      </ol>
-      <div className="space-y-2" data-testid="coord-tour-state-key">
-        {states.map((state) => (
-          <div key={state} className="flex flex-wrap items-start gap-2">
-            <StopStateBadge state={state} />
-            <Caption
-              id={STATE_CAPTION[state]}
-              untitled
-              persistent
-              className="min-w-0 flex-1"
-            />
-          </div>
-        ))}
-      </div>
+    <section className="space-y-2" data-testid="coord-tour-stops">
+      {ready.length > 0 && (
+        <>
+          <h2
+            className={cn(
+              "font-semibold",
+              presenting ? "text-xl" : "text-base"
+            )}
+            data-testid="coord-tour-stop-count"
+          >
+            {ready.length} {ready.length === 1 ? "stop" : "stops"}
+          </h2>
+          {!presenting && (
+            <p className="text-sm text-muted-foreground">
+              Each one opens the tour at that page. Tour in the menu brings
+              you back here.
+            </p>
+          )}
+          <ol
+            className="m-0 list-none divide-y divide-border p-0"
+            data-testid="coord-tour-stop-list"
+          >
+            {ready.map((stop, i) => (
+              <li
+                key={stop.surface.id}
+                className="flex items-baseline gap-3 py-2"
+                data-tour-stop={stop.surface.id}
+                data-tour-stop-state="ready"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "w-4 shrink-0 text-right text-muted-foreground tabular-nums",
+                    presenting ? "text-lg" : "text-sm"
+                  )}
+                >
+                  {i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h3
+                    className={cn(
+                      "font-semibold",
+                      presenting ? "text-lg" : "text-sm"
+                    )}
+                  >
+                    <TourLink
+                      bridgeId={`coord-tour-stop-${stop.surface.id}`}
+                      bridgeLabel={`Open the tour at the ${stop.surface.title} stop`}
+                      href={stop.href}
+                      className="inline-flex min-h-11 items-center gap-1 underline-offset-4 hover:underline sm:min-h-7"
+                      data-testid={`coord-tour-stop-link-${stop.surface.id}`}
+                    >
+                      {stop.surface.title}
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="h-4 w-4 text-muted-foreground"
+                      />
+                    </TourLink>
+                  </h3>
+                  <Caption
+                    id={stop.surface.captionKey}
+                    untitled
+                    persistent
+                    brief
+                  />
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {leftOut.length > 0 && (
+        <p
+          className={cn(
+            "m-0 border-t border-border pt-3 text-muted-foreground",
+            presenting ? "text-base" : "text-sm"
+          )}
+          data-testid="coord-tour-left-out"
+        >
+          Not in this tour yet:{" "}
+          {leftOut.map((stop, i) => (
+            <Fragment key={stop.surface.id}>
+              {i > 0 && ", "}
+              <span
+                className="font-medium text-foreground"
+                data-tour-stop={stop.surface.id}
+                data-tour-stop-state="not-presentable"
+              >
+                {presenting ? (
+                  stop.surface.title
+                ) : (
+                  <Link
+                    href={stop.surface.route}
+                    className="underline underline-offset-4"
+                  >
+                    {stop.surface.title}
+                  </Link>
+                )}
+              </span>
+            </Fragment>
+          ))}
+          .
+          {!presenting &&
+            (leftOut.length === 1
+              ? " This page is not prepared for presentation, so the tour skips it."
+              : " These pages are not prepared for presentation, so the tour skips them.")}
+        </p>
+      )}
     </section>
   );
 }

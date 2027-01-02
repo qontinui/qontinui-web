@@ -4,18 +4,18 @@
  * `presentationReadiness.ts` names this file).
  *
  * The REAL page over the REAL readiness registry, rendered with Phase 1's
- * helper under the real UI Bridge provider. The page reads nothing, so there
- * is no data source to mock; and every expectation below is derived from
+ * helper under the real UI Bridge provider. Presenting, the page reads
+ * nothing, so there is no data source to mock; and every expectation below is derived from
  * `PRESENTATION_READY_ROUTES`, so a stop whose phase registers its page joins
  * the tour — and this proof keeps passing — with no edit here.
  *
  * `expectPresentationSafe` fails on an enabled control that is not
  * navigation-only, a lens link without `?present=1`, a write or undeclared
  * UI Bridge registration, a cost, a missing caption, or an identity. Beyond
- * it, this file pins what the tour page promises: every stop in tour order
- * with its state; no link to a stop that cannot be presented; one way in,
- * the start link, carrying the presentation and the tour marker; and that
- * link registered with the UI Bridge as navigation-only.
+ * it, this file pins what the tour page promises: every stop in tour order,
+ * the ones it leaves out named; no link to a stop that cannot be presented;
+ * the start link and each stop's link carrying the presentation and the tour
+ * marker; and those links registered with the UI Bridge as navigation-only.
  */
 
 import { screen, within } from "@testing-library/react";
@@ -46,13 +46,7 @@ const FIRST_READY = STOPS.find((stop) => stop.ready) ?? null;
 /** Every caption the page renders over the real registry. */
 const CAPTIONS: CaptionKey[] = [
   "tour.page",
-  "tour.stops",
-  ...(FIRST_READY === null
-    ? (["tour.no-stops"] as const)
-    : (["tour.start"] as const)),
-  ...(STOPS.some((s) => s.ready) ? (["tour.ready"] as const) : []),
-  ...(STOPS.some((s) => !s.ready) ? (["tour.not-presentable"] as const) : []),
-  ...LENS_SURFACES.map((s) => s.captionKey),
+  ...STOPS.filter((s) => s.ready).map((s) => s.surface.captionKey),
 ];
 
 function registryOf(view: { uiBridge: unknown }): UiBridgeRegistryView {
@@ -75,60 +69,64 @@ describe("/admin/coord/tour in presentation mode", () => {
     expectPresentationSafe(view, { captions: CAPTIONS });
   });
 
-  it("lists every stop in tour order, each with its state from the registry", () => {
-    renderInPresentationMode(<TourPage />);
+  it("lists the stops it opens in tour order, then names the ones it leaves out", () => {
+    const view = renderInPresentationMode(<TourPage />);
+    const shown = STOPS.filter((s) => s.ready);
     const items = within(
       screen.getByTestId("coord-tour-stop-list")
     ).getAllByRole("listitem");
     expect(items.map((li) => li.getAttribute("data-tour-stop"))).toEqual(
-      LENS_SURFACES.map((s) => s.id)
+      shown.map((s) => s.surface.id)
     );
-    items.forEach((li, i) => {
-      const stop = STOPS[i]!;
-      expect(li).toHaveTextContent(stop.surface.title);
-      expect(li.getAttribute("data-tour-stop-state")).toBe(
-        stop.ready ? "ready" : "not-presentable"
-      );
-      expect(li).toHaveTextContent(
-        stop.ready ? "Ready to present" : "Not yet presentable"
-      );
-    });
-    const ready = STOPS.filter((s) => s.ready).length;
-    expect(screen.getByTestId("coord-tour-ready-count")).toHaveTextContent(
-      `${ready} of ${STOPS.length} stops ${ready === 1 ? "is" : "are"} ready to present.`
+    items.forEach((li, i) =>
+      expect(li).toHaveTextContent(shown[i]!.surface.title)
+    );
+    expect(
+      [
+        ...view.container.querySelectorAll(
+          '[data-tour-stop-state="not-presentable"]'
+        ),
+      ].map((n) => n.textContent)
+    ).toEqual(STOPS.filter((s) => !s.ready).map((s) => s.surface.title));
+  });
+
+  it("links only into the tour: the start, then each stop it can present", () => {
+    const view = renderInPresentationMode(<TourPage />);
+    const shown = STOPS.filter((s) => s.ready);
+    expect(
+      [...view.container.querySelectorAll("a[href]")].map((a) =>
+        a.getAttribute("href")
+      )
+    ).toEqual(
+      [FIRST_READY!, ...shown].map(
+        (s) => `${presentationHref(s.surface.route)}&tour=1`
+      )
+    );
+    expect(screen.getByTestId("coord-tour-start-link")).toHaveTextContent(
+      "Start the tour"
     );
   });
 
-  it("links into the tour once — the start, to the first stop it can present — and never to a stop it cannot", () => {
+  it("registers the start and every stop's link with the UI Bridge as navigation-only", () => {
     const view = renderInPresentationMode(<TourPage />);
-    const links = [...view.container.querySelectorAll("a[href]")];
-    expect(links).toHaveLength(1);
-    const start = screen.getByTestId("coord-tour-start-link");
-    expect(links[0]).toBe(start);
-    expect(start).toHaveTextContent("Start the tour");
-    expect(start.getAttribute("href")).toBe(
-      `${presentationHref(FIRST_READY!.surface.route)}&tour=1`
-    );
-    for (const stop of STOPS.filter((s) => !s.ready)) {
-      const item = view.container.querySelector(
-        `[data-tour-stop="${stop.surface.id}"]`
-      );
-      expect(item?.querySelector("a")).toBeNull();
+    const elements = registryOf(view).getAllElements();
+    const links = [
+      ["coord-tour-start", "coord-tour-start-link"],
+      ...STOPS.filter((s) => s.ready).map((s) => [
+        `coord-tour-stop-${s.surface.id}`,
+        `coord-tour-stop-link-${s.surface.id}`,
+      ]),
+    ];
+    for (const [id, testId] of links) {
+      const element = elements.find((e) => e.id === id);
+      expect(element?.element, id).toBe(screen.getByTestId(testId!));
+      expect(Object.values(element?.customActions ?? {}), id).toEqual([
+        expect.objectContaining({
+          id: "open",
+          effect: "read",
+          description: TOUR_LINK_ACTION_DESCRIPTION,
+        }),
+      ]);
     }
-  });
-
-  it("registers the start link with the UI Bridge as navigation-only", () => {
-    const view = renderInPresentationMode(<TourPage />);
-    const element = registryOf(view)
-      .getAllElements()
-      .find((e) => e.id === "coord-tour-start");
-    expect(element?.element).toBe(screen.getByTestId("coord-tour-start-link"));
-    expect(Object.values(element?.customActions ?? {})).toEqual([
-      expect.objectContaining({ id: "open", effect: "read" }),
-    ]);
-    const action = Object.values(element?.customActions ?? {})[0] as {
-      description?: string;
-    };
-    expect(action.description).toBe(TOUR_LINK_ACTION_DESCRIPTION);
   });
 });
