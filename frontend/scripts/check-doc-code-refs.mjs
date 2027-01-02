@@ -31,8 +31,10 @@
  * Imports are scoped per doc file: a binding imported in one fence is
  * checked in every later fence of the same file.
  *
- * Parsing is textual (no TypeScript compiler); it is deliberately simple and
- * reports what it cannot settle as unresolved-shape rather than passing it.
+ * The TypeScript parser removes comments, so a source file that does not parse
+ * is an internal error. Everything after that is textual; it is deliberately
+ * simple and reports what it cannot settle as unresolved-shape rather than
+ * passing it.
  *
  * What a 0 does NOT mean: the check is about NAMES, not accuracy. It does
  * not check relative or package imports, members of destructured hook
@@ -50,6 +52,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND = path.resolve(__dirname, "..");
@@ -121,7 +124,7 @@ function resolveModule(spec, fromFile) {
 }
 
 // ---------------------------------------------------------------------------
-// Light JS/TS scanning: comments, strings, balanced brackets
+// Light JS/TS scanning of comment-free text: strings, balanced brackets
 // ---------------------------------------------------------------------------
 
 const OPEN = { "{": "}", "(": ")", "[": "]" };
@@ -158,15 +161,6 @@ function scanBalanced(text, start) {
   let i = start + 1;
   while (i < text.length && stack.length) {
     const c = text[i];
-    if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      continue;
-    }
-    if (c === "/" && text[i + 1] === "*") {
-      const endC = text.indexOf("*/", i + 2);
-      i = endC === -1 ? text.length : endC + 2;
-      continue;
-    }
     if (c === '"' || c === "'" || c === "`") {
       i = skipString(text, i);
       if (stack.length === 1) flat += '""';
@@ -185,38 +179,73 @@ function scanBalanced(text, start) {
   return { end: i, flat };
 }
 
-/** Replace comments with spaces (newlines kept) so regexes skip them. */
-function stripComments(text) {
-  let out = "";
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      continue;
-    }
-    if (c === "/" && text[i + 1] === "*") {
-      const endC = text.indexOf("*/", i + 2);
-      const stop = endC === -1 ? text.length : endC + 2;
-      out += text.slice(i, stop).replace(/[^\n]/g, " ");
-      i = stop;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === "`") {
-      const stop = skipString(text, i);
-      out += text.slice(i, stop);
-      i = stop;
-      continue;
-    }
-    out += c;
-    i++;
+const SCRIPT_KINDS = {
+  ".ts": ts.ScriptKind.TS,
+  ".mts": ts.ScriptKind.TS,
+  ".cts": ts.ScriptKind.TS,
+  ".tsx": ts.ScriptKind.TSX,
+  ".js": ts.ScriptKind.JS,
+  ".mjs": ts.ScriptKind.JS,
+  ".cjs": ts.ScriptKind.JS,
+  ".jsx": ts.ScriptKind.JSX,
+};
+
+/**
+ * Prints a module without its comments, and with every token the bracket
+ * scanner above would misread emptied: regex literals, JSX text, and JSX
+ * attribute strings (no escapes, may span lines) that hold a newline or a
+ * backslash. Nothing here reads the content of any of them.
+ */
+const printer = ts.createPrinter(
+  { removeComments: true },
+  {
+    substituteNode: (_hint, node) => {
+      if (ts.isRegularExpressionLiteral(node))
+        return ts.factory.createStringLiteral("");
+      if (ts.isJsxText(node)) return ts.factory.createJsxText("");
+      if (
+        ts.isStringLiteral(node) &&
+        node.parent &&
+        ts.isJsxAttribute(node.parent) &&
+        /[\\\n]/.test(node.getText())
+      )
+        return ts.factory.createStringLiteral("");
+      return node;
+    },
   }
-  return out;
+);
+
+/**
+ * `text` without its comments, in the printer's layout. A file that is not a
+ * script (`.json`, `.css`) is returned unchanged. Throws when the file does not
+ * parse: the printer drops what it could not parse, which would read as a name
+ * the module does not have.
+ */
+function stripComments(file, text) {
+  const kind = SCRIPT_KINDS[path.extname(file)];
+  if (kind === undefined) return text;
+  const source = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true, // parent links: `node.parent` above, and literals printed verbatim
+    kind
+  );
+  const [first] = source.parseDiagnostics;
+  if (first) {
+    const { line } = source.getLineAndCharacterOfPosition(first.start);
+    throw new Error(
+      `${path.relative(REPO, file)}:${line + 1} does not parse: ` +
+        ts.flattenDiagnosticMessageText(first.messageText, " ")
+    );
+  }
+  return printer.printFile(source);
 }
 
 const codeCache = new Map();
 function code(file) {
-  if (!codeCache.has(file)) codeCache.set(file, stripComments(readText(file)));
+  if (!codeCache.has(file))
+    codeCache.set(file, stripComments(file, readText(file)));
   return codeCache.get(file);
 }
 
@@ -741,9 +770,12 @@ function knownSymbols() {
       symbolIndex.add(name);
       if (!srcExporters.has(name)) srcExporters.set(name, file);
     }
-    // String-literal union members (`| "KeepLocal"`) name real values too.
-    for (const m of code(file).matchAll(/[|=]\s*["']([A-Z][A-Za-z0-9]*)["']/g))
-      symbolIndex.add(m[1]);
+    // String-literal union members (`| "KeepLocal"`) name real values too. The
+    // printer drops a union's leading pipe, so a string BEFORE a pipe counts.
+    for (const m of code(file).matchAll(
+      /[|=]\s*["']([A-Z][A-Za-z0-9]*)["']|["']([A-Z][A-Za-z0-9]*)["'](?=\s*\|(?!\|))/g
+    ))
+      symbolIndex.add(m[1] ?? m[2]);
     for (const m of code(file).matchAll(
       /\bimport\s+(?:type\s+)?([\w$]+)?\s*,?\s*(?:\{([^}]*)\})?\s*from\s*["']([^"'.@][^"']*|@[^/"'][^"']*)["']/g
     )) {

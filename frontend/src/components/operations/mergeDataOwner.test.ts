@@ -35,6 +35,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 
+import { stripComments } from "@/test/stripComments";
+
 const OPERATIONS_DIR = __dirname;
 const SRC_DIR = join(OPERATIONS_DIR, "..", "..");
 
@@ -83,19 +85,15 @@ const CLIENT_FUNCTIONS: Record<string, string[]> = {
   "/pr-merge/blast-radius-blocks": ["fetchBlastRadiusBlocks"],
 };
 
-/** A line that is only a comment (`//`, `/*`, or a block comment body). */
-function isCommentLine(line: string): boolean {
-  return /^\s*(\*|\/\/|\/\*)/.test(line);
-}
-
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
- * Whether `source` REQUESTS `endpoint`, not merely names it. Comments and
- * wire-type docs reference these paths freely and must keep being allowed to,
- * so only non-comment lines count, in any of the request forms:
+ * Whether the module `file`, whose text is `source`, REQUESTS `endpoint`, not
+ * merely names it. Comments and wire-type docs reference these paths freely and
+ * must keep being allowed to, so the module is parsed and only its code counts,
+ * in any of the request forms:
  *
  * - a call of the endpoint's client function (`fetchMergeQueue(`);
  * - an inlined URL over a base constant (`${OPERATIONS_BASE}/merge/queue`,
@@ -104,23 +102,30 @@ function escapeRegExp(text: string): string {
  *
  * The path forms match the endpoint itself (a query string may follow), not a
  * sub-route under it: `/pr-merge/prs/{repo}/{n}/checks` is another endpoint.
+ * A module whose raw text names neither the endpoint nor a client function
+ * cannot match, so it is not parsed.
  */
-function requestsEndpoint(source: string, endpoint: string): boolean {
+function requestsEndpoint(
+  file: string,
+  source: string,
+  endpoint: string
+): boolean {
+  const names = [endpoint, ...CLIENT_FUNCTIONS[endpoint]];
+  if (!names.some((name) => source.includes(name))) return false;
   const path = escapeRegExp(endpoint) + "(?![\\w/-])";
   const forms = [
     ...CLIENT_FUNCTIONS[endpoint].map((fn) => new RegExp(`\\b${fn}\\(`)),
     new RegExp(`OPERATIONS_(?:BASE|API)\\}${path}`),
     new RegExp(`/api/v1/operations${path}`),
   ];
-  return source
-    .split(/\r?\n/)
-    .some((line) => !isCommentLine(line) && forms.some((f) => f.test(line)));
+  const code = stripComments(file, source);
+  return forms.some((f) => f.test(code));
 }
 
 /** Files whose source requests the endpoint — see {@link requestsEndpoint}. */
 function fetchSites(endpoint: string, root = OPERATIONS_DIR): string[] {
   return moduleFiles(root)
-    .filter((f) => requestsEndpoint(readFileSync(f, "utf8"), endpoint))
+    .filter((f) => requestsEndpoint(f, readFileSync(f, "utf8"), endpoint))
     .map((f) => relative(f, root))
     .sort();
 }
@@ -153,18 +158,20 @@ describe("merge-pipeline single data owner", () => {
     "httpClient.fetch(`${OPERATIONS_BASE}/merge/queue`);",
     "httpClient.fetch(`${OPERATIONS_API}/merge/queue`);",
     'httpClient.fetch("/api/v1/operations/merge/queue?x=1");',
+    "/* note */ await fetchMergeQueue();",
+    "const n = 2\n  * (await fetchMergeQueue()).length;",
   ])("an inlined fetch is seen: %s", (line) => {
     const source = ["const a = 1;", `  ${line}`].join("\n");
-    expect(requestsEndpoint(source, "/merge/queue")).toBe(true);
+    expect(requestsEndpoint("inlined.ts", source, "/merge/queue")).toBe(true);
   });
 
   it("a comment or a sub-route is not a fetch of the endpoint", () => {
     const source = [
       "// reads `/api/v1/operations/pr-merge/prs` through the hook",
-      " * `${OPERATIONS_BASE}/pr-merge/prs` is the listing",
+      "/** `${OPERATIONS_BASE}/pr-merge/prs` is the listing */",
       "httpClient.fetch(`${OPERATIONS_BASE}/pr-merge/prs/${repo}/1/checks`);",
     ].join("\n");
-    expect(requestsEndpoint(source, "/pr-merge/prs")).toBe(false);
+    expect(requestsEndpoint("prose.ts", source, "/pr-merge/prs")).toBe(false);
   });
 });
 
@@ -182,11 +189,12 @@ describe("MergeTrain.tsx is presentation-only", () => {
     expect(source).not.toContain("@/lib/api/operations/");
     // ...nor a URL inlined over the typed client's base or spelled literally.
     for (const endpoint of Object.keys(CLIENT_FUNCTIONS)) {
-      expect(requestsEndpoint(source, endpoint)).toBe(false);
+      expect(requestsEndpoint("MergeTrain.tsx", source, endpoint)).toBe(false);
     }
     expect(source).not.toContain("OPERATIONS_BASE");
-    const code = source.split(/\r?\n/).filter((l) => !isCommentLine(l));
-    expect(code.filter((l) => l.includes("/api/v1/operations"))).toEqual([]);
+    expect(stripComments("MergeTrain.tsx", source)).not.toContain(
+      "/api/v1/operations"
+    );
   });
 
   it("holds no data state or effects", () => {

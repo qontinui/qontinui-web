@@ -153,17 +153,17 @@ jobs:
           package-manager-cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: frontend/package-lock.json
 
-      # Docs must not teach imports, methods, components or anchors that do
-      # not exist. Plain Node with no dependencies, so it runs before
-      # `npm ci` and fails fast. Scans docs/, frontend/docs/ and
-      # frontend/public/docs/ against frontend/src.
-      - name: Docs code references resolve
-        working-directory: ./frontend
-        run: npm run check:doc-refs
-
       - name: Install dependencies
         working-directory: ./frontend
         run: npm ci
+
+      # Docs must not teach imports, methods, components or anchors that do
+      # not exist. The checker parses frontend/src with `typescript`, so it
+      # needs `npm ci` and runs directly after it. Scans docs/ and
+      # frontend/docs/ against frontend/src.
+      - name: Docs code references resolve
+        working-directory: ./frontend
+        run: npm run check:doc-refs
 
       # generated-types.ts is a pure function of the committed, backend-ci-
       # gated openapi-schema.json. Nothing checked that, and it fell to 51 of
