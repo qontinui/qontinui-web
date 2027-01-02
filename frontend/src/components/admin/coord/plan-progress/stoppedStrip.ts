@@ -173,6 +173,8 @@ export function stoppedStrip(
           ? "amber"
           : strip.level,
     detail: [
+      ...strip.detail,
+      // After what is said "of them", which means the stopped plans.
       ...(blocked > 0
         ? [
             [
@@ -181,7 +183,6 @@ export function stoppedStrip(
             ],
           ]
         : []),
-      ...strip.detail,
       ...(unread ? [["A list on this page could not be read."]] : []),
     ],
   };

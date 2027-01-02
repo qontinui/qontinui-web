@@ -378,6 +378,23 @@ describe("while coord does not serve the list", () => {
   });
 });
 
+describe("blocked plans that nothing starts", () => {
+  const detailOf = (blocked: number) =>
+    stoppedStrip(counted(2, 597, { left_out: 4 }), { blocked }).detail.map(
+      textOf
+    );
+  it("are named after what is said of the stopped ones", () => {
+    expect(detailOf(0)).toHaveLength(1);
+    expect(detailOf(19)).toEqual([
+      ...detailOf(0),
+      "19 plans are blocked, and nothing is set to start them.",
+    ]);
+    expect(detailOf(1).at(-1)).toBe(
+      "1 plan is blocked, and nothing is set to start it."
+    );
+  });
+});
+
 describe("the lists of the page", () => {
   it("have a title and an address each", () => {
     expect(planListOf("one_left")).toBe("one_left");
