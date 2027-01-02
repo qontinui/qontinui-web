@@ -86,15 +86,15 @@ export function spanWords(ms: number): string {
     : counted(Math.floor(hours / 24), "day");
 }
 
-/** A time that somebody set, as exactly as it was set: "36 hours". */
+/** A time that somebody set, without the cut of `spanWords`: "1 day and 12
+ *  hours". */
 export function durationWords(ms: number): string {
-  for (const [size, name] of [
-    [DAY, "day"],
-    [HOUR, "hour"],
-    [MINUTE, "minute"],
-  ] as const)
-    if (ms >= size && ms % size === 0) return counted(ms / size, name);
-  return spanWords(ms);
+  const unit = ms >= DAY ? DAY : ms >= HOUR ? HOUR : MINUTE;
+  const rest = ms % unit;
+  const smaller = unit === DAY ? HOUR : MINUTE;
+  return unit === MINUTE || rest < smaller
+    ? spanWords(ms)
+    : `${spanWords(ms - rest)} and ${spanWords(rest)}`;
 }
 
 /** "12 minutes ago". A clock that runs a little ahead reads "just now". */
@@ -164,7 +164,10 @@ const GATE_ADDED = new RegExp(
   "gi"
 );
 /** "Held until gate 6bd95fa5 clears": without it the sentence breaks. */
-const GATE_IN_SENTENCE = new RegExp(String.raw`\b${ONE_GATE}`, "gi");
+const GATE_IN_SENTENCE = new RegExp(
+  String.raw`\b(?:trigger\s+)?${ONE_GATE}`,
+  "gi"
+);
 
 /** A reason somebody recorded, without the names of sessions and gates. */
 export function reasonWords(text: string): string {

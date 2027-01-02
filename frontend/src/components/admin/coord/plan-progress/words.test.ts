@@ -126,15 +126,16 @@ describe("texts", () => {
       "Waits for 5e5cd665-a4c2-4bdb-923c-31c8118f00b6 to end",
       "Waits for … to end",
     ],
+    ["Held behind trigger gate 556a577e", "Held behind another wait"],
     ["Waits (5e5cd665-a4c2-4bdb-923c-31c8118f00b6)", "Waits"],
   ])("leaves a whole sentence where a name stood in it: %s", (raw, words) => {
     expect(reasonWords(raw)).toBe(words);
   });
 
   it("says a time as exactly as somebody set it", () => {
-    expect(durationWords(36 * HOUR)).toBe("36 hours");
+    expect(durationWords(36 * HOUR)).toBe("1 day and 12 hours");
     expect(durationWords(3 * DAY)).toBe("3 days");
-    expect(durationWords(90 * 60_000)).toBe("90 minutes");
+    expect(durationWords(90 * 60_000)).toBe("1 hour and 30 minutes");
   });
 
   it("shows no mark of the runner as a session's last sentence", () => {
@@ -247,7 +248,7 @@ describe("the phases a label is for", () => {
     ["Phase 2, 24h soak", ["2"]],
     ["Phase 2 and 3d of quiet", ["2"]],
     ["Phase 2, 3 repositories", ["2"]],
-    ["Phase 2 and 4 PRs", ["2"]],
+    ["Phases 2-4 PRs, round 2", ["2", "3", "4"]],
     ["Phase 3c/3d", ["3c", "3d"]],
     ["vet→implement safety net", []],
     ["phase", []],

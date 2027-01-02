@@ -13,7 +13,7 @@ const NUMBER = String.raw`\d{1,3}(?:\.\d+)?[a-z]?\b`;
 /** "B", "C1", "A17": how coord reads a phase with a letter. */
 const LETTER = String.raw`[A-Z]\d*\b`;
 /** "3, 7-day soak", "5 + 2 follow-ups": that number counts something. */
-const COUNTS = String.raw`(?!%|[-–\s]*(?:seconds?|secs?|minutes?|mins?|hours?|days?|weeks?|months?|more|others?|follow-?ups|repos|repositories|PRs|pull requests|sessions)\b)`;
+const COUNTS = String.raw`(?!%|[-–\s]*(?:seconds?|secs?|minutes?|mins?|hours?|days?|weeks?|months?|more|others?|follow-?ups|repos|repositories)\b)`;
 const JOINED = String.raw`\s*(?:\/|,\s*and\b|,|\+|&|\band\b|[-–]|\bto\b)\s*`;
 /** "2, 24h soak", "2 and 3d of quiet": a time, and no phase. "3c, 3d" are two
  *  phases. */

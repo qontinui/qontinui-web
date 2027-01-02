@@ -961,7 +961,7 @@ describe("what coord's answer and its gates say together", () => {
     );
   });
 
-  it("says a wait of 36 hours in hours", () => {
+  it("does not cut a wait of 36 hours to a day", () => {
     const first = gate({ gate_id: "first" });
     const later = gate({
       predicate: {
@@ -973,7 +973,7 @@ describe("what coord's answer and its gates say together", () => {
       ...STARTS,
     });
     expect(says([first, later])).toBe(
-      "The next session is set to start 36 hours after #4760 lands in qontinui-coord."
+      "The next session is set to start 1 day and 12 hours after #4760 lands in qontinui-coord."
     );
   });
 });
