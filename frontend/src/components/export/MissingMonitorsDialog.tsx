@@ -61,7 +61,7 @@ export function MissingMonitorsDialog({
   onApply,
 }: MissingMonitorsDialogProps) {
   const [selectedErrors, setSelectedErrors] = useState<Set<string>>(new Set());
-  const [monitors, setMonitors] = useState<number[]>([0]);
+  const [monitors, setMonitors] = useState<number[]>([]);
   const [activeTab, setActiveTab] = useState<
     "image" | "region" | "location" | "string"
   >("image");
@@ -78,7 +78,7 @@ export function MissingMonitorsDialog({
   React.useEffect(() => {
     if (open) {
       setSelectedErrors(new Set());
-      setMonitors([0]);
+      setMonitors([]);
       // Set active tab to first type with errors
       if (errorsByType.image.length > 0) setActiveTab("image");
       else if (errorsByType.region.length > 0) setActiveTab("region");

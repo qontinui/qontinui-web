@@ -3,6 +3,8 @@ import { toast } from "sonner";
 import type { State } from "@/contexts/automation-context";
 import { useRunnerMonitors } from "@/hooks/useRunnerMonitors";
 
+const NO_MONITOR = "Please select at least one monitor";
+
 export function useBatchMonitorSettings(
   open: boolean,
   states: State[],
@@ -14,7 +16,7 @@ export function useBatchMonitorSettings(
   );
   const [modifiedStates, setModifiedStates] = useState<Set<string>>(new Set());
   const [selectedStates, setSelectedStates] = useState<Set<string>>(new Set());
-  const [bulkMonitors, setBulkMonitors] = useState<number[]>([0]);
+  const [bulkMonitors, setBulkMonitors] = useState<number[]>([]);
 
   const { monitors: runnerMonitors, isRunnerConnected } = useRunnerMonitors();
 
@@ -29,12 +31,12 @@ export function useBatchMonitorSettings(
     if (open) {
       const initial: Record<string, number[]> = {};
       states.forEach((state) => {
-        initial[state.id] = state.stateImages?.[0]?.monitors || [0];
+        initial[state.id] = state.stateImages?.[0]?.monitors ?? [];
       });
       setStateMonitors(initial);
       setModifiedStates(new Set());
       setSelectedStates(new Set());
-      setBulkMonitors([0]);
+      setBulkMonitors([]);
     }
   }, [open, states]);
 
@@ -62,6 +64,10 @@ export function useBatchMonitorSettings(
   );
 
   const handleApplyToAll = useCallback(() => {
+    if (bulkMonitors.length === 0) {
+      toast.error(NO_MONITOR);
+      return;
+    }
     const updated: Record<string, number[]> = {};
     states.forEach((state) => {
       updated[state.id] = [...bulkMonitors];
@@ -74,7 +80,7 @@ export function useBatchMonitorSettings(
   const handleResetAll = useCallback(() => {
     const initial: Record<string, number[]> = {};
     states.forEach((state) => {
-      initial[state.id] = state.stateImages?.[0]?.monitors || [0];
+      initial[state.id] = state.stateImages?.[0]?.monitors ?? [];
     });
     setStateMonitors(initial);
     setModifiedStates(new Set());
@@ -113,7 +119,7 @@ export function useBatchMonitorSettings(
       const affectedStates: string[] = [];
 
       selectedStates.forEach((stateId) => {
-        const current = updated[stateId] || [0];
+        const current = updated[stateId] ?? [];
         const onAllMonitors = current.some((m) => m < 0);
         if (!onAllMonitors && !current.includes(monitorIndex)) {
           updated[stateId] = [...current, monitorIndex].sort((a, b) => a - b);
@@ -145,7 +151,7 @@ export function useBatchMonitorSettings(
       let skippedCount = 0;
 
       selectedStates.forEach((stateId) => {
-        const current = updated[stateId] || [0];
+        const current = updated[stateId] ?? [];
         if (current.includes(monitorIndex)) {
           const newMonitors = current.filter((m) => m !== monitorIndex);
           if (newMonitors.length === 0) {
@@ -203,19 +209,24 @@ export function useBatchMonitorSettings(
       return;
     }
 
+    const changed = [...modifiedStates].filter(
+      (stateId) => (stateMonitors[stateId]?.length ?? 0) > 0
+    );
+    if (changed.length === 0) {
+      toast.error(NO_MONITOR);
+      return;
+    }
+
     try {
       // One call for all states that get the same monitors, so that the user is
       // told once what became of their search regions
       const statesByMonitors = new Map<string, string[]>();
-      modifiedStates.forEach((stateId) => {
-        const monitors = stateMonitors[stateId];
-        if (monitors && monitors.length > 0) {
-          const key = JSON.stringify(monitors);
-          statesByMonitors.set(key, [
-            ...(statesByMonitors.get(key) || []),
-            stateId,
-          ]);
-        }
+      changed.forEach((stateId) => {
+        const key = JSON.stringify(stateMonitors[stateId]);
+        statesByMonitors.set(key, [
+          ...(statesByMonitors.get(key) || []),
+          stateId,
+        ]);
       });
       await Promise.all(
         Array.from(statesByMonitors, ([monitors, stateIds]) =>
@@ -223,9 +234,13 @@ export function useBatchMonitorSettings(
         )
       );
 
-      toast.success(
-        `Updated monitor settings for ${modifiedStates.size} state(s)`
-      );
+      toast.success(`Updated monitor settings for ${changed.length} state(s)`);
+      const unchanged = modifiedStates.size - changed.length;
+      if (unchanged > 0) {
+        toast.warning(
+          `${unchanged} state(s) not changed, because no display is selected`
+        );
+      }
       onOpenChange(false);
     } catch (error) {
       toast.error("Failed to apply monitor settings");

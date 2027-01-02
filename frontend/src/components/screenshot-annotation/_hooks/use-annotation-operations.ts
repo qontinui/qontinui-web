@@ -399,6 +399,7 @@ export function useAnnotationOperations(
     // Search regions that need the user's attention
     const elsewhere: string[] = [];
     const unconverted: string[] = [];
+    const outside: string[] = [];
 
     // Handle SearchRegions - they belong to StateImages, not State.regions
     const updatedStateImages = state.stateImages.map((image: StateImage) => {
@@ -454,7 +455,7 @@ export function useAnnotationOperations(
             if (!place) {
               unconverted.push(label);
             } else if (!isOnMonitors(area, image.monitors, knownMonitors)) {
-              elsewhere.push(label);
+              (ownUnknown ? outside : elsewhere).push(label);
             }
           }
           if (held && own) {
@@ -491,6 +492,18 @@ export function useAnnotationOperations(
           description:
             "The StateImage is not set on the display of the screenshot, so " +
             "nothing is found there. Select that display for the StateImage.",
+        }
+      );
+    }
+    if (outside.length > 0) {
+      toast.warning(
+        `Search region outside the display: ${outside.join(", ")}`,
+        {
+          id: "annotation-region-outside",
+          description:
+            "The display of its screenshot is not known, and its numbers are " +
+            "not on a display of the StateImage, so nothing is found there. " +
+            "Draw the region again, or select another display.",
         }
       );
     }

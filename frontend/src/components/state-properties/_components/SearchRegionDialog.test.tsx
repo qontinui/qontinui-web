@@ -72,7 +72,7 @@ it("gives the region the coordinates of the StateImage", () => {
 });
 
 it("does the same for a pattern", () => {
-  const update = add(region(1930, 120), [1], 0);
+  const update = add(region(1930, 120, { monitors: [-1] }), [1], 0);
   expect(update).toHaveBeenCalledWith(0, {
     patterns: [
       expect.objectContaining({
@@ -115,5 +115,24 @@ it.each([
     const update = add(region(10, 20), monitors);
     const [added] = update.mock.calls[0]![1].searchRegions;
     expect(added.frameUnknown).toBe(frameUnknown);
+  }
+);
+
+it.each([
+  ["a display", [1], "now count from Display 1"],
+  ["all displays", [-1], "are now read on the whole desktop"],
+])(
+  "keeps the numbers of a region of no display on a StateImage with %s",
+  (_, monitors, said) => {
+    // Read as desktop coordinates these would be off Display 1
+    const update = add(region(100, 20), monitors);
+    expect(update).toHaveBeenCalledWith(0, {
+      searchRegions: [expect.objectContaining({ x: 100, y: 20 })],
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+      'No display was chosen for "Region"',
+      { description: expect.stringContaining(said) }
+    );
   }
 );

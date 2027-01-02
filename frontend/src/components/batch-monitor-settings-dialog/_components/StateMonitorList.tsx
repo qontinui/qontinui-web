@@ -64,7 +64,7 @@ export function StateMonitorList({
         <ScrollArea className="h-[300px] border border-border-subtle rounded-lg">
           <div className="p-2 space-y-2">
             {states.map((state) => {
-              const monitors = stateMonitors[state.id] || [0];
+              const monitors = stateMonitors[state.id] ?? [];
               const imageCount = state.stateImages?.length || 0;
               const isModified = modifiedStates.has(state.id);
               const isSelected = selectedStates.has(state.id);

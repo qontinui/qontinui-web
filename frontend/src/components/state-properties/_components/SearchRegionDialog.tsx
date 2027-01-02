@@ -4,7 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Link2 } from "lucide-react";
 import { toast } from "sonner";
 import { useKnownMonitors } from "@/hooks/useKnownMonitors";
-import { convertFrame, isOnMonitors } from "@/lib/extraction-placement";
+import {
+  convertFrame,
+  isOnMonitors,
+  frameOf,
+} from "@/lib/extraction-placement";
 import type { State, StateImage } from "@/stores/automation";
 
 export interface SearchRegionDialogProps {
@@ -90,14 +94,19 @@ export function SearchRegionDialog({
                     // A StateRegion is relative to its own first monitor, a
                     // search region to that of the StateImage. A linked one is
                     // wherever its image is found.
-                    const converted = region.referenceImageId
-                      ? region
-                      : convertFrame(
-                          region,
-                          region.monitors,
-                          stateImage.monitors,
-                          knownMonitors
-                        );
+                    // Without a monitor list no display was ever chosen, and
+                    // the numbers are not desktop coordinates: they are kept
+                    const unknown =
+                      !region.referenceImageId && !region.monitors;
+                    const converted =
+                      region.referenceImageId || unknown
+                        ? region
+                        : convertFrame(
+                            region,
+                            region.monitors,
+                            stateImage.monitors,
+                            knownMonitors
+                          );
                     if (!converted) {
                       toast.warning(`"${region.name}" was not converted`, {
                         description:
@@ -110,6 +119,7 @@ export function SearchRegionDialog({
                     const place = converted ?? region;
                     if (
                       converted &&
+                      !unknown &&
                       !region.referenceImageId &&
                       !isOnMonitors(place, stateImage.monitors, knownMonitors)
                     ) {
@@ -131,12 +141,25 @@ export function SearchRegionDialog({
                       referenceImageId: region.referenceImageId,
                       // A region on no chosen display stays so on a StateImage
                       // that has none either
-                      ...(!region.referenceImageId &&
-                        !region.monitors &&
+                      ...(unknown &&
                         !stateImage.monitors && {
                           frameUnknown: true as const,
                         }),
                     };
+
+                    if (unknown && stateImage.monitors) {
+                      const display = frameOf(stateImage.monitors);
+                      toast.warning(
+                        `No display was chosen for "${region.name}"`,
+                        {
+                          description:
+                            (display === null
+                              ? "Its numbers are now read on the whole desktop. "
+                              : `Its numbers now count from Display ${display}. `) +
+                            "Check the place of the new search region.",
+                        }
+                      );
+                    }
 
                     if (showAddSearchRegionDialog.patternIndex !== undefined) {
                       // Add to Pattern-level search regions

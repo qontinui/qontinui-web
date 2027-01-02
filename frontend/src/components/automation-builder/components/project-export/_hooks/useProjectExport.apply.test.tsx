@@ -371,6 +371,11 @@ it("keeps the dialog open with the one element that is still missing", async () 
   await act(async () => fireEvent.click(screen.getByText("Export")));
   expect(screen.getByText("Text b")).toBeVisible();
 
+  // No display is chosen yet
+  expect(screen.getByText("NO HARDWARE SELECTED")).toBeVisible();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: /Primary|Display 0/ }))
+  );
   await act(async () => fireEvent.click(screen.getByText("Text a")));
   await act(async () => fireEvent.click(screen.getByText(/Apply to 1/)));
   expect(screen.getByText("Monitor Assignment Required")).toBeVisible();
@@ -383,8 +388,42 @@ it("keeps the dialog open with the one element that is still missing", async () 
     }
   );
 
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: /Primary|Display 0/ }))
+  );
   await act(async () => fireEvent.click(screen.getByText("Text b")));
   await act(async () => fireEvent.click(screen.getByText(/Apply to 1/)));
   expect(screen.queryByText("Monitor Assignment Required")).toBeNull();
   expect(exporter.exportConfiguration).toHaveBeenCalledTimes(1);
+});
+
+it("gives only the display that is chosen in the dialog", async () => {
+  const onApply = vi.fn();
+  render(
+    <MissingMonitorsDialog
+      open
+      onOpenChange={vi.fn()}
+      errors={[
+        {
+          stateId: "s",
+          stateName: "State",
+          elementType: "image",
+          elementId: "image",
+          elementName: "Image",
+          error: "missing",
+        },
+      ]}
+      onApply={onApply}
+    />
+  );
+  await act(async () => fireEvent.click(screen.getByText("Image")));
+  const apply = screen.getByRole("button", { name: /Apply to 1/ });
+  expect(apply).toBeDisabled();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: /Display 1/ }))
+  );
+  await act(async () => fireEvent.click(apply));
+  expect(onApply).toHaveBeenCalledWith([
+    expect.objectContaining({ monitors: [1] }),
+  ]);
 });

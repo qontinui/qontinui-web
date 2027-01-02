@@ -728,6 +728,33 @@ describe("an annotation on a screenshot of one monitor", () => {
       }
     );
 
+    it("does not claim to know its display when it warns", async () => {
+      connect();
+      const far = { ...flagged, x: 5000 };
+      const app = live(
+        [
+          stateWith({
+            stateImages: [
+              imageOf("image-1", undefined, [far]),
+              imageOf("image-2", [0]),
+            ],
+          }),
+        ],
+        { regions: [searchRegion({ bounds: pixels })] }
+      );
+      await app.region(
+        searchRegion({ bounds: pixels, saveToStateImageId: "image-2" })
+      );
+      expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+        'Search region outside the display: "Region" on "image-2"',
+        expect.objectContaining({
+          description: expect.stringContaining(
+            "The display of its screenshot is not known"
+          ),
+        })
+      );
+    });
+
     it("is still marked after it was a region in between", async () => {
       const app = live(
         [
