@@ -16,6 +16,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { refuseInProduction } from "../_dev-only";
 
 interface StoredBbox {
   sampleIndex: number;
@@ -49,6 +50,9 @@ function evictOldest(): void {
 }
 
 export async function POST(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   try {
     const body = await request.json();
     const bbox: StoredBbox = {
@@ -77,6 +81,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   const raw = request.nextUrl.searchParams.get("sampleIndex");
   if (raw === null) {
     // No sampleIndex — return the full set of stored entries (debug).

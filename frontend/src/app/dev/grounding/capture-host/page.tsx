@@ -204,9 +204,12 @@ export default function GroundingCaptureHostPage() {
         if (r.x < 0 || r.y < 0) continue;
         if (r.right > doc.documentElement.clientWidth) continue;
         if (r.bottom > doc.documentElement.clientHeight) continue;
+        // A password field shows dots in the screenshot, so its value must
+        // not reach the dataset as text either.
+        const isPassword = (el as HTMLInputElement).type === "password";
         const text =
           (el as HTMLElement).innerText ||
-          (el as HTMLInputElement).value ||
+          (!isPassword && (el as HTMLInputElement).value) ||
           (el as HTMLInputElement).placeholder ||
           el.getAttribute("aria-label") ||
           "";

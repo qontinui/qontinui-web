@@ -13,6 +13,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { refuseInProduction } from "./_dev-only";
 
 function escapeHtml(str: string): string {
   return str
@@ -123,6 +124,9 @@ function componentHtml(
 // ---------------------------------------------------------------------------
 
 export async function GET(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   const sp = request.nextUrl.searchParams;
   const component = escapeHtml(sp.get("component") ?? "Button");
   const variant = escapeHtml(sp.get("variant") ?? "default");
