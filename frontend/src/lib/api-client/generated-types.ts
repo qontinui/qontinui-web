@@ -16190,7 +16190,7 @@ export interface paths {
          *
          *     - `document_status`, in every entry: the status line of the plan's own
          *       document, for example `SHIPPED 2026-12-30`. It is null when the library
-         *       has no document of that name, and when the library could not be read.
+         *       has no document for the plan, and when the library could not be read.
          *       **Null never means that the plan is not finished.**
          *     - `document_status_read`, once, beside `plans`: whether the library could
          *       be read. When it is false, every `document_status` is null.
@@ -16408,14 +16408,6 @@ export interface paths {
          *     has to decide, what starts the plan again, which plans it waits for, its
          *     pull requests, the sessions that worked on it, and who works on it now. Each
          *     part says for itself whether it could be read.
-         *
-         *     Two fields come from the plan library:
-         *
-         *     - `document_status`: the status line of the plan's own document, for
-         *       example `SHIPPED 2026-12-30`. It is null when the library has no document
-         *       of that name, and when the library could not be read. **Null never means
-         *       that the plan is not finished.**
-         *     - `document_status_read`: whether the library could be read.
          *
          *     A plan that does not exist is a 404.
          */

@@ -71,8 +71,6 @@ function writeAddress(
 ) {
   const url = new URL(window.location.href);
   change(url.searchParams);
-  // A press on the tab that is open is no step of its own.
-  if (url.href === window.location.href) return;
   window.history[how](null, "", url);
 }
 
@@ -138,6 +136,7 @@ export default function CoordSubprojectsPage() {
   const show = useCallback(
     (next: string) => {
       setChosen((n) => n + 1);
+      // A press on the tab that is open is no step of its own.
       if (next === view && words === "") return;
       keepFocus();
       writeAddress("pushState", (address) => {

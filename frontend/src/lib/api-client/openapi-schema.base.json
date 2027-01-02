@@ -120449,7 +120449,7 @@
     },
     "/api/v1/operations/plans/progress": {
       "get": {
-        "description": "List plans with how far each one got.\n\nThe plans are those of one view, or those named in `slugs`. Each entry of\n`plans` says how far the plan is, whether it waits for something and\nwhether anything starts it again.\n\nTwo fields come from the plan library:\n\n- `document_status`, in every entry: the status line of the plan's own\n  document, for example `SHIPPED 2026-12-30`. It is null when the library\n  has no document of that name, and when the library could not be read.\n  **Null never means that the plan is not finished.**\n- `document_status_read`, once, beside `plans`: whether the library could\n  be read. When it is false, every `document_status` is null.\n\nA value that is not accepted is refused with a 400. Its body names the\nparameter and the accepted values.",
+        "description": "List plans with how far each one got.\n\nThe plans are those of one view, or those named in `slugs`. Each entry of\n`plans` says how far the plan is, whether it waits for something and\nwhether anything starts it again.\n\nTwo fields come from the plan library:\n\n- `document_status`, in every entry: the status line of the plan's own\n  document, for example `SHIPPED 2026-12-30`. It is null when the library\n  has no document for the plan, and when the library could not be read.\n  **Null never means that the plan is not finished.**\n- `document_status_read`, once, beside `plans`: whether the library could\n  be read. When it is false, every `document_status` is null.\n\nA value that is not accepted is refused with a 400. Its body names the\nparameter and the accepted values.",
         "operationId": "api_v1_operations_plans_progress_get",
         "parameters": [
           {
@@ -121050,7 +121050,7 @@
     },
     "/api/v1/operations/plans/{slug}/progress": {
       "get": {
-        "description": "Say how far one plan got, and whether anything starts it again.\n\nThe answer has one part per question: what happened last, what the operator\nhas to decide, what starts the plan again, which plans it waits for, its\npull requests, the sessions that worked on it, and who works on it now. Each\npart says for itself whether it could be read.\n\nTwo fields come from the plan library:\n\n- `document_status`: the status line of the plan's own document, for\n  example `SHIPPED 2026-12-30`. It is null when the library has no document\n  of that name, and when the library could not be read. **Null never means\n  that the plan is not finished.**\n- `document_status_read`: whether the library could be read.\n\nA plan that does not exist is a 404.",
+        "description": "Say how far one plan got, and whether anything starts it again.\n\nThe answer has one part per question: what happened last, what the operator\nhas to decide, what starts the plan again, which plans it waits for, its\npull requests, the sessions that worked on it, and who works on it now. Each\npart says for itself whether it could be read.\n\nA plan that does not exist is a 404.",
         "operationId": "api_v1_operations_plans_slug_progress_get",
         "parameters": [
           {
@@ -121086,14 +121086,6 @@
             "description": "Validation Error"
           }
         },
-        "security": [
-          {
-            "CookieOrBearerScheme": []
-          },
-          {
-            "HTTPBearer": []
-          }
-        ],
         "summary": "Get Plan Progress",
         "tags": [
           "operations"
