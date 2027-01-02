@@ -78,3 +78,5 @@
 2027-01-02T12:04:28Z	guard	2						needs_the_lane.sh_of_origin/main	
 2027-01-02T12:05:49Z	drop	2	2027-01-02-repair-web-pr-2915	7782bb219f68fb036fe5a90500ac7942caac1f9c	33e01237819f53c1c1817e0a096ac3ba68e82009				ref=lane-evict/2027-01-02-repair-web-pr-2915/33e01237 session=793ac068-58ec-4f3c-a433-a5bd258462f8 conflicts_with=159927f3fc61e234f16dc8268b90b4ffb3b74fd1 reason=does_not_apply_to_qontinui-web_main_6fac1b261:_159927f3f_changed_the_same_lines_of_the_refusal_baseline
 2027-01-02T12:05:49Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-02T12:06:44Z	drop	2	2027-01-02-repair-web-pr-2915						gate=e64521f0-7f19-4645-a931-4160f1a5ebba
+2027-01-02T12:06:44Z	guard	2						needs_the_lane.sh_of_origin/main	
