@@ -10,6 +10,7 @@ import Link from "next/link";
 import { ExternalLink, FileText, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RecordDetail, relativeTime } from "@/components/console";
+import { QuestionRecommendation } from "@/components/admin/coord/QuestionRecommendation";
 import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadge";
 import type { DifficultyCell } from "@/components/admin/coord/planDifficulty";
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
@@ -24,9 +25,12 @@ import {
   readBlock,
   sessionsQuery,
   shortRepo,
+  unitDay,
   unitWork,
+  type BlockReading,
   type HandedOverPr,
 } from "./workUnits";
+import { useNamedQuestions, type QuestionState } from "./useWorkUnits";
 
 type Reading =
   | { state: "pending" }
@@ -169,11 +173,57 @@ function PullRequest({ pr, row }: { pr: HandedOverPr; row: CoordPlanRow }) {
   );
 }
 
+/** Statuses in which a session is what comes next. */
+const TO_START: readonly string[] = ["draft", "vetted", "ready", "in_progress"];
+
+/** Why it is blocked, and what becomes of the question it waits for. */
+function Blocked({
+  block,
+  question,
+}: {
+  block: BlockReading;
+  question: QuestionState | null;
+}) {
+  return (
+    <>
+      <p data-testid="coord-work-units-block-reason">
+        Blocked{block.since ? ` ${relativeTime(block.since)}` : ""}:{" "}
+        <span className="[overflow-wrap:anywhere]">{block.why}</span>
+        {block.ends !== null && ` ${block.ends}`}
+      </p>
+      {question?.state === "open" && (
+        <QuestionRecommendation questionId={question.id} />
+      )}
+      {question?.state === "reading" && (
+        <p className="text-muted-foreground">
+          Checking whether that question is still open…
+        </p>
+      )}
+      {question?.state === "gone" && (
+        <p>
+          That question is no longer open: it was answered or withdrawn. The
+          note here is older.
+        </p>
+      )}
+      {question?.state === "unknown" && (
+        <p>Whether that question is still open could not be read.</p>
+      )}
+      {block.raw !== null && (
+        <details className="text-xs text-muted-foreground">
+          <summary className="w-fit cursor-pointer">Details</summary>
+          <p className="[overflow-wrap:anywhere]">Coord wrote: {block.raw}</p>
+        </details>
+      )}
+    </>
+  );
+}
+
 export function UnitDetail({
   row,
   title,
   pr,
   work: served,
+  questionOf,
   difficulty,
   onStart,
 }: {
@@ -181,6 +231,8 @@ export function UnitDetail({
   title: string;
   pr: HandedOverPr | null;
   work: WorkReading;
+  /** What the list knows of the question; the list of all does not ask. */
+  questionOf?: (id: string) => QuestionState;
   difficulty: DifficultyCell;
   onStart: (target: SpawnTarget) => void;
 }) {
@@ -196,6 +248,19 @@ export function UnitDetail({
       ? (work.sessions.find((s) => s.id !== null)?.id ?? null)
       : null;
   const hasPlan = row.has_body === true;
+  const named = block?.question ?? null;
+  const ownQuestion = useNamedQuestions(
+    named !== null && questionOf === undefined ? [named] : [],
+    null
+  );
+  const question = named !== null ? (questionOf ?? ownQuestion)(named) : null;
+  const answer = question?.state === "open" ? question.id : null;
+  // One main button: the answer, the session at work, or the start of one.
+  const startNext =
+    pr === null &&
+    work.kind === "no_session" &&
+    TO_START.includes(row.status ?? "");
+  const main = (is: boolean) => (is ? "default" : "outline");
 
   return (
     <RecordDetail
@@ -203,12 +268,7 @@ export function UnitDetail({
       why={
         <div className="space-y-1 text-sm">
           <p className="font-medium @min-[45rem]/record-row:hidden">{title}</p>
-          {block && (
-            <p data-testid="coord-work-units-block-reason">
-              Blocked{block.since ? ` ${relativeTime(block.since)}` : ""}:{" "}
-              <span className="[overflow-wrap:anywhere]">{block.why}</span>
-            </p>
-          )}
+          {block && <Blocked block={block} question={question} />}
           {pr && <PullRequest pr={pr} row={row} />}
           <Sessions work={work} />
           {reading.state === "loaded" && !pr && (
@@ -230,6 +290,7 @@ export function UnitDetail({
                 : "Whether it has a plan document is not known."}
             </p>
           )}
+          {!pr && <p>{unitDay(row)}</p>}
           {difficulty.kind === "rated" && (
             <p className="flex items-center gap-2">
               Difficulty <PlanDifficultyBadge cell={difficulty} />
@@ -239,19 +300,25 @@ export function UnitDetail({
       }
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          {sessionId !== null && (
+          {answer !== null && (
             <Button asChild size="sm">
+              <Link
+                href={`/admin/coord/questions/${encodeURIComponent(answer)}`}
+                data-testid="coord-work-units-answer"
+              >
+                Answer
+              </Link>
+            </Button>
+          )}
+          {sessionId !== null && (
+            <Button asChild size="sm" variant={main(answer === null)}>
               <Link href={`/sessions/${encodeURIComponent(sessionId)}`}>
                 Open session
               </Link>
             </Button>
           )}
           {pr !== null && (
-            <Button
-              asChild
-              size="sm"
-              variant={sessionId !== null ? "outline" : "default"}
-            >
+            <Button asChild size="sm" variant={main(sessionId === null)}>
               <a href={pr.url} target="_blank" rel="noreferrer">
                 <ExternalLink className="size-3.5" aria-hidden />
                 Open pull request
@@ -259,11 +326,7 @@ export function UnitDetail({
             </Button>
           )}
           {hasPlan && (
-            <Button
-              asChild
-              size="sm"
-              variant={sessionId !== null ? "outline" : "default"}
-            >
+            <Button asChild size="sm" variant="outline">
               <Link
                 href={`/admin/coord/plans?q=${encodeURIComponent(row.slug)}`}
                 data-testid="coord-work-units-read-plan"
@@ -279,7 +342,7 @@ export function UnitDetail({
             <Button
               type="button"
               size="sm"
-              variant={sessionId !== null || hasPlan ? "outline" : "default"}
+              variant={main(startNext)}
               onClick={() =>
                 onStart({
                   planSlug: row.slug,
@@ -298,7 +361,9 @@ export function UnitDetail({
               <Play className="size-3.5" aria-hidden />
               {work.kind === "working"
                 ? "Start another session…"
-                : "Start a session…"}
+                : blocked
+                  ? "Start a session anyway…"
+                  : "Start a session…"}
             </Button>
           )}
           <Button asChild size="sm" variant="outline">

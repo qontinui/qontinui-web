@@ -491,6 +491,35 @@ describe("search", () => {
       second.resolve({ order: "authored_desc", work_units: [] });
     });
   });
+
+  it("a broad name is asked for once, not walked beside the whole list", async () => {
+    address.params = "q=2026-0";
+    const second = deferred();
+    const asked: string[] = [];
+    serve({
+      first: (url) => {
+        asked.push(url);
+        return {
+          order: "authored_desc",
+          work_units: FIRST,
+          next_cursor: CURSOR,
+        };
+      },
+      second: (url: string) => {
+        asked.push(url);
+        return second.promise;
+      },
+    });
+    render(<CoordWorkUnitsListPage />);
+    await waitFor(() =>
+      expect(readState()).toHaveTextContent(
+        "Of the names that start with “2026-0”, only the first 500 were read."
+      )
+    );
+    expect(asked.filter((u) => u.includes("slug_prefix=2026-0"))).toHaveLength(
+      1
+    );
+  });
 });
 
 describe("filters over the rows read", () => {

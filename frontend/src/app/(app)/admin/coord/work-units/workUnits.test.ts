@@ -63,7 +63,10 @@ describe("readBlock", () => {
         step({ reason: "new", transitioned_at: "2026-02-01T00:00:00Z" }),
       ])
     ).toEqual({
-      why: "the build slot",
+      why: "Coord's note: the build slot",
+      raw: null,
+      ends: null,
+      question: null,
       recorded: true,
       since: "2026-02-01T00:00:00Z",
     });
@@ -77,12 +80,29 @@ describe("readBlock", () => {
     expect(found.why).toContain("look in the plan");
   });
 
+  it("keeps coord's text beside the sentence made of it", () => {
+    const raw = "HELD behind acme/widget#12 (session 1a2b3c4d)";
+    const found = readBlock({ slug: "a" }, [step({ reason: raw })]);
+    expect(found.why).toBe("Waits for pull request widget #12.");
+    expect(found.raw).toBe(raw);
+  });
+
+  it("does not take the scanner's own note for a reason", () => {
+    const found = readBlock({ slug: "a" }, [
+      step({ reason: "plan file status edge: draft -> blocked" }),
+    ]);
+    expect(found.recorded).toBe(false);
+  });
+
   it("ignores the reason of another step", () => {
     const found = readBlock({ slug: "a" }, [
       step({ to_status: "ready", reason: "vetted" }),
     ]);
     expect(found).toEqual({
       why: "Coord holds no reason.",
+      raw: null,
+      ends: null,
+      question: null,
       recorded: false,
       since: null,
     });
@@ -93,6 +113,7 @@ describe("describeUnitsHeadline", () => {
   const base = {
     prs: { n: null, floor: false },
     noplan: { n: null, floor: false },
+    yours: { n: 0, floor: false },
     pending: false,
     stale: false,
   };
@@ -111,6 +132,20 @@ describe("describeUnitsHeadline", () => {
       describeUnitsHeadline({ ...base, blocked: { n: null, floor: false } })
         .headline
     ).toBe("Unknown what is blocked");
+  });
+
+  it("is red only when a question to the operator is open", () => {
+    const blocked = { n: 40, floor: false };
+    expect(describeUnitsHeadline({ ...base, blocked })).toMatchObject({
+      level: "amber",
+      headline: "40 work units are blocked",
+    });
+    expect(
+      describeUnitsHeadline({ ...base, blocked, yours: { n: 1, floor: false } })
+    ).toMatchObject({
+      level: "red",
+      headline: "1 work unit waits for your answer · 40 work units are blocked",
+    });
   });
 });
 
@@ -137,12 +172,9 @@ describe("the rest", () => {
   });
 
   it("says when a date is only the day coord recorded it", () => {
-    expect(
-      unitDay({ slug: "loose", created_at: "2026-03-04T00:00:00Z" })
-    ).toEqual({
-      day: "2026-03-04",
-      title: "Recorded by coord on 2026-03-04; no other date is known",
-    });
-    expect(unitDay({ slug: "loose" }).day).toBe("no date");
+    expect(unitDay({ slug: "loose", created_at: "2026-03-04T00:00:00Z" })).toBe(
+      "Recorded by coord on 2026-03-04; no other date is known."
+    );
+    expect(unitDay({ slug: "loose" })).toBe("Coord holds no date for it.");
   });
 });

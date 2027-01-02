@@ -375,6 +375,9 @@ export function AllUnits({
         >
           {state}
           {narrowed && matches.length > 0 && ` ${n(matches.length)} found.`}
+          {named.outcome?.kind === "partial" &&
+            !whole &&
+            ` Of the names that start with “${q}”, only the first ${n(WALK_PAGE_LIMIT)} were read.`}
         </p>
       )}
       {read.refreshFailed && (

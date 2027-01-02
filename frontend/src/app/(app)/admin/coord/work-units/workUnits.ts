@@ -17,6 +17,7 @@ import type {
   WorkUnitOverview,
 } from "@/lib/api/operations/coordPlans";
 import { planTitle, readWork, type LivePlanRow } from "../plans/planList";
+import { blockWords, copiedFromPlan } from "./blockReason";
 import { overviewTotalFor } from "./planWalk";
 import { SHEPHERD_SLUG_PREFIX } from "./plansHealth";
 
@@ -178,16 +179,13 @@ export function unitTitle(row: CoordPlanRow): string {
 }
 
 /** The day the work was written down, or else the day coord first saw it. */
-export function unitDay(row: CoordPlanRow): { day: string; title: string } {
+export function unitDay(row: CoordPlanRow): string {
   const authored = planAuthoredAt(row);
-  if (authored) {
-    const day = authored.slice(0, 10);
-    return { day, title: `Written ${day}` };
-  }
+  if (authored) return `Written ${authored.slice(0, 10)}.`;
   const day = (row.created_at ?? "").slice(0, 10);
   return day
-    ? { day, title: `Recorded by coord on ${day}; no other date is known` }
-    : { day: "no date", title: "Coord holds no date for this work unit" };
+    ? `Recorded by coord on ${day}; no other date is known.`
+    : "Coord holds no date for it.";
 }
 
 /** Does the title, the name or the pull request hold every word typed? */
@@ -209,13 +207,20 @@ export function looksLikeName(q: string): boolean {
 // ---------------------------------------------------------------------------
 
 export interface BlockReading {
+  /** One sentence; coord's own text where its shape is not known. */
   why: string;
+  /** coord's text, when `why` puts it in other words. */
+  raw: string | null;
+  /** What is set up to end it, when the text says so. */
+  ends: string | null;
+  /** The operator question it waits for: the first part of its id. */
+  question: string | null;
   /** False when coord holds the status and no reason. */
   recorded: boolean;
   since: string | null;
 }
 
-/** What the unit's own row says about its block, before its history is read. */
+/** What the unit's own row says about its block. */
 export function blockedOn(row: CoordPlanRow): string | null {
   const text = row.metadata?.blocked_on;
   return typeof text === "string" && text.trim() !== "" ? text.trim() : null;
@@ -230,17 +235,42 @@ export function readBlock(
     .filter((h) => h.to_status === "blocked")
     .sort((a, b) => at(b.transitioned_at) - at(a.transitioned_at))[0];
   const since = step?.transitioned_at ?? null;
-  const why = blockedOn(row) ?? step?.reason?.trim();
-  if (why) return { why, recorded: true, since };
+  const written = blockedOn(row) ?? step?.reason?.trim();
+  const copied = !!written && copiedFromPlan(written);
+  if (written && !copied) return { ...inWords(written), recorded: true, since };
   return {
     // The plan scanner copied the word from the document, so a reason can only
     // be there.
-    why: step?.by_actor?.includes("markdown")
-      ? "Its plan says blocked. Coord holds no reason; look in the plan."
-      : "Coord holds no reason.",
+    why:
+      copied || step?.by_actor?.includes("markdown")
+        ? "Its plan says blocked. Coord holds no reason; look in the plan."
+        : "Coord holds no reason.",
+    raw: null,
+    ends: null,
+    question: null,
     recorded: false,
     since,
   };
+}
+
+/** coord's text as one sentence, or as it is when its shape is not known. */
+export function inWords(
+  written: string
+): Pick<BlockReading, "why" | "raw" | "ends" | "question"> {
+  const words = blockWords(written);
+  return words
+    ? {
+        why: words.says,
+        raw: written,
+        ends: words.ends,
+        question: words.question,
+      }
+    : {
+        why: `Coord's note: ${written}`,
+        raw: null,
+        ends: null,
+        question: null,
+      };
 }
 
 // ---------------------------------------------------------------------------
@@ -271,14 +301,21 @@ export function describeUnitsHeadline({
   noplan,
   pending,
   stale,
+  yours,
 }: {
+  /** Blocked units whose question to the operator is still open. */
+  yours: UnitCount;
   blocked: UnitCount;
   prs: UnitCount;
   noplan: UnitCount;
   /** No answer about the blocked work has arrived yet. */
   pending: boolean;
   stale: boolean;
-}): { level: "green" | "amber"; headline: string; detail?: string } {
+}): {
+  level: "green" | "amber" | "red";
+  headline: string;
+  detail?: string;
+} {
   const say = (c: UnitCount) => `${c.floor ? "at least " : ""}${c.n}`;
   const parts = [
     prs.n !== null
@@ -305,12 +342,16 @@ export function describeUnitsHeadline({
       detail,
     };
   }
+  const all =
+    blocked.n === 1 && !blocked.floor
+      ? "1 work unit is blocked"
+      : `${blocked.floor ? "At least " : ""}${blocked.n} work units are blocked`;
   return {
-    level: "amber",
+    level: (yours.n ?? 0) > 0 ? "red" : "amber",
     headline:
-      blocked.n === 1 && !blocked.floor
-        ? "1 work unit is blocked"
-        : `${blocked.floor ? "At least " : ""}${blocked.n} work units are blocked`,
+      (yours.n ?? 0) > 0
+        ? `${yours.floor ? "At least " : ""}${yours.n} work unit${yours.n === 1 ? " waits" : "s wait"} for your answer · ${all}`
+        : all,
     detail,
   };
 }

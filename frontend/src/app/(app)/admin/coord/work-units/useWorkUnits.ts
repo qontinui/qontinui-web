@@ -15,6 +15,7 @@ import {
   type ReadGuard,
 } from "@/components/admin/coord/useGuardedPoll";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
+import { fetchPendingAgentQuestions } from "@/lib/api/operations/agentQuestions";
 import {
   fetchPlan,
   fetchPlans,
@@ -23,6 +24,10 @@ import {
 import { operationsErrorReading } from "@/lib/api/operations/base";
 import type { BackendErrorReading } from "@/lib/errors/backend-error-message";
 import { walkWorkUnits, type ServerOrder, type WalkOutcome } from "./planWalk";
+import {
+  PENDING_INBOX_LIMIT,
+  readPendingInbox,
+} from "../home/_lib/pendingInbox";
 import { readBlock, type BlockReading, type Tally } from "./workUnits";
 
 export interface UnitsRead {
@@ -68,11 +73,14 @@ export function useUnits({
   order = "authored_desc",
   intervalMs,
   enabled = true,
+  maxPages,
 }: {
   query: string;
   order?: ServerOrder;
   intervalMs: number;
   enabled?: boolean;
+  /** Stop after so many pages: the answer is then `partial`. */
+  maxPages?: number;
 }): UnitsRead & { refresh: () => Promise<unknown> } {
   const question = `${order}?${query}`;
   const [answers, setAnswers] = useState<ReadonlyMap<string, UnitsRead>>(
@@ -134,7 +142,8 @@ export function useUnits({
                     // A walk begun again shows no less than the one before.
                     rows: rows.length > was.rows.length ? rows : was.rows,
                   }
-            )
+            ),
+          maxPages
         );
         if (outcome === null || !isNewest()) return;
         update((was) =>
@@ -155,7 +164,7 @@ export function useUnits({
         update((was) => ({ ...was, failure, refreshFailed: true }));
       }
     },
-    [query, order, question, active, intervalMs]
+    [query, order, question, active, intervalMs, maxPages]
   );
 
   const { refresh } = useGuardedPoll({ read, intervalMs });
@@ -196,30 +205,37 @@ export function useBlockReasons(
   rows: readonly CoordPlanRow[],
   round: number | null
 ): ReadonlyMap<string, BlockState> {
-  const [known, setKnown] = useState<ReadonlyMap<string, BlockState>>(
-    () => new Map()
-  );
-  const keyOf = (r: CoordPlanRow) => `${r.slug}@${r.updated_at ?? ""}`;
-  const wanted = rows.map(keyOf).join("\n");
+  const [known, setKnown] = useState<
+    ReadonlyMap<string, { of: string; block: BlockState }>
+  >(() => new Map());
+  const versionOf = (r: CoordPlanRow) => `${r.slug}@${r.updated_at ?? ""}`;
+  const wanted = rows.map(versionOf).join("\n");
 
   useEffect(() => {
     let live = true;
     const queue = rows.filter((r) => {
-      const found = known.get(keyOf(r));
-      return found === undefined || found === "failed";
+      const found = known.get(r.slug);
+      return found?.of !== versionOf(r) || found.block === "failed";
     });
     const reader = async () => {
       for (let row = queue.shift(); live && row; row = queue.shift()) {
         const { slug } = row;
-        let found: BlockState;
+        const of = versionOf(row);
+        let block: BlockState;
         try {
           const unit = await fetchPlan(slug, COORD_DASHBOARD_POLL_OPTIONS);
-          found = readBlock(row, unit.recent_history ?? []);
+          block = readBlock(row, unit.recent_history ?? []);
         } catch {
-          found = "failed";
+          block = "failed";
         }
-        const key = keyOf(row);
-        setKnown((was) => new Map(was).set(key, found));
+        setKnown((was) => {
+          // A reason that was read stands until a newer one is; the unit is
+          // asked about again in the next round.
+          if (block === "failed" && typeof was.get(slug)?.block === "object") {
+            return was;
+          }
+          return new Map(was).set(slug, { of, block });
+        });
       }
     };
     for (let i = 0; i < REASON_READERS; i += 1) void reader();
@@ -233,10 +249,78 @@ export function useBlockReasons(
   return useMemo(() => {
     const bySlug = new Map<string, BlockState>();
     for (const row of rows) {
-      const found = known.get(keyOf(row));
-      if (found !== undefined) bySlug.set(row.slug, found);
+      const found = known.get(row.slug);
+      if (found !== undefined) bySlug.set(row.slug, found.block);
     }
     return bySlug;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [known, wanted]);
+}
+
+function openQuestionIds(
+  body: unknown
+): { ids: string[]; whole: boolean } | null {
+  const inbox = readPendingInbox(body);
+  if (inbox === null) return null;
+  const rows = Object.values(inbox).filter(Array.isArray).flat();
+  return {
+    ids: rows
+      .map((r: { question_id?: unknown }) => r.question_id)
+      .filter((id): id is string => typeof id === "string"),
+    whole: inbox.whole,
+  };
+}
+
+/** Is the question a block names still open? By the first part of its id. */
+export type QuestionState =
+  | { state: "open"; id: string }
+  /** Answered or withdrawn: every open question was read, and it is not there. */
+  | { state: "gone" }
+  | { state: "reading" }
+  | { state: "unknown" };
+
+/**
+ * The open questions, read only when a block `named` one. A text can be older
+ * than the answer, so the page never says from the text alone that something
+ * waits for the operator. Give the names once they are all known: each new
+ * set is a new read.
+ */
+export function useNamedQuestions(
+  named: readonly string[],
+  round: number | null
+): (id: string) => QuestionState {
+  const [read, setRead] = useState<{
+    names: string;
+    answer: { ids: string[]; whole: boolean } | null;
+  } | null>(null);
+  const names = [...new Set(named)].sort().join();
+  useEffect(() => {
+    if (names === "") return;
+    let live = true;
+    const settle = (answer: { ids: string[]; whole: boolean } | null) => {
+      if (live) setRead({ names, answer });
+    };
+    fetchPendingAgentQuestions(
+      { limit: PENDING_INBOX_LIMIT },
+      COORD_DASHBOARD_POLL_OPTIONS
+    ).then(
+      (body) => settle(openQuestionIds(body)),
+      () => settle(null)
+    );
+    return () => {
+      live = false;
+    };
+  }, [names, round]);
+
+  return useCallback(
+    (name) => {
+      // A question newer than the read would look answered.
+      if (!read?.names.split(",").includes(name)) return { state: "reading" };
+      if (read.answer === null) return { state: "unknown" };
+      const id = read.answer.ids.find((known) => known.startsWith(name));
+      if (id !== undefined) return { state: "open", id };
+      return { state: read.answer.whole ? "gone" : "unknown" };
+    },
+    [read]
+  );
 }

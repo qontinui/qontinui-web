@@ -24,6 +24,7 @@ import {
   HealthStrip,
   RecordList,
   RefreshButton,
+  SearchBox,
   relativeTime,
 } from "@/components/console";
 import {
@@ -44,14 +45,15 @@ import {
 } from "./AllUnits";
 import { serverOrderFor } from "./planWalk";
 import { UnitRow } from "./UnitRow";
-import { UnitSearchBox } from "./UnitSearchBox";
 import { usePlanDifficulty } from "./usePlanDifficulty";
 import {
   isWhole,
   useBlockReasons,
+  useNamedQuestions,
   useTally,
   useUnits,
   type BlockState,
+  type QuestionState,
   type UnitsRead,
 } from "./useWorkUnits";
 import {
@@ -113,6 +115,7 @@ function Group({
   count,
   whole,
   reasons,
+  questionOf,
   difficulty,
   onSeeAll,
   onStart,
@@ -124,6 +127,7 @@ function Group({
   /** The whole group (its own tab), or its first rows with "See all". */
   whole: boolean;
   reasons: ReadonlyMap<string, BlockState>;
+  questionOf: (id: string) => QuestionState;
   difficulty: DifficultyIndex;
   onSeeAll: () => void;
   onStart: (target: SpawnTarget) => void;
@@ -195,6 +199,7 @@ function Group({
             row={row}
             group={group}
             block={reasons.get(row.slug)}
+            questionOf={questionOf}
             difficulty={difficultyCell(difficulty, row.slug)}
             expanded={ctx.expanded}
             onToggle={ctx.onToggle}
@@ -266,6 +271,9 @@ export function WorkUnitsView({
     query: asked,
     intervalMs: ALL_INTERVAL_MS.authored_desc,
     enabled: asked !== "",
+    // The whole list is being read beside it: a broad name ("2026-1") must not
+    // walk thousands of units a second time.
+    maxPages: 1,
   });
   const { index: difficulty, refresh: refreshDifficulty } = usePlanDifficulty();
 
@@ -317,11 +325,24 @@ export function WorkUnitsView({
       ? groups.prs.filter((r) => handedOverPr(r)?.repo === repoShown)
       : groups[group];
 
-  const blockedShown = groups.blocked.slice(
-    0,
-    overview ? GROUP_SHOWN : tab === "blocked" ? tabShown : 0
+  // All of them, the ones on screen first: the line on top says how many wait
+  // for the operator.
+  const reasons = useBlockReasons(groups.blocked, blocked.readAt);
+  const asking = [...reasons.values()].flatMap((r) =>
+    typeof r === "object" && r.question !== null ? [r.question] : []
   );
-  const reasons = useBlockReasons(blockedShown, blocked.readAt);
+  const reasonsRead = reasons.size === groups.blocked.length;
+  const questionOf = useNamedQuestions(
+    reasonsRead ? asking : [],
+    blocked.readAt
+  );
+  const questionStates = asking.map((id) => questionOf(id).state);
+  const yours = questionStates.filter((state) => state === "open").length;
+  const yoursUnread =
+    [...reasons.values()].includes("failed") ||
+    questionStates.includes("unknown");
+  const yoursFloor =
+    !reasonsRead || yoursUnread || questionStates.includes("reading");
 
   const onTab = (next: UnitTab) => {
     setChosen((was) => was + 1);
@@ -346,6 +367,10 @@ export function WorkUnitsView({
 
   const headline = describeUnitsHeadline({
     ...counts,
+    yours: {
+      n: yours,
+      floor: yoursFloor,
+    },
     pending:
       tally.state === "pending" ||
       (tally.state === "failed" &&
@@ -357,6 +382,9 @@ export function WorkUnitsView({
   });
   const { readAt } = blocked;
   const detail = [
+    yours === 0 && yoursUnread
+      ? "whether any waits for your answer could not be read"
+      : null,
     headline.detail,
     readAt !== null
       ? `read ${relativeTime(new Date(readAt).toISOString())}`
@@ -383,6 +411,7 @@ export function WorkUnitsView({
       count={counts[id]}
       whole={whole}
       reasons={reasons}
+      questionOf={questionOf}
       difficulty={difficulty}
       onSeeAll={() => onTab(id)}
       onStart={setSpawning}
@@ -401,17 +430,14 @@ export function WorkUnitsView({
       />
 
       <div className="flex items-center gap-2">
-        <UnitSearchBox
+        <SearchBox
           key={chosen}
           applied={q}
           onSearch={onSearch}
-          // A phone's first screen is for what is blocked; the search is one
-          // press away, on the list it searches.
-          className={tab === "all" ? "" : "hidden sm:block"}
+          placeholder="Search all by title or name"
+          label="Search work units"
+          data-testid="coord-work-units-search"
         />
-        <div className={tab === "all" ? "hidden" : "flex-1 sm:hidden"}>
-          <TabSelect tabs={tabs} tab={tab} onTab={onTab} />
-        </div>
         <RefreshButton
           onRefresh={refresh}
           label="Refresh work units"
@@ -425,11 +451,9 @@ export function WorkUnitsView({
           data-testid="coord-work-units-refresh"
         />
       </div>
-      {tab === "all" && (
-        <div className="sm:hidden">
-          <TabSelect tabs={tabs} tab={tab} onTab={onTab} />
-        </div>
-      )}
+      <div className="sm:hidden">
+        <TabSelect tabs={tabs} tab={tab} onTab={onTab} />
+      </div>
       <FilterTabs
         tabs={tabs}
         active={tab}

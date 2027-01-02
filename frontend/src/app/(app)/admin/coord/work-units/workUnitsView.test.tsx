@@ -125,12 +125,16 @@ interface Answers {
   prs?: () => unknown;
   noplan?: () => unknown;
   one?: (slug: string) => unknown;
+  pending?: () => unknown;
 }
 
 function serve(answers: Answers = {}) {
   get.mockImplementation(async (url: string) => {
     if (url.endsWith("/plans/overview"))
       return (answers.overview ?? (() => OVERVIEW))();
+    if (url.includes("/agent-questions/pending"))
+      return answers.pending?.() ?? { questions: [], total: 0 };
+    if (url.includes("/agent-questions/")) throw new Error("not in this test");
     const single = /\/operations\/plans\/([^/?]+)/.exec(url)?.[1];
     if (single) {
       return answers.one
@@ -190,17 +194,24 @@ describe("overview", () => {
           .getAllByTestId("coord-work-units-why")
           .map((el) => el.textContent)
       ).toEqual([
-        "Held by the intake hold",
+        "Coord's note: Held by the intake hold",
         "Coord holds no reason.",
-        "Waits for the build slot",
+        "Coord's note: Waits for the build slot",
       ])
     );
     expect(health()).toHaveTextContent("4 work units are blocked");
     expect(health()).not.toHaveTextContent(/human/i);
-    // The reason of a row that is not shown is not asked for.
-    expect(
-      get.mock.calls.some((c) => String(c[0]).includes("2026-12-04-fourth"))
-    ).toBe(false);
+    // All reasons are read, for the line on top; what is on screen goes first.
+    await waitFor(() =>
+      expect(
+        get.mock.calls
+          .map(
+            (c) => /\/operations\/plans\/(2026[^/?]+)/.exec(String(c[0]))?.[1]
+          )
+          .filter(Boolean)
+          .at(-1)
+      ).toBe("2026-12-04-fourth")
+    );
   });
 
   it("asks again for a reason that could not be read", async () => {
@@ -313,7 +324,7 @@ describe("overview", () => {
       ).toEqual([
         "The reason could not be read.",
         "The reason could not be read.",
-        "Waits for the build slot",
+        "Coord's note: Waits for the build slot",
       ])
     );
   });
@@ -370,11 +381,71 @@ describe("an opened row", () => {
       within(detail).getByRole("link", { name: "Full page" })
     ).toHaveAttribute("href", "/admin/coord/work-units/2026-12-02-noted");
     await user.click(
-      within(detail).getByRole("button", { name: "Start a session…" })
+      within(detail).getByRole("button", { name: "Start a session anyway…" })
     );
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "start 2026-12-02-noted"
     );
+  });
+
+  describe("blocked work that waits for an answer", () => {
+    const ID = "6bd95fa5-1111-2222-3333-444455556666";
+    const serveAsked = (pending: unknown) =>
+      serve({
+        one: (slug) => ({
+          work_unit: { slug },
+          recent_history:
+            slug === "2026-12-04-fourth"
+              ? [
+                  {
+                    to_status: "blocked",
+                    reason:
+                      "HELD behind operator question 6bd95fa5 (session x)",
+                    transitioned_at: "2026-12-10T00:00:00Z",
+                  },
+                ]
+              : [],
+        }),
+        pending: () => pending,
+      });
+
+    it("is counted in the line on top, and opens on 'Answer'", async () => {
+      address.params = "tab=blocked";
+      serveAsked({ questions: [{ question_id: ID, question: "?" }], total: 1 });
+      const user = userEvent.setup();
+      render(<CoordWorkUnitsListPage />);
+      await waitFor(() =>
+        expect(health()).toHaveTextContent(
+          "1 work unit waits for your answer · 4 work units are blocked"
+        )
+      );
+      await user.click(toggle("2026-12-04-fourth"));
+      const detail = await screen.findByTestId("coord-work-units-detail");
+      expect(
+        await within(detail).findByRole("link", { name: "Answer" })
+      ).toHaveAttribute("href", `/admin/coord/questions/${ID}`);
+      expect(detail).toHaveTextContent("Coord wrote: HELD behind operator");
+    });
+
+    it("says when the question is no longer open, and claims nothing for it", async () => {
+      address.params = "tab=blocked";
+      serveAsked({ questions: [], total: 0 });
+      const user = userEvent.setup();
+      render(<CoordWorkUnitsListPage />);
+      await waitFor(() => expect(keys("blocked")).toHaveLength(4));
+      await user.click(toggle("2026-12-04-fourth"));
+      const detail = await screen.findByTestId("coord-work-units-detail");
+      await waitFor(() =>
+        expect(detail).toHaveTextContent("That question is no longer open")
+      );
+      expect(within(detail).queryByRole("link", { name: "Answer" })).toBeNull();
+      await waitFor(() =>
+        expect(group("blocked")).toHaveTextContent(
+          "The question it waited for is no longer open."
+        )
+      );
+      expect(health()).not.toHaveTextContent("your answer");
+    });
   });
 
   it("a handed-over pull request leads to GitHub and offers no session form", async () => {

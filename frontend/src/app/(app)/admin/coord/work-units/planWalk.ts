@@ -203,13 +203,15 @@ function cursorKey(cursor: WalkCursor): string {
  *
  * `onPage` is told the rows read so far after every page that has a successor,
  * so a long walk can show what it has instead of nothing for a minute or two.
+ * `maxPages` is for a question whose first page is answer enough.
  */
 export async function walkWorkUnits(
   fetchPage: FetchPlansPage,
   baseParams: URLSearchParams,
   order: ServerOrder,
   stillCurrent: () => boolean,
-  onPage?: (rows: CoordPlanRow[]) => void
+  onPage?: (rows: CoordPlanRow[]) => void,
+  maxPages = WALK_MAX_PAGES
 ): Promise<WalkOutcome | null> {
   const pageQuery = (cursor: WalkCursor | null) => {
     const qs = new URLSearchParams(baseParams);
@@ -256,7 +258,7 @@ export async function walkWorkUnits(
   const visited = new Set<string>();
 
   while (cursor) {
-    if (pages >= WALK_MAX_PAGES) {
+    if (pages >= maxPages) {
       return {
         kind: "partial",
         rows: [...seen.values()],
