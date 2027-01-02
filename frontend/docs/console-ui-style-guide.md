@@ -2722,6 +2722,14 @@ from`, an export list, or as the default. Named, default and namespace imports
   allows it only in the files `BILLED_FIGURE_FILES` lists with a reason, so a
   per-task cost cannot shed its label there. `/admin/coord/ci`'s Actions spend
   tile is its first use, inside `OperatorOnly`.
+- Notes (`sonner`'s toasts) are written for the operator: one can name a machine or
+  quote coord, and they are drawn in the root layout, outside the lens. So
+  `PresentationModeProvider` closes every open note when the presentation starts,
+  and a component that shows a note once an answer arrives must first check that the
+  page is not presenting by then, as the role write in
+  `operations/FleetRolesSection.tsx` does. Three older ones on `/admin/coord/devops`
+  do not yet: `RemoveMachineFromTenantDialog`, `CiNodeConfigPanel` and
+  `FleetCapacitySection`.
 
 **The test every presentation-ready page carries.** A presentation-mode render of the
 real page with `renderInPresentationMode` and `expectPresentationSafe(view, {

@@ -27,6 +27,9 @@
  *   the setting applies when a tab opens, never live, so another tab pressing
  *   the toggle off cannot drop the lens in front of this tab's audience.
  *
+ * When the presentation starts, the provider also closes every open note
+ * (`sonner`'s toasts live outside the lens, in the root layout).
+ *
  * Where NO provider is mounted the mode is `source: "absent"`, `presenting:
  * false`: there is no lens on that page, so its controls are the operator's.
  * ONE provider serves the whole authenticated shell: `PresentationShell`
@@ -48,6 +51,7 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 import { createLogger } from "@/lib/logger";
 import {
   PRESENT_PARAM,
@@ -177,6 +181,13 @@ export function PresentationModeProvider({
   useEffect(() => {
     if (latchRemembered) store.recordChoice(true, { remember: false });
   }, [latchRemembered, store]);
+
+  // An open note was written for the operator: it can name a machine or quote
+  // coord, and one without a time limit would stay in front of the audience.
+  const presentingHere = enabled && resolved.presenting;
+  useEffect(() => {
+    if (presentingHere) toast.dismiss();
+  }, [presentingHere]);
 
   const setPresenting = useCallback(
     (next: boolean) => {

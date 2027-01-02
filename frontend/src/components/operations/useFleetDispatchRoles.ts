@@ -6,7 +6,8 @@
  *
  * Plan `2026-10-02-fleet-machine-roles-workhorse-bench-ci-node` Phase 6
  * (minimal). Transport and polling only; every rule about what a body means
- * is in `./fleetDispatchRoles.ts`. Same shape as `useFleetDrain.ts`, and for
+ * is in `./fleetDispatchRoles.ts`, and for GitHub's labels in
+ * `./roleRoutingLabels.ts`. Same shape as `useFleetDrain.ts`, and for
  * the same reason every failure — including the 404 of a coord a deploy
  * behind this console — is UNKNOWN, never "every machine unassigned".
  *
@@ -36,6 +37,10 @@ import {
   type DispatchRolesRead,
   type EffectNotApplied,
 } from "./fleetDispatchRoles";
+import {
+  parseRoutingLabels,
+  type RoutingLabelsAnswer,
+} from "./roleRoutingLabels";
 
 export const FLEET_DISPATCH_ROLES_POLL_MS = 30_000;
 
@@ -135,6 +140,11 @@ export type RoleWriteResult =
        */
       notApplied: EffectNotApplied[] | null;
       /**
+       * Coord's `github_routing_labels` — what the change does to GitHub's
+       * routing labels. An absent field and `null` are different answers.
+       */
+      routingLabels: RoutingLabelsAnswer;
+      /**
        * What the operator must read about this backend's re-publish of the
        * runner's CI-node switch (`ci_node_republish`), or `null`.
        */
@@ -200,5 +210,12 @@ export async function putDispatchRole(input: {
     );
     ciNodeRepublishNote = describeCiNodeRepublish(republish);
   }
-  return { ok: true, changed, liveSessions, notApplied, ciNodeRepublishNote };
+  return {
+    ok: true,
+    changed,
+    liveSessions,
+    notApplied,
+    routingLabels: parseRoutingLabels(payload),
+    ciNodeRepublishNote,
+  };
 }

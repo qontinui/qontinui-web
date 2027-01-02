@@ -800,7 +800,7 @@ export default function CoordDevOpsPage() {
           assigned by host name that have no device row yet. Directly under
           the machine list because a role is what explains a machine that
           takes no sessions while not drained. */}
-      <FleetRolesSection />
+      <FleetRolesSection machines={machines.read} />
 
       {/* 2. Resources and 3. CI occupancy, over the section's own single
           poll of /fleet/resource-samples. `devices` is the spine: a machine

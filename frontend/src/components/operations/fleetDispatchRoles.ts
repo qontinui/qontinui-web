@@ -769,7 +769,7 @@ const EFFECT_LABEL: Record<string, string> = {
   github_routing_labels: "GitHub routing labels were not changed",
   ci_node_config_enabled: "the runner's own CI-node switch was not changed",
   linked_ci_host_fanout:
-    "the role does not reach this machine's linked CI hosts — they keep their own roles",
+    "for this machine's linked CI hosts, coord's own planning still goes by their own roles — set those too if they should follow",
 };
 
 /** Parse `effects_not_applied`. `null` when coord served none (not "none"). */
@@ -790,6 +790,8 @@ export function describeEffectNotApplied(e: EffectNotApplied): string {
   // Coord's own detail is kept: it differs by direction (a change that opens
   // CI vs one that closes it) and by machine kind, which no fixed label can.
   const label = EFFECT_LABEL[e.effect] ?? e.effect;
+  // For this one coord has a single sentence, and the label says all of it.
+  if (e.effect === "linked_ci_host_fanout") return label;
   const phase = e.planPhase !== null ? ` [plan phase ${e.planPhase}]` : "";
   return `${label}${phase}${e.detail ? ` (coord: ${e.detail})` : ""}`;
 }
@@ -818,6 +820,9 @@ export function parseCiNodeRepublish(v: unknown): CiNodeRepublish | null {
 /** Coord's reason for a `declined` re-publish a NEWER directive replaced. */
 const SUPERSEDED_BY_NEWER = "superseded_by_newer";
 
+/** This backend's reason for a `skipped` re-publish: a CI host has no switch. */
+const CI_HOST_HAS_NO_SWITCH = "ci_host_role_not_device_keyed";
+
 /**
  * True when the re-publish settled the runner's switch: sent now, stored for
  * the runner's next connect, or replaced by a newer directive for the same
@@ -833,15 +838,18 @@ function republishSettled(r: CiNodeRepublish): boolean {
 
 /**
  * Drop coord's `ci_node_config_enabled` entry once the re-publish settled the
- * runner's switch. Any other outcome leaves coord's entry standing: the
- * switch was not changed.
+ * runner's switch, and for a CI host, which has no such switch. Any other
+ * outcome leaves coord's entry standing: the switch was not changed.
  */
 export function reconcileNotApplied(
   notApplied: EffectNotApplied[] | null,
   republish: CiNodeRepublish | null
 ): EffectNotApplied[] | null {
   if (notApplied === null || republish === null) return notApplied;
-  if (!republishSettled(republish)) return notApplied;
+  const noSwitch =
+    republish.status === "skipped" &&
+    republish.reason === CI_HOST_HAS_NO_SWITCH;
+  if (!noSwitch && !republishSettled(republish)) return notApplied;
   return notApplied.filter((e) => e.effect !== "ci_node_config_enabled");
 }
 
@@ -855,10 +863,11 @@ export function describeCiNodeRepublish(
   if (r === null) return null;
   const why = [r.reason, r.detail].filter((x) => x !== null).join(": ");
   // Whoever reads this may not own the machine, and the environment page
-  // lists only the caller's own machines; nor can this panel re-send it (the
-  // current role's button is disabled). So the remedy is the owner's.
+  // lists only the caller's own machines; nor can this panel re-send it alone
+  // (the current role's button is disabled). So the remedy is the owner's, who
+  // can only send settings that differ from the last ones sent.
   const remedy =
-    "This panel cannot re-send it: ask the machine's owner to re-save its CI-node settings.";
+    "To send it, ask the machine's owner to change one of its CI-node settings and save.";
   if (r.status === "declined" && r.reason === SUPERSEDED_BY_NEWER)
     return "A newer CI-node setting for this machine reached coord first, so that one is in force.";
   switch (r.status) {
@@ -871,7 +880,8 @@ export function describeCiNodeRepublish(
     case "failed":
       return `The runner's CI-node switch was not re-sent${why ? ` (${why})` : ""}. ${remedy}`;
     case "skipped":
-      // Nothing stored, or a CI-host row: coord's own entry (if any) says it.
+      // Nothing stored: coord's own entry (if any) says it. Or a CI host,
+      // which has no switch to speak of.
       return null;
     default:
       return `The runner's CI-node switch re-send answered "${r.status}"${why ? ` (${why})` : ""}.`;

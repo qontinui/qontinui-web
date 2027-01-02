@@ -662,8 +662,11 @@ describe("capacity, effects and live sessions", () => {
     expect(describeEffectNotApplied(e![0])).toBe(
       "GitHub routing labels were not changed [plan phase 4] (coord: x)"
     );
-    expect(describeEffectNotApplied(e![1])).toContain("linked CI hosts");
-    expect(describeEffectNotApplied(e![1])).toContain("(coord: y)");
+    // Coord has one sentence for this, and the label says all of it.
+    expect(describeEffectNotApplied(e![1])).toMatch(
+      /^for this machine's linked CI hosts, coord's own planning still goes by their own roles/
+    );
+    expect(describeEffectNotApplied(e![1])).not.toMatch(/coord: y|plan phase/);
     expect(describeEffectNotApplied(e![2])).toBe(
       "something_new [plan phase 9] (coord: coord words)"
     );
@@ -740,6 +743,21 @@ describe("ci_node_republish", () => {
       reconcileNotApplied(null, parseCiNodeRepublish({ status: "published" }))
     ).toBeNull();
   });
+  it("drops coord's switch entry for a CI host, which has no such switch", () => {
+    const left = (reason: string) =>
+      reconcileNotApplied(
+        effects,
+        parseCiNodeRepublish({ status: "skipped", reason })
+      )?.map((e) => e.effect);
+    expect(left("ci_host_role_not_device_keyed")).toEqual([
+      "github_routing_labels",
+    ]);
+    // A workstation with nothing stored HAS a switch, and it was not changed.
+    expect(left("no_stored_config")).toEqual([
+      "github_routing_labels",
+      "ci_node_config_enabled",
+    ]);
+  });
   it("names a re-publish the operator must act on, and nothing otherwise", () => {
     expect(
       describeCiNodeRepublish(parseCiNodeRepublish({ status: "published" }))
@@ -771,7 +789,9 @@ describe("ci_node_republish", () => {
       )
     ).toContain("did not send");
     // The remedy works for an admin who does not own the machine.
-    expect(failed).toContain("ask the machine's owner to re-save");
+    expect(failed).toContain(
+      "ask the machine's owner to change one of its CI-node settings and save"
+    );
     expect(
       describeCiNodeRepublish(
         parseCiNodeRepublish({

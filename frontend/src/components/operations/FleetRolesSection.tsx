@@ -6,7 +6,8 @@
  * Plan `2026-10-02-fleet-machine-roles-workhorse-bench-ci-node` Phase 6, the
  * MINIMAL cut (operator request 2026-10-08, from coord finding e4a7e7e9:
  * dell-2020 and dell-2024 need to be set to `ci_node`). Meaning lives in
- * `./fleetDispatchRoles.ts`; transport in `./useFleetDispatchRoles.ts`.
+ * `./fleetDispatchRoles.ts`, and for GitHub's labels in
+ * `./roleRoutingLabels.ts`; transport in `./useFleetDispatchRoles.ts`.
  *
  * Composed from the console primitives (style guide §3 — `CollapsiblePanel`
  * R7, `RecordList` / `RecordRow` R2, `RecordDetail` R5), adding no new visual
@@ -16,9 +17,13 @@
  * and dell-2024 on 2026-10-03) is assigned by HOST NAME through the form under
  * the list; coord then serves it as "assigned, not yet registered" (§0a).
  *
- * The confirm step names the effect in words and says plainly what is NOT
- * applied yet: GitHub routing labels (Phase 4) and the CI-node switch
- * (Phase 5). A role changes what coord sends NEXT; nothing already running is
+ * The confirm step names the effect in words, and what follows by itself when
+ * CI closes or opens: coord takes the GitHub routing labels off or puts them
+ * back where it can (Phase 4, qontinui-coord#5314), and the web backend
+ * re-sends the machine's stored CI-node settings (Phase 5). Coord only STARTS
+ * the label work, and it cannot change the labels of a runner that is
+ * registered for the whole organization, so each text says what is true for its
+ * own machine. A role changes what coord sends NEXT; nothing already running is
  * stopped (§D9). Coord's typed refusals render as sentences; `last_open_lane`
  * offers an explicit Force, `no_agent_host` does not (it is a fact about the
  * machine, not a judgement Force could override).
@@ -34,7 +39,7 @@
  * the confirm dialog — sits inside `OperatorOnly` (D3.2).
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HelpCircle, Server } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -107,6 +112,19 @@ import {
   RemoveMachineFromTenantDialog,
   useRemoveMachineFromTenant,
 } from "./RemoveMachineFromTenantDialog";
+import type { MachinesRead } from "./maintenanceWindow";
+import {
+  ciMove,
+  closedThroughLinks,
+  closesCi,
+  describeLabelsAfter,
+  describeLabelsBefore,
+  describeLabelsStanding,
+  describeLinksGap,
+  labelsTarget,
+  unlistedHost,
+  type LabelsTarget,
+} from "./roleRoutingLabels";
 import {
   putDispatchRole,
   useFleetDispatchRoles,
@@ -118,11 +136,24 @@ interface PendingChange {
   deviceId: string | null;
   ciHostName: string | null;
   from: DispatchRole | null;
+  /** The machine HAS a role, one this page does not know; `from` is `null`. */
+  fromUnreadable: boolean;
   to: DispatchRole;
   hostOnly: boolean;
+  /** Whose GitHub labels the change is about. */
+  labels: LabelsTarget;
   /** Coord's role layer per lane, for the "before" half of the sentence. */
   servedRoleLayer?: Partial<Record<Lane, LaneRoleLayer>>;
 }
+
+/**
+ * This panel's notes that stay open, by fixed names: so a later dialog or answer
+ * closes them also when the page was left and opened again in between. The one
+ * about the CI-node switch is per machine (`machineWriteKey`), because it is
+ * true until that machine's next answer.
+ */
+const FOLLOW_UP_NOTE = "fleet-roles-follow-up";
+const switchNote = (machine: string) => `fleet-roles-switch:${machine}`;
 
 /** The key a role write names: the device, or the canonical host name. */
 function machineWriteKey(c: {
@@ -344,8 +375,24 @@ function RoleButtons({
 const ROLES_NOTE_WITHHELD =
   "Coord added a note about this list, withheld in presentation mode.";
 
-export function FleetRolesSection() {
+/** Stands in for the roles read until it is known. */
+const NO_ROLES = { machines: [], rosterTruncated: null, unidentifiable: null };
+
+export function FleetRolesSection({
+  machines,
+}: {
+  /**
+   * The page's one read of which CI host is linked to which machine, shared
+   * with its machine list. Without it the links are not known.
+   */
+  machines?: MachinesRead;
+}) {
   const { read, asOfMs, refresh, latestRead } = useFleetDispatchRoles();
+  const roles = read.state === "known" ? read : NO_ROLES;
+  const closedBy = useMemo(
+    () => closedThroughLinks(roles, machines),
+    [roles, machines]
+  );
   // "Remove from this tenant…" (plan 2026-11-15-stale-ci-hosts-…): its state
   // lives here, not in the row, so its answer survives the row leaving.
   const readNow = useCallback(() => latestRead?.() ?? null, [latestRead]);
@@ -359,6 +406,11 @@ export function FleetRolesSection() {
     presenting && m.unrecognisedRole !== null
       ? "Role not recognised"
       : describeRole(m);
+  // The mode at the moment an answer arrives, not when it was asked for.
+  const presentingNow = useRef(presenting);
+  useEffect(() => {
+    presentingNow.current = presenting;
+  }, [presenting]);
   const [pending, setPending] = useState<PendingChange | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -384,20 +436,68 @@ export function FleetRolesSection() {
     setRefusal(null);
   }, []);
 
+  // What the last role write here said of the runner's CI-node switch, per
+  // machine. Nothing that the page reads says it, so the row keeps it.
+  const [switchNotes, setSwitchNotes] = useState<ReadonlyMap<string, string>>(
+    () => new Map()
+  );
+
+  // A note that stays open would lie over the buttons of this panel's next
+  // dialog, and beside an open dialog nothing can be closed. So it goes when
+  // one opens. About the labels, the row says what is left to do while a role
+  // takes no CI. The note about the switch goes only if a row has its words.
+  const dialogOpen = pending !== null || removal.openKey !== null;
+  useEffect(() => {
+    if (!dialogOpen) return;
+    toast.dismiss(FOLLOW_UP_NOTE);
+    for (const machine of switchNotes.keys())
+      toast.dismiss(switchNote(machine));
+  }, [dialogOpen, switchNotes]);
+
+  const shownName = (m: RoleMachine) => machineName(roleIdentity(m), m.name);
+
+  /** In the opened row: a role takes no CI. Does GitHub still send jobs? */
+  const labelsInRow = (m: RoleMachine) => {
+    const ownRole = closesCi(m);
+    if (!m.registered || !(ownRole || closedBy.has(m.key))) return null;
+    const text = describeLabelsStanding(
+      labelsTarget(m, roles, machines, shownName),
+      ownRole
+    );
+    return (
+      text && (
+        <p
+          className="break-words text-muted-foreground"
+          data-testid={
+            m.hostOnly
+              ? "fleet-roles-github-runner-warning"
+              : "fleet-roles-linked-hosts-labels"
+          }
+        >
+          {text}
+        </p>
+      )
+    );
+  };
+
   const pickFor = (m: RoleMachine) => (to: DispatchRole) =>
     open({
       name: m.name,
       deviceId: m.deviceId,
       ciHostName: m.deviceId ? null : m.ciHostName,
       from: m.role,
+      fromUnreadable: m.unrecognisedRole !== null,
       to,
       hostOnly: m.hostOnly,
-      // An unreadable own row may itself be the closure being replaced; an
-      // unregistered machine has no lane state to read "before" from.
+      labels: labelsTarget(m, roles, machines, (x) => x.name),
+      // An unreadable own row may itself be the closure being replaced, so
+      // "before" is not known; an unregistered machine has no lane state.
       servedRoleLayer:
-        m.lanes && m.registered && m.unrecognisedRole === null
-          ? { agent: m.lanes.agent.role, ci: m.lanes.ci.role }
-          : undefined,
+        m.unrecognisedRole !== null
+          ? { agent: "unknown", ci: "unknown" }
+          : m.lanes && m.registered
+            ? { agent: m.lanes.agent.role, ci: m.lanes.ci.role }
+            : undefined,
     });
 
   const submit = useCallback(
@@ -445,25 +545,59 @@ export function FleetRolesSection() {
         : ambiguousKeys.has(machineWriteKey(pending))
           ? `${pending.name} is ${ROLE_LABEL[pending.to]} — the earlier attempt may have applied it.`
           : `${pending.name} was already ${ROLE_LABEL[pending.to]} — nothing changed.`;
-      // What coord says it did NOT do for this change, in its own list.
+      // What coord answered about GitHub's labels: started, never done.
+      const labels = res.changed
+        ? describeLabelsAfter(res.routingLabels, {
+            name: pending.name,
+            target: pending.labels,
+            to: pending.to,
+            move: ciMove(pending.from, pending.fromUnreadable, pending.to),
+            listedAsNotApplied:
+              res.notApplied?.some(
+                (e) => e.effect === "github_routing_labels"
+              ) ?? false,
+          })
+        : null;
+      // What coord says it did NOT do for this change, in its own list. It names
+      // the linked CI hosts for any change of a workstation. They take only CI,
+      // so that says nothing where none is linked or where CI stays as it is.
+      const linkedMatter =
+        res.routingLabels.kind !== "none" && pending.labels.hosts?.length !== 0;
+      const gaps = (res.notApplied ?? []).filter(
+        (e) => linkedMatter || e.effect !== "linked_ci_host_fanout"
+      );
       const notApplied =
-        res.notApplied && res.notApplied.length > 0
-          ? `Not applied by coord yet: ${res.notApplied
+        gaps.length > 0
+          ? `Not applied by coord yet: ${gaps
               .map(describeEffectNotApplied)
               .join("; ")}.`
           : null;
-      // Stays until dismissed: this is the only place the page says what coord
-      // did not do (e.g. GitHub still routes jobs to a machine just benched).
-      toast.success(message);
-      if (notApplied)
-        toast.warning(notApplied, { duration: Infinity, closeButton: true });
-      if (res.ciNodeRepublishNote)
-        toast.warning(res.ciNodeRepublishNote, {
-          duration: Infinity,
-          closeButton: true,
-        });
-      // A definite answer settles the earlier ambiguity for this machine.
+      // One note for both. It stays until it is closed or the next dialog here
+      // opens: only it says what coord has just started and did not do.
+      const followUp = [labels, notApplied].filter((s) => s !== null).join(" ");
       const settled = machineWriteKey(pending);
+      const aboutSwitch = res.ciNodeRepublishNote;
+      if (!aboutSwitch) toast.dismiss(switchNote(settled));
+      // Each note names the machine or quotes coord: not for an audience.
+      if (!presentingNow.current) {
+        toast.success(message);
+        for (const [id, text] of [
+          [FOLLOW_UP_NOTE, followUp],
+          [
+            switchNote(settled),
+            aboutSwitch && `${pending.name}: ${aboutSwitch}`,
+          ],
+        ] as const)
+          if (text)
+            toast.warning(text, { id, duration: Infinity, closeButton: true });
+      }
+      setSwitchNotes((prev) => {
+        const next = new Map(prev);
+        next.delete(settled);
+        if (aboutSwitch) next.set(settled, aboutSwitch);
+        return next;
+      });
+      // A definite answer settles the earlier ambiguity for this machine.
       setAmbiguousKeys((prev) => {
         if (!prev.has(settled)) return prev;
         const next = new Set(prev);
@@ -475,6 +609,18 @@ export function FleetRolesSection() {
     },
     [ambiguousKeys, close, pending, reason, refresh]
   );
+
+  // What follows from the picked change by itself for the CI lane.
+  const labelsBefore = pending
+    ? describeLabelsBefore(
+        ciMove(pending.from, pending.fromUnreadable, pending.to),
+        pending.to,
+        pending.labels
+      )
+    : [];
+
+  // Said under the list, because the rows themselves cannot say it.
+  const linksGap = describeLinksGap(roles, machines);
 
   // A CI host coord already lists is set on its own row. Writing it again by
   // host name would update that same row (coord upserts on the machine key),
@@ -579,25 +725,37 @@ export function FleetRolesSection() {
             }
             renderRow={(m, { expanded, onToggle }) => (
               <RecordRow
-                identity={machineName(roleIdentity(m), m.name)}
+                identity={shownName(m)}
                 label={roleWords(m)}
                 status={
-                  !m.registered ? (
-                    <NotRegisteredBadge
-                      testId="fleet-roles-row-not-registered"
-                      maybeCut={
-                        read.state === "known" && read.rosterTruncated === true
-                      }
-                    />
-                  ) : m.role === null && m.suggestion ? (
-                    <Badge
-                      variant="secondary"
-                      className="text-[10px] shrink-0"
-                      data-testid="fleet-roles-suggestion"
-                    >
-                      suggested: {ROLE_LABEL[m.suggestion.role]}
-                    </Badge>
-                  ) : undefined
+                  <>
+                    {!m.registered ? (
+                      <NotRegisteredBadge
+                        testId="fleet-roles-row-not-registered"
+                        maybeCut={
+                          read.state === "known" &&
+                          read.rosterTruncated === true
+                        }
+                      />
+                    ) : m.role === null && m.suggestion ? (
+                      <Badge
+                        variant="secondary"
+                        className="text-[10px] shrink-0"
+                        data-testid="fleet-roles-suggestion"
+                      >
+                        suggested: {ROLE_LABEL[m.suggestion.role]}
+                      </Badge>
+                    ) : null}
+                    {closedBy.has(m.key) && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] shrink-0"
+                        data-testid="fleet-roles-linked-machine-closed"
+                      >
+                        linked machine takes no CI
+                      </Badge>
+                    )}
+                  </>
                 }
                 reason={laneSummary(
                   m,
@@ -633,20 +791,17 @@ export function FleetRolesSection() {
                           .
                         </p>
                       )}
-                      {m.hostOnly &&
-                        m.registered &&
-                        m.role !== null &&
-                        !ROLE_OPENS[m.role].ci && (
-                          <p
-                            className="break-words text-muted-foreground"
-                            data-testid="fleet-roles-github-runner-warning"
-                          >
-                            This role closes CI for coord, but GitHub runner
-                            services registered under this host still receive
-                            GitHub jobs: label removal does not follow the role
-                            yet.
-                          </p>
-                        )}
+                      {expanded && labelsInRow(m)}
+                      {/* It quotes coord: not for an audience. */}
+                      {!presenting && switchNotes.has(machineWriteKey(m)) && (
+                        <p
+                          className="break-words text-amber-600 dark:text-amber-500"
+                          data-testid="fleet-roles-switch-note"
+                        >
+                          When its role was last saved here:{" "}
+                          {switchNotes.get(machineWriteKey(m))}
+                        </p>
+                      )}
                       {m.sessionsBeforeChange !== null &&
                         m.sessionsBeforeChange > 0 && (
                           <p className="break-words text-amber-600 dark:text-amber-500">
@@ -783,6 +938,15 @@ export function FleetRolesSection() {
             Coord does not report whether this read was cut at its row cap.
           </p>
         )}
+        {linksGap !== null && (
+          <p
+            className="mt-2 text-[11px] text-muted-foreground break-words"
+            role="status"
+            data-testid="fleet-roles-links-gap"
+          >
+            {linksGap}
+          </p>
+        )}
         {read.state === "known" &&
           ((read.omitted ?? 0) > 0 || (read.unidentifiable ?? 0) > 0) && (
             <p
@@ -850,8 +1014,10 @@ export function FleetRolesSection() {
                       deviceId: null,
                       ciHostName: hostName.trim(),
                       from: null,
+                      fromUnreadable: false,
                       to: hostRole,
                       hostOnly: true,
+                      labels: unlistedHost(hostName.trim(), roles, machines),
                     })
                   }
                   data-testid="fleet-roles-host-open"
@@ -886,7 +1052,10 @@ export function FleetRolesSection() {
               if (!o && !busy) close();
             }}
           >
-            <DialogContent data-testid="fleet-roles-dialog">
+            <DialogContent
+              className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+              data-testid="fleet-roles-dialog"
+            >
               <DialogHeader>
                 <DialogTitle>
                   {pending
@@ -907,12 +1076,31 @@ export function FleetRolesSection() {
                           pending.hostOnly,
                           pending.servedRoleLayer
                         )}
+                        {/* Beside a linked machine's role that takes no CI,
+                            "CI stays open" alone would contradict the text
+                            about that role below. */}
+                        {pending.hostOnly &&
+                          pending.labels.closedThrough !== null &&
+                          ROLE_OPENS[pending.to].ci &&
+                          " That is only coord's own planning."}
                       </p>
                     )}
                     <p className="break-words">
                       This changes what coord sends next. Work already running
                       on the machine is not stopped.
                     </p>
+                    {labelsBefore.length > 0 && (
+                      <div
+                        className="space-y-2"
+                        data-testid="fleet-roles-not-yet-applied"
+                      >
+                        {labelsBefore.map((text) => (
+                          <p key={text} className="break-words">
+                            {text}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                     {pending &&
                       pending.deviceId !== null &&
                       !ROLE_OPENS[pending.to].ci && (
@@ -920,21 +1108,15 @@ export function FleetRolesSection() {
                           className="break-words"
                           data-testid="fleet-roles-linked-hosts-note"
                         >
-                          This sets the workstation only. Its GitHub runner
-                          hosts are listed here as separate machines under the
-                          runner name (e.g. msi-wsl — the device list shows it
-                          as gh-runner-msi-wsl) and keep their own role — set
-                          them too if this machine should take no CI.
+                          A linked CI host keeps its own role. Its row here goes
+                          on showing its own CI state, and coord&apos;s own
+                          planning goes by that role. A CI host that is not
+                          linked to this machine is not reached at all. If this
+                          machine should take no CI, give each of its CI hosts
+                          this role too; their rows carry the runner name, which
+                          the Machines list shows with gh-runner- in front.
                         </p>
                       )}
-                    <p
-                      className="break-words"
-                      data-testid="fleet-roles-not-yet-applied"
-                    >
-                      Not automatic yet: GitHub runner routing labels and the
-                      CI-node switch do not follow the role. GitHub may still
-                      route jobs to a machine whose role closes CI.
-                    </p>
                   </div>
                 </DialogDescription>
               </DialogHeader>

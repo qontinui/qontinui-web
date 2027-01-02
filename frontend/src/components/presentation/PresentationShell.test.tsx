@@ -5,8 +5,15 @@
  * mode — enabled on a lens-tree route only — and the lens layouts reuse it.
  */
 
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { Toaster, toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => window.location.pathname,
@@ -22,6 +29,7 @@ import {
   usePresentationMode,
 } from "./PresentationModeProvider";
 import { PresentationLens } from "./PresentationLens";
+import { PresentationModeToggle } from "./PresentationModeToggle";
 import { PresentationShell } from "./PresentationShell";
 import {
   PRESENTATION_MODE_STORAGE_KEY,
@@ -112,6 +120,41 @@ describe("PresentationShell", () => {
     );
     expect(probe("sidebar")).toEqual(probe("page"));
     expect(probe("page")).toEqual({ presenting: "true", source: "url" });
+  });
+});
+
+describe("PresentationShell — a note that is still open", () => {
+  const NOTE = "box-1 is now a Bench";
+  const note = () => screen.queryByText(NOTE);
+
+  async function openNoteOn(url: string) {
+    visit(url);
+    render(
+      <>
+        <Toaster />
+        <PresentationShell store={store}>
+          <PresentationModeToggle />
+        </PresentationShell>
+      </>
+    );
+    act(() => void toast.warning(NOTE, { duration: Infinity }));
+    await waitFor(() => expect(note()).not.toBeNull());
+  }
+
+  // sonner keeps its notes outside React, so one would reach the next test.
+  afterEach(() => act(() => void toast.dismiss()));
+
+  it("is closed when the presentation starts: it can name a machine", async () => {
+    await openNoteOn("/admin/coord/devops");
+    fireEvent.click(screen.getByRole("button", { name: "Presentation mode" }));
+    await waitFor(() => expect(note()).toBeNull());
+  });
+
+  it("stays on a route outside every lens tree, which has no audience", async () => {
+    const dismiss = vi.spyOn(toast, "dismiss");
+    await openNoteOn("/settings?present=1");
+    expect(dismiss).not.toHaveBeenCalled();
+    dismiss.mockRestore();
   });
 });
 

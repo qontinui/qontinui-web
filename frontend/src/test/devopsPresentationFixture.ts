@@ -395,6 +395,23 @@ export function mockDevOpsRoutes(
             device_id: null,
             ci_host_name: HOST_A,
           },
+          // Linked to machine A (the machines read below), registered for the
+          // whole organization and without a role of its own: its row names
+          // machine A, whose role takes no CI, and machine A's row names it.
+          {
+            ...rolesMachine("", `${HOST_A}-wsl`, { role: null }),
+            kind: "ci_host",
+            machine_key: `host:${HOST_A}-wsl`,
+            device_id: null,
+            ci_host_name: `${HOST_A}-wsl`,
+            device_listings: [
+              {
+                device_id: DEV_CI,
+                scope: "org:acme-partner",
+                registrar_listing: "listed",
+              },
+            ],
+          },
         ],
         roster_truncated: false,
         // Coord dates the read itself (`dispatch_role_routes.rs`).
@@ -807,7 +824,7 @@ export async function settle() {
     ).toBeGreaterThanOrEqual(4)
   );
   await waitFor(() =>
-    expect(screen.getAllByTestId("fleet-roles-row").length).toBe(4)
+    expect(screen.getAllByTestId("fleet-roles-row").length).toBe(5)
   );
   // The device list is the spine: A and B from the slot read, and the CI
   // device, which the slot read does not list, as an UNKNOWN row.

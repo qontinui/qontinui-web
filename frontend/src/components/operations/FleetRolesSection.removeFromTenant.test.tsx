@@ -26,6 +26,7 @@ vi.mock("@/services/service-factory", () => ({
 }));
 
 const toastMock = vi.hoisted(() => ({
+  dismiss: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
   warning: vi.fn(),

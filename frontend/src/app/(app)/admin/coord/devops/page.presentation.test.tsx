@@ -385,13 +385,31 @@ describe("/admin/coord/devops?present=1 — no drain control, only aliased machi
     // name — without the name. (The list orders its rows itself, so each one
     // is opened in turn.)
     const twins: string[] = [];
+    const linked: string[] = [];
+    const owners: string[] = [];
     for (const row of screen.getAllByTestId("fleet-roles-row")) {
       fireEvent.click(toggleOf(row));
       const twin = screen.queryByTestId("fleet-roles-host-row-twin");
       if (twin) twins.push(twin.textContent ?? "");
+      if (within(row).queryByTestId("fleet-roles-linked-machine-closed"))
+        linked.push(
+          screen.getByTestId("fleet-roles-github-runner-warning").textContent ??
+            ""
+        );
+      const owner = screen.queryByTestId("fleet-roles-linked-hosts-labels");
+      if (owner) owners.push(owner.textContent ?? "");
     }
     expect(twins).toHaveLength(1);
     expect(twins[0]).toContain("this machine's name");
+    // The CI host linked to machine A says whose role takes no CI: by alias.
+    expect(linked).toHaveLength(1);
+    expect(linked[0]).toMatch(
+      /^This host is linked to Machine \S+, whose role takes no CI\./
+    );
+    // And machine A's row says which CI host still gets jobs: by alias too.
+    expect(owners.join(" ")).toMatch(
+      /the CI host linked to this machine \(Machine \S+\), because coord cannot/
+    );
   });
 
   it("names a kill switch's repository only when the scope clears it — coord's `repo:` scope included", async () => {

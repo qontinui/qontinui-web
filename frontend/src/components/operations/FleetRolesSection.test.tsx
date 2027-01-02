@@ -25,6 +25,7 @@ vi.mock("sonner", () => ({
     success: vi.fn(),
     error: vi.fn(),
     warning: vi.fn(),
+    dismiss: vi.fn(),
   }),
 }));
 
@@ -53,6 +54,9 @@ const lane = (effective: string, role: string, drain = "none") => ({
 });
 const MACHINES = {
   state: "known",
+  older_machines_omitted: 0,
+  unidentifiable_ci_runner_rows: 0,
+  roster_truncated: false,
   roles_table: "present",
   machines: [
     {
@@ -182,9 +186,8 @@ describe("FleetRolesSection", () => {
     expect(screen.getByTestId("fleet-roles-effect").textContent).toBe(
       "dell-2020 → CI node: still no sessions (no workstation runner); CI stays open."
     );
-    expect(
-      screen.getByTestId("fleet-roles-not-yet-applied").textContent
-    ).toContain("GitHub runner routing labels");
+    // CI stays open, so there is nothing to say about labels or the switch.
+    expect(screen.queryByTestId("fleet-roles-not-yet-applied")).toBeNull();
     const submit = screen.getByTestId(
       "fleet-roles-submit"
     ) as HTMLButtonElement;
@@ -464,7 +467,7 @@ describe("FleetRolesSection", () => {
     expect(opts).toMatchObject({ duration: Infinity });
   });
 
-  it("a host write's skipped CI-node re-send keeps coord's switch entry and adds no note", async () => {
+  it("a host write says nothing of a CI-node switch, which a CI host does not have", async () => {
     // The backend answers every CI-host write `skipped` (a host role is not
     // keyed on a device, so there is no stored config to re-send).
     putAnswers = [
@@ -475,6 +478,7 @@ describe("FleetRolesSection", () => {
         effects_not_applied: [
           { effect: "ci_node_config_enabled", plan_phase: 5, detail: "y" },
         ],
+        github_routing_labels: { state: "reconcile_scheduled", detail: "w" },
         ci_node_republish: {
           status: "skipped",
           reason: "ci_host_role_not_device_keyed",
@@ -489,6 +493,7 @@ describe("FleetRolesSection", () => {
     fireEvent.change(screen.getByTestId("fleet-roles-host-input"), {
       target: { value: "dell-2020" },
     });
+    fireEvent.click(screen.getByTestId("fleet-roles-host-role-bench"));
     fireEvent.click(screen.getByTestId("fleet-roles-host-open"));
     fireEvent.change(screen.getByTestId("fleet-roles-reason"), {
       target: { value: "remote CI box" },
@@ -499,7 +504,11 @@ describe("FleetRolesSection", () => {
       .mocked(toast.warning)
       .mock.calls.map(([m]) => String(m));
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("CI-node switch was not changed");
+    // Coord answers "scheduled" for a name without a runner too; the note says
+    // what that comes to.
+    expect(warnings[0]).toBe(
+      "Coord knows no GitHub runner for dell-2020, so no GitHub labels change there yet."
+    );
   });
 
   it("a device write whose CI-node re-send failed shows a standing warning", async () => {
