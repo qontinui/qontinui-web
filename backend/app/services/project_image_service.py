@@ -5,20 +5,24 @@ Orchestrates between the image processing service, storage service,
 and database operations for project images.
 """
 
+import asyncio
 import io
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 import structlog
-from fastapi import UploadFile
+from fastapi import UploadFile, status
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.error_codes import ErrorCode
+from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.middleware.error_handler import validation_error
 from app.models.project_assets import ProjectImage
 from app.schemas.project_assets import ProjectImageResponse
 from app.services.image_decode_guard import open_upload
-from app.services.image_sniff import ImageRefused
+from app.services.image_sniff import MAX_IMAGE_PIXELS, ImageRefused
 from app.services.object_storage import object_storage
 from app.services.storage_service import StorageService
 from app.utils.png_save import save_png
@@ -58,6 +62,12 @@ THUMBNAIL_MAX_SIZE = (256, 256)  # Max dimensions (width, height)
 THUMBNAIL_QUALITY = 85  # WebP quality (0-100)
 THUMBNAIL_FORMAT = "WEBP"  # Use WebP for smaller file sizes
 
+#: The most pixels uploads may hold decoded at once, in this process. It is the
+#: largest single image accepted, so concurrent uploads need no more memory
+#: than that one already may, however many small ones there are.
+DECODE_PIXEL_BUDGET = MAX_IMAGE_PIXELS
+DECODE_RETRY_AFTER_SECONDS = 5
+
 # Extension mapping from MIME type
 EXTENSION_MAP = {
     "image/png": "png",
@@ -85,6 +95,9 @@ class ProjectImageService:
     - Generating presigned URLs
     - Building response schemas
     """
+
+    def __init__(self) -> None:
+        self._decoding_pixels = 0
 
     def validate_mime_type(self, content_type: str | None) -> str:
         """
@@ -241,11 +254,56 @@ class ProjectImageService:
         Raises:
             HTTPException: If the image is unreadable or too large to decode
         """
+        image = self._open_image(file_data)
+        self._load_image(image, content_type)
+        return image
+
+    @asynccontextmanager
+    async def decoded_upload(
+        self, file_data: bytes, content_type: str
+    ) -> AsyncIterator[Image.Image]:
+        """
+        :meth:`decode_image` off the event loop, within the decode budget.
+
+        The image counts against :data:`DECODE_PIXEL_BUDGET` until the block
+        ends, and is closed there. An upload that does not fit is refused
+        rather than queued: a waiting request holds its file and a database
+        connection.
+
+        Raises:
+            HTTPException: As :meth:`decode_image`, and 503 when the images
+                being decoded leave no room for this one
+        """
+        image = await asyncio.to_thread(self._open_image, file_data)
+        pixels = image.width * image.height
+        # No await between the check and the add, so no lock is needed.
+        if self._decoding_pixels + pixels > DECODE_PIXEL_BUDGET:
+            image.close()
+            logger.warning("image_upload_decode_busy", pixels=pixels)
+            raise refusal_error(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                RefusalCode.service_unavailable,
+                NextActionKind.retry_later,
+                "Other large images are being processed. Try again shortly.",
+                discriminator="image_decode_budget_full",
+                retry_after_s=DECODE_RETRY_AFTER_SECONDS,
+            )
+        self._decoding_pixels += pixels
         try:
-            image = open_upload(file_data)
+            await asyncio.to_thread(self._load_image, image, content_type)
+            yield image
+        finally:
+            self._decoding_pixels -= pixels
+            image.close()
+
+    def _open_image(self, file_data: bytes) -> Image.Image:
+        try:
+            return open_upload(file_data)
         except ImageRefused as e:
             logger.info("image_upload_refused", code=e.code)
             raise validation_error(e.message, "file") from e
+
+    def _load_image(self, image: Image.Image, content_type: str) -> None:
         try:
             image.load()
         except (MemoryError, RecursionError):
@@ -257,7 +315,6 @@ class ProjectImageService:
             raise validation_error(
                 f"File content does not match {content_type} format", "file"
             ) from e
-        return image
 
     def crop_image(
         self,

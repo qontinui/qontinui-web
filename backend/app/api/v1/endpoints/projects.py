@@ -1,8 +1,10 @@
+import asyncio
 from typing import Any
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +19,7 @@ from app.crud.project import (
 )
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.models.organization import PermissionLevel
+from app.models.project_assets import ProjectImage, ProjectScreenshot
 from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
@@ -485,6 +488,33 @@ def _is_project_key(key: object, project_id: UUID) -> bool:
     return isinstance(key, str) and key.split("/")[2:3] == [str(project_id)]
 
 
+async def _recorded_asset_keys(db: AsyncSession, project_id: UUID) -> dict[str, UUID]:
+    """Each file the project's image and screenshot rows name, with its uploader.
+
+    The rows go with the project, so nothing names these files afterwards.
+    """
+    images = await db.execute(
+        select(
+            ProjectImage.user_id,
+            ProjectImage.s3_key,
+            ProjectImage.thumbnail_s3_key,
+            ProjectImage.mask_s3_key,
+        ).where(ProjectImage.project_id == project_id)
+    )
+    screenshots = await db.execute(
+        select(ProjectScreenshot.user_id, ProjectScreenshot.s3_key).where(
+            ProjectScreenshot.project_id == project_id
+        )
+    )
+    rows: list[tuple[Any, ...]] = [tuple(r) for r in [*images, *screenshots]]
+    return {
+        key: user_id
+        for user_id, *keys in rows
+        for key in keys
+        if _is_project_key(key, project_id)
+    }
+
+
 @router.delete(
     "/{project_id}",
     status_code=status.HTTP_200_OK,
@@ -581,13 +611,16 @@ async def delete_existing_project(
         dict(project.configuration) if project.configuration else {}
     )
     images = config.get("images")
-    s3_keys = [
-        image["s3_key"]
+    user_id = current_user.id
+    # Whose usage each file counts against. A row knows its uploader; a key
+    # only ``configuration`` names is taken to be the caller's.
+    files = {
+        image["s3_key"]: user_id
         for image in (images if isinstance(images, list) else [])
         if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
-    ]
+    }
+    files.update(await _recorded_asset_keys(db, project_id))
 
-    user_id = current_user.id
     await _refuse_if_locked_by_another_user(
         db, project_id, user_id, "project_delete_blocked_by_lock"
     )
@@ -610,16 +643,16 @@ async def delete_existing_project(
 
     # Delete all images from S3
     deleted_count = 0
-    for s3_key in s3_keys:
+    for s3_key, owner_id in files.items():
         try:
             # The backends report a failed delete by returning False.
-            if not object_storage.delete_file(s3_key):
+            if not await asyncio.to_thread(object_storage.delete_file, s3_key):
                 logger.error(
                     "image_deletion_failed", s3_key=s3_key, error="not deleted"
                 )
                 continue
             # Update storage tracking
-            await StorageService.delete_file_record(db, s3_key, user_id)
+            await StorageService.delete_file_record(db, s3_key, owner_id)
             deleted_count += 1
         except Exception as e:
             logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))

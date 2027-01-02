@@ -81,50 +81,49 @@ async def upload_image(
 
     image_id = uuid.uuid4()
     extension = EXTENSION_MAP[content_type]
-    img = await asyncio.to_thread(
-        project_image_service.decode_image, file_contents, content_type
-    )
-    width, height = img.size
+    async with project_image_service.decoded_upload(file_contents, content_type) as img:
+        width, height = img.size
 
-    # Upload main image. "originals" marks an upload; an image cropped from a
-    # screenshot has no such segment.
-    s3_key = f"images/{current_user.id}/{project_id}/originals/{image_id}.{extension}"
-    s3_metadata = {
-        "user_id": str(current_user.id),
-        "project_id": project_id,
-        "image_id": str(image_id),
-    }
-    try:
-        await asyncio.to_thread(
-            project_image_service.upload_image,
-            file_data=file_contents,
-            s3_key=s3_key,
-            content_type=content_type,
-            metadata=s3_metadata,
+        # Upload main image. "originals" marks an upload; an image cropped from a
+        # screenshot has no such segment.
+        s3_key = (
+            f"images/{current_user.id}/{project_id}/originals/{image_id}.{extension}"
         )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to upload image: {str(e)}",
-        )
+        s3_metadata = {
+            "user_id": str(current_user.id),
+            "project_id": project_id,
+            "image_id": str(image_id),
+        }
+        try:
+            await asyncio.to_thread(
+                project_image_service.upload_image,
+                file_data=file_contents,
+                s3_key=s3_key,
+                content_type=content_type,
+                metadata=s3_metadata,
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to upload image: {str(e)}",
+            )
 
-    # Generate and upload thumbnail
-    thumbnail_s3_key: str | None = None
-    try:
-        thumbnail_bytes, _, _ = await asyncio.to_thread(
-            project_image_service.generate_thumbnail, img
-        )
-        thumbnail_key = f"thumbnails/{current_user.id}/{project_id}/{image_id}.webp"
-        await asyncio.to_thread(
-            project_image_service.upload_thumbnail,
-            thumbnail_data=thumbnail_bytes,
-            s3_key=thumbnail_key,
-            metadata=s3_metadata,
-        )
-        thumbnail_s3_key = thumbnail_key
-    except Exception as e:
-        logger.warning("thumbnail_generation_failed", error=str(e))
-    img.close()
+        # Generate and upload thumbnail
+        thumbnail_s3_key: str | None = None
+        try:
+            thumbnail_bytes, _, _ = await asyncio.to_thread(
+                project_image_service.generate_thumbnail, img
+            )
+            thumbnail_key = f"thumbnails/{current_user.id}/{project_id}/{image_id}.webp"
+            await asyncio.to_thread(
+                project_image_service.upload_thumbnail,
+                thumbnail_data=thumbnail_bytes,
+                s3_key=thumbnail_key,
+                metadata=s3_metadata,
+            )
+            thumbnail_s3_key = thumbnail_key
+        except Exception as e:
+            logger.warning("thumbnail_generation_failed", error=str(e))
 
     # Create database record
     project_image = ProjectImage(
