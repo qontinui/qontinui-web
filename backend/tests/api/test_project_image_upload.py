@@ -6,8 +6,10 @@ These tests go through HTTP because calling the right handler directly would
 pass on that tree.
 """
 
+import asyncio
 import io
 import struct
+import threading
 import zlib
 from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
@@ -552,6 +554,114 @@ async def test_deleting_a_project_keeps_a_file_another_project_names(
     assert response.status_code == 200, response.text
     stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
     assert [p.relative_to(tmp_path).as_posix() for p in stored] == [thumbnail_key]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+async def test_deleting_an_image_keeps_a_file_another_project_names(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    test_user: User,
+    tmp_path: Path,
+    batch: bool,
+) -> None:
+    upload = await _upload(client, project.id)
+    assert upload.status_code == 200, upload.text
+    image_id, key = (
+        await async_db_session.execute(select(ProjectImage.id, ProjectImage.s3_key))
+    ).one()
+    async_db_session.add(
+        Project(
+            name="copy",
+            configuration={"images": [{"s3_key": key}]},
+            owner_id=test_user.id,
+        )
+    )
+    await async_db_session.flush()
+
+    base = f"/api/v1/projects/{project.id}/images"
+    if batch:
+        response = await client.post(
+            f"{base}/batch-delete", json={"image_ids": [str(image_id)]}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["deleted_count"] == 1
+    else:
+        response = await client.delete(f"{base}/{image_id}")
+        assert response.status_code == 204, response.text
+
+    stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
+    assert [p.relative_to(tmp_path).as_posix() for p in stored] == [key]
+    assert await _count(async_db_session, ProjectImage) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+async def test_deleting_a_screenshot_keeps_a_file_another_project_names(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    test_user: User,
+    tmp_path: Path,
+    batch: bool,
+) -> None:
+    await _add_screenshot(async_db_session, project, test_user)
+    screenshot_id, key = (
+        await async_db_session.execute(
+            select(ProjectScreenshot.id, ProjectScreenshot.s3_key)
+        )
+    ).one()
+    (tmp_path / key).parent.mkdir(parents=True)
+    (tmp_path / key).write_bytes(PNG)
+    async_db_session.add(
+        Project(
+            name="copy",
+            configuration={"screenshots": [{"s3_key": key}]},
+            owner_id=test_user.id,
+        )
+    )
+    await async_db_session.flush()
+
+    base = f"/api/v1/projects/{project.id}/screenshots"
+    if batch:
+        response = await client.post(
+            f"{base}/batch-delete", json={"screenshot_ids": [str(screenshot_id)]}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["deleted_count"] == 1
+    else:
+        response = await client.delete(f"{base}/{screenshot_id}")
+        assert response.status_code == 204, response.text
+
+    assert (tmp_path / key).is_file()
+    assert await _count(async_db_session, ProjectScreenshot) == 0
+    assert await _count(async_db_session, StorageUsage) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_upload_keeps_its_budget_until_the_thread_ends() -> None:
+    started, finish = threading.Event(), threading.Event()
+
+    def slow(image: Image.Image) -> None:
+        started.set()
+        finish.wait(10)
+
+    async def upload() -> None:
+        async with project_image_service.decoded_upload(PNG, "image/png") as decoded:
+            await decoded.in_thread(slow)
+
+    task = asyncio.create_task(upload())
+    await asyncio.to_thread(started.wait, 10)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert project_image_service._decoding_pixels > 0
+
+    finish.set()
+    async with asyncio.timeout(10):
+        while project_image_service._decoding_pixels:
+            await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio

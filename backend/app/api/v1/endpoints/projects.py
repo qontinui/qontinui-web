@@ -1,12 +1,10 @@
 import asyncio
-import json
-from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,12 +19,12 @@ from app.crud.project import (
 )
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.models.organization import PermissionLevel
-from app.models.project import Project as ProjectModel
 from app.models.project_assets import ProjectImage, ProjectScreenshot
 from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
+from app.services.project_file_references import other_configurations_naming
 from app.services.storage_service import StorageService
 from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
@@ -518,30 +516,6 @@ async def _recorded_asset_keys(db: AsyncSession, project_id: UUID) -> list[str]:
     return [key for row in rows for key in row if _is_project_key(key, project_id)]
 
 
-async def _keys_other_projects_name(
-    db: AsyncSession, project_id: UUID, keys: Iterable[str]
-) -> set[str]:
-    """Which of ``keys`` another project's ``configuration`` still names.
-
-    Importing a configuration copies its keys, so the file can outlive the
-    project it was uploaded to.
-    """
-    configurations = await db.execute(
-        select(ProjectModel.configuration).where(
-            ProjectModel.id != project_id,
-            # A key spells the id as its upload URL did: any case, hyphens or not.
-            func.replace(
-                func.lower(cast(ProjectModel.configuration, String)), "-", ""
-            ).contains(project_id.hex),
-        )
-    )
-    text = "".join(
-        json.dumps(configuration, ensure_ascii=False)
-        for configuration in configurations.scalars()
-    )
-    return {key for key in keys if key in text}
-
-
 @router.delete(
     "/{project_id}",
     status_code=status.HTTP_200_OK,
@@ -646,7 +620,8 @@ async def delete_existing_project(
     # Each file once, the ones ``configuration`` lists first.
     s3_keys = dict.fromkeys(listed_keys + await _recorded_asset_keys(db, project_id))
 
-    for key in await _keys_other_projects_name(db, project_id, s3_keys):
+    in_use = await other_configurations_naming(db, project_id)
+    for key in [key for key in s3_keys if key in in_use]:
         del s3_keys[key]
 
     user_id = current_user.id

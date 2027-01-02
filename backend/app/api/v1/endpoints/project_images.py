@@ -33,6 +33,7 @@ from app.schemas.project_assets import (
     ProjectImageUploadResponse,
 )
 from app.services.image_sniff import ImageRefused
+from app.services.project_file_references import other_configurations_naming
 from app.services.project_image_service import EXTENSION_MAP, project_image_service
 from app.utils.permission_utils import check_project_permission
 
@@ -84,11 +85,13 @@ async def upload_image(
     # Only the decoded picture counts against the decode budget, so the storage
     # writes below happen after the block.
     thumbnail_bytes: bytes | None = None
-    async with project_image_service.decoded_upload(file_contents, content_type) as img:
-        width, height = img.size
+    async with project_image_service.decoded_upload(
+        file_contents, content_type
+    ) as decoded:
+        width, height = decoded.image.size
         try:
-            thumbnail_bytes, _, _ = await asyncio.to_thread(
-                project_image_service.generate_thumbnail, img
+            thumbnail_bytes, _, _ = await decoded.in_thread(
+                project_image_service.generate_thumbnail
             )
         except Exception as e:
             logger.warning("thumbnail_generation_failed", error=str(e))
@@ -417,17 +420,22 @@ async def delete_image(
     if not image:
         raise not_found_error("Image", "image")
 
-    # Without the row nothing names the file, so a failed delete keeps both.
-    if not project_image_service.delete_from_storage(image.s3_key):
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The image could not be deleted from storage. Try again.",
+    in_use = await other_configurations_naming(db, UUID(project_id))
+    # A file another project names stays stored, and so stays counted.
+    if image.s3_key not in in_use:
+        # Without the row nothing names the file, so a failed delete keeps both.
+        if not project_image_service.delete_from_storage(image.s3_key):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The image could not be deleted from storage. Try again.",
+            )
+        # The usage row belongs to the uploader, who need not be the caller.
+        await project_image_service.delete_storage_record(
+            db, image.s3_key, image.user_id
         )
-    if image.thumbnail_s3_key:
+    if image.thumbnail_s3_key and image.thumbnail_s3_key not in in_use:
         project_image_service.delete_from_storage(image.thumbnail_s3_key)
 
-    # The usage row belongs to the uploader, who need not be the caller.
-    await project_image_service.delete_storage_record(db, image.s3_key, image.user_id)
     await project_image_repository.delete_image(db, image)
 
 
@@ -447,6 +455,7 @@ async def batch_delete_images(
     deleted_count = 0
     failed_ids: list[UUID] = []
     errors: list[str] = []
+    in_use = await other_configurations_naming(db, UUID(project_id))
 
     for image_id in delete_data.image_ids:
         try:
@@ -458,16 +467,17 @@ async def batch_delete_images(
                 errors.append(f"Image {image_id} not found")
                 continue
 
-            if not project_image_service.delete_from_storage(image.s3_key):
-                failed_ids.append(image_id)
-                errors.append(f"Image {image_id} could not be deleted from storage")
-                continue
-            if image.thumbnail_s3_key:
+            if image.s3_key not in in_use:
+                if not project_image_service.delete_from_storage(image.s3_key):
+                    failed_ids.append(image_id)
+                    errors.append(f"Image {image_id} could not be deleted from storage")
+                    continue
+                await project_image_service.delete_storage_record(
+                    db, image.s3_key, image.user_id
+                )
+            if image.thumbnail_s3_key and image.thumbnail_s3_key not in in_use:
                 project_image_service.delete_from_storage(image.thumbnail_s3_key)
 
-            await project_image_service.delete_storage_record(
-                db, image.s3_key, image.user_id
-            )
             await db.delete(image)
             deleted_count += 1
         except Exception as e:
