@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 from sqlalchemy import func, select
@@ -31,6 +32,7 @@ from app.models.project_assets import ProjectImage, ProjectScreenshot
 from app.models.storage_usage import StorageUsage
 from app.models.user import User
 from app.services import image_decode_guard
+from app.services import project_image_service as project_image_service_module
 from app.services.project_image_service import project_image_service
 from app.services.storage import object_storage
 from app.services.storage.local_backend import LocalBackend
@@ -475,3 +477,69 @@ async def test_a_file_storage_will_not_delete_keeps_its_row_and_usage(
         assert response.status_code == 502, response.text
     assert await _count(async_db_session, model) == 1
     assert await _count(async_db_session, StorageUsage) == 1
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_project_removes_every_file_its_rows_name(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    editor: User,
+    act_as: Callable[[User], None],
+    test_user: User,
+    tmp_path: Path,
+) -> None:
+    act_as(editor)
+    assert (await _upload(client, project.id)).status_code == 200
+    await _add_screenshot(async_db_session, project, editor)
+    stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
+    assert len(stored) == 2  # the original and its thumbnail
+
+    act_as(test_user)
+    response = await client.delete(f"/api/v1/projects/{project.id}")
+
+    assert response.status_code == 200, response.text
+    assert _stored_files(tmp_path) == []
+    assert await _count(async_db_session, StorageUsage) == 0
+
+
+@pytest.mark.asyncio
+async def test_an_upload_over_the_decode_budget_is_refused_until_there_is_room(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with Image.open(io.BytesIO(PNG)) as image:
+        pixels = image.width * image.height
+    monkeypatch.setattr(project_image_service_module, "DECODE_PIXEL_BUDGET", pixels)
+
+    async with project_image_service.decoded_upload(PNG, "image/png"):
+        refused = await _upload(client, project.id)
+
+    assert refused.status_code == 503, refused.text
+    assert refused.headers["retry-after"] == "5"
+    assert refused.json()["refusal"]["discriminator"] == "image_decode_budget_full"
+    assert _stored_files(tmp_path) == []
+    assert await _count(async_db_session, ProjectImage) == 0
+    assert (await _upload(client, project.id)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_refused_decode_gives_its_budget_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with Image.open(io.BytesIO(PNG)) as image:
+        pixels = image.width * image.height
+    monkeypatch.setattr(project_image_service_module, "DECODE_PIXEL_BUDGET", pixels)
+
+    with pytest.raises(HTTPException) as refused:
+        async with project_image_service.decoded_upload(
+            _png_with_empty_profile_after_pixels(), "image/png"
+        ):
+            pass
+
+    assert refused.value.status_code == 422
+    async with project_image_service.decoded_upload(PNG, "image/png"):
+        pass
