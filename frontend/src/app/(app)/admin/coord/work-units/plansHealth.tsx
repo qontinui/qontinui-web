@@ -111,8 +111,8 @@ export const SHEPHERD_SLUG_PREFIX = "shepherd-";
 export type ShepherdFilter = "include" | "exclude";
 
 export const SHEPHERD_FILTERS: { value: ShepherdFilter; label: string }[] = [
-  { value: "include", label: "Incl. merge escalations" },
-  { value: "exclude", label: "Excl. merge escalations" },
+  { value: "include", label: "With handed-over pull requests" },
+  { value: "exclude", label: "Without them" },
 ];
 
 /**

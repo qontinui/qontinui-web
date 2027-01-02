@@ -27,7 +27,7 @@ const get = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/admin/coord/work-units",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams("tab=all"),
   useParams: () => ({}),
 }));
 
@@ -48,7 +48,12 @@ vi.mock("@/services/service-factory", async () => {
   const { withVerbFetch } = await import("@/test/verbFetch");
   return {
     httpClient: withVerbFetch({
-      get: (...args: unknown[]) => get(...args),
+      // coord's own count per status and the three groups are reads beside the
+      // list, and not the ones this file counts: they stay unread.
+      get: (...args: unknown[]) =>
+        /\/plans\/overview$|include_live_sessions/.test(String(args[0]))
+          ? Promise.reject(new Error("not under test"))
+          : get(...args),
       post: vi.fn(),
     }),
   };
@@ -56,13 +61,8 @@ vi.mock("@/services/service-factory", async () => {
 
 import CoordWorkUnitsListPage from "./page";
 
-/**
- * The DEFAULT sort walks the corpus, so this page's tick is the walked one —
- * 120 s, not the 10 s a single-page view keeps (`page.tsx` `POLL_INTERVAL_MS`).
- * Every lock assertion below is about the tick that actually fires, so the
- * number has to be the one in force for the view under test.
- */
-const POLL_INTERVAL_MS = 120_000;
+/** "All" in its first order reads the whole list: some twenty requests. */
+const POLL_INTERVAL_MS = 600_000;
 
 /** A read the test settles by hand. */
 function deferred() {
@@ -96,7 +96,7 @@ describe("/admin/coord/work-units refresh control", () => {
     expect(button).toBe(refreshButton());
     expect(button).toHaveAttribute(
       "title",
-      "Re-reads the work-unit list now; it also refreshes itself every 120 s"
+      "Reads the list again. It also does so by itself every 10 min."
     );
     // The icon is decoration; the name is the label, not an SVG. (lucide-react
     // currently stamps aria-hidden on a bare icon by itself, so this is a guard
@@ -324,45 +324,26 @@ describe("/admin/coord/work-units refresh control", () => {
    * so on a slow link the steady state was continuous polling.
    */
   describe("poll cadence is proportionate to what one tick costs", () => {
-    it("a walked view ticks every 120 s, not every 10 s — and not every 60 s either", async () => {
+    it("the whole list is read again every 10 min, and not before", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       get.mockResolvedValue({ work_units: [] });
       render(<CoordWorkUnitsListPage />);
       await screen.findByTestId("coord-work-units-empty");
       expect(get).toHaveBeenCalledTimes(1);
 
-      // The cadence the single-page view keeps: nothing may fire here.
       await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(get).toHaveBeenCalledTimes(1);
-      await act(async () => {
-        vi.advanceTimersByTime(40_000);
-      });
-      expect(get).toHaveBeenCalledTimes(1);
-      // Now at 60 s — the OLD walked tick. The default view walks ~7 pages
-      // with the shepherd rows included, so 60 s put it at ~15 coord reads a
-      // minute, over the single-slice baseline (`page.tsx`
-      // `POLL_INTERVAL_MS`) — nothing may fire here either.
-      await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(get).toHaveBeenCalledTimes(1);
-      // ...nor anywhere short of the new tick.
-      await act(async () => {
-        vi.advanceTimersByTime(POLL_INTERVAL_MS - 70_000);
+        vi.advanceTimersByTime(POLL_INTERVAL_MS - 10_000);
       });
       expect(get).toHaveBeenCalledTimes(1);
 
-      // ...and it does fire on the walked tick, so this pins a SLOWER poll
-      // rather than a page that quietly stopped polling.
+      // ...and it does fire then: a slower poll, not one that stopped.
       await act(async () => {
-        vi.advanceTimersByTime(10_000);
+        vi.advanceTimersByTime(20_000);
       });
       expect(get).toHaveBeenCalledTimes(2);
     });
 
-    it("the single-page 'Recently updated' view keeps the 10 s tick, and says so", async () => {
+    it("the single-page 'Recently updated' view is read again every minute, and says so", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       get.mockResolvedValue({ order: "updated_desc", work_units: [] });
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -376,13 +357,13 @@ describe("/admin/coord/work-units refresh control", () => {
       await waitFor(() =>
         expect(refreshButton()).toHaveAttribute(
           "title",
-          "Re-reads the work-unit list now; it also refreshes itself every 10 s"
+          "Reads the list again. It also does so by itself every 1 min."
         )
       );
       const afterSwitch = get.mock.calls.length;
 
       await act(async () => {
-        vi.advanceTimersByTime(10_000);
+        vi.advanceTimersByTime(60_000);
       });
       expect(get.mock.calls.length).toBe(afterSwitch + 1);
     });

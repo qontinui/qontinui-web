@@ -73,12 +73,12 @@ export const WALK_PAGE_LIMIT = 500;
 
 /**
  * A hard stop on the walk, so a coord that kept handing out cursors could not
- * spin the page forever. 20 × 500 = 10k units — ~3× the whole store the
- * page walks by default (shepherd rows included: ~3.2k on 2026-09-20, 7
- * pages), ~5× the non-shepherd set alone (~2.0k, 4 pages). Hitting it is
- * reported as `partial`, never rendered as complete.
+ * spin the page forever. 60 x 500 = 30k units, about three times the store
+ * (9,379 units, 19 pages, on 2027-01-02). It was 20, which that store would
+ * have passed 621 units later: every read of it would then have been cut
+ * short. Hitting it is reported as `partial`, never rendered as complete.
  */
-export const WALK_MAX_PAGES = 20;
+export const WALK_MAX_PAGES = 60;
 
 /** The two server orders coord's list accepts. */
 export type ServerOrder = "authored_desc" | "updated_desc";
@@ -200,12 +200,16 @@ function cursorKey(cursor: WalkCursor): string {
  * resolves `null`, which the caller drops. A FIRST-page failure throws — it
  * is the same "could not read the list" the page has always surfaced — while a
  * failure on any later page is kept as `partial`.
+ *
+ * `onPage` is told the rows read so far after every page that has a successor,
+ * so a long walk can show what it has instead of nothing for a minute or two.
  */
 export async function walkWorkUnits(
   fetchPage: FetchPlansPage,
   baseParams: URLSearchParams,
   order: ServerOrder,
-  stillCurrent: () => boolean
+  stillCurrent: () => boolean,
+  onPage?: (rows: CoordPlanRow[]) => void
 ): Promise<WalkOutcome | null> {
   const pageQuery = (cursor: WalkCursor | null) => {
     const qs = new URLSearchParams(baseParams);
@@ -262,6 +266,7 @@ export async function walkWorkUnits(
       };
     }
     if (!stillCurrent()) return null;
+    onPage?.([...seen.values()]);
     visited.add(cursorKey(cursor));
     let body: PlansListResponse;
     try {

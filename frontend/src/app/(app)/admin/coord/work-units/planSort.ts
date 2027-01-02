@@ -9,12 +9,12 @@
  * — coord's `order` (`authored_desc` | `updated_desc`) and its keyset cursor
  * (`after_authored_at` + `after_slug`). coord clamps a page to 500.
  *
- * Every key here except the two `updated_*` ones makes the page WALK the whole
+ * Every key here except `updated_desc` makes the page WALK the whole
  * list in `order=authored_desc` (`planWalk.ts`), so these sorts run over the
- * corpus under the status filter, not over one window, and are exact. The
- * `updated_*` keys read a single `order=updated_desc` page — the explicit
- * "recently touched" view — and are the lossy ones: when that page is full,
- * the page says so and names the `updated_at` span it covers. So does a coord
+ * corpus under the status filter, not over one window, and are exact.
+ * `updated_desc` reads a single `order=updated_desc` page, the explicit
+ * "recently touched" view, and is the lossy one: when that page is full, the
+ * page says so and names how far back it goes. So does a coord
  * that predates the walk, which ignores `order` and answers every sort with
  * one `updated_at DESC` page. A walk that stops early (a failed page, the page
  * cap) is labelled INCOMPLETE rather than letting the control imply a
@@ -30,11 +30,10 @@
  * NEWEST in the corpus — sorts by the date its slug carries instead of
  * sinking to the bottom as "undated" under the default sort; `created_at` is
  * when coord first INGESTED the row, which for most of the corpus is a bulk
- * backfill date; `updated_at` is the scanner's last touch (~68 s cadence). The
- * `created_*` keys were labelled "created" until that plan and defaulted the
- * page — so a four-month-old plan sorted as if written on the ingest date.
- * They are kept, relabelled "ingested", because "what did coord see first" is
- * still a real question; they just no longer answer "what is newest".
+ * backfill date; `updated_at` is the scanner's last touch (~68 s cadence).
+ * There is no ingest sort (no operator asks for it) and no "least recently
+ * updated": over one page of the MOST recently updated units, that order named
+ * the oldest of the newest 500.
  */
 
 import {
@@ -45,20 +44,14 @@ import {
 export type SortKey =
   | "authored_desc"
   | "authored_asc"
-  | "created_desc"
-  | "created_asc"
   | "updated_desc"
-  | "updated_asc"
   | "slug_asc";
 
 export const SORTS: { value: SortKey; label: string }[] = [
-  { value: "authored_desc", label: "Newest authored" },
-  { value: "authored_asc", label: "Oldest authored" },
-  { value: "created_desc", label: "Newest ingested" },
-  { value: "created_asc", label: "Oldest ingested" },
+  { value: "authored_desc", label: "Newest first" },
+  { value: "authored_asc", label: "Oldest first" },
   { value: "updated_desc", label: "Recently updated" },
-  { value: "updated_asc", label: "Least recently updated" },
-  { value: "slug_asc", label: "Slug A→Z" },
+  { value: "slug_asc", label: "Name, A to Z" },
 ];
 
 /**
@@ -72,7 +65,6 @@ function timeValueFor(
   key: Exclude<SortKey, "slug_asc">
 ): string | null | undefined {
   if (key.startsWith("authored")) return planAuthoredAt(row);
-  if (key.startsWith("created")) return row.created_at;
   return row.updated_at;
 }
 

@@ -21,9 +21,7 @@ const row = (
  *   authored:  a-oldest, c-newest, b-mid    (b-mid was WRITTEN last)
  *   created:   a-oldest, b-mid, c-newest    (ingest order — the slugs)
  *   updated:   a-oldest, c-newest, b-mid    (same order as authored, but
- *              different instants; `updated_asc` and `authored_asc` are told
- *              apart by the undated-row tests below, where only one column
- *              is null)
+ *              different instants)
  */
 const CORPUS: CoordPlanRow[] = [
   row(
@@ -60,34 +58,12 @@ describe("sortPlans", () => {
     ]);
   });
 
-  it("orders by INGEST date in both directions, independently of authoring", () => {
-    // The defect this plan closes: `created_at` is when coord first saw the
-    // row, and for most of the corpus that is a bulk-backfill date. It is a
-    // real question, kept under the label "ingested" — but it must not be the
-    // same ordering as authored, or the two keys are wired to one column.
-    expect(sortPlans(CORPUS, "created_asc").map((r) => r.slug)).toEqual([
-      "a-oldest",
-      "b-mid",
-      "c-newest",
-    ]);
-    expect(sortPlans(CORPUS, "created_desc").map((r) => r.slug)).toEqual([
-      "c-newest",
-      "b-mid",
-      "a-oldest",
-    ]);
-  });
-
   it("orders by updated date independently of both", () => {
     // Guards against any two keys being wired to the same field.
     expect(sortPlans(CORPUS, "updated_desc").map((r) => r.slug)).toEqual([
       "b-mid",
       "c-newest",
       "a-oldest",
-    ]);
-    expect(sortPlans(CORPUS, "updated_asc").map((r) => r.slug)).toEqual([
-      "a-oldest",
-      "c-newest",
-      "b-mid",
     ]);
   });
 
@@ -148,16 +124,6 @@ describe("sortPlans", () => {
     );
   });
 
-  it("sinks rows with NO ingest date to the bottom in BOTH directions", () => {
-    const withGap = [
-      ...CORPUS,
-      row("z-undated", null, "2026-08-11T00:00:00Z", "2026-08-11T00:00:00Z"),
-    ];
-
-    expect(sortPlans(withGap, "created_asc").at(-1)?.slug).toBe("z-undated");
-    expect(sortPlans(withGap, "created_desc").at(-1)?.slug).toBe("z-undated");
-  });
-
   it("sinks a corpus with NO authoring dates at all, stably, by slug", () => {
     // A coord that predates the `authored_at` column serves none. The
     // default sort must then degrade to a stable slug order — not a shuffle,
@@ -182,8 +148,6 @@ describe("sortPlans", () => {
     ];
     expect(sortPlans(withJunk, "authored_asc").at(-1)?.slug).toBe("z-junk");
     expect(sortPlans(withJunk, "authored_desc").at(-1)?.slug).toBe("z-junk");
-    expect(sortPlans(withJunk, "created_asc").at(-1)?.slug).toBe("z-junk");
-    expect(sortPlans(withJunk, "created_desc").at(-1)?.slug).toBe("z-junk");
   });
 
   it("breaks ties on slug so the order is stable across polls", () => {
@@ -194,12 +158,7 @@ describe("sortPlans", () => {
       row("a", "2026-05-01T00:00:00Z", null, "2026-05-01T00:00:00Z"),
       row("c", "2026-05-01T00:00:00Z", null, "2026-05-01T00:00:00Z"),
     ];
-    for (const key of [
-      "authored_desc",
-      "authored_asc",
-      "created_desc",
-      "created_asc",
-    ] as const) {
+    for (const key of ["authored_desc", "authored_asc"] as const) {
       expect(sortPlans(same, key).map((r) => r.slug)).toEqual(["a", "b", "c"]);
     }
   });
@@ -214,14 +173,11 @@ describe("sortPlans", () => {
     expect(sortPlans([], "authored_desc")).toEqual([]);
   });
 
-  it("exposes a label for every sort key, and names the ingest sorts honestly", () => {
+  it("offers each order once, and none by the ingest date", () => {
     const keys: SortKey[] = [
       "authored_desc",
       "authored_asc",
-      "created_desc",
-      "created_asc",
       "updated_desc",
-      "updated_asc",
       "slug_asc",
     ];
     for (const k of keys) {
@@ -231,11 +187,8 @@ describe("sortPlans", () => {
     // "created" was the label under which the ingest date posed as the
     // authoring date. It must not come back.
     for (const s of SORTS) {
-      expect(s.label).not.toMatch(/created/i);
+      expect(s.label).not.toMatch(/created|ingest/i);
     }
-    expect(SORTS.find((s) => s.value === "created_desc")?.label).toBe(
-      "Newest ingested"
-    );
     expect(SORTS[0]?.value).toBe("authored_desc");
   });
 });

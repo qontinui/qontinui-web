@@ -29,7 +29,7 @@ const fetchSpy = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/admin/coord/work-units",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams("tab=all"),
   useParams: () => ({}),
 }));
 
@@ -74,7 +74,10 @@ function urls(): string[] {
 
 /** The work-unit list reads only — the difficulty read shares the mock. */
 function workUnitUrls(): string[] {
-  return urls().filter((u) => u.includes("/operations/plans"));
+  return urls().filter(
+    (u) =>
+      u.includes("/operations/plans") && !u.includes("include_live_sessions")
+  );
 }
 
 describe("/admin/coord/spawn excludes shepherd rows", () => {
@@ -109,9 +112,10 @@ describe("/admin/coord/work-units includes shepherd rows by default", () => {
 
     await waitFor(() => expect(workUnitUrls().length).toBeGreaterThan(0));
 
+    await user.click(screen.getByText("More filters"));
     await user.click(screen.getByTestId("coord-work-units-shepherd-select"));
     await user.click(
-      await screen.findByRole("option", { name: "Excl. merge escalations" })
+      await screen.findByRole("option", { name: "Without them" })
     );
 
     await waitFor(() =>

@@ -1,0 +1,153 @@
+"use client";
+
+/** One of coord's work units on one line, with its detail behind a click. */
+
+import { Badge } from "@/components/ui/badge";
+import { RecordRow, RowTime, StatusBadge } from "@/components/console";
+import {
+  PLAN_STATUS_PALETTE,
+  PLAN_TIME_ABSENT,
+  derivePlanStatus,
+  planRowTime,
+  type CoordPlanRow,
+} from "@/components/admin/coord/planStatus";
+import type { DifficultyCell } from "@/components/admin/coord/planDifficulty";
+import type { SpawnTarget } from "../plans/PlanListDetail";
+import { sessionLabel } from "../plans/planList";
+import { UnitDetail } from "./UnitDetail";
+import type { BlockState } from "./useWorkUnits";
+import {
+  blockedOn,
+  handedOverPr,
+  unitDay,
+  unitTitle,
+  unitWork,
+  type UnitGroup,
+} from "./workUnits";
+
+/** The second line of a blocked row: why, as far as it is known by now. */
+function blockLine(row: CoordPlanRow, block: BlockState | undefined): string {
+  if (block === "failed") {
+    return blockedOn(row) ?? "The reason could not be read.";
+  }
+  return block?.why ?? blockedOn(row) ?? "Reading the reason…";
+}
+
+export function UnitRow({
+  row,
+  group,
+  block,
+  difficulty,
+  expanded,
+  onToggle,
+  onStart,
+}: {
+  row: CoordPlanRow;
+  /** The group it is listed under, or null in the list of everything. */
+  group: UnitGroup | null;
+  block?: BlockState;
+  difficulty: DifficultyCell;
+  expanded: boolean;
+  onToggle: () => void;
+  onStart: (target: SpawnTarget) => void;
+}) {
+  const pr = handedOverPr(row);
+  const { day, title: dayTitle } = unitDay(row);
+  const title = unitTitle(row);
+  const work = unitWork(row);
+  const session = sessionLabel(work);
+  // "No session" is news for work that should have one, and only there.
+  const note =
+    session ??
+    (group === "prs" || group === "noplan"
+      ? work.kind === "no_session"
+        ? "No session reported"
+        : "Sessions not read"
+      : null);
+  const second =
+    group === "blocked" ? blockLine(row, block) : pr !== null ? pr.why : null;
+
+  const time =
+    group === "blocked"
+      ? {
+          at: typeof block === "object" ? block.since : null,
+          verb: "Blocked",
+          absent: { label: "", title: "Since when is not known yet" },
+        }
+      : pr !== null
+        ? { at: row.created_at ?? null, verb: "Handed over" }
+        : group === "noplan"
+          ? { at: row.updated_at ?? null, verb: "Last change" }
+          : { ...planRowTime(row), absent: PLAN_TIME_ABSENT };
+  const status = derivePlanStatus({ status: row.status });
+
+  return (
+    <RecordRow
+      data-testid="coord-plan-card"
+      rowKey={row.slug}
+      expanded={expanded}
+      onToggle={onToggle}
+      // In a group every row has the same status: its heading says it.
+      attention={group === null ? status.attention : undefined}
+      // On a narrow row the date moves under the title, which needs the width.
+      className="@max-[45rem]/record-row:[&>[data-console-row]>[data-slot=badge]:first-child]:hidden"
+      identity={<span title={dayTitle}>{day}</span>}
+      label={
+        <>
+          <span
+            className="block truncate @max-[45rem]/record-row:line-clamp-2 @max-[45rem]/record-row:whitespace-normal"
+            title={title}
+          >
+            {title}
+          </span>
+          {second !== null && (
+            <span
+              className="block truncate text-xs text-muted-foreground @max-[45rem]/record-row:line-clamp-2 @max-[45rem]/record-row:whitespace-normal"
+              title={second}
+              data-testid="coord-work-units-why"
+            >
+              {second}
+            </span>
+          )}
+          {(pr === null || note !== null) && (
+            <span className="block truncate text-xs text-muted-foreground @min-[45rem]/record-row:hidden">
+              {[pr === null ? day : null, note].filter(Boolean).join(" · ")}
+            </span>
+          )}
+        </>
+      }
+      status={
+        <>
+          {note !== null && (
+            <Badge
+              variant="outline"
+              className={`hidden max-w-[16rem] text-[11px] @min-[45rem]/record-row:inline-flex ${session ? "text-foreground" : "text-muted-foreground"}`}
+              title={session ? `Session: ${session}` : note}
+              data-testid="coord-work-units-session"
+            >
+              <span className="truncate">{note}</span>
+            </Badge>
+          )}
+          {group === null &&
+            (pr !== null && status.kind === "unknown" ? (
+              <Badge variant="outline" className="text-[11px]">
+                Handed over
+              </Badge>
+            ) : (
+              <StatusBadge status={status} palette={PLAN_STATUS_PALETTE} />
+            ))}
+        </>
+      }
+      time={<RowTime {...time} />}
+    >
+      <UnitDetail
+        row={row}
+        title={title}
+        pr={pr}
+        work={work}
+        difficulty={difficulty}
+        onStart={onStart}
+      />
+    </RecordRow>
+  );
+}

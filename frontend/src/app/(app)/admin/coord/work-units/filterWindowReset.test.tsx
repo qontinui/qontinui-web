@@ -48,7 +48,7 @@ const get = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/admin/coord/work-units",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams("tab=all"),
   useParams: () => ({}),
 }));
 
@@ -75,7 +75,12 @@ vi.mock("@/services/service-factory", async () => {
   const { withVerbFetch } = await import("@/test/verbFetch");
   return {
     httpClient: withVerbFetch({
-      get: (...args: unknown[]) => get(...args),
+      // coord's own count per status and the three groups are reads beside the
+      // list, and not the ones this file counts: they stay unread.
+      get: (...args: unknown[]) =>
+        /\/plans\/overview$|include_live_sessions/.test(String(args[0]))
+          ? Promise.reject(new Error("not under test"))
+          : get(...args),
       post: vi.fn(),
     }),
   };
@@ -110,6 +115,10 @@ interface Surface {
   selectTestId: string;
   emptyTestId: string;
   unknownTestId: string;
+  /** What the page says in words in that state. */
+  unknownText: RegExp;
+  /** What it says when a read failed beside an answer. */
+  failedText: RegExp;
   /** R6's third state: coord answered, a later read over the same window failed. */
   staleTestId: string;
   /** The refresh button — re-reads the SAME question, exactly as the poll does. */
@@ -125,6 +134,8 @@ const SURFACES: Surface[] = [
     selectTestId: "coord-work-units-status-select",
     emptyTestId: "coord-work-units-empty",
     unknownTestId: "coord-work-units-unknown",
+    unknownText: /could not be read/i,
+    failedText: /last refresh failed/i,
     staleTestId: "coord-work-units-stale",
     refreshTestId: "coord-work-units-refresh",
   },
@@ -136,6 +147,8 @@ const SURFACES: Surface[] = [
     selectTestId: "coord-spawn-status-select",
     emptyTestId: "coord-spawn-plans-empty",
     unknownTestId: "coord-spawn-plans-unknown",
+    unknownText: /unknown, not none/i,
+    failedText: /Failed to load/i,
     staleTestId: "coord-spawn-plans-stale",
     refreshTestId: "coord-spawn-refresh",
   },
@@ -154,6 +167,8 @@ describe.each(SURFACES)(
     selectTestId,
     emptyTestId,
     unknownTestId,
+    unknownText,
+    failedText,
     staleTestId,
     refreshTestId,
   }) => {
@@ -240,7 +255,7 @@ describe.each(SURFACES)(
       await switchFilter(user);
 
       const unknown = await screen.findByTestId(unknownTestId);
-      expect(unknown).toHaveTextContent(/unknown, not none/i);
+      expect(unknown).toHaveTextContent(unknownText);
       expect(screen.queryByTestId(emptyTestId)).toBeNull();
       expect(screen.queryByText(TITLE_RE)).toBeNull();
     });
@@ -401,7 +416,7 @@ describe.each(SURFACES)(
 
         rejectFirstRead?.(new Error("coord unreachable"));
 
-        await screen.findByText(/Failed to load/i);
+        await screen.findByText(failedText);
       });
 
       it("claims no absence while the overtaking read is still out", async () => {
