@@ -1,29 +1,31 @@
 /**
- * `/admin/coord/plan-forks` — the fork list reaches the screen.
- *
- * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4b.
- * The derivations are pinned over the pure module in `forkStatus.test.ts`;
- * what is pinned here is that both HALVES render — above all the kind-fork
- * half, which a page rendering `groups` alone drops silently — and that the
- * page presents the fork without proposing a resolution.
+ * `/admin/coord/plan-forks`: the page opens on whether anything needs the
+ * operator, finds one plan, and opens it on the text of its copies.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DivergentResponse } from "./forkStatus";
+import type { DivergentGroup, DivergentResponse } from "./forkStatus";
 
 const get = vi.fn();
+let params = new URLSearchParams();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
   usePathname: () => "/admin/coord/plan-forks",
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => params,
   useParams: () => ({}),
 }));
 
 vi.mock("@/contexts/auth-context", () => ({
   useAuth: () => ({ isCoordAdmin: true }),
+}));
+
+vi.mock("@/contexts/tenant-context", () => ({
+  useOptionalTenant: () => ({
+    tenants: [{ id: "t-auto", slug: "automation", name: "Automation" }],
+  }),
 }));
 
 vi.mock("@/services/service-factory", () => ({
@@ -35,381 +37,345 @@ vi.mock("@/services/service-factory", () => ({
 
 import CoordPlanForksPage from "./page";
 
+function pair(n: number): DivergentGroup {
+  const base = {
+    kind: "plan",
+    content_sha256: `digest-${n}`,
+    title: `Plan: number ${n}`,
+  };
+  return {
+    kind: "plan",
+    slug: `2026-09-0${n}-number-${n}`,
+    variant_count: 2,
+    variants: [
+      {
+        ...base,
+        id: `old-${n}`,
+        kind_locked: true,
+        source_repo: null,
+        source_path: null,
+        status: "draft",
+        current_version: 1,
+        updated_at: `2026-09-0${n}T00:00:00Z`,
+        captured_by: "agent",
+      },
+      {
+        ...base,
+        id: `scan-${n}`,
+        kind_locked: false,
+        source_repo: "qontinui-dev-notes/plans",
+        source_path: `2026-09-0${n}-number-${n}.md`,
+        status: "shipped",
+        current_version: 9,
+        updated_at: "2026-12-01T00:00:00Z",
+        captured_by: "runner_scan",
+      },
+    ],
+  };
+}
+
 const RESPONSE: DivergentResponse = {
-  groups: [
-    {
-      kind: "plan",
-      slug: "2026-09-05-every-bounded-read",
-      variant_count: 2,
-      variants: [
-        {
-          id: "11111111-1111-1111-1111-111111111111",
-          kind: "plan",
-          kind_locked: false,
-          content_sha256: "aaaaaaaaaaaabbbbbbbbbbbb",
-          source_repo: "qontinui-dev-notes/plans",
-          source_path: "2026-09-05-every-bounded-read.md",
-          title: "Every bounded read",
-          status: "vetted",
-          current_version: 4,
-          updated_at: "2026-09-18T00:00:00Z",
-        },
-        {
-          id: "22222222-2222-2222-2222-222222222222",
-          kind: "plan",
-          kind_locked: false,
-          content_sha256: "ccccccccccccdddddddddddd",
-          source_repo: "qontinui-web/docs",
-          source_path: "2026-09-05-every-bounded-read.md",
-          title: "Every bounded read (older wording)",
-          status: "draft",
-          current_version: 1,
-          updated_at: "2026-09-01T00:00:00Z",
-        },
-      ],
-    },
-  ],
-  total: 1,
+  groups: [1, 2, 3, 4, 5, 6, 7].map(pair),
+  total: 7,
   kind_forks: [
     {
-      slug: "2026-08-01-plan-corpus",
-      source_repo: "qontinui-dev-notes/plans",
-      kinds: ["plan", "report"],
+      slug: "2026-08-01-question",
+      source_repo: null,
+      kinds: ["investigation_prompt", "investigation_report"],
       variant_count: 2,
       resolvable: false,
-      variants: [
-        {
-          id: "33333333-3333-3333-3333-333333333333",
-          kind: "plan",
-          kind_locked: false,
-          content_sha256: "eeeeeeeeeeeeffffffffffff",
-          source_repo: "qontinui-dev-notes/plans",
-          source_path: "2026-08-01-plan-corpus.md",
-          title: "Plan corpus",
-          status: "shipped",
-          current_version: 2,
-          updated_at: "2026-08-20T00:00:00Z",
-        },
-        {
-          id: "44444444-4444-4444-4444-444444444444",
-          kind: "report",
-          kind_locked: true,
-          content_sha256: "eeeeeeeeeeeeffffffffffff",
-          source_repo: "qontinui-dev-notes/plans",
-          source_path: "2026-08-01-plan-corpus.md",
-          title: "Plan corpus",
-          status: "shipped",
-          current_version: 2,
-          updated_at: "2026-08-21T00:00:00Z",
-        },
-      ],
+      variants: pair(8).variants.map((v, i) => ({
+        ...v,
+        title: "The question",
+        kind: i === 0 ? "investigation_prompt" : "investigation_report",
+        kind_locked: true,
+        captured_by: "agent",
+        content_sha256: `q-${i}`,
+      })),
     },
   ],
   kind_fork_total: 1,
-  contested_tenants: [],
-  contested_tenant_total: 0,
+  contested_tenants: [
+    {
+      id: "c-1",
+      kind: "plan",
+      slug: "2026-12-08-shared-work",
+      source_repo: "automation-notes/plans",
+      tenant_id: "t-auto",
+      tenant_source: "ambiguous",
+      updated_at: "2026-12-10T00:00:00Z",
+    },
+  ],
+  contested_tenant_total: 1,
   tenant_unattributed_count: 0,
 };
 
+/** The list route answers `list`; a document answers with its own id. */
+function serve(list: DivergentResponse | Error) {
+  get.mockImplementation((url: string) => {
+    if (url.endsWith("/divergent")) {
+      return list instanceof Error
+        ? Promise.reject(list)
+        : Promise.resolve(list);
+    }
+    return Promise.resolve({ body: `Text of ${url.split("/").pop()}` });
+  });
+}
+
+const health = () => screen.getByTestId("coord-plan-forks-health");
+
 beforeEach(() => {
   get.mockReset();
+  params = new URLSearchParams();
 });
 
-describe("/admin/coord/plan-forks consumes /plan-library/divergent", () => {
-  it("asks the route by name — it had no consumer before this page", async () => {
-    get.mockResolvedValue(RESPONSE);
+describe("/admin/coord/plan-forks", () => {
+  it("opens on the answer and shows all three lists", async () => {
+    serve(RESPONSE);
     render(<CoordPlanForksPage />);
 
-    await screen.findByTestId("coord-fork-content-row");
-    expect(String(get.mock.calls[0]?.[0])).toContain(
-      "/api/v1/plan-library/divergent"
+    await screen.findAllByTestId("coord-fork-row");
+    expect(health()).toHaveTextContent("Nothing here needs you");
+    expect(health()).toHaveTextContent("9 listed");
+    expect(health()).toHaveAttribute("data-health-level", "green");
+    expect(screen.queryByTestId("coord-fork-look")).toBeNull();
+    expect(screen.getByTestId("coord-fork-names")).toHaveTextContent(
+      "The question"
+    );
+    expect(screen.getByTestId("coord-fork-project-row")).toHaveTextContent(
+      "Shared work"
+    );
+    expect(screen.getByTestId("coord-fork-project-row")).toHaveTextContent(
+      "Now under Automation"
     );
   });
 
-  it("renders the KIND-fork half, which a (kind, slug) grouping cannot see", async () => {
-    get.mockResolvedValue(RESPONSE);
-    render(<CoordPlanForksPage />);
-
-    const row = await screen.findByTestId("coord-fork-kind-row");
-    expect(row).toHaveTextContent("2026-08-01-plan-corpus");
-    expect(within(row).getByTestId("coord-fork-kinds")).toHaveTextContent(
-      "plan vs report"
-    );
-    const verdict = within(row).getByTestId("coord-fork-kind-verdict");
-    expect(verdict).toHaveAttribute("data-fork-kind", "kind_operator");
-    expect(verdict).toHaveAttribute("data-resolvable", "false");
-    expect(screen.getByTestId("coord-fork-kind-total")).toHaveTextContent("1");
-  });
-
-  it("says the scanner will heal a resolvable kind fork, and waits", async () => {
-    get.mockResolvedValue({
-      ...RESPONSE,
-      groups: [],
-      total: 0,
-      kind_forks: [{ ...RESPONSE.kind_forks![0], resolvable: true }],
-    });
-    render(<CoordPlanForksPage />);
-
-    const verdict = await screen.findByTestId("coord-fork-kind-verdict");
-    expect(verdict).toHaveAttribute("data-fork-kind", "kind_self_healing");
-    expect(verdict).toHaveTextContent("scanner will heal");
-  });
-
-  it("renders a content fork with every copy's source, digest and version", async () => {
+  it("shows five rows, the last saved first, and the rest on a press", async () => {
     const user = userEvent.setup();
-    get.mockResolvedValue(RESPONSE);
+    serve(RESPONSE);
     render(<CoordPlanForksPage />);
 
-    const row = await screen.findByTestId("coord-fork-content-row");
+    const copies = await screen.findByTestId("coord-fork-copies");
+    const rows = within(copies).getAllByTestId("coord-fork-row");
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent("Number 7");
+    expect(rows[0]).toHaveTextContent("Extra copy says Draft");
+
+    await user.click(within(copies).getByTestId("coord-fork-copies-more"));
+    const all = within(copies).getAllByTestId("coord-fork-row");
+    expect(all).toHaveLength(7);
+    expect(within(all[5]).getByRole("button")).toHaveFocus();
+  });
+
+  it("opens a row on the folder's text and switches to the extra copy", async () => {
+    const user = userEvent.setup();
+    serve(RESPONSE);
+    render(<CoordPlanForksPage />);
+
+    const [row] = await screen.findAllByTestId("coord-fork-row");
     await user.click(within(row).getByRole("button"));
 
-    const variants = await screen.findAllByTestId("coord-fork-variant");
-    expect(variants).toHaveLength(2);
-    // Newest touched first — a temporal ordering, stated as such.
-    expect(variants[0]).toHaveTextContent("qontinui-dev-notes/plans");
-    expect(variants[1]).toHaveTextContent("qontinui-web/docs");
-    expect(
-      within(variants[0]).getByTestId("coord-fork-variant-digest")
-    ).toHaveTextContent("aaaaaaaaaaaa");
-    expect(screen.getByTestId("coord-fork-content-detail")).toHaveTextContent(
-      "not a ranking"
+    expect(await screen.findByTestId("coord-fork-text")).toHaveTextContent(
+      "Text of scan-7"
     );
+    const [live, extra] = screen.getAllByTestId("coord-fork-copy");
+    expect(live).toHaveTextContent("From the plans folder");
+    expect(live).toHaveAttribute("aria-pressed", "true");
+    expect(extra).toHaveTextContent("Extra copy");
+    await user.click(extra);
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-fork-text")).toHaveTextContent(
+        "Text of old-7"
+      )
+    );
+    expect(
+      screen.getByRole("link", { name: /find it in plans/i })
+    ).toHaveAttribute("href", "/admin/coord/plans?q=2026-09-07-number-7");
   });
 
-  it("surfaces the fork and proposes NO resolution", async () => {
+  it("reads the open text again when a refresh brings a new one", async () => {
     const user = userEvent.setup();
-    get.mockResolvedValue(RESPONSE);
+    serve(RESPONSE);
     render(<CoordPlanForksPage />);
-
-    const row = await screen.findByTestId("coord-fork-content-row");
+    const [row] = await screen.findAllByTestId("coord-fork-row");
     await user.click(within(row).getByRole("button"));
+    await screen.findByTestId("coord-fork-text");
 
-    const page = screen.getByTestId("coord-plan-forks-page");
-    // No control that would pick a winner: the disposition is a content
-    // judgement and stays the operator's.
-    expect(page).toHaveTextContent("content judgement");
-    expect(page).not.toHaveTextContent(/keep this copy/i);
-    expect(page).not.toHaveTextContent(/resolve fork/i);
+    const changed = structuredClone(RESPONSE);
+    changed.groups![6].variants[1].content_sha256 = "new";
+    get.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith("/divergent") ? changed : { body: "New words" }
+      )
+    );
+    await user.click(screen.getByTestId("coord-plan-forks-refresh"));
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-fork-text")).toHaveTextContent(
+        "New words"
+      )
+    );
   });
 
-  it("names the title disagreement when the copies do not even share one", async () => {
+  it("says when the text of a copy could not be loaded", async () => {
     const user = userEvent.setup();
-    get.mockResolvedValue(RESPONSE);
+    get.mockImplementation((url: string) =>
+      url.endsWith("/divergent")
+        ? Promise.resolve(RESPONSE)
+        : Promise.reject(new Error("503"))
+    );
     render(<CoordPlanForksPage />);
-
-    const row = await screen.findByTestId("coord-fork-content-row");
+    const [row] = await screen.findAllByTestId("coord-fork-row");
     await user.click(within(row).getByRole("button"));
-    expect(
-      await screen.findByTestId("coord-fork-title-disagreement")
-    ).toHaveTextContent("older wording");
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-fork-text-note")).toHaveTextContent(
+        "could not be loaded"
+      )
+    );
   });
 
-  it("reads a failed request as UNKNOWN in BOTH sections, never as clean", async () => {
-    get.mockRejectedValue(new Error("GET /x failed: 503 - upstream"));
+  it("lists the copies to compare first and says whose work it is", async () => {
+    const newer = pair(3);
+    newer.variants[0].updated_at = "2026-12-03T00:00:00Z";
+    serve({ ...RESPONSE, groups: [pair(1), newer], total: 2 });
     render(<CoordPlanForksPage />);
 
-    expect(
-      await screen.findByTestId("coord-fork-content-unknown")
-    ).toHaveTextContent("unknown, not none");
-    expect(screen.getByTestId("coord-fork-kind-unknown")).toHaveTextContent(
-      "unknown, not none"
+    const look = await screen.findByTestId("coord-fork-look");
+    expect(look).toHaveTextContent("Number 3");
+    expect(screen.getByTestId("coord-fork-copies")).not.toHaveTextContent(
+      "Number 3"
     );
-    expect(screen.getByTestId("coord-fork-content-total")).toHaveTextContent(
-      "–"
-    );
+    expect(health()).toHaveTextContent("1 document needs its copies compared");
+    expect(health()).toHaveTextContent("An agent can do that");
   });
 
-  it("reads a measured clean as a measurement, and says it was computed now", async () => {
-    get.mockResolvedValue({
-      groups: [],
-      total: 0,
-      kind_forks: [],
-      kind_fork_total: 0,
-      contested_tenants: [],
-      contested_tenant_total: 0,
-      tenant_unattributed_count: 0,
-    });
-    render(<CoordPlanForksPage />);
-
-    expect(
-      await screen.findByTestId("coord-fork-content-empty")
-    ).toHaveTextContent("as measured by this read");
-    expect(screen.getByTestId("coord-plan-forks-health")).toHaveTextContent(
-      "fresh zero"
-    );
-  });
-
-  it("never calls an unserved groups list a measured empty under a positive total", async () => {
-    // `total: 4` and no `groups`. The `?? []` printed "no two copies of one
-    // plan disagree, as measured by this read" directly under a header
-    // reading (4) — a measurement claim about rows the response never carried.
-    get.mockResolvedValue({ total: 4, kind_forks: [], kind_fork_total: 0 });
-    render(<CoordPlanForksPage />);
-
-    const unstated = await screen.findByTestId("coord-fork-content-unstated");
-    expect(unstated).toHaveTextContent("unknown — not none");
-    expect(screen.queryByTestId("coord-fork-content-empty")).toBeNull();
-    expect(screen.getByTestId("coord-fork-content-total")).toHaveTextContent(
-      "4"
-    );
-  });
-
-  it("never calls an unserved kind_forks list a measured empty", async () => {
-    get.mockResolvedValue({ groups: [], total: 0, kind_fork_total: 3 });
-    render(<CoordPlanForksPage />);
-
-    const unstated = await screen.findByTestId("coord-fork-kind-unstated");
-    expect(unstated).toHaveTextContent("unknown — not none");
-    expect(screen.queryByTestId("coord-fork-kind-empty")).toBeNull();
-    expect(screen.getByTestId("coord-plan-forks-health")).not.toHaveTextContent(
-      /scanner can heal/i
-    );
-  });
-  describe("the orphan marker (Phase 8)", () => {
-    const ORPHAN_PAIR: DivergentResponse = {
-      groups: [
-        {
-          kind: "plan",
-          slug: "2026-09-19-plan-library",
-          variant_count: 2,
-          variants: [
-            {
-              id: "55555555-5555-5555-5555-555555555555",
-              kind: "plan",
-              kind_locked: false,
-              content_sha256: "111111111111222222222222",
-              source_repo: "qontinui-dev-notes/plans",
-              source_path: "2026-09-19-plan-library.md",
-              title: "Plan library",
-              status: "in_progress",
-              current_version: 3,
-              updated_at: "2026-10-01T00:00:00Z",
-              captured_by: "runner_scan",
-            },
-            {
-              id: "66666666-6666-6666-6666-666666666666",
-              kind: "plan",
-              kind_locked: true,
-              content_sha256: "333333333333444444444444",
-              source_repo: null,
-              source_path: null,
-              title: "Plan library",
-              status: "draft",
-              current_version: 1,
-              updated_at: "2026-09-25T00:00:00Z",
-              captured_by: "agent",
-            },
-          ],
-        },
-      ],
-      total: 1,
-      kind_forks: [],
-      kind_fork_total: 0,
-    };
-
-    async function openVariants() {
-      const user = userEvent.setup();
+  describe("search", () => {
+    it("opens the one plan a link names", async () => {
+      // Number 1 sorts last: without the search it is behind "Show 2 more".
+      params = new URLSearchParams({ q: "2026-09-01-number-1" });
+      serve(RESPONSE);
       render(<CoordPlanForksPage />);
-      const row = await screen.findByTestId("coord-fork-content-row");
-      await user.click(within(row).getByRole("button"));
-      return screen.findAllByTestId("coord-fork-variant");
-    }
 
-    it("marks the null-source row beside a runner_scan row, and only that row", async () => {
-      get.mockResolvedValue(ORPHAN_PAIR);
-      const variants = await openVariants();
-
-      const scanned = variants.find(
-        (v) => v.getAttribute("data-captured-by") === "runner_scan"
-      )!;
-      const orphan = variants.find(
-        (v) => v.getAttribute("data-captured-by") === "agent"
-      )!;
-      expect(orphan).toHaveAttribute("data-kind-locked", "true");
-      expect(
-        within(orphan).getByTestId("coord-fork-variant-orphan")
-      ).toHaveTextContent(
-        "orphan — no scan source; the scanner will never update this copy"
+      expect(await screen.findByTestId("coord-fork-text")).toHaveTextContent(
+        "Text of scan-1"
       );
-      expect(
-        within(scanned).queryByTestId("coord-fork-variant-orphan")
-      ).toBeNull();
-      expect(screen.getAllByTestId("coord-fork-variant-orphan")).toHaveLength(
-        1
+      expect(screen.getAllByTestId("coord-fork-row")).toHaveLength(1);
+      expect(screen.queryByTestId("coord-fork-names")).toBeNull();
+    });
+
+    it("shows every match, and says when there is none", async () => {
+      const user = userEvent.setup();
+      serve(RESPONSE);
+      render(<CoordPlanForksPage />);
+      await screen.findAllByTestId("coord-fork-row");
+
+      const box = screen.getByTestId("coord-plan-forks-search");
+      await user.type(box, "number");
+      expect(screen.getAllByTestId("coord-fork-row")).toHaveLength(7);
+      await user.clear(box);
+      await user.type(box, "absent");
+      expect(screen.getByTestId("coord-plan-forks-no-match")).toHaveTextContent(
+        "No document listed here matches “absent”"
       );
     });
 
-    it("renders no winner and no control beside the marker", async () => {
-      get.mockResolvedValue(ORPHAN_PAIR);
-      await openVariants();
+    it("does not say none when part of the list was not read", async () => {
+      params = new URLSearchParams({ q: "absent" });
+      serve({ ...RESPONSE, kind_forks: undefined });
+      render(<CoordPlanForksPage />);
+      expect(
+        await screen.findByTestId("coord-plan-forks-no-match")
+      ).toHaveTextContent("Nothing in the part that was read");
+    });
+  });
 
-      const page = screen.getByTestId("coord-plan-forks-page");
-      expect(page).not.toHaveTextContent(/keep this/i);
-      expect(page).not.toHaveTextContent(/authoritative/i);
-      expect(page).not.toHaveTextContent(/winner/i);
-      const detail = screen.getByTestId("coord-fork-content-detail");
-      // Only the row's own expand toggle exists; nothing acts on a copy.
-      expect(within(detail).queryAllByRole("button")).toHaveLength(0);
-      // The fork itself is still the operator's to settle.
-      expect(detail).toHaveTextContent("content judgement");
+  describe("what was not read is never shown as none", () => {
+    it("on a failed first read", async () => {
+      serve(new Error("GET /x failed: 503"));
+      render(<CoordPlanForksPage />);
+      await waitFor(() =>
+        expect(health()).toHaveTextContent("The copies could not be read")
+      );
+      expect(screen.queryByText("None.")).toBeNull();
     });
 
-    it("marks nothing when the capture source is not served — UNKNOWN, not inferred", async () => {
-      const unserved: DivergentResponse = {
-        ...ORPHAN_PAIR,
-        groups: [
-          {
-            ...ORPHAN_PAIR.groups![0],
-            variants: ORPHAN_PAIR.groups![0].variants.map(
-              ({ captured_by: _drop, ...rest }) => rest
-            ),
-          },
-        ],
-      };
-      get.mockResolvedValue(unserved);
-      const variants = await openVariants();
+    it("on a failed refresh, which keeps the rows of the last good read", async () => {
+      const user = userEvent.setup();
+      serve(RESPONSE);
+      render(<CoordPlanForksPage />);
+      await screen.findAllByTestId("coord-fork-row");
+      serve(new Error("503"));
+      await user.click(screen.getByTestId("coord-plan-forks-refresh"));
+      await waitFor(() =>
+        expect(health()).toHaveTextContent("at the last good read")
+      );
+      expect(screen.getAllByTestId("coord-fork-row").length).toBeGreaterThan(0);
+    });
 
-      expect(variants).toHaveLength(2);
-      expect(screen.queryByTestId("coord-fork-variant-orphan")).toBeNull();
-      for (const v of variants) {
-        expect(v).toHaveAttribute("data-captured-by", "unknown");
+    it("keeps the age of the last good read counting while reads fail", async () => {
+      vi.useFakeTimers();
+      try {
+        serve(RESPONSE);
+        render(<CoordPlanForksPage />);
+        await act(() => vi.advanceTimersByTimeAsync(10));
+        expect(health()).toHaveTextContent("Nothing here needs you");
+        serve(new Error("503"));
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(health()).toHaveTextContent("read 1m ago");
+        await act(() => vi.advanceTimersByTimeAsync(120_000));
+        expect(health()).toHaveTextContent("read 3m ago");
+      } finally {
+        vi.useRealTimers();
       }
     });
-  });
-});
 
-describe("/admin/coord/plan-forks — tenant contests", () => {
-  it("renders a contested row and the truncation", async () => {
-    get.mockResolvedValue({
-      ...RESPONSE,
-      contested_tenants: [
-        {
-          id: "55555555-5555-5555-5555-555555555555",
-          kind: "plan",
-          slug: "2026-09-22-shared-stem",
-          source_repo: "qontinui-dev-notes/plans",
-          tenant_id: "66666666-6666-6666-6666-666666666666",
-          tenant_source: "ambiguous",
-          updated_at: "2026-09-23T00:00:00Z",
-        },
-      ],
-      contested_tenant_total: 3,
+    it("says a missing shared list was not read, not that it was capped", async () => {
+      serve({
+        ...RESPONSE,
+        contested_tenants: undefined,
+        contested_tenant_total: 5,
+      });
+      render(<CoordPlanForksPage />);
+      const group = await screen.findByTestId("coord-fork-projects");
+      expect(group).toHaveTextContent("not read in full");
+      expect(group).not.toHaveTextContent("The newest");
     });
-    render(<CoordPlanForksPage />);
 
-    const row = await screen.findByTestId("coord-fork-tenant-row");
-    expect(row).toHaveTextContent("2026-09-22-shared-stem");
-    expect(screen.getByTestId("coord-fork-tenant-truncated")).toHaveTextContent(
-      "Showing 1 of 3"
-    );
+    it("on a list the route left out, whatever its count says", async () => {
+      serve({ ...RESPONSE, groups: undefined, total: 4 });
+      render(<CoordPlanForksPage />);
+      expect(
+        await screen.findByTestId("coord-fork-copies-unread")
+      ).toHaveTextContent("not read in full");
+      expect(screen.queryByTestId("coord-fork-copies-empty")).toBeNull();
+      expect(health()).toHaveTextContent("Part of the list was not read");
+    });
+
+    it("and a measured none says none", async () => {
+      serve({
+        groups: [],
+        total: 0,
+        kind_forks: [],
+        kind_fork_total: 0,
+        contested_tenants: [],
+        contested_tenant_total: 0,
+        tenant_unattributed_count: 0,
+      });
+      render(<CoordPlanForksPage />);
+      expect(
+        await screen.findByTestId("coord-fork-copies-empty")
+      ).toHaveTextContent("None.");
+      expect(health()).toHaveTextContent(
+        "No document is stored with different texts"
+      );
+    });
   });
 
-  it("does not call an empty list clean while rows are unattributed", async () => {
-    get.mockResolvedValue({ ...RESPONSE, tenant_unattributed_count: 4 });
+  it("says when more plans are shared than were listed", async () => {
+    serve({ ...RESPONSE, contested_tenant_total: 3 });
     render(<CoordPlanForksPage />);
-
-    expect(
-      await screen.findByTestId("coord-fork-tenant-empty")
-    ).toHaveTextContent("4 rows have no tenant attributed");
+    expect(await screen.findByTestId("coord-fork-projects")).toHaveTextContent(
+      "The newest 1 of 3"
+    );
+    expect(health()).toHaveAttribute("data-health-level", "amber");
   });
 });

@@ -1,73 +1,38 @@
 /**
- * `GET /api/v1/plan-library/divergent` — two copies of one plan that do not
- * agree, derived.
+ * `GET /api/v1/plan-library/divergent`, read for the operator.
  *
- * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4b.
- * The route has existed, schema'd and tested, with **zero frontend
- * consumers**; `/admin/coord/plans` already renders a `coord-plan-divergent`
- * marker when a stem's `variant_count > 1` and, until this surface, that
- * marker had nowhere to go.
+ * The route reports three things, and none of them is a job for a person
+ * (every row was opened on 2027-01-02; plan
+ * `2027-01-02-ux-operator-pages-batch-2` phase 7):
  *
- * ## Two forks, reported side by side — and they are NOT the same failure
+ * - `groups`: one document stored more than once with different text. Nearly
+ *   always one copy the runner's scan keeps up to date from the plans folder,
+ *   beside copies nothing updates any more.
+ * - `kind_forks`: two documents under one file name, usually a prompt and the
+ *   report it led to. Grouping by `(kind, slug)` cannot see these.
+ * - `contested_tenants`: one stored plan that two projects both saved. They
+ *   share a row, so there are no copies to compare.
  *
- * | | grouped by | what disagrees |
- * |---|---|---|
- * | `groups` | `(kind, slug)` | `content_sha256` — the same document captured from two checkouts that drifted apart |
- * | `kind_forks` | `(slug, source_repo)` | `kind` — the class the kind-lock fix prevents |
+ * This module says which copy the scan keeps up to date. That is a fact about
+ * the scan, not a verdict on the text: no copy is called the right one, and a
+ * copy that was saved AFTER the scanned one is raised as worth a look.
  *
- * Grouping by `(kind, slug)` structurally **cannot see** a kind fork, whose
- * whole distinguishing feature is that the kinds differ. That is why the route
- * reports them separately, and why this module keeps them separate rather than
- * flattening both into one list with a discriminator nobody reads.
- *
- * ## A third list: rows two tenants both wrote
- *
- * `contested_tenants` is neither of the two above. The identity index is unique
- * per `(organization, kind, slug, source_repo)`, so two coord tenants' copies
- * of one stem cannot sit side by side — they overwrite each other on ONE row,
- * which the upsert stamps `tenant_source = "ambiguous"`. It is rendered apart
- * because there are no variants to compare, and an empty list is only a clean
- * read once `tenant_unattributed_count` is 0 (plan
- * `2026-09-22-the-plan-corpus-has-no-tenant-axis-...` Phase 3).
- *
- * ## The page presents the fork. It does not resolve it.
- *
- * The parent plan's own framing — *"the fork is surfaced, not declared
- * away"* — is load-bearing here. Declaring an authority does not merge
- * divergent stems: they are genuinely different documents and the disposition
- * is a **content judgement**, so it stays the operator's call. Nothing in this
- * module ranks variants, picks a winner, or calls one "current". The one
- * ordering claim it makes is temporal (newest `updated_at` first, within a
- * group) and it is labelled as that and nothing more.
- *
- * `resolvable` is the ONE exception, and it is the route's own field, carried
- * verbatim: exactly one `kind_locked` variant means the scanner can
- * unambiguously prefer that row and the fork heals itself. That is a statement
- * about the scanner's behaviour, not a recommendation about which copy is
- * right.
- *
- * ## Computed LIVE
- *
- * The route recomputes on every read; there is no stored list. So an empty
- * answer is a measurement taken NOW, and a failed read is UNKNOWN — the same
- * distinction the rest of this plan turns on. Never cache a fork list into a
- * document: a stale reconciliation list is the same defect class as the fork
- * it is meant to close.
+ * Anything the route leaves out is unknown, never none.
  */
 
 import {
-  AUTHOR_RED,
   INERT,
   UNKNOWN_AMBER,
-  type Attention,
   type AttentionMap,
   type RowStatus,
   type StatusPalette,
 } from "@/components/console";
+import { describePlanStatus } from "@/components/admin/coord/planStatus";
+import { kindLabel } from "../plan-library/types";
+import { planTitle } from "../plans/planList";
 
 // ---------------------------------------------------------------------------
-// The wire shape. Mirrors `backend/app/schemas/plan_library.py`
-// (`DivergentResponse`, `DivergentGroup`, `KindForkGroup`, `DivergentVariant`).
+// The wire shape. Mirrors `backend/app/schemas/plan_library.py`.
 // ---------------------------------------------------------------------------
 
 export interface DivergentVariant {
@@ -82,11 +47,8 @@ export interface DivergentVariant {
   current_version: number;
   updated_at: string;
   /**
-   * Which capture door wrote this copy — `runner_scan` / `agent` /
-   * `operator` on the artifact row. Optional on the wire: a backend that does
-   * not serve it on `/divergent` variants omits it, and an absent value is
-   * UNKNOWN. It is never defaulted, and above all never inferred to be
-   * `runner_scan` (see `orphanVariantIds`).
+   * Who stored this copy: `runner_scan` / `agent` / `operator`. Absent is
+   * unknown; it is never taken to be `runner_scan`.
    */
   captured_by?: string | null;
 }
@@ -103,15 +65,11 @@ export interface DivergentGroup {
 export interface KindForkGroup {
   slug: string;
   source_repo?: string | null;
-  /**
-   * Which kind family forked. Kinds are counted within one family, so a key
-   * forked in BOTH is two groups sharing `(slug, source_repo)`. Absent on a
-   * backend that predates the field.
-   */
+  /** A name used twice in BOTH families is served as two groups. */
   family?: "spec" | "plan";
   kinds: string[];
   variant_count: number;
-  /** Exactly one variant is `kind_locked` — the scanner can heal it itself. */
+  /** Exactly one copy is `kind_locked`, so the scan knows which to update. */
   resolvable: boolean;
   variants: DivergentVariant[];
 }
@@ -122,10 +80,7 @@ export interface ContestedTenantRow {
   kind: string;
   slug: string;
   source_repo?: string | null;
-  /**
-   * The last tenant a write ASSERTED (an unattributed write keeps it), not an
-   * answer to whose the row is.
-   */
+  /** The last tenant a write named, not an answer to whose the row is. */
   tenant_id?: string | null;
   tenant_source: string;
   updated_at: string;
@@ -143,502 +98,512 @@ export interface DivergentResponse {
 }
 
 // ---------------------------------------------------------------------------
-// The palette (R3/R4). Registered in `components/console/consoleSurfaces.ts`.
+// The palette. Registered in `components/console/consoleSurfaces.ts`.
 // ---------------------------------------------------------------------------
 
+export type ForkKind =
+  | "old_copy"
+  | "not_scanned"
+  | "newer_elsewhere"
+  | "two_folders"
+  | "not_known"
+  | "same_name"
+  | "updates_stopped"
+  | "two_projects";
+
 /**
- * Four kinds, and the attention each carries.
- *
- * `tenant_contest` is RED as well: no write clears the flag, so only a person
- * ever will — although no control for doing it exists yet.
- *
- * `content` and `kind_operator` are RED for the same reason
- * `planReconciliationStatus`'s `disagree` is: two writers of one fact hold
- * different values and **nothing but a human reconciles them**. The scan-safe
- * upsert refuses to pick a winner (it 409s), so no machine is going to clear
- * these.
- *
- * `kind_self_healing` is AMBER — waiting, and genuinely so: one
- * `kind_locked` variant means the scanner will prefer that row on its next
- * pass and the fork resolves with nobody acting.
+ * No kind is `author`: there is no row a person must act on. `waiting` marks
+ * the rows worth a look.
  */
 export const FORK_ATTENTION_BY_KIND = {
-  content: "author",
-  kind_operator: "author",
-  kind_self_healing: "waiting",
-  tenant_contest: "author",
+  old_copy: "none",
+  not_scanned: "none",
+  newer_elsewhere: "waiting",
+  two_folders: "waiting",
+  not_known: "waiting",
+  same_name: "none",
+  updates_stopped: "waiting",
+  two_projects: "none",
 } satisfies AttentionMap<ForkKind>;
 
-export type ForkKind =
-  | "content"
-  | "kind_operator"
-  | "kind_self_healing"
-  | "tenant_contest";
-
 export const FORK_KIND_CLASS: Record<ForkKind, string> = {
-  content: AUTHOR_RED,
-  kind_operator: AUTHOR_RED,
-  kind_self_healing: UNKNOWN_AMBER,
-  tenant_contest: AUTHOR_RED,
+  old_copy: INERT,
+  not_scanned: INERT,
+  newer_elsewhere: UNKNOWN_AMBER,
+  two_folders: UNKNOWN_AMBER,
+  not_known: UNKNOWN_AMBER,
+  same_name: INERT,
+  updates_stopped: UNKNOWN_AMBER,
+  two_projects: INERT,
 };
 
-export const FORK_AUTHOR_GLYPH_KINDS: ReadonlySet<ForkKind> = new Set<ForkKind>(
-  ["content", "kind_operator", "tenant_contest"]
-);
+export const FORK_AUTHOR_GLYPH_KINDS: ReadonlySet<ForkKind> = new Set();
 
 export const FORK_PALETTE: StatusPalette<ForkKind> = {
   badgeClass: FORK_KIND_CLASS,
   authorGlyphKinds: FORK_AUTHOR_GLYPH_KINDS,
 };
 
-/** The calm badge for a variant's own `status` word — not an R3 claim. */
-export const VARIANT_STATUS_CLASS = INERT;
-
-// ---------------------------------------------------------------------------
-// Readings
-// ---------------------------------------------------------------------------
-
-/**
- * A content fork's badge. Always `content`: there is no self-healing arm for
- * a digest disagreement, because no rule in the product picks a winner.
- */
-export function describeContentFork(
-  group: DivergentGroup
+function status(
+  kind: ForkKind,
+  label: string,
+  reason: string
 ): RowStatus<ForkKind> {
-  return {
-    kind: "content",
-    label: `${group.variant_count} copies disagree`,
-    reason:
-      "Same kind and slug, different content digests — one document captured " +
-      "from checkouts that have drifted apart. Which copy is the plan is a " +
-      "content judgement, so nothing resolves this but a person reading both.",
-    attention: FORK_ATTENTION_BY_KIND.content,
-  };
-}
-
-/**
- * The list key for a kind-fork group. `(slug, source_repo)` alone is not
- * unique: one key forked in both families is served as two groups.
- */
-export function kindForkKey(group: KindForkGroup): string {
-  return `${group.slug}:${group.source_repo ?? "no-repo"}:${group.family ?? "no-family"}`;
-}
-
-/**
- * A kind fork's badge, split on the route's own `resolvable`.
- *
- * `resolvable` is forwarded, never recomputed here: it is
- * `sum(kind_locked) == 1` over the variants the route selected, and
- * re-deriving it from a payload this page may have filtered would be a second
- * spelling of one rule.
- */
-export function describeKindFork(group: KindForkGroup): RowStatus<ForkKind> {
-  if (group.resolvable) {
-    return {
-      kind: "kind_self_healing",
-      label: "scanner will heal",
-      reason:
-        "Exactly one copy has its kind locked, so the scanner can " +
-        "unambiguously prefer that row on its next pass. Nobody has to act — " +
-        "but until it runs, the fork is real and both kinds are addressable.",
-      attention: FORK_ATTENTION_BY_KIND.kind_self_healing,
-    };
-  }
-  return {
-    kind: "kind_operator",
-    label: "operator must pick",
-    reason:
-      "The copies disagree on kind and the scanner cannot tell which is " +
-      "right (either none is locked, or more than one is), so the scan-safe " +
-      "upsert refuses to resolve it — it 409s rather than pick a winner. " +
-      "A person settles it with PATCH /plan-library/{id}/kind.",
-    attention: FORK_ATTENTION_BY_KIND.kind_operator,
-  };
-}
-
-/** The badge for a row two tenants both wrote. */
-export function describeTenantContest(): RowStatus<ForkKind> {
-  return {
-    kind: "tenant_contest",
-    label: "two tenants wrote this",
-    reason:
-      "More than one coord tenant has pushed this (kind, slug, source repo), " +
-      "so they share one row and each push overwrites the last. The copies " +
-      "may have matched byte for byte. No write clears the flag and no " +
-      "control settles it yet.",
-    attention: FORK_ATTENTION_BY_KIND.tenant_contest,
-  };
-}
-
-/** A digest, short enough to compare by eye, long enough to be a key. */
-export function shortDigest(sha: string | null | undefined): string {
-  const value = sha ?? "";
-  return value.length > 12 ? value.slice(0, 12) : value || "no digest";
-}
-
-/**
- * A variant's provenance, spelled the way the scanner writes `source_repo`
- * (`<repo>/<dir relative to the repo root>`), with the path beneath it.
- *
- * An absent repo is stated rather than blanked: a hand-`POST`ed row carries
- * none, and an empty cell reads as "same as the others".
- */
-export function variantOrigin(variant: DivergentVariant): string {
-  const repo = variant.source_repo ?? null;
-  const path = variant.source_path ?? null;
-  if (repo === null && path === null) return "no source recorded";
-  if (repo === null) return `${path} (no source repo recorded)`;
-  return path ? `${repo}/${path}` : repo;
+  return { kind, label, reason, attention: FORK_ATTENTION_BY_KIND[kind] };
 }
 
 // ---------------------------------------------------------------------------
-// The orphan marker (plan
-// `2026-09-19-plan-library-cannot-answer-what-to-work-on-next` Phase 8)
+// One document, several copies
 // ---------------------------------------------------------------------------
 
-/** The marker's exact words — the page and its tests share one spelling. */
-export const ORPHAN_MARKER =
-  "orphan — no scan source; the scanner will never update this copy";
-
-/** The hover explanation behind the marker. Says what it is NOT, too. */
-export const ORPHAN_MARKER_DETAIL =
-  "This copy records no source_repo, and the scanner addresses a row by " +
-  "(kind, slug, source_repo) — so a re-scan lands on the scanner's own copy " +
-  "beside it, never on this one. That is a fact about provenance, not a " +
-  "verdict on which copy is the plan: this copy may still hold the content " +
-  "you want, and which one is the plan stays your call.";
+/** Two scanned copies both saved this recently: two folders in use. */
+export const IN_USE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /**
- * The ids of variants that are scan ORPHANS within one fork group.
- *
- * A variant is marked only when every input is SERVED, never when one is
- * absent:
- *
- * - its own `source_repo` is an explicit `null` — an omitted field is
- *   unstated, not null;
- * - its own `captured_by` is a served value other than `runner_scan` — a
- *   scanner-written row with no repo is still addressed by the scanner's own
- *   identity, so "will never update this copy" would be false for it, and an
- *   absent `captured_by` leaves that UNKNOWN;
- * - ANOTHER variant in the same group states `captured_by: "runner_scan"` —
- *   the proof that the scanner is writing this slug somewhere else. An absent
- *   `captured_by` on a sibling is never read as `runner_scan`.
- *
- * Any missing input marks nothing: the absence of a marker is "not shown to
- * be an orphan", never "shown not to be one". And the marker picks no winner
- * — the scanner's copy is not thereby the plan.
+ * An agent that updates a plan saves the file, which the scan picks up, and
+ * often posts the same update itself a minute later. An extra copy counts as
+ * newer only when it was saved this much after the folder's.
  */
-export function orphanVariantIds(
-  variants: readonly DivergentVariant[]
-): ReadonlySet<string> {
-  const scanned = variants.filter((v) => v.captured_by === "runner_scan");
-  const orphans = new Set<string>();
-  for (const v of variants) {
-    if (v.source_repo !== null) continue;
-    if (typeof v.captured_by !== "string") continue;
-    if (v.captured_by === "runner_scan") continue;
-    if (scanned.some((s) => s.id !== v.id)) orphans.add(v.id);
-  }
-  return orphans;
+export const SAME_UPDATE_MS = 60 * 60 * 1000;
+
+const SCANNED = "runner_scan";
+
+function savedAt(variant: DivergentVariant): number {
+  return Date.parse(variant.updated_at ?? "");
 }
 
 /**
- * Variants newest-touched first.
- *
- * This is a TEMPORAL ordering and nothing else. It is not a ranking, and the
- * first row is not "the current one": `updated_at` is last TOUCHED, so a kind
- * correction moves a copy to the top without anybody editing it.
+ * Last saved first; a time that cannot be read goes last. `updated_at` moves on
+ * any save, a corrected type included, so it is never called a change of text.
  */
 export function orderVariants(
   variants: readonly DivergentVariant[]
 ): DivergentVariant[] {
+  const key = (v: DivergentVariant) => {
+    const at = savedAt(v);
+    return Number.isNaN(at) ? -Infinity : at;
+  };
   return [...variants].sort((a, b) => {
-    const at = Date.parse(a.updated_at ?? "");
-    const bt = Date.parse(b.updated_at ?? "");
-    if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
-    if (Number.isNaN(at)) return 1;
-    if (Number.isNaN(bt)) return -1;
-    return bt - at;
+    const [x, y] = [key(a), key(b)];
+    return x === y ? 0 : y - x;
   });
 }
 
-export const VARIANT_ORDER_CAVEAT =
-  "Newest touched first — a temporal ordering, not a ranking. updated_at is " +
-  "last TOUCHED, so a kind correction lifts a copy to the top with no edit " +
-  "behind it, and the top row is not 'the' plan.";
+/**
+ * The copy the scan keeps up to date: the scanned one that was saved last.
+ * `null` when no copy is scanned, or when the route did not say who stored one
+ * of them or when it was saved.
+ */
+export function scannedCopy(
+  variants: readonly DivergentVariant[]
+): DivergentVariant | null {
+  if (!copiesAreKnown(variants)) return null;
+  return orderVariants(variants).find((v) => v.captured_by === SCANNED) ?? null;
+}
+
+function copiesAreKnown(variants: readonly DivergentVariant[]): boolean {
+  return (
+    variants.length > 1 &&
+    variants.every(
+      (v) => typeof v.captured_by === "string" && !Number.isNaN(savedAt(v))
+    )
+  );
+}
+
+export type CopyRole =
+  | "scanned"
+  | "old"
+  | "quiet"
+  | "alongside"
+  | "newer"
+  | "in_use"
+  | "plain";
+
+/** What one copy is, beside the others of its group. */
+export function copyRole(
+  variant: DivergentVariant,
+  variants: readonly DivergentVariant[],
+  now: number
+): CopyRole {
+  const live = scannedCopy(variants);
+  if (live === null) return "plain";
+  if (variant.id === live.id) return "scanned";
+  const later = savedAt(variant) - savedAt(live);
+  if (later > SAME_UPDATE_MS) return "newer";
+  if (later > 0) return "alongside";
+  if (variant.captured_by !== SCANNED) return "old";
+  // A scanned folder nobody changed looks the same as one no longer scanned.
+  return now - savedAt(variant) < IN_USE_MS ? "in_use" : "quiet";
+}
+
+export const COPY_ROLE_LABEL: Record<CopyRole, string | null> = {
+  scanned: "From the plans folder",
+  old: "Extra copy",
+  quiet: "From another folder",
+  alongside: "Extra copy",
+  newer: "Extra copy, saved later",
+  in_use: "From a second folder",
+  plain: null,
+};
+
+/** What is known about the copies beside the folder's, none of them newer. */
+function describeExtras(roles: readonly CopyRole[]): string {
+  if (roles.includes("alongside")) {
+    return "An extra copy was saved within an hour after it. The texts differ; it may be the same update saved twice.";
+  }
+  const quiet = roles.filter((r) => r === "quiet").length;
+  const old = roles.filter((r) => r === "old").length;
+  const unchanged = "not changed in the last 14 days";
+  if (quiet === 0) {
+    return `Nothing updates the other${old > 1 ? "s" : ""} automatically.`;
+  }
+  if (old === 0) {
+    return quiet > 1
+      ? `The others have ${unchanged}.`
+      : `The other has ${unchanged}.`;
+  }
+  return `A copy from another folder has ${unchanged}. Nothing updates the rest automatically.`;
+}
+
+export function describeContentFork(
+  group: DivergentGroup,
+  now: number
+): RowStatus<ForkKind> {
+  const { variants } = group;
+  if (!copiesAreKnown(variants)) {
+    return status(
+      "not_known",
+      "Source of a copy not known",
+      "The library did not say which copy comes from the plans folder, so the copies need comparing."
+    );
+  }
+  const roles = variants.map((v) => copyRole(v, variants, now));
+  if (!roles.includes("scanned")) {
+    return status(
+      "not_scanned",
+      `Saved ${variants.length} times`,
+      "No copy comes from a scanned folder, so nothing updates them automatically."
+    );
+  }
+  if (roles.includes("newer")) {
+    return status(
+      "newer_elsewhere",
+      "Extra copy may be newer",
+      "An extra copy was saved more than an hour after the one from the plans folder, so the newest text may not be in the folder. The copies need comparing."
+    );
+  }
+  if (roles.includes("in_use")) {
+    return status(
+      "two_folders",
+      "Updated from two folders",
+      "Two folders both saved this document in the last 14 days. The copies need comparing."
+    );
+  }
+  const live = scannedCopy(variants);
+  const extra = variants.filter((v) => v.id !== live?.id);
+  const many = extra.length > 1;
+  const says = otherStatus(variants);
+  return status(
+    "old_copy",
+    says !== null
+      ? `Extra copy says ${says}`
+      : many
+        ? `${extra.length} extra copies`
+        : "1 extra copy",
+    `One copy follows the plans folder. ${describeExtras(roles)}`
+  );
+}
+
+/**
+ * The status an extra copy still gives when it is not the folder copy's: what
+ * makes one plan show up twice, differently, in the plan list. `null` when
+ * they agree, or when there is no folder copy to compare with.
+ */
+export function otherStatus(
+  variants: readonly DivergentVariant[]
+): string | null {
+  const live = scannedCopy(variants);
+  if (live === null) return null;
+  const said = statusWords(live.status);
+  const other = orderVariants(variants).find(
+    (v) =>
+      v.id !== live.id &&
+      (v.status ?? "").trim() !== "" &&
+      statusWords(v.status) !== said
+  );
+  return other ? statusWords(other.status) : null;
+}
+
+/** When an extra copy was last saved. */
+export function extraCopySavedAt(
+  variants: readonly DivergentVariant[]
+): string | null {
+  const live = scannedCopy(variants);
+  const extra = orderVariants(variants).find((v) => v.id !== live?.id);
+  return extra?.updated_at ?? null;
+}
+
+/** A stored status as words: `in_progress`, "`draft`", "SHIPPED …; fourth …". */
+export function statusWords(raw: string | null | undefined): string {
+  const text = (raw ?? "").replace(/`/g, "").trim();
+  const known = describePlanStatus(text.replace(/[\s-]+/g, "_"));
+  if (text === "" || known.recognised) return known.label;
+  const words = text.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+// ---------------------------------------------------------------------------
+// Two documents, one name
+// ---------------------------------------------------------------------------
+
+/** One name used twice in both families is two groups, so `family` is in it. */
+export function kindForkKey(group: KindForkGroup): string {
+  return `${group.slug}:${group.source_repo ?? "no-repo"}:${group.family ?? "no-family"}`;
+}
+
+/** "prompt and report": the types, in words. */
+export function kindWords(group: KindForkGroup): string {
+  return group.kinds.map((k) => kindLabel(k).toLowerCase()).join(" and ");
+}
+
+/**
+ * `resolvable` is the route's own answer and is never worked out again here.
+ * Only when NO copy has a fixed type can anybody change anything: fixing one
+ * tells the scan which document to update.
+ */
+export function describeKindFork(group: KindForkGroup): RowStatus<ForkKind> {
+  const { variants } = group;
+  const scanned = variants.some((v) => v.captured_by === SCANNED);
+  const sourceMissing = variants.some((v) => typeof v.captured_by !== "string");
+  const sameText =
+    variants.length > 1 &&
+    new Set(variants.map((v) => v.content_sha256)).size === 1;
+  const what = sameText
+    ? `The same text is stored under two types: ${kindWords(group)}.`
+    : `Separate documents share this file name: ${kindWords(group)}. All are kept.`;
+  if (scanned && !group.resolvable) {
+    const stopped = `${what} If the file changes, the library does not pick it up, because it cannot tell which one to update.`;
+    if (!variants.some((v) => v.kind_locked)) {
+      return status("updates_stopped", "Updates have stopped", stopped);
+    }
+    return status("same_name", "Same name", stopped);
+  }
+  if (sourceMissing && !group.resolvable) {
+    return status(
+      "not_known",
+      "Source of a copy not known",
+      `${what} The library did not say where each came from, so it is not known whether their updates have stopped.`
+    );
+  }
+  return status("same_name", sameText ? "Same text twice" : "Same name", what);
+}
+
+// ---------------------------------------------------------------------------
+// One plan, two projects
+// ---------------------------------------------------------------------------
+
+/**
+ * One record, overwritten by each project in turn. The library only reads the
+ * folder a document came from, so the file itself is safe; with no folder
+ * recorded there may be no other copy of an overwritten text, and the row is
+ * worth a look.
+ */
+export function describeTenantContest(
+  row: ContestedTenantRow,
+  project: string | null
+): RowStatus<ForkKind> {
+  const filed =
+    project === null
+      ? "The project it is filed under now could not be named."
+      : `It is filed under ${project} now.`;
+  return row.source_repo
+    ? status(
+        "two_projects",
+        "Saved by two projects",
+        `Two projects saved this document. The library keeps one record, so each save replaces the text and the project of the last. The file in its folder, ${row.source_repo}, is not touched. ${filed}`
+      )
+    : status(
+        "not_known",
+        "Saved by two projects",
+        `Two projects saved this document. The library keeps one record and no folder is recorded for it, so one project's text may have replaced the other's. ${filed}`
+      );
+}
 
 // ---------------------------------------------------------------------------
 // The whole read
 // ---------------------------------------------------------------------------
 
-export interface ForkCensus {
-  groups: DivergentGroup[];
-  kindForks: KindForkGroup[];
-  /** The route's own `total`; `null` when unserved — UNKNOWN, never a length. */
-  contentTotal: number | null;
-  kindForkTotal: number | null;
-  /**
-   * The response carried no `groups` / `kind_forks` LIST at all.
-   *
-   * The `?? []` below keeps the renderers simple, and these two flags are what
-   * stops that default being read as a measurement: both fields are optional
-   * on the wire for this module's own stated reason — *"an older backend that
-   * omits one must read UNKNOWN, never false"* — and the totals beside them
-   * have always honoured it. An absent list collapsed to a measured empty is
-   * the same `?? 0` defect, one type over: `kind_fork_total: 3` with no
-   * `kind_forks` promised the scanner would heal three forks nobody saw, and
-   * `total: 4` with no `groups` printed "no two copies disagree" under a
-   * header reading `(4)`.
-   */
-  groupsUnstated: boolean;
-  kindForksUnstated: boolean;
-  contested: ContestedTenantRow[];
-  /** `null` when unserved — UNKNOWN, never the list's length. */
-  contestedTotal: number | null;
-  contestedUnstated: boolean;
-  unattributedTotal: number | null;
-  /** Both lists empty AND both totals zero — a measured "no fork". */
-  measuredClean: boolean;
+export type ForkRow =
+  | { type: "copies"; key: string; group: DivergentGroup }
+  | { type: "name"; key: string; group: KindForkGroup };
+
+export interface ForkList {
+  /** Rows worth a look, from either list. */
+  look: ForkRow[];
+  copies: ForkRow[];
+  names: ForkRow[];
+  projects: ContestedTenantRow[];
+  /** More than `projects.length` when the route capped its list. */
+  projectsTotal: number | null;
+  /** Documents with no project recorded: sharing cannot be seen for them. */
+  noProject: number | null;
+  /** A list the route did not send, or sent short of its own count. */
+  unread: { copies: boolean; names: boolean; projects: boolean };
 }
 
-export function deriveForkCensus(res: DivergentResponse | null): ForkCensus {
-  const groups = res?.groups ?? [];
-  const kindForks = res?.kind_forks ?? [];
-  const contentTotal = typeof res?.total === "number" ? res.total : null;
-  const kindForkTotal =
-    typeof res?.kind_fork_total === "number" ? res.kind_fork_total : null;
+/** A copy that still gives another status first, then the last saved. */
+const byWeight = (a: ForkRow, b: ForkRow) => {
+  const differs = (r: ForkRow) =>
+    r.type === "copies" && otherStatus(r.group.variants) !== null ? 1 : 0;
+  const at = (r: ForkRow) =>
+    Date.parse(extraCopySavedAt(r.group.variants) ?? "") || 0;
+  return differs(b) - differs(a) || at(b) - at(a);
+};
+
+export function rowStatus(row: ForkRow, now: number): RowStatus<ForkKind> {
+  return row.type === "copies"
+    ? describeContentFork(row.group, now)
+    : describeKindFork(row.group);
+}
+
+export function rowTitle(row: ForkRow): string {
+  const { slug, variants } = row.group;
+  const named = scannedCopy(variants) ?? orderVariants(variants)[0];
+  return planTitle(named?.title, slug);
+}
+
+export function deriveForkList(res: DivergentResponse, now: number): ForkList {
+  const groups = res.groups ?? [];
+  const forks = res.kind_forks ?? [];
+  const projects = res.contested_tenants ?? [];
+  const copies = groups.map(
+    (group): ForkRow => ({
+      type: "copies",
+      key: `${group.kind}:${group.slug}`,
+      group,
+    })
+  );
+  const names = forks.map(
+    (group): ForkRow => ({ type: "name", key: kindForkKey(group), group })
+  );
+  const worthALook = (row: ForkRow) => rowStatus(row, now).attention !== "none";
+  const calm = (row: ForkRow) => !worthALook(row);
   return {
-    groups,
-    kindForks,
-    contentTotal,
-    kindForkTotal,
-    contested: res?.contested_tenants ?? [],
-    contestedTotal:
-      typeof res?.contested_tenant_total === "number"
-        ? res.contested_tenant_total
-        : null,
-    contestedUnstated: res !== null && !Array.isArray(res.contested_tenants),
-    unattributedTotal:
-      typeof res?.tenant_unattributed_count === "number"
-        ? res.tenant_unattributed_count
-        : null,
-    groupsUnstated: res !== null && !Array.isArray(res.groups),
-    kindForksUnstated: res !== null && !Array.isArray(res.kind_forks),
-    measuredClean:
-      res !== null &&
-      groups.length === 0 &&
-      kindForks.length === 0 &&
-      contentTotal === 0 &&
-      kindForkTotal === 0,
+    look: [...copies, ...names].filter(worthALook).sort(byWeight),
+    copies: copies.filter(calm).sort(byWeight),
+    names: names.filter(calm).sort(byWeight),
+    projects,
+    projectsTotal: res.contested_tenant_total ?? null,
+    noProject: res.tenant_unattributed_count ?? null,
+    unread: {
+      copies: !Array.isArray(res.groups) || res.total !== groups.length,
+      names:
+        !Array.isArray(res.kind_forks) || res.kind_fork_total !== forks.length,
+      projects:
+        !Array.isArray(res.contested_tenants) ||
+        res.contested_tenant_total !== projects.length,
+    },
   };
 }
 
-export interface ForkHealth {
-  level: "green" | "amber" | "red";
-  headline: string;
-  detail?: string;
-  badges: {
-    key: string;
-    label: string;
-    tone: "default" | "muted" | "attention";
-    title?: string;
-  }[];
+/** `q` found in the title or the file name; `-` and spaces count as the same. */
+export function matchesSearch(
+  q: string,
+  ...texts: (string | null | undefined)[]
+): boolean {
+  const plain = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\.md$/, "")
+      .replace(/[\s_-]+/g, " ")
+      .trim();
+  const wanted = plain(q);
+  return wanted === "" || texts.some((t) => plain(t ?? "").includes(wanted));
 }
 
-const DASH = "–";
+/** Rows whose copies need comparing, the shared plans included. */
+export function countLook(list: ForkList): number {
+  return (
+    list.look.length + list.projects.filter((row) => !row.source_repo).length
+  );
+}
 
-/**
- * The strip. R6 throughout: an unfetched or unserved count is `–`, never `0`,
- * because "no fork" and "we did not look" are the two readings this whole
- * plan exists to keep apart.
- *
- * **A missing total does not make the forks go away.** The verdict is taken
- * from the ROWS when the route served no count — a strip reading "No fork in
- * what this read returned" above a list rendering that fork contradicts its
- * own page, and it is the same `?? 0` collapse this module's `measuredClean`
- * already refuses. The count stays a dash; only the presence claim is
- * answered from the list.
- */
-export function deriveForkHealth(
-  census: ForkCensus | null,
-  loaded: boolean,
+/** What cannot be seen about sharing, or `null` when everything can. */
+export function noProjectNote(noProject: number | null): string | null {
+  if (noProject === 0) return null;
+  return noProject === null
+    ? "how many have no project recorded is not known"
+    : `sharing between projects not known for ${noProject.toLocaleString("en-US")}`;
+}
+
+export interface ForkHeadline {
+  level: "green" | "amber";
+  headline: string;
+  detail?: string;
+}
+
+export function describeForks(
+  list: ForkList | null,
   readFailed: boolean
-): ForkHealth {
-  const dashes = [
-    { key: "content", label: `content forks ${DASH}`, tone: "muted" as const },
-    { key: "kind", label: `kind forks ${DASH}`, tone: "muted" as const },
-    {
-      key: "tenant",
-      label: `tenant contests ${DASH}`,
-      tone: "muted" as const,
-    },
-  ];
-  if (!loaded || census === null) {
+): ForkHeadline {
+  if (list === null) {
     return readFailed
       ? {
           level: "amber",
-          headline: "Could not read the fork list — unknown, not clean",
-          detail:
-            "This route computes the forks live, so a failed read is the " +
-            "absence of a measurement, never a measured zero.",
-          badges: dashes,
+          headline: "The copies could not be read",
+          detail: "Whether any plan has more than one copy is not known.",
         }
-      : {
-          level: "amber",
-          headline: "Reading the fork list…",
-          detail: "counts appear once the route answers",
-          badges: dashes,
-        };
+      : { level: "amber", headline: "Reading the copies…" };
   }
-
-  const content = census.contentTotal;
-  const kind = census.kindForkTotal;
-  const operatorForks = census.kindForks.filter((f) => !f.resolvable).length;
-  // NOT `(content ?? 0) > 0`. An unserved `total` is UNKNOWN, and collapsing
-  // it to a measured zero made the strip say "No fork in what this read
-  // returned" while the list underneath rendered the forks the same response
-  // carried. The ROWS are the fact that survives a missing total, so the
-  // presence question is answered from them; `measuredClean` at the top of
-  // this module is the counterpart and was already right.
-  // `true` / `false` / `null`, and `null` is a THIRD answer: neither a count
-  // nor a list was served, so whether a fork is there is UNKNOWN. Reading the
-  // absent list as an empty one is the mirror of the `?? 0` above.
-  const contentForksPresent: boolean | null =
-    content !== null
-      ? content > 0
-      : census.groupsUnstated
-        ? null
-        : census.groups.length > 0;
-  const kindForksPresent: boolean | null =
-    kind !== null
-      ? kind > 0
-      : census.kindForksUnstated
-        ? null
-        : census.kindForks.length > 0;
-  // "The scanner can heal every one of them" is a claim about `resolvable` on
-  // rows this read actually returned. With `kind_fork_total: 3` and no
-  // `kind_forks`, `operatorForks` is 0 because the list is empty, not because
-  // every fork is self-healing — so the promise is withdrawn rather than made
-  // from an unserved list.
-  const kindHealClaimable =
-    kindForksPresent === true && !census.kindForksUnstated;
-  const forkListUnstated = census.groupsUnstated || census.kindForksUnstated;
-  const forksNeedPerson = contentForksPresent === true || operatorForks > 0;
-  const contested = census.contestedTotal;
-  const contestsPresent = (contested ?? 0) > 0 || census.contested.length > 0;
-  const needsPerson = forksNeedPerson || contestsPresent;
-  // An empty contested list is a measured zero only when the route served the
-  // list, its total, and a zero unattributed count.
-  const tenantUnmeasured =
-    !contestsPresent &&
-    (census.contestedUnstated ||
-      contested === null ||
-      census.unattributedTotal !== 0);
-  // A count the route did not serve stays a dash on the badge either way —
-  // the strip may say a fork is THERE without inventing how many.
-  const totalsUnserved =
-    (content === null && census.groups.length > 0) ||
-    (kind === null && census.kindForks.length > 0);
-
+  const stale = readFailed
+    ? "The last refresh failed. This may be out of date."
+    : undefined;
+  const look = countLook(list);
+  const partial =
+    list.unread.copies || list.unread.names || list.unread.projects;
+  if (look > 0) {
+    return {
+      level: "amber",
+      headline: `${partial ? "At least " : ""}${
+        look === 1
+          ? "1 document needs its copies compared"
+          : `${look} documents need their copies compared`
+      }`,
+      detail: [
+        stale ??
+          "An agent can do that. Whether one has started is not known here.",
+        partial ? "Part of the list was not read." : null,
+      ]
+        .filter((part) => part !== null)
+        .join(" "),
+    };
+  }
+  if (partial) {
+    return {
+      level: "amber",
+      headline: "Part of the list was not read",
+      detail: stale ?? "Nothing in the part that was read needs you.",
+    };
+  }
+  if (readFailed) {
+    return {
+      level: "amber",
+      headline: "Nothing here needed you at the last good read",
+      detail: "The refresh since then failed.",
+    };
+  }
+  const listed =
+    list.copies.length + list.names.length + (list.projectsTotal ?? 0);
   return {
-    // GREEN is reserved for a measured clean read that also refreshed. A
-    // failed refresh, or a read whose totals the route never served, is a
-    // statement about our knowledge — the same reading `deriveCandidateHealth`
-    // and `deriveFollowupHealth` now take.
-    level: needsPerson
-      ? "red"
-      : kindForksPresent === true ||
-          forkListUnstated ||
-          tenantUnmeasured ||
-          readFailed ||
-          !census.measuredClean
-        ? "amber"
-        : "green",
-    headline: forksNeedPerson
-      ? "Copies of a plan disagree, and only a person can settle it"
-      : contestsPresent
-        ? "Two tenants have written the same plan row"
-        : kindHealClaimable
-          ? "Kind forks only — the scanner can heal every one of them"
-          : forkListUnstated
-            ? "The route served no fork list — unknown, not clean"
-            : census.measuredClean
-              ? tenantUnmeasured
-                ? "No copy disagrees — tenant contests are not fully measured"
-                : "No copy of any plan disagrees with another"
-              : "No fork in what this read returned",
-    // An unserved LIST and an unserved TOTAL are different gaps, and one
-    // response carries both when a served `groups` has no `total` beside an
-    // absent `kind_forks`. So the two readings COMPOSE rather than shadow each
-    // other — a cascade would have deleted whichever one lost.
-    detail: readFailed
-      ? "Last refresh failed — these counts are stale."
-      : [
-          forkListUnstated
-            ? "This response carried no list for one of the two fork kinds, " +
-              "so what it holds is UNKNOWN — an absent list is not a measured " +
-              "empty, and a count beside it describes rows this page never saw."
-            : null,
-          totalsUnserved
-            ? "The route served no total for a list it did return, so the " +
-              "forks below are real and their count is UNKNOWN — the badge " +
-              "is a dash, not a zero."
-            : null,
-          census.contestedUnstated
-            ? "This response carried no contested_tenants list, so whether " +
-              "two tenants share a row is unknown."
-            : census.unattributedTotal !== null && census.unattributedTotal > 0
-              ? `${census.unattributedTotal} rows have no tenant attributed, ` +
-                "so no contest on them could have been detected."
-              : null,
-          !forkListUnstated &&
-          !totalsUnserved &&
-          !tenantUnmeasured &&
-          census.measuredClean
-            ? "Measured now: the route recomputes on every read, so this is " +
-              "a fresh zero rather than a cached one."
-            : null,
-        ]
-          .filter((s): s is string => s !== null)
-          .join(" ") || undefined,
-    badges: [
-      {
-        key: "content",
-        label: `content forks ${content ?? DASH}`,
-        tone: contentForksPresent === true ? "attention" : "muted",
-        title:
-          "Same kind and slug, different content digests. Nothing but a " +
-          "person reconciles these." +
-          (content === null
-            ? " The route served no total for this read, so the count is unknown."
-            : "") +
-          (census.groupsUnstated
-            ? " The route served no groups list either, so these rows were never seen."
-            : ""),
-      },
-      {
-        key: "kind",
-        label: `kind forks ${kind ?? DASH}`,
-        tone: operatorForks > 0 ? "attention" : "muted",
-        title:
-          (census.kindForksUnstated
-            ? "The route served no kind_forks list for this read, so how many " +
-              "need an operator and how many heal themselves is unknown."
-            : `${operatorForks} of them need an operator to pick; the rest have ` +
-              "exactly one locked kind and heal on the scanner's next pass.") +
-          (kind === null
-            ? " The route served no total for this read, so the count is unknown."
-            : ""),
-      },
-      {
-        key: "tenant",
-        label: `tenant contests ${contested ?? DASH}`,
-        tone: contestsPresent ? "attention" : "muted",
-        title: "Rows more than one coord tenant has written.",
-      },
-    ],
+    level: "green",
+    headline: "Nothing here needs you",
+    detail: [
+      listed === 0
+        ? "No document is stored with different texts"
+        : `${listed.toLocaleString("en-US")} listed`,
+      noProjectNote(list.noProject),
+    ]
+      .filter((part) => part !== null)
+      .join(" · "),
   };
 }
-
-/** Re-exported so the page and its tests share one spelling. */
-export type { Attention };

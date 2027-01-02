@@ -1,11 +1,7 @@
 /**
- * `forkStatus` — two forks, reported side by side and never conflated.
- *
- * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4b.
- * The KIND-fork half is the one a consumer loses first: grouping by
- * `(kind, slug)` structurally cannot see a fork whose whole distinguishing
- * feature is that the kinds differ, so a page that renders `groups` and stops
- * has silently dropped an entire failure class.
+ * What the page says about documents stored more than once: which copy comes
+ * from the plans folder, which rows are worth a look, and that anything the
+ * route leaves out reads as unknown, never as none.
  */
 
 import { describe, expect, it } from "vitest";
@@ -13,447 +9,430 @@ import { paletteDisagreements } from "@/components/console";
 import {
   FORK_ATTENTION_BY_KIND,
   FORK_PALETTE,
-  ORPHAN_MARKER,
-  ORPHAN_MARKER_DETAIL,
-  VARIANT_ORDER_CAVEAT,
+  copyRole,
+  deriveForkList,
+  describeContentFork,
+  describeForks,
+  describeKindFork,
+  describeTenantContest,
+  kindForkKey,
+  matchesSearch,
+  orderVariants,
+  otherStatus,
+  rowTitle,
+  scannedCopy,
+  statusWords,
+  type ContestedTenantRow,
+  type DivergentGroup,
   type DivergentResponse,
   type DivergentVariant,
-  deriveForkCensus,
-  deriveForkHealth,
-  describeContentFork,
-  describeKindFork,
-  kindForkKey,
-  orderVariants,
-  orphanVariantIds,
-  shortDigest,
-  variantOrigin,
+  type KindForkGroup,
 } from "./forkStatus";
+
+const NOW = Date.parse("2027-01-02T00:00:00Z");
 
 function variant(over: Partial<DivergentVariant> = {}): DivergentVariant {
   return {
-    id: "11111111-1111-1111-1111-111111111111",
+    id: "scan",
     kind: "plan",
     kind_locked: false,
-    content_sha256: "abcdef0123456789abcdef0123456789",
+    content_sha256: "aaaa",
     source_repo: "qontinui-dev-notes/plans",
     source_path: "2026-09-05-a.md",
-    title: "A plan",
-    status: "vetted",
+    title: "Plan: a plan",
+    status: "shipped",
     current_version: 3,
-    updated_at: "2026-09-10T00:00:00Z",
+    updated_at: "2027-01-01T00:00:00Z",
+    captured_by: "runner_scan",
     ...over,
   };
 }
 
-const RESPONSE: DivergentResponse = {
-  groups: [
-    {
-      kind: "plan",
-      slug: "2026-09-05-a",
-      variant_count: 2,
-      variants: [
-        variant(),
-        variant({
-          id: "22222222-2222-2222-2222-222222222222",
-          content_sha256: "9999999999999999",
-          source_repo: "qontinui-web/docs",
-          updated_at: "2026-09-18T00:00:00Z",
-        }),
-      ],
-    },
-  ],
-  total: 1,
-  kind_forks: [
-    {
-      slug: "2026-08-01-b",
-      source_repo: "qontinui-dev-notes/plans",
-      kinds: ["plan", "report"],
-      variant_count: 2,
-      resolvable: false,
-      variants: [
-        variant({ id: "33333333-3333-3333-3333-333333333333", kind: "plan" }),
-        variant({ id: "44444444-4444-4444-4444-444444444444", kind: "report" }),
-      ],
-    },
-  ],
-  kind_fork_total: 1,
+const OLD = variant({
+  id: "old",
+  content_sha256: "bbbb",
+  source_repo: null,
+  source_path: null,
+  status: "draft",
+  current_version: 1,
+  updated_at: "2026-09-03T00:00:00Z",
+  captured_by: "agent",
+});
+
+function group(
+  variants: DivergentVariant[],
+  slug = "2026-09-05-a"
+): DivergentGroup {
+  return { kind: "plan", slug, variant_count: variants.length, variants };
+}
+
+function fork(over: Partial<KindForkGroup> = {}): KindForkGroup {
+  return {
+    slug: "2026-08-01-b",
+    source_repo: "qontinui-dev-notes/prompts",
+    kinds: ["investigation_prompt", "investigation_report"],
+    variant_count: 2,
+    resolvable: false,
+    variants: [
+      variant({
+        id: "p",
+        kind: "investigation_prompt",
+        kind_locked: true,
+        captured_by: "agent",
+      }),
+      variant({
+        id: "r",
+        kind: "investigation_report",
+        kind_locked: true,
+        content_sha256: "cccc",
+        captured_by: "agent",
+      }),
+    ],
+    ...over,
+  };
+}
+
+const CONTEST: ContestedTenantRow = {
+  id: "c",
+  kind: "plan",
+  slug: "2026-12-08-shared",
+  source_repo: "qontinui-automation-dev-notes/plans",
+  tenant_id: "t",
+  tenant_source: "ambiguous",
+  updated_at: "2026-12-26T00:00:00Z",
+};
+
+const CLEAN: DivergentResponse = {
+  groups: [],
+  total: 0,
+  kind_forks: [],
+  kind_fork_total: 0,
   contested_tenants: [],
   contested_tenant_total: 0,
   tenant_unattributed_count: 0,
 };
 
+const headline = (res: DivergentResponse, failed = false) =>
+  describeForks(deriveForkList(res, NOW), failed);
+
 describe("the palette agrees with its attention table (R3)", () => {
-  it("has no disagreement", () => {
+  it("has no disagreement, and no kind a person must act on", () => {
     expect(paletteDisagreements(FORK_ATTENTION_BY_KIND, FORK_PALETTE)).toEqual(
       []
     );
+    expect(Object.values(FORK_ATTENTION_BY_KIND)).not.toContain("author");
   });
 });
 
-describe("the kind-fork half — the one a (kind, slug) grouping cannot see", () => {
-  it("is carried separately from the content groups", () => {
-    const census = deriveForkCensus(RESPONSE);
-    expect(census.groups).toHaveLength(1);
-    expect(census.kindForks).toHaveLength(1);
-    expect(census.kindForkTotal).toBe(1);
-    expect(census.contentTotal).toBe(1);
+describe("one document, several copies", () => {
+  it("is calm beside an old copy, and says the status that copy still gives", () => {
+    const g = group([variant(), OLD]);
+    const status = describeContentFork(g, NOW);
+    expect(status.kind).toBe("old_copy");
+    expect(status.attention).toBe("none");
+    expect(status.label).toBe("Extra copy says Draft");
+    expect(copyRole(g.variants[0], g.variants, NOW)).toBe("scanned");
+    expect(copyRole(g.variants[1], g.variants, NOW)).toBe("old");
   });
 
-  it("reads an unresolvable fork as one only a person settles", () => {
-    const status = describeKindFork(RESPONSE.kind_forks![0]);
-    expect(status.kind).toBe("kind_operator");
-    expect(status.attention).toBe("author");
-    expect(status.reason).toMatch(/409/);
-    expect(status.reason).toMatch(/PATCH/);
+  it("counts the extra copies when their status agrees or is not stored", () => {
+    const same = { ...OLD, status: "SHIPPED" };
+    const none = { ...OLD, id: "none", status: "" };
+    expect(describeContentFork(group([variant(), same]), NOW).label).toBe(
+      "1 extra copy"
+    );
+    expect(describeContentFork(group([variant(), same, none]), NOW).label).toBe(
+      "2 extra copies"
+    );
   });
 
-  it("reads a resolvable fork as one the SCANNER heals, and waits", () => {
-    const status = describeKindFork({
-      ...RESPONSE.kind_forks![0],
-      resolvable: true,
-    });
-    expect(status.kind).toBe("kind_self_healing");
+  it("is worth a look when an extra copy was saved after the folder's", () => {
+    const live = variant({ updated_at: "2026-12-20T00:00:00Z" });
+    const newer = { ...OLD, updated_at: "2026-12-20T02:00:00Z" };
+    const status = describeContentFork(group([live, newer]), NOW);
+    expect(status.kind).toBe("newer_elsewhere");
     expect(status.attention).toBe("waiting");
-    expect(status.label).toMatch(/scanner/i);
-    // Still a fork until the scan runs — the badge must not say "resolved".
-    expect(status.reason).toMatch(/until it runs/i);
+    expect(status.label).toMatch(/may be newer/);
   });
 
-  it("keys a key forked in both families as two distinct rows", () => {
-    // One (slug, source_repo) forked in the spec family AND the plan family is
-    // served as two groups; a key without `family` collides in the list.
-    const base = RESPONSE.kind_forks![0];
-    const spec = kindForkKey({ ...base, family: "spec" });
-    const plan = kindForkKey({ ...base, family: "plan" });
-    expect(spec).not.toBe(plan);
-    expect(kindForkKey({ ...base, family: "spec" })).toBe(spec);
+  it("is calm when the same update was saved twice, minutes apart", () => {
+    const again = { ...OLD, updated_at: "2027-01-01T00:01:00Z" };
+    const status = describeContentFork(group([variant(), again]), NOW);
+    expect(status.attention).toBe("none");
+    expect(status.reason).toMatch(/within an hour after it/);
   });
 
-  it("forwards `resolvable` rather than recomputing it from the variants", () => {
-    // A payload whose locked count disagrees with the flag must follow the
-    // FLAG: the route computed it over the variants it selected, and a second
-    // spelling here is how two rules drift apart.
-    const status = describeKindFork({
-      ...RESPONSE.kind_forks![0],
-      resolvable: true,
-      variants: [
-        variant({ kind_locked: true }),
-        variant({ kind_locked: true }),
-      ],
+  it("is worth a look when two scanned copies were both saved lately", () => {
+    const second = variant({
+      id: "second",
+      source_repo: "other/plans",
+      updated_at: "2026-12-30T00:00:00Z",
     });
-    expect(status.kind).toBe("kind_self_healing");
-  });
-
-  it("counts kind forks in the strip even when there is no content fork", () => {
-    const health = deriveForkHealth(
-      deriveForkCensus({ ...RESPONSE, groups: [], total: 0 }),
-      true,
-      false
+    expect(describeContentFork(group([variant(), second]), NOW).kind).toBe(
+      "two_folders"
     );
-    expect(health.badges.find((b) => b.key === "kind")?.label).toBe(
-      "kind forks 1"
+    // A folder nobody has saved from for months is only an old copy.
+    const silent = { ...second, updated_at: "2026-09-05T00:00:00Z" };
+    expect(describeContentFork(group([variant(), silent]), NOW).kind).toBe(
+      "old_copy"
     );
-    expect(health.level).toBe("red"); // one of them needs an operator
-  });
-
-  it("is amber, not red, when every kind fork can heal itself", () => {
-    const health = deriveForkHealth(
-      deriveForkCensus({
-        groups: [],
-        total: 0,
-        kind_forks: [{ ...RESPONSE.kind_forks![0], resolvable: true }],
-        kind_fork_total: 1,
-      }),
-      true,
-      false
+    // An unchanged folder may still be scanned, so that is not ruled out.
+    expect(describeContentFork(group([variant(), silent]), NOW).reason).toMatch(
+      /not changed in the last 14 days/
     );
-    expect(health.level).toBe("amber");
-    expect(health.headline).toMatch(/scanner can heal/i);
+    expect(describeContentFork(group([variant(), OLD]), NOW).reason).toMatch(
+      /Nothing updates the other/
+    );
   });
-});
 
-describe("a content fork is always the operator's call", () => {
-  it("never offers a self-healing arm", () => {
-    const status = describeContentFork(RESPONSE.groups![0]);
-    expect(status.kind).toBe("content");
-    expect(status.attention).toBe("author");
-    expect(status.reason).toMatch(/content judgement/i);
-  });
-});
-
-describe("a clean read is a measurement; a failed one is not", () => {
-  it("calls both-empty-and-both-zero a measured clean", () => {
-    const census = deriveForkCensus({
-      groups: [],
-      total: 0,
-      kind_forks: [],
-      kind_fork_total: 0,
-      contested_tenants: [],
-      contested_tenant_total: 0,
-      tenant_unattributed_count: 0,
+  it("keeps what it says of a quiet folder apart from a stored copy", () => {
+    const silent = variant({
+      id: "silent",
+      updated_at: "2026-09-05T00:00:00Z",
     });
-    expect(census.measuredClean).toBe(true);
-    const health = deriveForkHealth(census, true, false);
-    expect(health.level).toBe("green");
-    expect(health.detail).toMatch(/fresh zero/i);
-  });
-
-  it("does NOT call an unserved total a clean read", () => {
-    const census = deriveForkCensus({ groups: [], kind_forks: [] });
-    expect(census.measuredClean).toBe(false);
-    expect(census.contentTotal).toBeNull();
-    expect(census.kindForkTotal).toBeNull();
-  });
-
-  it("does NOT say 'no fork' over a list that returned one", () => {
-    // `?? 0` on an unserved `total` turned UNKNOWN into a measured zero, and
-    // the strip then contradicted its own page: "No fork in what this read
-    // returned" printed above a list rendering that very fork.
-    const census = deriveForkCensus({ groups: RESPONSE.groups });
-    expect(census.contentTotal).toBeNull();
-    expect(census.groups).toHaveLength(1);
-
-    const health = deriveForkHealth(census, true, false);
-    expect(health.headline).not.toMatch(/No fork/i);
-    expect(health.headline).toMatch(/only a person can settle it/i);
-    expect(health.level).toBe("red");
-    // The COUNT is still unknown — the rows answer presence, not how many.
-    expect(health.badges.find((b) => b.key === "content")?.label).toBe(
-      "content forks –"
+    const recent = { ...OLD, updated_at: "2026-12-31T00:00:00Z" };
+    const { reason } = describeContentFork(
+      group([variant(), silent, recent]),
+      NOW
     );
-    expect(health.detail).toMatch(/served no total/i);
+    expect(reason).toMatch(/A copy from another folder has not changed/);
+    expect(reason).toMatch(/Nothing updates the rest/);
+    expect(reason).not.toMatch(/The others have/);
   });
 
-  it("says 'the scanner can heal' from the ROWS, and still dashes the unserved count", () => {
-    const census = deriveForkCensus({
-      groups: [],
-      total: 0,
-      kind_forks: [{ ...RESPONSE.kind_forks![0], resolvable: true }],
-    });
-    expect(census.kindForkTotal).toBeNull();
-    const health = deriveForkHealth(census, true, false);
-    expect(health.headline).toMatch(/scanner can heal/i);
-    expect(health.badges.find((b) => b.key === "kind")?.label).toBe(
-      "kind forks –"
-    );
+  it("says nothing updates copies none of which is scanned", () => {
+    const agent = variant({ captured_by: "agent" });
+    const status = describeContentFork(group([agent, OLD]), NOW);
+    expect(status.kind).toBe("not_scanned");
+    expect(status.attention).toBe("none");
+    expect(scannedCopy([agent, OLD])).toBeNull();
   });
 
-  it("does not promise the scanner will heal forks the route never listed", () => {
-    // `kind_fork_total: 3` with no `kind_forks` at all. The `?? []` made
-    // `operatorForks` 0 because the list was EMPTY, not because every fork was
-    // self-healing — and the strip then promised a self-heal over three forks
-    // it had never seen.
-    const census = deriveForkCensus({
-      groups: [],
-      total: 0,
-      kind_fork_total: 3,
-    });
-    expect(census.kindForksUnstated).toBe(true);
-    expect(census.kindForkTotal).toBe(3);
-
-    const health = deriveForkHealth(census, true, false);
-    expect(health.headline).not.toMatch(/scanner can heal/i);
-    expect(health.headline).toMatch(/unknown, not clean/i);
-    expect(health.level).toBe("amber");
-    expect(health.detail).toMatch(/absent list is not a measured empty/i);
+  it("never guesses who stored a copy or when", () => {
+    for (const gap of [
+      { captured_by: undefined },
+      { captured_by: null },
+      { updated_at: "not a date" },
+    ]) {
+      const g = group([variant(), { ...OLD, ...gap }]);
+      expect(describeContentFork(g, NOW).kind).toBe("not_known");
+      expect(scannedCopy(g.variants)).toBeNull();
+      expect(otherStatus(g.variants)).toBeNull();
+    }
+    expect(describeContentFork(group([]), NOW).kind).toBe("not_known");
   });
 
-  it("does not answer the content-fork question from an unserved groups list", () => {
-    // Neither a `groups` list nor a `total`: the `?? []` answered "no fork in
-    // what this read returned" — a presence claim about a list that never
-    // arrived. The kind half IS served and clean here, so nothing but the
-    // absent groups list is in play.
-    const health = deriveForkHealth(
-      deriveForkCensus({ kind_forks: [], kind_fork_total: 0 }),
-      true,
-      false
-    );
-    expect(health.headline).not.toMatch(/No fork in what this read returned/i);
-    expect(health.headline).not.toMatch(/No copy of any plan disagrees/i);
-    expect(health.headline).toMatch(/unknown, not clean/i);
-    expect(health.badges.find((b) => b.key === "content")?.label).toBe(
-      "content forks –"
-    );
-  });
-
-  it("is not green on a failed refresh, whatever the detail says", () => {
-    const census = deriveForkCensus({
-      groups: [],
-      total: 0,
-      kind_forks: [],
-      kind_fork_total: 0,
-    });
-    const health = deriveForkHealth(census, true, true);
-    expect(health.level).toBe("amber");
-    expect(health.detail).toMatch(/stale/i);
-  });
-
-  it("dashes both counts on an unread page — never a zero", () => {
-    const health = deriveForkHealth(null, false, true);
-    expect(health.headline).toMatch(/unknown, not clean/i);
-    expect(health.badges.map((b) => b.label)).toEqual([
-      "content forks –",
-      "kind forks –",
-      "tenant contests –",
+  it("orders copies last saved first, an unreadable time last", () => {
+    const bad = variant({ id: "bad", updated_at: "not a date" });
+    expect(orderVariants([bad, OLD, variant()]).map((v) => v.id)).toEqual([
+      "scan",
+      "old",
+      "bad",
     ]);
   });
 
-  it("dashes an unserved total on a loaded page too", () => {
-    const health = deriveForkHealth(
-      deriveForkCensus({ groups: [], kind_forks: [] }),
-      true,
-      false
-    );
-    expect(health.badges.find((b) => b.key === "content")?.label).toBe(
-      "content forks –"
-    );
+  it("puts stored statuses into words", () => {
+    expect(statusWords("in_progress")).toBe(statusWords("in progress"));
+    expect(statusWords("`draft`")).toBe("Draft");
+    expect(statusWords("")).toBe("No status");
+    expect(statusWords("used")).toBe("Used");
   });
 });
 
-describe("variant presentation makes no ranking claim", () => {
-  it("orders newest touched first and SAYS that is temporal only", () => {
-    const ordered = orderVariants(RESPONSE.groups![0].variants);
-    expect(ordered[0].updated_at).toBe("2026-09-18T00:00:00Z");
-    expect(VARIANT_ORDER_CAVEAT).toMatch(/not a ranking/i);
-    expect(VARIANT_ORDER_CAVEAT).toMatch(/last TOUCHED/);
-  });
-
-  it("puts an unparseable timestamp last rather than at the top", () => {
-    const ordered = orderVariants([
-      variant({ id: "x", updated_at: "not a date" }),
-      variant({ id: "y", updated_at: "2026-01-01T00:00:00Z" }),
-    ]);
-    expect(ordered.map((v) => v.id)).toEqual(["y", "x"]);
-  });
-
-  it("states a missing source rather than blanking it", () => {
-    expect(
-      variantOrigin(variant({ source_repo: null, source_path: null }))
-    ).toBe("no source recorded");
-    expect(
-      variantOrigin(variant({ source_repo: null, source_path: "a.md" }))
-    ).toMatch(/no source repo recorded/);
-  });
-
-  it("shortens a digest without losing an absent one", () => {
-    expect(shortDigest("abcdef0123456789")).toBe("abcdef012345");
-    expect(shortDigest(null)).toBe("no digest");
-  });
-});
-
-describe("orphanVariantIds — a provenance fact, never a winner", () => {
-  const SCANNED = variant({
-    id: "aaaaaaaa-0000-0000-0000-000000000001",
-    captured_by: "runner_scan",
-    source_repo: "qontinui-dev-notes/plans",
-  });
-  const AGENT_ORPHAN = variant({
-    id: "aaaaaaaa-0000-0000-0000-000000000002",
-    captured_by: "agent",
-    source_repo: null,
-    source_path: null,
-    kind_locked: true,
-  });
-
-  it("marks the null-source agent copy beside a runner_scan copy (the triggering pair)", () => {
-    const ids = orphanVariantIds([SCANNED, AGENT_ORPHAN]);
-    expect([...ids]).toEqual([AGENT_ORPHAN.id]);
-  });
-
-  it("never marks the scanner's own copy — the marker promotes nobody", () => {
-    expect(orphanVariantIds([SCANNED, AGENT_ORPHAN]).has(SCANNED.id)).toBe(
-      false
+describe("different documents, one name", () => {
+  it("is calm: both are kept", () => {
+    const status = describeKindFork(fork());
+    expect(status.attention).toBe("none");
+    expect(status.reason).toContain(
+      "investigation prompt and investigation report"
     );
   });
 
-  it("marks an operator-captured null-source copy the same way", () => {
-    const op = { ...AGENT_ORPHAN, captured_by: "operator" };
-    expect(orphanVariantIds([SCANNED, op]).has(op.id)).toBe(true);
+  it("says when the same text is stored under two types", () => {
+    const variants = fork().variants.map((v) => ({
+      ...v,
+      content_sha256: "same",
+    }));
+    expect(describeKindFork(fork({ variants })).label).toBe("Same text twice");
   });
 
-  it("marks nothing when no sibling STATES runner_scan", () => {
-    expect(orphanVariantIds([AGENT_ORPHAN]).size).toBe(0);
-    const agentSibling = { ...SCANNED, captured_by: "agent" };
-    expect(orphanVariantIds([agentSibling, AGENT_ORPHAN]).size).toBe(0);
-  });
-
-  it("never infers runner_scan from an absent captured_by on the sibling", () => {
-    const { captured_by: _drop, ...unstated } = SCANNED;
-    void _drop;
-    expect(orphanVariantIds([unstated, AGENT_ORPHAN]).size).toBe(0);
-    expect(
-      orphanVariantIds([{ ...SCANNED, captured_by: null }, AGENT_ORPHAN]).size
-    ).toBe(0);
-  });
-
-  it("marks nothing when the null-source copy's own captured_by is absent — UNKNOWN", () => {
-    const { captured_by: _drop, ...unstated } = AGENT_ORPHAN;
-    void _drop;
-    expect(orphanVariantIds([SCANNED, unstated]).size).toBe(0);
-  });
-
-  it("does not mark a scanner-written copy with no repo — the scanner still addresses it", () => {
-    const scannedNoRepo = {
-      ...AGENT_ORPHAN,
+  it("is worth a look only when updates stopped and no type is fixed", () => {
+    const open = fork().variants.map((v) => ({
+      ...v,
+      kind_locked: false,
       captured_by: "runner_scan",
-    };
-    expect(orphanVariantIds([SCANNED, scannedNoRepo]).size).toBe(0);
+    }));
+    const stopped = describeKindFork(fork({ variants: open }));
+    expect(stopped.kind).toBe("updates_stopped");
+    expect(stopped.attention).toBe("waiting");
+
+    // Both fixed: nobody can change it, and the row still says what it means.
+    const fixed = open.map((v) => ({ ...v, kind_locked: true }));
+    const stuck = describeKindFork(fork({ variants: fixed }));
+    expect(stuck.attention).toBe("none");
+    expect(stuck.reason).toMatch(/does not pick it up/);
+
+    // The route's own answer wins over what the copies look like.
+    expect(
+      describeKindFork(fork({ variants: open, resolvable: true })).attention
+    ).toBe("none");
   });
 
-  it("reads an OMITTED source_repo as unstated, never as null", () => {
-    const { source_repo: _drop, ...omitted } = AGENT_ORPHAN;
-    void _drop;
-    expect(orphanVariantIds([SCANNED, omitted]).size).toBe(0);
+  it("does not call a pair calm when who stored it was not said", () => {
+    const variants = fork().variants.map((v) => ({
+      ...v,
+      captured_by: undefined,
+    }));
+    const unknown = describeKindFork(fork({ variants }));
+    expect(unknown.kind).toBe("not_known");
+    expect(unknown.attention).toBe("waiting");
   });
 
-  it("says what the marker is not, in words", () => {
-    expect(ORPHAN_MARKER).toBe(
-      "orphan — no scan source; the scanner will never update this copy"
+  it("keys a name used twice in both families as two rows", () => {
+    expect(kindForkKey(fork({ family: "spec" }))).not.toBe(
+      kindForkKey(fork({ family: "plan" }))
     );
-    expect(ORPHAN_MARKER_DETAIL).toMatch(/not a verdict/);
-    expect(ORPHAN_MARKER_DETAIL).not.toMatch(/keep this/i);
   });
 });
 
-describe("tenant contests — an empty list is not automatically clean", () => {
-  const CLEAN = {
-    groups: [],
-    total: 0,
-    kind_forks: [],
-    kind_fork_total: 0,
-    contested_tenants: [],
-    contested_tenant_total: 0,
-    tenant_unattributed_count: 0,
+describe("saved by two projects", () => {
+  it("says the record is overwritten, the file is not, and where it is filed", () => {
+    const status = describeTenantContest(CONTEST, "Automation");
+    expect(status.attention).toBe("none");
+    expect(status.reason).toMatch(/each save replaces the text/);
+    expect(status.reason).toContain("qontinui-automation-dev-notes/plans");
+    expect(status.reason).toContain("under Automation now");
+  });
+
+  it("is worth a look when no folder is recorded", () => {
+    const row = { ...CONTEST, source_repo: null };
+    expect(describeTenantContest(row, null).attention).toBe("waiting");
+    expect(
+      headline({
+        ...CLEAN,
+        contested_tenants: [row],
+        contested_tenant_total: 1,
+      }).level
+    ).toBe("amber");
+  });
+});
+
+describe("the list", () => {
+  it("puts a copy that still gives another status first, then the last saved", () => {
+    const agrees = { ...OLD, status: "shipped" };
+    const list = deriveForkList(
+      {
+        ...CLEAN,
+        groups: [
+          group([variant(), OLD], "earlier"),
+          group(
+            [variant(), { ...agrees, updated_at: "2026-12-31T00:00:00Z" }],
+            "agrees"
+          ),
+          group(
+            [variant(), { ...OLD, updated_at: "2026-12-30T00:00:00Z" }],
+            "later"
+          ),
+        ],
+        total: 3,
+      },
+      NOW
+    );
+    expect(list.copies.map((r) => r.group.slug)).toEqual([
+      "later",
+      "earlier",
+      "agrees",
+    ]);
+  });
+
+  it("takes the title from the folder's copy", () => {
+    const list = deriveForkList(
+      {
+        ...CLEAN,
+        groups: [group([{ ...OLD, title: "Older words" }, variant()])],
+        total: 1,
+      },
+      NOW
+    );
+    expect(rowTitle(list.copies[0])).toBe("A plan");
+  });
+
+  it("finds by title or file name, with or without hyphens", () => {
+    expect(
+      matchesSearch("watcher ignores", "2027-01-01-the-watcher-ignores")
+    ).toBe(true);
+    expect(matchesSearch("2026-09-05-a.md", "2026-09-05-a")).toBe(true);
+    expect(matchesSearch("absent", "2026-09-05-a", undefined)).toBe(false);
+  });
+});
+
+describe("the headline", () => {
+  const LISTED: DivergentResponse = {
+    ...CLEAN,
+    groups: [group([variant(), OLD])],
+    total: 1,
+    kind_forks: [fork()],
+    kind_fork_total: 1,
+    contested_tenants: [CONTEST],
+    contested_tenant_total: 1,
+    tenant_unattributed_count: 3421,
   };
-  const health = (res: DivergentResponse) =>
-    deriveForkHealth(deriveForkCensus(res), true, false);
 
-  it("is red when a row is contested", () => {
-    const h = health({ ...CLEAN, contested_tenant_total: 2 });
-    expect(h.level).toBe("red");
-    expect(h.headline).toMatch(/two tenants/i);
-    expect(h.badges.find((b) => b.key === "tenant")?.label).toBe(
-      "tenant contests 2"
+  it("is calm over old records, and says what it cannot see", () => {
+    const h = headline(LISTED);
+    expect(h.level).toBe("green");
+    expect(h.headline).toBe("Nothing here needs you");
+    expect(h.detail).toBe(
+      "3 listed · sharing between projects not known for 3,421"
     );
   });
 
-  it("is amber, not green, while rows are unattributed", () => {
-    const h = health({ ...CLEAN, tenant_unattributed_count: 7 });
+  it("counts the rows to compare and says whose work that is", () => {
+    const newer = { ...OLD, updated_at: "2027-01-02T12:00:00Z" };
+    const h = headline({ ...LISTED, groups: [group([variant(), newer])] });
     expect(h.level).toBe("amber");
-    expect(h.detail).toContain("7 rows have no tenant attributed");
-    expect(h.detail).not.toMatch(/fresh zero/i);
-  });
+    expect(h.headline).toBe("1 document needs its copies compared");
+    expect(h.detail).toMatch(/An agent can do that/);
 
-  it("is amber when the route serves no contested fields", () => {
-    const h = health({
-      groups: [],
-      total: 0,
-      kind_forks: [],
-      kind_fork_total: 0,
+    const part = headline({
+      ...LISTED,
+      groups: [group([variant(), newer])],
+      kind_forks: undefined,
     });
-    expect(h.level).toBe("amber");
-    expect(h.badges.find((b) => b.key === "tenant")?.label).toBe(
-      "tenant contests –"
+    expect(part.headline).toBe("At least 1 document needs its copies compared");
+    expect(part.detail).toMatch(/Part of the list was not read/);
+  });
+
+  it("says so when nothing is stored twice", () => {
+    expect(headline(CLEAN).detail).toBe(
+      "No document is stored with different texts"
     );
+  });
+
+  it("is never green over a list the route left out or cut short", () => {
+    for (const gap of [
+      { groups: undefined },
+      { total: undefined },
+      { total: 4 },
+      { kind_forks: undefined },
+      { kind_fork_total: 3 },
+      { contested_tenants: undefined },
+      { contested_tenant_total: undefined },
+      { contested_tenant_total: 201 },
+    ]) {
+      const h = headline({ ...CLEAN, ...gap });
+      expect(h.level).toBe("amber");
+      expect(h.headline).toBe("Part of the list was not read");
+    }
+    expect(
+      headline({ ...CLEAN, tenant_unattributed_count: undefined }).detail
+    ).toMatch(/not known/);
+  });
+
+  it("is never green on a failed read", () => {
+    expect(headline(CLEAN, true).level).toBe("amber");
+    expect(headline(CLEAN, true).headline).toMatch(/last good read/);
+    expect(describeForks(null, true).headline).toMatch(/could not be read/);
+    expect(describeForks(null, false).level).toBe("amber");
   });
 });

@@ -1,638 +1,539 @@
 "use client";
 
 /**
- * /admin/coord/plan-forks — copies of one plan that do not agree.
+ * /admin/coord/plan-forks: documents the plan library stores more than once.
  *
- * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4b.
- * The consumer for `GET /api/v1/plan-library/divergent`, which had none:
- * measured on `origin/main`, a `git grep` for the route name across
- * `frontend/**` matched only the two generated OpenAPI snapshots. An
- * unconsumed route is not neutral — it is a maintained surface with tests, an
- * OpenAPI entry and a contract, delivering nothing [policy:
- * `capability-ships-enabled`].
- *
- * ## Where an operator arrives from
- *
- * `/admin/coord/plans` renders a `coord-plan-divergent` marker on any stem
- * whose `variant_count > 1` — the route carries that count *precisely so a
- * divergent copy is visible rather than silently collapsed to the newest*.
- * That marker is now a link here. The nav carries it too, because a fork an
- * operator has not been sent to is still a fork.
- *
- * ## What this page does NOT do
- *
- * It does not propose a resolution. The parent plan is explicit: *"Declaring
- * an authority does not merge the divergent stems — they are genuinely
- * different documents and the disposition is a content judgement, so it stays
- * the operator's call."* So every variant is shown with its own provenance,
- * digest, status and version, and the page offers no "keep this one" button,
- * no winner, and no ordering that implies one. The only ordering is temporal
- * and it says so.
- *
- * The one machine-side reading it forwards is the route's own `resolvable` on
- * a KIND fork: exactly one locked kind means the scanner prefers that row by
- * itself. That is a statement about what the scanner will do, not about which
- * copy is right.
- *
- * The second is the ORPHAN marker on a variant: a copy with no `source_repo`
- * beside a copy the scanner captured is one the scanner will never update.
- * Same footing — a provenance fact the scanner proves, rendered in the calm
- * family, with no winner implied and no control beside it.
- *
- * ## Computed live, so an empty answer is a measurement
- *
- * The route recomputes on every read — there is no stored list — which is why
- * a clean read is reported as *measured now* and a failed one as UNKNOWN.
- * Caching a fork list into a document would be the same defect class as the
- * fork itself.
- *
- * ## Console style
- *
- * R9 (no page-level card — the coord layout owns the `<h1>`), R1 (a
- * `<HealthStrip>` off the response already fetched), R2/R5 (one group is one
- * `<RecordRow>`, its variants expand in place), R6 (`–`, never `0`, for an
- * unserved count), R8 (every reading is derived in `forkStatus.ts`).
+ * The operator comes here from a marker on Plans, to find out whether a second
+ * copy is a problem and what it says. Nearly always it is an old record that
+ * nobody has to settle, so the page opens on that answer, and a row opens on
+ * the text. `forkStatus.ts` holds every reading.
  */
 
-import { useCallback, useMemo, useState } from "react";
-import { GitFork, Tags, Users } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { useSearchParams } from "next/navigation";
+import { Search, X } from "lucide-react";
 import {
   HealthStrip,
+  NAVIGATION_ONLY_PROPS,
   RecordDetail,
   RecordList,
   RecordRow,
   RefreshButton,
   StatusBadge,
-  absoluteTime,
   relativeTime,
 } from "@/components/console";
 import {
   useGuardedPoll,
   type ReadGuard,
 } from "@/components/admin/coord/useGuardedPoll";
+import { planIdentity, planRest } from "@/components/admin/coord/planStatus";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useOptionalTenant } from "@/contexts/tenant-context";
 import { httpClient } from "@/services/service-factory";
+import { planTitle } from "../plans/planList";
+import { ForkDetail } from "./ForkDetail";
 import {
   FORK_PALETTE,
-  ORPHAN_MARKER,
-  ORPHAN_MARKER_DETAIL,
-  VARIANT_ORDER_CAVEAT,
-  VARIANT_STATUS_CLASS,
-  deriveForkCensus,
-  deriveForkHealth,
-  describeContentFork,
-  describeKindFork,
+  deriveForkList,
+  describeForks,
   describeTenantContest,
-  kindForkKey,
-  orderVariants,
-  orphanVariantIds,
-  shortDigest,
-  variantOrigin,
+  extraCopySavedAt,
+  matchesSearch,
+  rowStatus,
+  rowTitle,
+  scannedCopy,
+  statusWords,
   type ContestedTenantRow,
-  type DivergentGroup,
   type DivergentResponse,
-  type DivergentVariant,
-  type KindForkGroup,
+  type ForkRow,
 } from "./forkStatus";
 
 const ENDPOINT = "/api/v1/plan-library/divergent";
 const POLL_INTERVAL_MS = 60_000;
+/** Rows a group shows before "Show N more". */
+const GROUP_SHOWN = 5;
 
-function VariantTable({ variants }: { variants: DivergentVariant[] }) {
-  const orphans = orphanVariantIds(variants);
+/** The title, with the date and the time under it on a narrow row. */
+function RowLabel({ title, under }: { title: string; under: string }) {
   return (
-    <div className="overflow-x-auto">
-      <table
-        className="w-full text-left text-xs"
-        data-testid="coord-fork-variants"
+    <>
+      <span
+        className="@max-[45rem]/record-row:line-clamp-2 @max-[45rem]/record-row:whitespace-normal"
+        title={title}
       >
-        <thead className="text-muted-foreground">
-          <tr>
-            <th className="font-normal pb-1 pr-3">source</th>
-            <th className="font-normal pb-1 pr-3">kind</th>
-            <th className="font-normal pb-1 pr-3">status</th>
-            <th className="font-normal pb-1 pr-3">digest</th>
-            <th className="font-normal pb-1 pr-3">v</th>
-            <th className="font-normal pb-1">last touched</th>
-          </tr>
-        </thead>
-        <tbody>
-          {orderVariants(variants).map((variant) => (
-            <tr
-              key={variant.id}
-              className="border-t border-border/60"
-              data-testid="coord-fork-variant"
-              data-kind-locked={variant.kind_locked ? "true" : "false"}
-              data-captured-by={variant.captured_by ?? "unknown"}
-            >
-              <td className="py-1 pr-3 font-mono text-[11px]">
-                {variantOrigin(variant)}
-                {orphans.has(variant.id) && (
-                  // A provenance FACT in the calm family (R3): nobody's move
-                  // is implied, and no copy is promoted by it.
-                  <span
-                    className={`mt-0.5 flex w-fit rounded border px-1.5 py-0.5 font-sans text-[10px] ${VARIANT_STATUS_CLASS}`}
-                    title={ORPHAN_MARKER_DETAIL}
-                    data-testid="coord-fork-variant-orphan"
-                  >
-                    {ORPHAN_MARKER}
-                  </span>
-                )}
-              </td>
-              <td className="py-1 pr-3 font-mono text-[11px]">
-                {variant.kind}
-                {variant.kind_locked && (
-                  <span
-                    className="ml-1 text-muted-foreground"
-                    title="This copy's kind was set deliberately, so a heuristic re-scan may no longer move it."
-                    data-testid="coord-fork-variant-locked"
-                  >
-                    (locked)
-                  </span>
-                )}
-              </td>
-              <td className="py-1 pr-3">
-                <span
-                  className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] ${VARIANT_STATUS_CLASS}`}
-                >
-                  {variant.status || "no status"}
-                </span>
-              </td>
-              <td
-                className="py-1 pr-3 font-mono text-[11px] text-muted-foreground"
-                title={variant.content_sha256}
-                data-testid="coord-fork-variant-digest"
-              >
-                {shortDigest(variant.content_sha256)}
-              </td>
-              <td className="py-1 pr-3 tabular-nums text-muted-foreground">
-                {variant.current_version}
-              </td>
-              <td
-                className="py-1 text-muted-foreground"
-                title={absoluteTime(variant.updated_at)}
-              >
-                {relativeTime(variant.updated_at)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="text-[11px] text-muted-foreground mt-1">
-        {VARIANT_ORDER_CAVEAT}
-      </p>
-    </div>
+        {title}
+      </span>
+      <span className="block truncate text-xs text-muted-foreground @min-[45rem]/record-row:hidden">
+        {under}
+      </span>
+    </>
   );
 }
 
-function ContentForkRow({
-  group,
-  expanded,
-  onToggle,
-}: {
-  group: DivergentGroup;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
-  const status = describeContentFork(group);
-  const titles = [...new Set(group.variants.map((v) => v.title))];
-  return (
-    <RecordRow
-      data-testid="coord-fork-content-row"
-      rowKey={`${group.kind}:${group.slug}`}
-      expanded={expanded}
-      onToggle={onToggle}
-      attention={status.attention}
-      identity={<GitFork className="h-3.5 w-3.5" aria-hidden="true" />}
-      label={
-        <span title={`${group.kind} / ${group.slug}`}>
-          <span className="font-mono">{group.slug}</span>
-          <span className="text-muted-foreground"> · {group.kind}</span>
-        </span>
-      }
-      status={<StatusBadge status={status} palette={FORK_PALETTE} />}
-      reason={status.reason}
-      reasonTestId="coord-fork-content-reason"
-    >
-      <RecordDetail
-        data-testid="coord-fork-content-detail"
-        why={
-          <div className="text-xs space-y-1">
-            <div>
-              <span className="text-muted-foreground">Why: </span>
-              <span className="text-foreground/90">{status.reason}</span>
-            </div>
-            {titles.length > 1 && (
-              <div data-testid="coord-fork-title-disagreement">
-                <span className="text-muted-foreground">
-                  The copies do not even agree on a title:{" "}
-                </span>
-                {titles.join(" · ")}
-              </div>
-            )}
-          </div>
-        }
-        problems={<VariantTable variants={group.variants} />}
-        raw={
-          <div className="font-mono text-[10px] text-muted-foreground/60 space-y-0.5">
-            <div>kind: {group.kind}</div>
-            <div>slug: {group.slug}</div>
-            <div>variant_count: {group.variant_count}</div>
-          </div>
-        }
-      />
-    </RecordRow>
-  );
-}
+const ROW_CLASS =
+  "@max-[45rem]/record-row:[&>[data-console-row]>[data-slot=badge]:first-child]:hidden";
 
-function KindForkRow({
-  group,
+function CopiesRow({
+  row,
+  now,
   expanded,
   onToggle,
 }: {
-  group: KindForkGroup;
+  row: ForkRow;
+  now: number;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const status = describeKindFork(group);
+  const { slug, variants } = row.group;
+  const status = rowStatus(row, now);
+  const date = planIdentity(slug);
+  const saved = `saved ${relativeTime(extraCopySavedAt(variants), { absent: "at an unknown time" })}`;
+  const live = row.type === "copies" ? scannedCopy(variants) : null;
   return (
     <RecordRow
-      data-testid="coord-fork-kind-row"
-      rowKey={`${group.slug}:${group.source_repo ?? "no-repo"}`}
-      expanded={expanded}
-      onToggle={onToggle}
+      data-testid="coord-fork-row"
+      className={ROW_CLASS}
+      identity={date}
+      label={<RowLabel title={rowTitle(row)} under={`${date} · ${saved}`} />}
       attention={status.attention}
-      identity={<Tags className="h-3.5 w-3.5" aria-hidden="true" />}
-      label={
-        <span
-          title={`${group.slug} in ${group.source_repo ?? "no source repo"}`}
-        >
-          <span className="font-mono">{group.slug}</span>
-          <span className="text-muted-foreground">
-            {" "}
-            · {group.source_repo ?? "no source repo"}
-          </span>
-        </span>
-      }
       status={
         <>
-          <span
-            data-testid="coord-fork-kind-verdict"
-            data-fork-kind={status.kind}
-            data-resolvable={group.resolvable ? "true" : "false"}
-          >
-            <StatusBadge status={status} palette={FORK_PALETTE} />
-          </span>
-          <span
-            className="text-[11px] text-muted-foreground"
-            data-testid="coord-fork-kinds"
-          >
-            {group.kinds.join(" vs ")}
-          </span>
+          {live && (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {statusWords(live.status)}
+            </span>
+          )}
+          <StatusBadge status={status} palette={FORK_PALETTE} />
         </>
       }
-      reason={status.reason}
-      reasonTestId="coord-fork-kind-reason"
+      time={
+        <span className="hidden w-24 shrink-0 text-right text-xs text-muted-foreground @min-[45rem]/record-row:inline">
+          {saved}
+        </span>
+      }
+      expanded={expanded}
+      onToggle={onToggle}
     >
-      <RecordDetail
-        data-testid="coord-fork-kind-detail"
-        why={
-          <div className="text-xs">
-            <span className="text-muted-foreground">Why: </span>
-            <span className="text-foreground/90">{status.reason}</span>
-          </div>
-        }
-        problems={<VariantTable variants={group.variants} />}
-        raw={
-          <div className="font-mono text-[10px] text-muted-foreground/60 space-y-0.5">
-            <div>slug: {group.slug}</div>
-            <div>source_repo: {group.source_repo ?? "null"}</div>
-            <div>kinds: {group.kinds.join(", ")}</div>
-            <div>resolvable: {String(group.resolvable)}</div>
-          </div>
-        }
-      />
+      <ForkDetail row={row} now={now} />
     </RecordRow>
   );
 }
 
-function TenantContestRow({
+function ProjectRow({
   row,
+  project,
   expanded,
   onToggle,
 }: {
   row: ContestedTenantRow;
+  project: string | null;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const status = describeTenantContest();
+  const status = describeTenantContest(row, project);
+  const date = planIdentity(row.slug);
+  const saved = `saved ${relativeTime(row.updated_at, { absent: "at an unknown time" })}`;
   return (
     <RecordRow
-      data-testid="coord-fork-tenant-row"
-      rowKey={row.id}
-      expanded={expanded}
-      onToggle={onToggle}
+      data-testid="coord-fork-project-row"
+      className={ROW_CLASS}
+      identity={date}
+      label={<RowLabel title={nameOf(row)} under={`${date} · ${saved}`} />}
       attention={status.attention}
-      identity={<Users className="h-3.5 w-3.5" aria-hidden="true" />}
-      label={
-        <span title={`${row.kind} / ${row.slug}`}>
-          <span className="font-mono">{row.slug}</span>
-          <span className="text-muted-foreground"> · {row.kind}</span>
+      status={
+        <StatusBadge
+          status={{
+            ...status,
+            label: project === null ? status.label : `Now under ${project}`,
+          }}
+          palette={FORK_PALETTE}
+        />
+      }
+      time={
+        <span className="hidden w-24 shrink-0 text-right text-xs text-muted-foreground @min-[45rem]/record-row:inline">
+          {saved}
         </span>
       }
-      status={<StatusBadge status={status} palette={FORK_PALETTE} />}
-      reason={status.reason}
-      reasonTestId="coord-fork-tenant-reason"
+      expanded={expanded}
+      onToggle={onToggle}
     >
       <RecordDetail
-        data-testid="coord-fork-tenant-detail"
-        why={
-          <div className="text-xs">
-            <span className="text-muted-foreground">Why: </span>
-            <span className="text-foreground/90">{status.reason}</span>
-          </div>
-        }
+        data-testid="coord-fork-project-detail"
+        why={<p>{status.reason}</p>}
         raw={
-          <div className="font-mono text-[10px] text-muted-foreground/60 space-y-0.5">
-            <div>id: {row.id}</div>
-            <div>source_repo: {row.source_repo ?? "null"}</div>
-            <div>last attributed tenant: {row.tenant_id ?? "null"}</div>
-            <div>tenant_source: {row.tenant_source}</div>
-            <div title={absoluteTime(row.updated_at)}>
-              updated: {relativeTime(row.updated_at)}
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">Technical details</summary>
+            <div className="mt-2 font-mono [overflow-wrap:anywhere]">
+              <div>{row.slug}</div>
+              <div>type: {row.kind}</div>
+              <div>project id: {row.tenant_id ?? "not recorded"}</div>
+              <div>id: {row.id}</div>
             </div>
-          </div>
+          </details>
         }
       />
     </RecordRow>
   );
 }
 
-export default function CoordPlanForksPage() {
-  const [data, setData] = useState<DivergentResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+/** No title is served for these, so the file name is put into words. */
+function nameOf(row: ContestedTenantRow): string {
+  return planTitle(planRest(row.slug).replace(/-/g, " "), row.slug);
+}
 
-  /**
-   * Guarded by `useGuardedPoll` — the same two counters and in-flight lock
-   * every coord console list uses. This page has no window control, so it
-   * asks one question for its whole life and only the second race is live
-   * here: without the lock a refresh CLICK stacks on an in-flight poll, and
-   * two overlapping reads of a LIVE-computed fork list can land out of order,
-   * leaving the older census on screen.
-   */
+function Group<T>({
+  title,
+  testId,
+  items,
+  total,
+  itemKey,
+  renderRow,
+  searching,
+  openOnly,
+  unread,
+  stale,
+}: {
+  title: string;
+  testId: string;
+  items: T[];
+  /** The route's own count, when it may list fewer. */
+  total?: number | null;
+  itemKey: (item: T) => string;
+  renderRow: (
+    item: T,
+    ctx: { expanded: boolean; onToggle: () => void }
+  ) => ReactNode;
+  searching: boolean;
+  /** The search left one row on the page: it starts open. */
+  openOnly: boolean;
+  /** The route did not send this list whole. */
+  unread: boolean;
+  stale: boolean;
+}) {
+  const [all, setAll] = useState(false);
+  /** `undefined` until a row is pressed. */
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  const section = useRef<HTMLElement>(null);
+  // The button that was pressed is gone: go on at the first row it added.
+  useEffect(() => {
+    if (!all) return;
+    section.current
+      ?.querySelectorAll<HTMLElement>("[data-console-row]")
+      [GROUP_SHOWN]?.focus();
+  }, [all]);
+  const shown = all || searching ? items : items.slice(0, GROUP_SHOWN);
+  const rest = items.length - shown.length;
+  const first = items[0];
+  const openKey =
+    open !== undefined
+      ? open
+      : openOnly && first !== undefined
+        ? itemKey(first)
+        : null;
+  // A capped list still has its own total.
+  const capped = items.length > 0 && total != null && total > items.length;
+  const count = searching
+    ? items.length
+    : capped
+      ? total
+      : unread
+        ? null
+        : items.length;
+  return (
+    <section ref={section} className="space-y-2" data-testid={testId}>
+      <h2 className="text-sm font-semibold">
+        {title}{" "}
+        <span className="font-normal text-muted-foreground">
+          ({count ?? "–"})
+        </span>
+      </h2>
+      {unread && !(capped && !searching) && (
+        <p className="text-sm text-amber-200" data-testid={`${testId}-unread`}>
+          This list was not read in full. There may be more.
+        </p>
+      )}
+      {!searching && capped && (
+        <p className="text-sm text-muted-foreground">
+          The newest {items.length} of {total}.
+        </p>
+      )}
+      <RecordList
+        items={shown}
+        itemKey={itemKey}
+        expandedKey={openKey}
+        onExpandedKeyChange={setOpen}
+        empty={
+          unread ? null : (
+            <p
+              className="text-sm text-muted-foreground"
+              data-testid={`${testId}-empty`}
+            >
+              {stale ? "None at the last good read." : "None."}
+            </p>
+          )
+        }
+        renderRow={renderRow}
+      />
+      {rest > 0 && (
+        <div className="flex justify-center pt-1">
+          <Button
+            {...NAVIGATION_ONLY_PROPS}
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setAll(true)}
+            aria-label={`Show ${rest} more: ${title}`}
+            data-testid={`${testId}-more`}
+          >
+            Show {rest} more
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SearchBox({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (q: string) => void;
+}) {
+  return (
+    <div className="relative min-w-0 flex-1">
+      <Search
+        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden
+      />
+      <Input
+        className="pl-8 pr-8"
+        placeholder="Search title or file name"
+        aria-label="Search the copies"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        data-testid="coord-plan-forks-search"
+      />
+      {value !== "" && (
+        <Button
+          {...NAVIGATION_ONLY_PROPS}
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="absolute right-0.5 top-1/2 h-7 -translate-y-1/2 px-2"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+        >
+          <X className="size-3.5" aria-hidden />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export default function CoordPlanForksPage() {
+  const [data, setData] = useState<{
+    body: DivergentResponse;
+    readAt: number;
+  } | null>(null);
+  /** When the last read failed. A time, so each failure renders again and "read
+   *  … ago" keeps counting. */
+  const [failedAt, setFailedAt] = useState<number | null>(null);
+  const readFailed = failedAt !== null;
+  const tenants = useOptionalTenant()?.tenants ?? [];
+
+  // `?q=` fills the box; a later link with another `?q=` fills it again.
+  const linked = useSearchParams().get("q") ?? "";
+  const [q, setQ] = useState(linked);
+  const [followed, setFollowed] = useState(linked);
+  if (followed !== linked) {
+    setFollowed(linked);
+    setQ(linked);
+  }
+  const wanted = q.trim();
+  const searching = wanted !== "";
+
   const fetchData = useCallback(async (guard: ReadGuard) => {
     try {
       const body = await httpClient.get<DivergentResponse>(ENDPOINT);
       if (!guard.isNewest()) return;
-      setData(body);
-      setError(null);
-    } catch (e) {
+      setData({ body, readAt: Date.now() });
+      setFailedAt(null);
+    } catch {
       if (!guard.isCurrentQuestion()) return;
-      setError(e instanceof Error ? e.message : String(e));
+      setFailedAt(Date.now());
     }
   }, []);
-
   const { refresh } = useGuardedPoll({
     read: fetchData,
     intervalMs: POLL_INTERVAL_MS,
   });
 
-  const census = useMemo(
-    () => (data === null ? null : deriveForkCensus(data)),
+  const now = data?.readAt ?? 0;
+  const list = useMemo(
+    () => (data === null ? null : deriveForkList(data.body, data.readAt)),
     [data]
   );
-  const loaded = data !== null;
-  const readFailed = error !== null;
-  const health = useMemo(
-    () => deriveForkHealth(census, loaded, readFailed),
-    [census, loaded, readFailed]
+  const headline = describeForks(list, readFailed);
+  const detail = [
+    headline.detail,
+    data && `read ${relativeTime(new Date(data.readAt).toISOString())}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const found = (row: ForkRow) =>
+    matchesSearch(
+      wanted,
+      row.group.slug,
+      ...row.group.variants.map((v) => v.title)
+    );
+  const shown = list && {
+    look: list.look.filter(found),
+    copies: list.copies.filter(found),
+    names: list.names.filter(found),
+    projects: list.projects.filter((r) => matchesSearch(wanted, r.slug)),
+  };
+  const matches = shown
+    ? shown.look.length +
+      shown.copies.length +
+      shown.names.length +
+      shown.projects.length
+    : 0;
+  const partial =
+    list !== null &&
+    (list.unread.copies || list.unread.names || list.unread.projects);
+
+  const group = {
+    searching,
+    openOnly: searching && matches === 1,
+    stale: readFailed,
+  };
+  const renderRow = (
+    row: ForkRow,
+    ctx: { expanded: boolean; onToggle: () => void }
+  ) => (
+    <CopiesRow
+      row={row}
+      now={now}
+      expanded={ctx.expanded}
+      onToggle={ctx.onToggle}
+    />
   );
+  /** While searching, a group with no match is left out. */
+  const has = (items: unknown[]) => !searching || items.length > 0;
 
   return (
-    <div className="p-3 sm:p-6 space-y-4" data-testid="coord-plan-forks-page">
+    <div className="space-y-4 p-3 sm:p-6" data-testid="coord-plan-forks-page">
       <HealthStrip
-        level={health.level}
-        headline={health.headline}
-        detail={health.detail}
-        badges={health.badges}
+        level={headline.level}
+        headline={headline.headline}
+        detail={detail || undefined}
         data-testid="coord-plan-forks-health"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2">
+        <SearchBox value={q} onChange={setQ} />
         <RefreshButton
           onRefresh={refresh}
-          label="Refresh fork list"
-          title={`Re-computes the fork list now; it also refreshes itself every ${POLL_INTERVAL_MS / 1000} s`}
+          label="Refresh the copies"
+          title="Reads the library again. The list also refreshes every minute."
           data-testid="coord-plan-forks-refresh"
         />
-        <p className="text-xs text-muted-foreground">
-          Computed live on every read — there is no stored fork list. This page
-          presents the fork; which copy is the plan is a content judgement and
-          stays yours.
-        </p>
       </div>
 
-      {error && (
+      {shown === null || list === null ? (
+        !readFailed && (
+          <RecordList
+            items={[]}
+            itemKey={() => ""}
+            renderRow={() => null}
+            loaded={false}
+            skeletonRows={GROUP_SHOWN}
+          />
+        )
+      ) : searching && matches === 0 ? (
         <p
-          className="text-sm text-destructive"
-          data-testid="coord-plan-forks-error"
+          className="text-sm text-muted-foreground"
+          data-testid="coord-plan-forks-no-match"
         >
-          Failed to load: {error}
+          {partial
+            ? `Nothing in the part that was read matches “${wanted}”.`
+            : readFailed
+              ? `Nothing matched “${wanted}” at the last good read.`
+              : `No document listed here matches “${wanted}”.`}
         </p>
+      ) : (
+        // A new search starts with its own rows open or closed.
+        <div className="space-y-4" key={wanted}>
+          {shown.look.length > 0 && (
+            <Group
+              {...group}
+              title="Copies to compare"
+              testId="coord-fork-look"
+              items={shown.look}
+              unread={false}
+              itemKey={(r) => r.key}
+              renderRow={renderRow}
+            />
+          )}
+          {has(shown.copies) && (
+            <Group
+              {...group}
+              title="Saved more than once"
+              testId="coord-fork-copies"
+              items={shown.copies}
+              unread={list.unread.copies}
+              itemKey={(r) => r.key}
+              renderRow={renderRow}
+            />
+          )}
+          {has(shown.names) && (
+            <Group
+              {...group}
+              title="Different documents with one name"
+              testId="coord-fork-names"
+              items={shown.names}
+              unread={list.unread.names}
+              itemKey={(r) => r.key}
+              renderRow={renderRow}
+            />
+          )}
+          {has(shown.projects) && (
+            <Group
+              {...group}
+              title="Saved by two projects"
+              testId="coord-fork-projects"
+              items={shown.projects}
+              total={list.projectsTotal}
+              unread={list.unread.projects}
+              itemKey={(r) => r.id}
+              renderRow={(row, ctx) => (
+                <ProjectRow
+                  row={row}
+                  project={
+                    tenants.find((t) => t.id === row.tenant_id)?.name ?? null
+                  }
+                  expanded={ctx.expanded}
+                  onToggle={ctx.onToggle}
+                />
+              )}
+            />
+          )}
+          <p className="text-xs text-muted-foreground">
+            An extra copy can appear in the plan list with its old status. It
+            stays until the library can remove copies, which is not built yet.
+          </p>
+        </div>
       )}
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-medium">
-          Content forks{" "}
-          <span
-            className="text-muted-foreground font-normal"
-            data-testid="coord-fork-content-total"
-          >
-            ({census?.contentTotal ?? "–"})
-          </span>
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Same kind and slug, different content digests — one document captured
-          from checkouts that drifted apart.
-        </p>
-        <RecordList
-          items={census?.groups ?? []}
-          itemKey={(g) => `${g.kind}:${g.slug}`}
-          loaded={loaded || readFailed}
-          skeletonRows={3}
-          empty={
-            readFailed && !loaded ? (
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-content-unknown"
-              >
-                Could not read the fork list — whether any copy disagrees is
-                unknown, not none.
-              </p>
-            ) : readFailed ? (
-              // A failed refresh over a loaded window is STALE — and "as
-              // measured by this read" is a claim about a measurement that
-              // just failed.
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-content-stale"
-              >
-                No content fork at the last good read — it has not refreshed
-                since, so whether any copy disagrees NOW is unknown.
-              </p>
-            ) : census?.groupsUnstated ? (
-              // The list is optional on the wire, so an absent one is not an
-              // empty one — and `total` may be a positive number right above
-              // this sentence. "As measured by this read" would then be a
-              // measurement claim about rows the read never carried.
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-content-unstated"
-              >
-                This response carried no groups list, so whether two copies of a
-                plan disagree on content is unknown — not none.
-              </p>
-            ) : (
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-content-empty"
-              >
-                No two copies of one plan disagree on content, as measured by
-                this read.
-              </p>
-            )
-          }
-          renderRow={(group, ctx) => (
-            <ContentForkRow
-              group={group}
-              expanded={ctx.expanded}
-              onToggle={ctx.onToggle}
-            />
-          )}
-        />
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-medium">
-          Kind forks{" "}
-          <span
-            className="text-muted-foreground font-normal"
-            data-testid="coord-fork-kind-total"
-          >
-            ({census?.kindForkTotal ?? "–"})
-          </span>
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Same slug and source repo, different{" "}
-          <span className="font-mono">kind</span>. A different failure from a
-          content fork — grouping by (kind, slug) structurally cannot see one,
-          which is why the route reports them separately.
-        </p>
-        <RecordList
-          items={census?.kindForks ?? []}
-          itemKey={kindForkKey}
-          loaded={loaded || readFailed}
-          skeletonRows={2}
-          empty={
-            readFailed && !loaded ? (
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-kind-unknown"
-              >
-                Could not read the fork list — whether any slug is forked across
-                kinds is unknown, not none.
-              </p>
-            ) : readFailed ? (
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-kind-stale"
-              >
-                No kind fork at the last good read — it has not refreshed since,
-                so whether any slug is forked NOW is unknown.
-              </p>
-            ) : census?.kindForksUnstated ? (
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-kind-unstated"
-              >
-                This response carried no kind_forks list, so whether any slug is
-                forked across kinds is unknown — not none. A kind_fork_total
-                beside it counts rows this page never saw.
-              </p>
-            ) : (
-              <p
-                className="text-sm text-muted-foreground italic"
-                data-testid="coord-fork-kind-empty"
-              >
-                No slug carries two kinds, as measured by this read.
-              </p>
-            )
-          }
-          renderRow={(group, ctx) => (
-            <KindForkRow
-              group={group}
-              expanded={ctx.expanded}
-              onToggle={ctx.onToggle}
-            />
-          )}
-        />
-      </section>
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-medium">
-          Tenant contests{" "}
-          <span
-            className="text-muted-foreground font-normal"
-            data-testid="coord-fork-tenant-total"
-          >
-            ({census?.contestedTotal ?? "–"})
-          </span>
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          One row that two coord tenants both wrote. A row names the tenant on
-          the writing credential, which is not proof of who owns the plan.
-        </p>
-        {census !== null &&
-          census.contestedTotal !== null &&
-          census.contestedTotal > census.contested.length && (
-            <p
-              className="text-xs text-muted-foreground"
-              data-testid="coord-fork-tenant-truncated"
-            >
-              Showing {census.contested.length} of {census.contestedTotal}.
-            </p>
-          )}
-        <RecordList
-          items={census?.contested ?? []}
-          itemKey={(r) => r.id}
-          loaded={loaded || readFailed}
-          skeletonRows={1}
-          empty={
-            <p
-              className="text-sm text-muted-foreground italic"
-              data-testid="coord-fork-tenant-empty"
-            >
-              {census === null
-                ? "Could not read the fork list — whether two tenants share a row is unknown."
-                : readFailed
-                  ? "The list has not refreshed since the last good read — whether two tenants share a row now is unknown."
-                  : census.contestedUnstated ||
-                      census.contestedTotal !== 0 ||
-                      census.unattributedTotal === null
-                    ? "The route did not say whether two tenants share a row — unknown, not none."
-                    : census.unattributedTotal > 0
-                      ? `No contested row recorded, but ${census.unattributedTotal} rows have no tenant attributed — unknown for those.`
-                      : "No row is recorded as written by two tenants."}
-            </p>
-          }
-          renderRow={(row, ctx) => (
-            <TenantContestRow
-              row={row}
-              expanded={ctx.expanded}
-              onToggle={ctx.onToggle}
-            />
-          )}
-        />
-      </section>
     </div>
   );
 }
