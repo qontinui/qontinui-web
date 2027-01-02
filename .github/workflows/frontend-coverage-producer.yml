@@ -67,8 +67,9 @@ jobs:
     # coord-pools: [self-hosted, Linux, X64, qontinui, ram-4g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_COVERAGE_PRODUCER || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
     env:
-      # vitest defaults to nproc - 1 workers: 3 on the hosted 4-core VM, 127 on
-      # a nawa runner. Pin the hosted value on both lanes.
+      # vitest.config.ts allows half the CPUs from 16 up, at most 32, so 32 on a
+      # nawa runner; on the hosted 4-core VM vitest picks 3. Pin the hosted value
+      # on both lanes.
       VITEST_MAX_WORKERS: 3
     # Budget for the per-file loop (~800 test files, run
     # COVERAGE_PRODUCER_CONCURRENCY at a time); non-gating so the wall-clock

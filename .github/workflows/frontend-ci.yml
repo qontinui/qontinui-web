@@ -119,8 +119,9 @@ jobs:
     # coord-pools: [self-hosted, Linux, X64, qontinui, ram-4g] | [ubuntu-latest]
     runs-on: ${{ fromJSON(((vars.WEB_CI_LANE_FRONTEND_CI || vars.WEB_CI_LIGHT_LANE) == 'self-hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","Linux","X64","qontinui","ram-4g"]' || '"ubuntu-latest"') }}
     env:
-      # vitest defaults to nproc - 1 workers: 3 on the hosted 4-core VM, 127 on
-      # a nawa runner. Pin the hosted value on both lanes.
+      # vitest.config.ts allows half the CPUs from 16 up, at most 32, so 32 on a
+      # nawa runner; on the hosted 4-core VM vitest picks 3. Pin the hosted value
+      # on both lanes.
       VITEST_MAX_WORKERS: 3
 
     steps:
@@ -367,8 +368,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     env:
-      # As in `lint-and-typecheck`: vitest would otherwise start nproc - 1
-      # workers (127 on a nawa runner). Pin the hosted value on both lanes.
+      # As in `lint-and-typecheck`: a nawa runner would otherwise start 32
+      # workers. Pin the hosted value on both lanes.
       VITEST_MAX_WORKERS: 3
 
     steps:

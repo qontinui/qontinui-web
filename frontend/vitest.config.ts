@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { isCi, testTimeouts } from "./src/test/ciTimeouts";
 import { presentationReadiness } from "./src/test/readinessReporter";
@@ -39,6 +40,23 @@ if (isCi(process.env)) {
   );
 }
 
+// How many test workers one run starts. Vitest's own default for a single run
+// is one per CPU (less one): 127 on the 128-CPU machines where several sessions
+// run this suite at once, beside the terminal windows that need the same CPUs.
+// Measured 2027-01-02 on such a machine at a load of 90 to 150, whole suite
+// (22,742 tests), one run each:
+//
+//      8 workers  396 s   5.4 GiB       32 workers  118 s  10.1 GiB
+//     16 workers  232 s   5.8 GiB      127 workers  153 s  19.6 GiB,
+//     24 workers  156 s   9.5 GiB                   one test timed out
+//
+// So: half the CPUs, at most 32. Under 16 CPUs vitest's default stands.
+// VITEST_MAX_WORKERS and `--maxWorkers` win over this. The GitHub jobs of this
+// repo set the first; the two test steps of .qontinui/ci.toml, which can run on
+// the same machines, set neither and get this limit.
+const cpus = os.availableParallelism();
+const maxWorkers = cpus >= 16 ? Math.min(32, Math.floor(cpus / 2)) : undefined;
+
 export default defineConfig({
   // `presentationReadiness()` arms the end-of-run step that fails a run which
   // executes the readiness test without proving every presentation-ready
@@ -59,6 +77,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
+    maxWorkers,
     // Heavy component test files (e.g. workflow-canvas/auto-layout, nodes) do the
     // same work but wall-clock-slower under parallel CPU contention, so vitest's
     // 5s DEFAULT testTimeout flakes them on full-suite runs while they pass in
