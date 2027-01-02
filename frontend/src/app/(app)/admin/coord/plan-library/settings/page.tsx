@@ -13,64 +13,88 @@
  * out of the page an operator opens constantly just to find a plan
  * (`/admin/coord/plans`).
  *
- * - `CapturePolicyPanel` — the `plan_capture` fleet-policy toggle. It shows
- *   the value devices RESOLVE, not the value last written.
- * - `CitationBackfillPolicyPanel` — `citation_scope_backfill_write` (`off` |
- *   `dry_run` | `live`): whether an AGENT may run the delivery-scope citation
- *   backfill write (plan
- *   `2026-09-23-delivery-scope-backfill-write-is-operator-only-so-a-mechanical-reconcile-needs-a-human`).
- * - `ModelRoutingPanel` — which model family each plan difficulty level
- *   routes to (`/vet-imp-sweep --route-by-difficulty` reads it). Unlike the
- *   two dials it is stored by this backend, per personal organization, and is
- *   operator-only by credential rather than by tenant role (plan
- *   `2026-10-08-operator-editable-model-family-per-plan-difficulty`).
+ * Order: most likely to be changed first. Two scopes, and each says whose it
+ * is: `ModelRoutingPanel` belongs to the operator's own plan library
+ * (per personal organization); `CapturePolicyPanel` (`plan_capture`) and
+ * `CitationBackfillPolicyPanel` (`citation_scope_backfill_write`) belong to
+ * the project selected in the sidebar, which is named here because that is
+ * where a change is written.
  *
  * R9: no page-level card and no `<h1>` — the coord layout owns both.
  */
 
 import Link from "next/link";
-import { Settings2 } from "lucide-react";
+import { RedactedText } from "@/components/presentation/RedactedText";
+import { PROJECT_NAME_DESCRIPTOR } from "@/components/presentation/redaction";
+import { useOptionalTenant } from "@/contexts/tenant-context";
 import { CapturePolicyPanel } from "../_components/CapturePolicyPanel";
 import { CitationBackfillPolicyPanel } from "../_components/CitationBackfillPolicyPanel";
 import { ModelRoutingPanel } from "../_components/ModelRoutingPanel";
 
 export default function PlanLibrarySettingsPage() {
+  const tenant = useOptionalTenant();
+  const projectId = tenant?.activeTenantId ?? null;
+  const project = tenant?.tenants.find((t) => t.id === projectId)?.name;
   return (
     <div
-      className="p-3 sm:p-6 space-y-4"
+      className="max-w-5xl space-y-6 p-3 sm:p-6"
       data-testid="plan-library-settings-page"
     >
-      <div className="flex flex-wrap items-baseline gap-2">
-        <Settings2
-          className="size-4 shrink-0 self-center text-muted-foreground"
-          aria-hidden
-        />
-        <h2 className="text-sm font-semibold">Plan library settings</h2>
-        <p className="max-w-4xl text-xs text-muted-foreground">
-          The plan library is a searchable <em>index</em> of what the fleet
-          writes — <strong>not a backup</strong>. Browse and search it on{" "}
-          <Link
-            href="/admin/coord/plans"
-            className="underline"
-            data-testid="plan-library-settings-plans-link"
-          >
-            Plans
-          </Link>
-          ; every other artifact kind is on the{" "}
-          <Link
-            href="/admin/coord/plan-library/artifacts"
-            className="underline"
-            data-testid="plan-library-settings-artifacts-link"
-          >
-            Artifact library
-          </Link>
-          .
-        </p>
+      <div className="space-y-3">
+        <div>
+          <h2 className="text-sm font-semibold">
+            For your own plan library, whichever project is selected
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            See the library itself:{" "}
+            <Link
+              href="/admin/coord/plans"
+              className="underline"
+              data-testid="plan-library-settings-plans-link"
+            >
+              Plans
+            </Link>
+            ,{" "}
+            <Link
+              href="/admin/coord/plan-library/artifacts"
+              className="underline"
+              data-testid="plan-library-settings-artifacts-link"
+            >
+              Artifact library
+            </Link>
+          </p>
+        </div>
+        <ModelRoutingPanel />
       </div>
 
-      <CapturePolicyPanel />
-      <CitationBackfillPolicyPanel />
-      <ModelRoutingPanel />
+      <div className="space-y-3">
+        <h2
+          className="text-sm font-semibold [overflow-wrap:anywhere]"
+          data-testid="plan-library-settings-project"
+        >
+          {project ? (
+            <>
+              For the project{" "}
+              <RedactedText
+                text={project}
+                repo={null}
+                descriptor={PROJECT_NAME_DESCRIPTOR}
+              />
+            </>
+          ) : (
+            "For the selected project"
+          )}
+        </h2>
+        {/* Keyed: another project is another setting, never a carried-over value. */}
+        <CapturePolicyPanel
+          key={`capture-${projectId}`}
+          projectId={projectId}
+        />
+        <CitationBackfillPolicyPanel
+          key={`records-${projectId}`}
+          projectId={projectId}
+        />
+      </div>
     </div>
   );
 }

@@ -1,17 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Cpu,
-  Loader2,
-  RefreshCw,
-} from "lucide-react";
+import { useState } from "react";
+import { Cpu, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
+import {
+  RefreshButton,
+  absoluteTime,
+  relativeTime,
+} from "@/components/console";
+import { shortReason } from "../settings/_components/shortReason";
 import { useModelRouting } from "../_hooks/useModelRouting";
 import {
   MODEL_FAMILIES,
@@ -23,18 +21,9 @@ import {
 
 const LEVEL_COPY: Record<ModelRoutingLevel, { label: string; blurb: string }> =
   {
-    high: {
-      label: "High",
-      blurb: "Plans that need the strongest reasoning to vet and implement.",
-    },
-    medium: {
-      label: "Medium",
-      blurb: "Plans a mid tier handles well.",
-    },
-    low: {
-      label: "Low",
-      blurb: "Small, mechanical plans — a fast tier is enough.",
-    },
+    high: { label: "High", blurb: "Needs the strongest reasoning." },
+    medium: { label: "Medium", blurb: "Ordinary work." },
+    low: { label: "Low", blurb: "Small, mechanical work." },
   };
 
 const isFamily = (value: string): value is ModelFamily =>
@@ -44,16 +33,13 @@ const isFamily = (value: string): value is ModelFamily =>
  * Which model FAMILY each plan difficulty level routes to — plan
  * `2026-10-08-operator-editable-model-family-per-plan-difficulty`.
  *
- * Only a family is chosen: the harness resolves `opus` to the latest Opus, so
- * a new model release needs no edit here. The consumer is
- * `/vet-imp-sweep --route-by-difficulty`, which reads this map off the
- * plan-library responses it already loads; with the flag off the map is
- * reported, not spent.
+ * The readers are `/vet-imp-sweep` and `/plan-triage`, and only when started
+ * with `--route-by-difficulty`; the panel says so first, because without the
+ * flag nothing here is used.
  *
- * What is shown beside each select is what the backend SERVES, with whether a
- * stored row or the shipped default answered. The selects are a draft until
- * Save, and after a save the panel shows the backend's own re-read, not what
- * the form sent.
+ * The selects are a draft until Save. Under each stands who chose it and the
+ * default, and while it is edited the model still in force. After a write the
+ * panel shows the backend's own re-read, never what the form sent.
  */
 export function ModelRoutingPanel() {
   const {
@@ -68,23 +54,18 @@ export function ModelRoutingPanel() {
     reset,
   } = useModelRouting();
 
-  // Keyed on the served VALUES, not the object: a refresh that returns the
-  // same map must not throw away unsaved edits.
-  const servedKey = routing ? JSON.stringify(routing.model_selectors) : null;
-  const served = useMemo(
-    () =>
-      servedKey ? (JSON.parse(servedKey) as Record<string, string>) : null,
-    [servedKey]
-  );
-  const [draft, setDraft] = useState<Record<string, string> | null>(null);
-
-  // Re-seed the draft when what is served CHANGES (first load, a save, a
-  // reset, someone else's write) — the form starts from what is served.
-  useEffect(() => {
-    if (served) setDraft({ ...served });
-  }, [served]);
+  const served = routing?.model_selectors ?? null;
+  /** Only what the operator changed, so a refresh keeps exactly that. */
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const draft = served && { ...served, ...edits };
+  /** The map before the last confirmed write, and whether any of it was chosen. */
+  const [before, setBefore] = useState<{
+    map: Record<string, string>;
+    stored: boolean;
+  } | null>(null);
 
   const canEdit = routing?.can_edit === true;
+  const warning = "text-xs text-amber-200";
   const dirty =
     draft != null &&
     served != null &&
@@ -98,94 +79,116 @@ export function ModelRoutingPanel() {
   const displayOf = (family: string) =>
     routing?.families.find((f) => f.family === family)?.display ?? family;
 
-  const onSave = () => {
-    if (!draft || !complete) return;
-    const update = Object.fromEntries(
-      MODEL_ROUTING_LEVELS.map((level) => [level, draft[level]])
-    ) as ModelRoutingUpdate;
-    void save(update);
+  const write = async (send: () => Promise<boolean>) => {
+    const was = served ? { map: served, stored: anyStored } : null;
+    if (await send()) {
+      setBefore(was);
+      setEdits({});
+    }
   };
+
+  const saveMap = (map: Record<string, string>) =>
+    write(() =>
+      save(
+        Object.fromEntries(
+          MODEL_ROUTING_LEVELS.map((level) => [level, map[level]])
+        ) as ModelRoutingUpdate
+      )
+    );
+
+  const canChangeBack =
+    before !== null &&
+    (!before.stored ||
+      MODEL_ROUTING_LEVELS.every((level) => isFamily(before.map[level] ?? "")));
+  const describe = (map: Record<string, string>) =>
+    MODEL_ROUTING_LEVELS.map(
+      (level) =>
+        `${LEVEL_COPY[level].label}: ${displayOf(map[level] ?? "unknown")}`
+    ).join(", ");
 
   return (
     <section
-      className="rounded-lg border border-border bg-card p-4"
+      className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:p-4"
+      aria-labelledby="model-routing-heading"
       data-testid="model-routing"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <Cpu className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-          <div>
-            <h2 className="text-sm font-semibold">Model per plan difficulty</h2>
-            <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
-              Which model family vets and implements a plan of each difficulty.
-              Pick a family only — the Claude Code Agent tool takes a family
-              alias and runs that family&apos;s <strong>latest</strong> model,
-              so a new release needs no change here. Read off the plan-library
-              responses by <code>/vet-imp-sweep --route-by-difficulty</code> and{" "}
-              <code>/plan-triage --route-by-difficulty</code>; without the flag
-              a sweep only reports the model a plan would have drawn. A sweep
-              already paging when you save sees two different maps and stops
-              rather than mixing them — re-run it. The map belongs to your
-              account&apos;s plan library, not to the Project selected in the
-              sidebar.
-            </p>
-          </div>
+      <div className="space-y-1">
+        <div className="flex items-start gap-2">
+          <Cpu
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
+          <h3
+            id="model-routing-heading"
+            className="min-w-0 flex-1 text-sm font-semibold"
+          >
+            Model for each plan difficulty
+          </h3>
+          <RefreshButton
+            onRefresh={reload}
+            label="Refresh: Model for each plan difficulty"
+            title="Reads again what is in force. Changes you have not saved are kept."
+            data-testid="model-routing-refresh"
+          />
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void reload()}
-          disabled={loading}
-          data-testid="model-routing-refresh"
-          title="Re-read what is served"
-        >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-        </Button>
+        <p className="text-xs">
+          Only used when <code>/vet-imp-sweep</code> or{" "}
+          <code>/plan-triage</code> is started with{" "}
+          <code className="whitespace-nowrap">--route-by-difficulty</code>.
+          Without it, they use the session&apos;s own model.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Each choice means the newest model of that family. The library rates a
+          plan&apos;s difficulty from its text, unless the plan states it.
+        </p>
       </div>
 
       {loading && !routing ? (
-        <Skeleton className="mt-4 h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
       ) : !routing || !draft ? (
-        <div
-          className="mt-4 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2"
-          data-testid="model-routing-unknown"
-        >
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <p className="text-xs text-amber-800 dark:text-amber-200">
-            Couldn&apos;t read the model routing
-            {error ? `: ${error}` : ""}. Which model each difficulty routes to
-            is unknown — refresh to retry.
-          </p>
-        </div>
+        <p className={warning} data-testid="model-routing-unknown">
+          The models could not be read{error ? ` (${shortReason(error)})` : ""},
+          so what is in force is unknown. Press refresh.
+        </p>
       ) : (
-        <div className="mt-4 space-y-3">
-          <div className="grid gap-2">
+        <>
+          <div className="grid gap-3 lg:grid-cols-3">
             {MODEL_ROUTING_LEVELS.map((level) => {
               const value = draft[level] ?? "";
+              const inForce = served?.[level] ?? "";
+              const standard = routing.default_selectors[level];
               const source = routing.sources[level];
-              const changed = value !== served?.[level];
+              const changed = value !== inForce;
               return (
                 <div
                   key={level}
-                  className="grid items-center gap-2 sm:grid-cols-[7rem_12rem_1fr]"
+                  className="min-w-0 space-y-1"
                   data-testid={`model-routing-row-${level}`}
                 >
                   <label
                     htmlFor={`model-routing-${level}`}
-                    className="text-xs font-medium"
+                    className="block text-xs"
                   >
-                    {LEVEL_COPY[level].label}
+                    <span className="font-medium">
+                      {LEVEL_COPY[level].label}
+                    </span>{" "}
+                    <span className="text-muted-foreground">
+                      {LEVEL_COPY[level].blurb}
+                    </span>
                   </label>
                   <select
                     id={`model-routing-${level}`}
                     className="input"
                     value={value}
                     disabled={!canEdit || saving}
+                    aria-describedby={`model-routing-${level}-source`}
                     onChange={(e) =>
-                      setDraft((d) => ({
-                        ...(d ?? {}),
-                        [level]: e.target.value,
-                      }))
+                      setEdits(({ [level]: _was, ...others }) =>
+                        // Back to what is in force is not an edit.
+                        e.target.value === inForce
+                          ? others
+                          : { ...others, [level]: e.target.value }
+                      )
                     }
                     data-testid={`model-routing-select-${level}`}
                   >
@@ -202,28 +205,26 @@ export function ModelRoutingPanel() {
                       </option>
                     ))}
                   </select>
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <span>{LEVEL_COPY[level].blurb}</span>
-                    <Badge
-                      variant="outline"
-                      data-testid={`model-routing-source-${level}`}
-                      title={
-                        source === "stored"
-                          ? "An operator chose this family."
-                          : "No choice recorded — the shipped default is served."
-                      }
-                    >
-                      {source === "stored" ? "set" : (source ?? "unknown")}
-                    </Badge>
+                  <p
+                    id={`model-routing-${level}-source`}
+                    className="text-xs text-muted-foreground"
+                  >
                     {changed && (
-                      <Badge
-                        variant="default"
+                      <span
+                        className="block text-foreground"
                         data-testid={`model-routing-changed-${level}`}
                       >
-                        unsaved
-                      </Badge>
+                        Not saved. In force now: {displayOf(inForce)}.
+                      </span>
                     )}
-                  </div>
+                    <span data-testid={`model-routing-source-${level}`}>
+                      {source === "default"
+                        ? "The default. Nobody has changed it."
+                        : source === "stored"
+                          ? `Your choice. Default: ${standard ? displayOf(standard) : "unknown"}.`
+                          : "Who chose this is unknown."}
+                    </span>
+                  </p>
                 </div>
               );
             })}
@@ -232,96 +233,99 @@ export function ModelRoutingPanel() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
-              onClick={onSave}
+              onClick={() => void saveMap(draft)}
               disabled={!canEdit || !dirty || !complete || saving}
               data-testid="model-routing-save"
             >
               {saving && <Loader2 className="size-3.5 animate-spin" />}
-              Save
+              {saving ? "Saving…" : "Save"}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => served && setDraft({ ...served })}
-              disabled={!dirty || saving}
-              data-testid="model-routing-discard"
-            >
-              Discard changes
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void reset()}
-              disabled={!canEdit || !anyStored || saving}
-              data-testid="model-routing-reset"
-              title="Delete the stored choices so every level follows the shipped default (which may change in a later release)."
-            >
-              Reset to defaults
-            </Button>
+            {dirty && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setEdits({})}
+                disabled={saving}
+                data-testid="model-routing-discard"
+              >
+                Discard changes
+              </Button>
+            )}
+            {anyStored && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void write(reset)}
+                disabled={!canEdit || saving}
+                data-testid="model-routing-reset"
+              >
+                Back to defaults
+              </Button>
+            )}
+            <p className="min-w-0 basis-48 grow text-xs text-muted-foreground">
+              A saved change counts from the next sweep. A sweep that is just
+              starting may stop; start it again.
+            </p>
           </div>
 
           {!canEdit && (
-            <p
-              className="text-xs text-muted-foreground"
-              data-testid="model-routing-readonly"
-            >
-              Read-only: your account has no personal organization, so its plan
-              library is the shared default scope, which always serves the
-              default map.
+            <p className="text-xs" data-testid="model-routing-readonly">
+              You can look but not change this: your account has no personal
+              organization, so the defaults always apply.
             </p>
           )}
 
-          {savedAt && !dirty && !saveError && (
-            <p
-              className="flex items-center gap-1.5 text-xs text-muted-foreground"
-              data-testid="model-routing-saved"
-            >
-              <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              Saved at {savedAt.toLocaleTimeString()}. The plan library now
-              serves{" "}
-              {MODEL_ROUTING_LEVELS.map(
-                (level) =>
-                  `${level} → ${routing.model_tiers[level] ?? served?.[level]}`
-              ).join(", ")}
-              .
-            </p>
-          )}
+          <div role="status" className="empty:hidden">
+            {savedAt && !dirty && !saveError && served && (
+              <div
+                className="flex flex-wrap items-center gap-2 text-xs"
+                data-testid="model-routing-saved"
+              >
+                <span>
+                  Saved. In force now: {describe(served)}.
+                  {before && ` Before: ${describe(before.map)}.`}
+                </span>
+                {before && canChangeBack && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canEdit || saving}
+                    onClick={() =>
+                      void (before.stored ? saveMap(before.map) : write(reset))
+                    }
+                    data-testid="model-routing-change-back"
+                  >
+                    Change back
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
 
           {saveError && (
-            <div
-              className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2"
-              data-testid="model-routing-save-error"
-            >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <p className="text-xs text-amber-800 dark:text-amber-200">
-                Not saved: {saveError}. What is served is unchanged — the badges
-                above still describe it.
-              </p>
-            </div>
+            <p className={warning} data-testid="model-routing-save-error">
+              The change was not confirmed ({shortReason(saveError)}). Press
+              refresh to see what is in force.
+            </p>
           )}
 
           {error && (
-            <div
-              className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2"
-              data-testid="model-routing-error"
-            >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <p className="text-xs text-amber-800 dark:text-amber-200">
-                Couldn&apos;t re-read the model routing: {error}. Showing the
-                last value read — it may be out of date.
-              </p>
-            </div>
+            <p className={warning} data-testid="model-routing-error">
+              The last refresh failed ({shortReason(error)}). This is what was
+              read before it.
+            </p>
           )}
 
           {routing.updated_at && (
             <p
-              className="text-[11px] text-muted-foreground"
+              className="text-xs text-muted-foreground"
               data-testid="model-routing-updated"
             >
-              Last changed {new Date(routing.updated_at).toLocaleString()}.
+              Last changed {relativeTime(routing.updated_at)} (
+              {absoluteTime(routing.updated_at)}).
             </p>
           )}
-        </div>
+        </>
       )}
     </section>
   );

@@ -18,9 +18,36 @@ vi.mock("../_components/ModelRoutingPanel", () => ({
   ModelRoutingPanel: () => <div data-testid="stub-model-routing" />,
 }));
 
+const tenantMock = vi.fn();
+vi.mock("@/contexts/tenant-context", () => ({
+  useOptionalTenant: () => tenantMock(),
+}));
+
 import PlanLibrarySettingsPage from "./page";
 
 describe("/admin/coord/plan-library/settings", () => {
+  it("names the project the two project settings are written to", () => {
+    tenantMock.mockReturnValue({
+      activeTenantId: "t2",
+      tenants: [
+        { id: "t1", slug: "one", name: "One" },
+        { id: "t2", slug: "two", name: "Two" },
+      ],
+    });
+    render(<PlanLibrarySettingsPage />);
+    expect(
+      screen.getByTestId("plan-library-settings-project")
+    ).toHaveTextContent("For the project Two");
+  });
+
+  it("does not invent a name when the project is not known", () => {
+    tenantMock.mockReturnValue(null);
+    render(<PlanLibrarySettingsPage />);
+    expect(
+      screen.getByTestId("plan-library-settings-project")
+    ).toHaveTextContent("For the selected project");
+  });
+
   it("renders both policy dials, the model routing, and links back to the plan browser", () => {
     render(<PlanLibrarySettingsPage />);
     expect(screen.getByTestId("stub-capture-policy")).toBeInTheDocument();

@@ -35,6 +35,9 @@ export function useModelRouting() {
   /** When the last save was CONFIRMED by the backend's answer. */
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const mounted = useRef(true);
+  // Bumped when a write ends, stored or not: a read that began before it may answer after
+  // it, and would paint the older map over the confirmed one.
+  const writes = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -48,13 +51,16 @@ export function useModelRouting() {
     // A re-read may return someone else's map; the "saved" line describes
     // only the answer to THIS session's save, so it goes.
     setSavedAt(null);
+    const began = writes.current;
     try {
       const next = await httpClient.get<ModelRoutingResponse>(ROUTE);
-      if (!mounted.current) return;
+      if (!mounted.current || began !== writes.current) return;
       setRouting(next);
       setError(null);
+      // What is stored is now known, so "was it saved?" is answered.
+      setSaveError(null);
     } catch (err) {
-      if (!mounted.current) return;
+      if (!mounted.current || began !== writes.current) return;
       setError(message(err, "the model routing could not be read"));
     } finally {
       if (mounted.current) setLoading(false);
@@ -75,6 +81,7 @@ export function useModelRouting() {
       setSaveError(null);
       try {
         const next = await send();
+        writes.current += 1;
         if (!mounted.current) return true;
         setRouting(next);
         setError(null);
@@ -82,6 +89,8 @@ export function useModelRouting() {
         toast.success(done);
         return true;
       } catch (err) {
+        // It may still have been stored: a read from before it says nothing.
+        writes.current += 1;
         const why = message(err, "the write was refused");
         if (mounted.current) setSaveError(why);
         toast.error(`Model routing not changed: ${why}`);

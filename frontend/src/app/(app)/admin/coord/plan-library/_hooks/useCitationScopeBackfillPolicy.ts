@@ -5,6 +5,7 @@ import {
   type CitationScopeBackfillWriteLevel,
 } from "../types";
 import { useTenantFleetPolicyDial } from "../../_shared/useTenantFleetPolicyDial";
+import type { SendTimePinOptions } from "../../_shared/useSendTimePin";
 
 /**
  * The `citation_scope_backfill_write` fleet-policy dial
@@ -18,10 +19,11 @@ import { useTenantFleetPolicyDial } from "../../_shared/useTenantFleetPolicyDial
  * A binding of the shared tenant-band dial; the read-back honesty properties
  * live — and are documented — in `useTenantFleetPolicyDial`.
  */
-export function useCitationScopeBackfillPolicy() {
+export function useCitationScopeBackfillPolicy(options?: SendTimePinOptions) {
   return useTenantFleetPolicyDial<CitationScopeBackfillWriteLevel>(
     CITATION_SCOPE_BACKFILL_WRITE_DOMAIN,
     "citation-scope backfill write",
-    "agents resolve"
+    "agents resolve",
+    options
   );
 }

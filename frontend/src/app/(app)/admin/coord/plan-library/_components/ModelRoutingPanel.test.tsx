@@ -85,11 +85,12 @@ describe("ModelRoutingPanel", () => {
     expect(getMock).toHaveBeenCalledWith("/api/v1/plan-library/model-routing");
     expect(select("medium").value).toBe("opus");
     expect(select("low").value).toBe("sonnet");
+    // A choice names the default it replaced: that is the way back.
     expect(screen.getByTestId("model-routing-source-high")).toHaveTextContent(
-      "set"
+      "Your choice. Default: Fable (latest)."
     );
     expect(screen.getByTestId("model-routing-source-low")).toHaveTextContent(
-      "default"
+      "The default. Nobody has changed it."
     );
     // Nothing changed yet: nothing to save.
     expect(screen.getByTestId("model-routing-save")).toBeDisabled();
@@ -108,9 +109,10 @@ describe("ModelRoutingPanel", () => {
     await waitFor(() => expect(select("high").value).toBe("fable"));
 
     fireEvent.change(select("high"), { target: { value: "opus" } });
-    expect(
-      screen.getByTestId("model-routing-changed-high")
-    ).toBeInTheDocument();
+    // While the edit is not saved, the model still in force stays named.
+    expect(screen.getByTestId("model-routing-changed-high")).toHaveTextContent(
+      "Not saved. In force now: Fable (latest)."
+    );
     fireEvent.click(screen.getByTestId("model-routing-save"));
 
     await waitFor(() =>
@@ -121,10 +123,10 @@ describe("ModelRoutingPanel", () => {
       stored
     );
     expect(screen.getByTestId("model-routing-saved")).toHaveTextContent(
-      "high → Opus (latest), medium → Opus (latest), low → Sonnet (latest)"
+      "In force now: High: Opus (latest), Medium: Opus (latest), Low: Sonnet (latest)."
     );
     expect(screen.getByTestId("model-routing-source-high")).toHaveTextContent(
-      "set"
+      "Your choice"
     );
     expect(screen.queryByTestId("model-routing-changed-high")).toBeNull();
     expect(screen.getByTestId("model-routing-save")).toBeDisabled();
@@ -146,9 +148,16 @@ describe("ModelRoutingPanel", () => {
     );
     expect(screen.queryByTestId("model-routing-saved")).toBeNull();
     expect(screen.getByTestId("model-routing-source-low")).toHaveTextContent(
-      "default"
+      "The default"
     );
     // The draft is kept so the operator can retry.
+    expect(select("low").value).toBe("haiku");
+
+    // A refresh that lands answers what is stored, so the warning goes.
+    fireEvent.click(screen.getByTestId("model-routing-refresh"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("model-routing-save-error")).toBeNull()
+    );
     expect(select("low").value).toBe("haiku");
   });
 
@@ -187,10 +196,66 @@ describe("ModelRoutingPanel", () => {
     );
     expect(putMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("model-routing-source-high")).toHaveTextContent(
-      "default"
+      "The default"
     );
-    // Nothing stored any more: nothing to reset.
-    expect(screen.getByTestId("model-routing-reset")).toBeDisabled();
+    // Nothing stored any more: nothing to reset, so the button is gone.
+    expect(screen.queryByTestId("model-routing-reset")).toBeNull();
+  });
+
+  it("Change back after a first choice goes to the defaults again", async () => {
+    getMock.mockResolvedValue(response(DEFAULTS));
+    putMock.mockResolvedValue(
+      response(
+        { high: "opus", medium: "opus", low: "sonnet" },
+        { sources: { high: "stored", medium: "stored", low: "stored" } }
+      )
+    );
+    deleteMock.mockResolvedValue(response(DEFAULTS));
+    render(<ModelRoutingPanel />);
+    await waitFor(() => expect(select("high").value).toBe("fable"));
+
+    fireEvent.change(select("high"), { target: { value: "opus" } });
+    fireEvent.click(screen.getByTestId("model-routing-save"));
+    expect(await screen.findByTestId("model-routing-saved")).toHaveTextContent(
+      "Before: High: Fable (latest)"
+    );
+    fireEvent.click(screen.getByTestId("model-routing-change-back"));
+    await waitFor(() => expect(select("high").value).toBe("fable"));
+    // Nobody had chosen before, so nobody has chosen now: no stored copy.
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+    expect(putMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("Change back after replacing a choice stores the earlier choice", async () => {
+    const earlier = { high: "opus", medium: "opus", low: "haiku" };
+    const stored = {
+      sources: { high: "stored", medium: "stored", low: "stored" },
+    };
+    getMock.mockResolvedValue(response(earlier, stored));
+    putMock.mockImplementation((_url: string, map: Record<string, string>) =>
+      Promise.resolve(response(map, stored))
+    );
+    render(<ModelRoutingPanel />);
+    await waitFor(() => expect(select("low").value).toBe("haiku"));
+
+    fireEvent.change(select("low"), { target: { value: "sonnet" } });
+    fireEvent.click(screen.getByTestId("model-routing-save"));
+    fireEvent.click(await screen.findByTestId("model-routing-change-back"));
+    await waitFor(() => expect(select("low").value).toBe("haiku"));
+    expect(putMock).toHaveBeenLastCalledWith(
+      "/api/v1/plan-library/model-routing",
+      earlier
+    );
+    expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it("says first that the choices need the flag", async () => {
+    getMock.mockResolvedValue(response(DEFAULTS));
+    render(<ModelRoutingPanel />);
+    await waitFor(() => expect(select("high").value).toBe("fable"));
+    expect(screen.getByTestId("model-routing")).toHaveTextContent(
+      "Only used when /vet-imp-sweep or /plan-triage is started with --route-by-difficulty."
+    );
   });
 
   it("a refresh returning the same map keeps unsaved edits", async () => {
@@ -201,6 +266,52 @@ describe("ModelRoutingPanel", () => {
     fireEvent.change(select("high"), { target: { value: "opus" } });
     fireEvent.click(screen.getByTestId("model-routing-refresh"));
     await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
+    expect(select("high").value).toBe("opus");
+  });
+
+  it("a refresh that finds someone else's change keeps the unsaved edit", async () => {
+    getMock.mockResolvedValueOnce(response(DEFAULTS));
+    getMock.mockResolvedValue(response({ ...DEFAULTS, low: "haiku" }));
+    render(<ModelRoutingPanel />);
+    await waitFor(() => expect(select("high").value).toBe("fable"));
+
+    fireEvent.change(select("high"), { target: { value: "opus" } });
+    fireEvent.click(screen.getByTestId("model-routing-refresh"));
+    await waitFor(() => expect(select("low").value).toBe("haiku"));
+    expect(select("high").value).toBe("opus");
+  });
+
+  it("an edit taken back is no edit, whatever is in force later", async () => {
+    getMock.mockResolvedValueOnce(response(DEFAULTS));
+    getMock.mockResolvedValue(response({ ...DEFAULTS, high: "opus" }));
+    render(<ModelRoutingPanel />);
+    await waitFor(() => expect(select("high").value).toBe("fable"));
+
+    fireEvent.change(select("high"), { target: { value: "opus" } });
+    fireEvent.change(select("high"), { target: { value: "fable" } });
+    fireEvent.click(screen.getByTestId("model-routing-refresh"));
+    await waitFor(() => expect(select("high").value).toBe("opus"));
+    expect(screen.queryByTestId("model-routing-changed-high")).toBeNull();
+  });
+
+  it("a slow refresh does not replace the map saved after it began", async () => {
+    getMock.mockResolvedValueOnce(response(DEFAULTS));
+    let answer: (v: unknown) => void = () => {};
+    getMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    putMock.mockResolvedValue(response({ ...DEFAULTS, high: "opus" }));
+    render(<ModelRoutingPanel />);
+    await waitFor(() => expect(select("high").value).toBe("fable"));
+
+    fireEvent.click(screen.getByTestId("model-routing-refresh"));
+    fireEvent.change(select("high"), { target: { value: "opus" } });
+    fireEvent.click(screen.getByTestId("model-routing-save"));
+    await screen.findByTestId("model-routing-saved");
+    answer(response(DEFAULTS));
+    await waitFor(() =>
+      expect(screen.getByTestId("model-routing-refresh")).not.toHaveAttribute(
+        "aria-busy"
+      )
+    );
     expect(select("high").value).toBe("opus");
   });
 
