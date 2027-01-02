@@ -32,6 +32,7 @@ import {
 } from "@/components/admin/coord/planDifficulty";
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
 import { SpawnModal } from "@/components/admin/coord/SpawnModal";
+import { planInstructions } from "@/components/admin/coord/spawnModel";
 import type { SpawnTarget } from "../plans/PlanListDetail";
 import {
   ALL_DEFAULTS,
@@ -499,6 +500,11 @@ export function WorkUnitsView({
           onClose={() => setSpawning(null)}
           planSlug={spawning.planSlug}
           workUnit={spawning.workUnit}
+          instructions={planInstructions({
+            slug: spawning.planSlug,
+            title: spawning.workUnit.title,
+            status: spawning.workUnit.status,
+          })}
         />
       )}
     </div>

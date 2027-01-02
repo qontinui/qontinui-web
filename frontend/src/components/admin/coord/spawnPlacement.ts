@@ -194,11 +194,11 @@ function describeNoEligibleDevice(body: JsonObject): SpawnRefusal {
   const detail = str(body.detail);
   if (!isNoEligibleOutcome(outcome)) {
     return noEligible(
-      "Coord found no device for this session",
+      "No computer was found for this session",
       [outcome ? `outcome: ${outcome}` : "", detail]
         .filter(Boolean)
         .join(" · "),
-      "Name a device, or spawn again once the fleet changes."
+      "Choose a computer yourself, or try again later."
     );
   }
   switch (outcome) {
@@ -209,7 +209,7 @@ function describeNoEligibleDevice(body: JsonObject): SpawnRefusal {
         staleCapable: wireCount(body.stale_capable),
         unprobedOnlineDevices: wireCount(body.unprobed_online_devices),
       };
-      const notes = noCapableCountNotes(counts, "device");
+      const notes = noCapableCountNotes(counts, "computer");
       // Online machines that only owe their credential probes are up already,
       // so when a probe can change the answer the remedy is to wait for it.
       // A capable machine gone quiet still has to be started either way.
@@ -217,18 +217,18 @@ function describeNoEligibleDevice(body: JsonObject): SpawnRefusal {
       const remedy = waitForProbes
         ? counts.staleCapable > 0
           ? missing.length > 0
-            ? "Spawn again once those devices have run their credential probes, or start a machine that has those capabilities."
-            : "Spawn again once those devices have run their credential probes, or start one of this tenant's machines."
+            ? "Try again once those computers have checked their credentials, or start a computer that has these."
+            : "Try again once those computers have checked their credentials, or start another of your computers."
           : missing.length > 0
-            ? "Spawn again once those devices have run their credential probes, or drop the requirement."
-            : "Spawn again once those devices have run their credential probes."
+            ? "Try again once those computers have checked their credentials, or remove the requirement."
+            : "Try again once those computers have checked their credentials."
         : missing.length > 0
-          ? "Start a machine that has those capabilities, or drop the requirement."
-          : "Start one of this tenant's machines, then spawn again.";
+          ? "Start a computer that has these, or remove the requirement."
+          : "Start one of your computers, then try again.";
       return noEligible(
         missing.length > 0
-          ? `No online device advertises ${missing.join(", ")}`
-          : "No online device of this tenant can take this session",
+          ? `No computer that is on has ${missing.join(", ")}`
+          : "None of your computers that are on can take this session",
         // The notes are sentences; they stay one segment after coord's detail.
         [detail, notes.join(" ")].filter(Boolean).join(" · "),
         remedy
@@ -239,33 +239,30 @@ function describeNoEligibleDevice(body: JsonObject): SpawnRefusal {
         typeof body.capable_offline === "number" ? body.capable_offline : 0;
       return noEligible(
         n === 1
-          ? "The device that could take this session is offline"
-          : "Every device that could take this session is offline",
+          ? "The computer that could take this session is offline"
+          : "Every computer that could take this session is offline",
         detail,
-        "Start that machine so its runner connects, then spawn again."
+        "Start that computer and its runner, then try again."
       );
     }
     case "all_capable_drained":
       return noEligible(
-        "Every device that could take this session is drained",
+        "Every computer that could take this session takes no new work now",
         detail,
-        "Release a drain, or name a drained device and choose to override its drain."
+        "Let one take work again on the Maintenance page, or choose that computer here and start on it anyway."
       );
     case "all_capable_role_closed":
       return noEligible(
-        "Every device that could take this session has a role that takes no sessions",
+        "Every computer that could take this session has a role that takes no sessions",
         detail,
-        "Its role (bench / CI node) does not accept agent sessions, and " +
-          "overriding a drain does not lift a role. Change a machine's role " +
-          "to workhorse to place sessions on it."
+        "Change a computer's role to workhorse to start sessions on it."
       );
     case "all_capable_at_capacity":
       return noEligible(
-        "Every device that could take this session is at its session cap",
+        "Every computer that could take this session is full",
         detail,
-        "Wait for a session to finish, raise a device's limit on concurrent " +
-          "sessions, " +
-          "or name a device — a named device is never refused for capacity."
+        "Wait for a session to finish, raise a computer's session limit, or " +
+          "choose a computer here: one you choose is never refused for being full."
       );
     default: {
       const unhandled: never = outcome;
@@ -300,9 +297,8 @@ export function describeSpawnRefusal(
       headline: `${device} has a role that takes no sessions`,
       detail: withDeviceId(body !== null ? str(body.detail) : "", id),
       remedy:
-        "Its role (bench / CI node) does not accept agent sessions, and " +
-        "overriding a drain does not lift a role. Switch to automatic " +
-        "placement, or change the machine's role to workhorse.",
+        "Choose “Automatic” or another computer, or change this one's role " +
+        "to workhorse.",
       offerOverride: false,
     };
   }
@@ -315,10 +311,10 @@ export function describeSpawnRefusal(
         ? `${device} is offline`
         : reason === "missing_capabilities"
           ? missing.length > 0
-            ? `${device} lacks ${missing.length === 1 ? "a required capability" : "required capabilities"}: ${missing.join(", ")}`
-            : `${device} lacks a required capability`
+            ? `${device} does not have ${missing.join(", ")}`
+            : `${device} does not have everything you asked for`
           : reason === "not_an_agent_host"
-            ? `${device} is a CI runner, not an agent host`
+            ? `${device} only runs tests and takes no sessions`
             : `${device} cannot take this session`;
     const known = [
       "offline",
@@ -335,8 +331,8 @@ export function describeSpawnRefusal(
         id
       ),
       remedy:
-        "Coord does not move a session off a device you named. Switch to " +
-        "automatic placement to let coord pick one, or name an eligible device.",
+        "A session is never moved off a computer you chose. Choose " +
+        "“Automatic” or another computer.",
       offerOverride: false,
     };
   }
@@ -344,13 +340,12 @@ export function describeSpawnRefusal(
   if (code === "device_not_found_in_tenant") {
     return {
       kind: "device_not_found_in_tenant",
-      headline: `${device} is not registered to your tenant`,
+      headline: `${device} is not one of your computers`,
       detail: withDeviceId(
         body !== null ? str(body.detail) || str(body.message) : "",
         id
       ),
-      remedy:
-        "Check the id, or switch to automatic placement to let coord pick one of your devices.",
+      remedy: "Check the id, or choose “Automatic”.",
       offerOverride: false,
     };
   }
@@ -368,21 +363,20 @@ export function describeSpawnRefusal(
     if (ctx.pinned) {
       return {
         kind: "device_drained",
-        headline: `${device} is drained`,
+        headline: `${device} takes no new work now`,
         detail: withDeviceId(facts.join(" · "), id),
         remedy:
-          "An operator took this machine out of service. Switch to automatic " +
-          "placement, or override the drain if you mean to use it anyway.",
+          "Someone took it out of service. Choose “Automatic” or another " +
+          "computer, or start on it anyway.",
         offerOverride: true,
       };
     }
     return {
       kind: "device_drained",
-      headline: "The device coord picked was drained before the spawn went out",
+      headline:
+        "The computer that was picked stopped taking new work just then",
       detail: facts.join(" · "),
-      remedy:
-        "Spawn again and coord will place it on another device, or name the " +
-        "device if you mean to override its drain.",
+      remedy: "Try again: another computer will be picked.",
       offerOverride: false,
     };
   }
@@ -391,11 +385,9 @@ export function describeSpawnRefusal(
     return {
       kind: "drain_unreadable",
       headline:
-        "Coord cannot read which devices are drained, so it is refusing spawns",
+        "Which computers take new work could not be read, so nothing is started",
       detail: body !== null ? str(body.hint) : "",
-      remedy:
-        "This fails closed until coord's drain read recovers — retry shortly. " +
-        "Overriding a drain does not cover this case.",
+      remedy: "Try again in a minute.",
       offerOverride: false,
     };
   }
@@ -403,9 +395,9 @@ export function describeSpawnRefusal(
   if (code === "override_drain_requires_target") {
     return {
       kind: "override_drain_requires_target",
-      headline: "Overriding a drain needs a named device",
+      headline: "Starting anyway needs a computer you chose",
       detail: body !== null ? str(body.detail) : "",
-      remedy: "Name the drained device, then override.",
+      remedy: "Choose the computer, then start on it anyway.",
       offerOverride: false,
     };
   }
@@ -416,9 +408,9 @@ export function describeSpawnRefusal(
   if (!ctx.pinned && status === 422 && /target_device_id/.test(text)) {
     return {
       kind: "automatic_unsupported",
-      headline: "This coord does not support automatic placement yet",
+      headline: "The computer cannot be picked automatically here yet",
       detail: "",
-      remedy: "Name a device to spawn on.",
+      remedy: "Choose a computer.",
       offerOverride: false,
     };
   }
@@ -437,9 +429,9 @@ export function describeSpawnRefusal(
     if (status === 504) return outcomeUnknownRefusal(said);
     return {
       kind: "unreachable",
-      headline: "The spawn did not reach coord",
+      headline: "The request did not get through",
       detail: said.slice(0, 300),
-      remedy: "Spawn again once coord is reachable.",
+      remedy: "Try again in a minute.",
       offerOverride: false,
     };
   }
@@ -450,7 +442,7 @@ export function describeSpawnRefusal(
       : text;
   return {
     kind: "other",
-    headline: `Spawn refused — HTTP ${status}`,
+    headline: `The session was not started (HTTP ${status})`,
     // Coord's own code lives on the detail line, not the headline (R8).
     detail: [code ? `coord error: ${code}` : "", fallbackDetail.slice(0, 300)]
       .filter(Boolean)
@@ -481,28 +473,27 @@ export function describeSpawnPlacement(
 } {
   const target = str(result.target_device_id);
   const where =
-    target !== "" ? deviceLabel(target) : "a device coord did not name";
+    target !== "" ? deviceLabel(target) : "a computer that was not named";
   if (result.placed_by === "coord") {
     return {
       placedBy: "coord",
-      text: `on ${where} — placed by coord`,
+      text: `on ${where}, picked automatically`,
       capabilitiesUnchecked: false,
     };
   }
   if (result.placed_by === "pin") {
     return {
       placedBy: "pin",
-      text: `on ${where} — the device you named`,
+      text: `on ${where}, the computer you chose`,
       capabilitiesUnchecked: false,
     };
   }
   return {
     placedBy: null,
     text:
-      `on ${where} (coord did not report who chose the device)` +
+      `on ${where} (who picked it was not reported)` +
       (capabilitiesSent
-        ? ". The required capabilities were NOT checked: this coord does " +
-          "not support them and ignored the list."
+        ? ". What the computer must have was NOT checked."
         : ""),
     capabilitiesUnchecked: capabilitiesSent,
   };

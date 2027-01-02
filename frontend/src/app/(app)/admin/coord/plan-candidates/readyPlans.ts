@@ -16,6 +16,7 @@ import type {
   DifficultyFilter,
   DifficultyIndex,
 } from "@/components/admin/coord/planDifficulty";
+import { planInstructions } from "@/components/admin/coord/spawnModel";
 import {
   isTerminalPlanStatus,
   planAuthoredAt,
@@ -165,6 +166,29 @@ export function caution(plan: ReadyPlan): string | null {
   if (plan.item.work.kind === "unknown") return "Sessions not read";
   if (plan.startedBefore) return "Started before, no session now";
   return null;
+}
+
+/** Starting instructions: the plan, and what its row says to look at first. */
+export function readyInstructions(plan: ReadyPlan): string {
+  const { slug, title, status } = plan.item;
+  const first = [
+    plan.codeMoved
+      ? "The code this plan was checked against has changed. Check the plan again before you build."
+      : null,
+    plan.startedBefore
+      ? "A session started this plan before. Find out first what is already built."
+      : null,
+    plan.item.work.kind === "unknown"
+      ? "Whether another session works on this plan now is not known. Check that first."
+      : null,
+    plan.dependsOn.length > 0
+      ? `The plan says these come first. Check that they are done: ${plan.dependsOn.join(", ")}.`
+      : null,
+  ].filter((line) => line !== null);
+  return [
+    planInstructions({ slug, title, status }),
+    ...(first.length > 0 ? ["", ...first] : []),
+  ].join("\n");
 }
 
 // ---------------------------------------------------------------------------

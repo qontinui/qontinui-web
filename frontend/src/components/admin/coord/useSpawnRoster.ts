@@ -167,10 +167,8 @@ export function useSpawnRoster(open: boolean, device: string) {
           setDevicesError({
             kind: "empty",
             message: appendRosterExclusions(
-              "Coord reported 0 live devices for this tenant. A device is " +
-                "listed only if it is bound to this tenant and its last heartbeat " +
-                "is recent, so a healthy machine can still be absent. Enter the " +
-                "device id directly if you know it.",
+              "None of your computers is reporting right now. One that is on " +
+                "can still be missing here: enter its id if you know it.",
               body
             ),
           });
@@ -181,9 +179,8 @@ export function useSpawnRoster(open: boolean, device: string) {
           setDevicesError({
             kind: "empty",
             message: appendRosterExclusions(
-              "No runner machine to offer: every device coord reported is a " +
-                "CI runner registration. Enter the device id directly if you " +
-                "know it.",
+              "None of your computers is listed: everything that reports " +
+                "only runs tests. Enter the computer's id if you know it.",
               body
             ),
           });
@@ -197,7 +194,7 @@ export function useSpawnRoster(open: boolean, device: string) {
         setDevices([]);
         setDevicesError({
           kind: "fault",
-          message: `Could not load the device roster — ${detail}.`,
+          message: `The list of computers could not be read: ${detail}.`,
         });
         setManualDevice(true);
       })
@@ -233,9 +230,7 @@ export function useSpawnRoster(open: boolean, device: string) {
           setTableProvisioned(null);
           setColumnsProvisioned(null);
           setUnreadableAccountRows(0);
-          setAccountsFault(
-            "coord returned no `accounts` array, so the roster could not be read."
-          );
+          setAccountsFault("the answer held no list of accounts.");
           return;
         }
         // A row without a NON-EMPTY device id and label is unusable: the

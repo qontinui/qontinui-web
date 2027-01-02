@@ -1,96 +1,38 @@
 "use client";
 
 /**
- * SpawnModal — operator authoring surface for `POST /agents/spawn`.
+ * SpawnModal: the form that starts a session (`POST /agents/spawn`).
  *
- * Plan `2026-05-19-coordinator-production-readiness.md` Phase 4 (Wave 4).
+ * The operator answers three questions: what the session does, in which
+ * repositories, and on which computer. The rest is folded under "More
+ * options", whose own line names every option that is set, so nothing that is
+ * sent stays out of sight. coord requires only the instructions and one
+ * repository; `buildSpawnRequestBody` (`spawnModel.ts`) owns the request and
+ * says what each absent field means.
  *
- * The modal serves BOTH spawn shapes (plan
- * `2026-08-25-general-purpose-session-spawn-machine-account-prompt`
- * Phase 1):
+ *   - **With a plan** (`planSlug`) the session is tied to that work unit.
+ *     Without one the key is omitted, never sent as `""`.
+ *   - **`instructions`** is text the opening page writes for the operator. It
+ *     is put into the editable field once, when the form opens, and is never
+ *     used for anything else: much of it was written by agents. It chooses no
+ *     repository, computer or account.
+ *   - **`namedRepos`** is offered behind a press, never selected by itself.
+ *   - **No computer chosen** means coord picks one. A chosen one is checked and
+ *     refused when it cannot take the session, never swapped.
+ *   - **The account** defaults to the computer's own rule; the key is then
+ *     omitted.
  *
- *   - **anchored** — opened from a plan row, `planSlug` seeded, work-unit
- *     anchor + phase + intent on the wire;
- *   - **unanchored** — opened from the page's "New session" action with no
- *     plan at all. The anchor keys are then OMITTED from the body, never
- *     sent as `""`; see `buildSpawnRequestBody`.
+ * ## The missing-plan guard (plan `2026-09-02-bodyless-work-units-…`, Phase 3)
  *
- * Inputs — only repos and the prompt are REQUIRED, because only those are
- * required by coord (`agents_spawn.rs`):
- *   - work_unit_slug (OPTIONAL; preset by parent — disabled, contextual).
- *     Sent under the `work_unit_slug` wire key since Stage 4a of plan
- *     `2026-07-28-coord-post-plan-slug-surfaces-rename`; the value always
- *     named a work-unit slug. See the wire-key note on `handleSubmit`.
- *   - plan_phase  (OPTIONAL free-text input; the leading integer is extracted
- *     and sent as `plan_phase`, which coord types `Option<u32>`. A phase with
- *     no digits is omitted from the body rather than sent as a string.)
- *   - intent      (OPTIONAL short free-text description)
- *   - declared_overlap_paths (OPTIONAL newline-delimited list)
- *   - device_id   (OPTIONAL since coord#2403 — plan
- *     `2026-09-20-runner-selector-drives-a-transport-not-a-target` Phase 5).
- *     Left blank, the spawn is AUTOMATIC: `target_device_id` is omitted and
- *     coord places the session (fresh heartbeat, capabilities, not drained,
- *     under its session cap). A device picked from /operations/fleet/health,
- *     or typed when that roster is empty or unreachable, is sent as
- *     `target_device_id` and is a CHECKED PIN: coord refuses an ineligible one
- *     (409 `pin_ineligible`) rather than moving the session. A typed id is
- *     validated against coord's `Uuid` before submit rather than after a 422.
- *   - required_capabilities (OPTIONAL; comma/space-separated) — sent only
- *     when non-empty. Applies to both arms: coord filters its pick by it, and
- *     checks a pin against it.
- *   - repos       (REQUIRED, ≥1; multi-select checkbox list of known repos) —
- *     sent as `[{ repo }]` objects, not bare strings. Required even for an
- *     unanchored spawn: coord 400s on an empty list, and the session's TENANT
- *     is derived from `repos[]` (name-normalized `tenant_repos` owners ∩
- *     device bindings) before any worktree is allocated.
- *   - account     (OPTIONAL Claude-account pin, Phase 3 — the config-dir
- *     BASENAME from coord's per-device account feed, never a local path.
- *     Defaults to "let the machine choose", in which case the key is
- *     OMITTED and the runner's own `AccountSelectionMode` decides exactly as
- *     it does today. The roster behind the dropdown is read from
- *     `/operations/claude-accounts` and is a CONVENIENCE: an unreadable
- *     roster never blocks a spawn, it only removes the ability to pin.)
- *   - initial_prompt (REQUIRED; the agent's first-tick prompt body)
- *
- * Submit → POST /api/v1/operations/agents/spawn. On success: toast + the
- * coord-side agent_id, the device it landed on and WHO chose that device
- * (`placed_by`: coord, or your pin) are surfaced; the parent decides whether to
- * navigate (we don't auto-route — operators are spawning many agents
- * in sequence during readiness waves).
- *
- * ## The body guard (plan `2026-09-02-bodyless-work-units-…`, Phase 3)
- *
- * An anchored spawn points a session at a coord work unit, and a work unit is
- * a slug with no body. Nothing on this path used to ask whether a plan
- * document exists; an operator one-clicked Spawn on a bodyless row, wrote
- * "implement this plan", and a machine account burned a session discovering
- * there was none.
- *
- * The optional {@link SpawnModalProps.workUnit} prop closes that. When the
- * opener hands it a row whose signals say the document is missing (or cannot
- * be confirmed), the modal states the cost, requires one acknowledgement
- * before Spawn enables, and SEEDS the prompt to say *author the plan* instead
- * of leaving it blank for "implement this plan" to be typed into.
- *
- * Three properties, each load-bearing:
- *
- *   - **It is not a block.** Spawning a session to AUTHOR the plan from good
- *     metadata is a legitimate and common move — it is how the originating
- *     incident was resolved. One checkbox, no dead end (§9).
- *   - **It is not a second modal.** This surface's idiom for "here is
- *     something you should know" is an inline notice panel
- *     (`coord-spawn-unanchored-notice`, `coord-spawn-device-notice`,
- *     `coord-spawn-account-notice`), and a Dialog on top of a Dialog is not
- *     that. The hue comes from the shared body-signal chip rather than being
- *     minted here, so an `unknown` never borrows a `false`'s colour.
- *   - **Absent means absent.** A caller that passes no `workUnit` — every
- *     caller before this change, and any build whose backend predates the
- *     fields — gets exactly today's modal. "Not told" is silence about a
- *     document, not evidence of one, and it must not mint a new interruption
- *     on a path that never had one.
+ * When `workUnit` says the plan has no document, or that none could be found,
+ * the form says so, asks for one tick, and fills in "write the plan first".
+ * That text wins over the caller's: "implement this plan" sent at a plan
+ * nobody wrote is the incident the guard exists for. It is not a block, and a
+ * caller that passes no `workUnit` never sees it.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -112,7 +54,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Rocket } from "lucide-react";
+import { ChevronDown, ChevronRight, Play } from "lucide-react";
 // The guard's PREDICATE and its COPY are shared with `/plans`' row action, so
 // the two entry points cannot answer "does this deserve a confirm?"
 // differently. Only the layout below is this file's.
@@ -125,6 +67,7 @@ import {
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
 import {
   DevicePicker,
+  findRosterDevice,
   pickableDevices,
 } from "@/components/operations/DevicePicker";
 import {
@@ -141,6 +84,7 @@ import {
   buildSpawnRequestBody,
   canSubmitSpawn,
   formatUtilization,
+  parsePlanPhase,
   weeklyReading,
 } from "@/components/admin/coord/spawnModel";
 import { useSpawnRoster } from "@/components/admin/coord/useSpawnRoster";
@@ -171,8 +115,26 @@ export interface SpawnModalProps {
   workUnit?: SpawnBodySubject & Pick<CoordPlanRow, "title">;
   /** Plan phase pre-seed; the user can override before submitting. */
   initialPhase?: string;
+  /** Starting instructions to put in the editable field when the form opens.
+   *  The operator reads and changes them; nothing is sent before Start. */
+  instructions?: string;
+  /** Repositories the plan names, offered behind a "Select these" press. */
+  namedRepos?: readonly string[];
   /** Called after a successful spawn with the coord response body. */
   onSuccess?: (agent: { agent_id?: string; [k: string]: unknown }) => void;
+}
+
+const NO_REPOS: readonly string[] = [];
+
+/** "May have started" in this form's words; every other refusal as derived. */
+function inFormWords(refusal: SpawnRefusal): SpawnRefusal {
+  if (refusal.kind !== "outcome_unknown") return refusal;
+  return {
+    ...refusal,
+    headline: "The session may or may not have started",
+    remedy:
+      "Look under Sessions before you press Start again, or you may get two.",
+  };
 }
 
 export function SpawnModal({
@@ -181,16 +143,11 @@ export function SpawnModal({
   planSlug = "",
   workUnit,
   initialPhase,
+  instructions = "",
+  namedRepos = NO_REPOS,
   onSuccess,
 }: SpawnModalProps) {
-  /** An unanchored spawn is one with no work-unit slug. It is a normal
-   *  state, not an error: `coord.sessions.work_unit_slug` is nullable and
-   *  the sessions list carries no work-unit predicate. What it gives up is
-   *  the advance declared-overlap signal, not claims or tenant scoping.
-   *
-   *  Moved up from beside `canSubmit` because the body guard now reads it,
-   *  and the guard's answer has to exist before the reset effect that seeds
-   *  the prompt from it. */
+  /** Without a plan is a normal state: coord's column is nullable. */
   const anchored = planSlug.trim().length > 0;
 
   /** Whether this spawn needs a confirm first, and on which arm — `null` for
@@ -200,12 +157,14 @@ export function SpawnModal({
     () => (anchored ? deriveSpawnBodyConfirm(workUnit) : null),
     [anchored, workUnit]
   );
-  /** The ARM, as a primitive. The reset effect below depends on this rather
-   *  than on `bodyConfirm` or `workUnit`: an object identity that changes on
-   *  a parent re-render would re-run the reset and silently discard whatever
-   *  the operator had typed. */
-  const bodyRisk = bodyConfirm?.risk ?? null;
-  const workUnitTitle = workUnit?.title;
+  /** What the instructions field opens with. */
+  const openingText =
+    bodyConfirm === null
+      ? instructions
+      : seedSpawnPrompt(bodyConfirm.risk, {
+          slug: planSlug.trim(),
+          ...(workUnit?.title === undefined ? {} : { title: workUnit.title }),
+        });
   /** The registry's own chip for this row's verdict, reused verbatim so the
    *  modal and `/plans` cannot describe the same work unit differently.
    *  `null` only in the cases {@link bodyConfirm} is null too. */
@@ -240,6 +199,9 @@ export function SpawnModal({
    *  {@link bodyConfirm} is non-null, so it never gates a spawn that was
    *  never flagged. */
   const [bodyAcknowledged, setBodyAcknowledged] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  /** The text the field opened with, to tell whether it was changed. */
+  const [openedWith, setOpenedWith] = useState("");
 
   /** The typed value, normalized the same way the wire body normalizes it. */
   const deviceIdValue = deviceId.trim();
@@ -260,16 +222,20 @@ export function SpawnModal({
     setAccount,
     accountPin,
     pinnedRow,
-    deviceLabel,
     deviceHeadlineName,
     resetRoster,
   } = useSpawnRoster(open, deviceIdValue);
 
-  // Reset form state on every open so a fresh spawn doesn't inherit
-  // the previous one.
+  // Every opening starts a fresh form, and ONLY an opening does: the page
+  // behind may re-render with a newer title or text while the operator types,
+  // and that must not wipe the form. Hence the ref.
+  const opening = useRef({ phase: "", text: "" });
+  useEffect(() => {
+    opening.current = { phase: initialPhase ?? "", text: openingText };
+  });
   useEffect(() => {
     if (!open) return;
-    setPhase(initialPhase ?? "");
+    setPhase(opening.current.phase);
     setDeviceId("");
     resetRoster();
     setSelectedRepos([]);
@@ -277,23 +243,13 @@ export function SpawnModal({
     setIntent("");
     setOverlapPaths("");
     setCapabilities("");
-    // The one field that is NOT always blanked. When the work unit may have
-    // no plan, the blank prompt is the hazard: it is what "implement this
-    // plan" got typed into. Seed the honest instruction instead — the
-    // operator can still edit or clear it, and every unflagged spawn opens
-    // empty exactly as before.
-    setInitialPrompt(
-      bodyRisk === null
-        ? ""
-        : seedSpawnPrompt(bodyRisk, {
-            slug: planSlug.trim(),
-            ...(workUnitTitle === undefined ? {} : { title: workUnitTitle }),
-          })
-    );
+    setInitialPrompt(opening.current.text);
+    setOpenedWith(opening.current.text);
     setBodyAcknowledged(false);
+    setMoreOpen(false);
     setRefusal(null);
     setSubmitting(false);
-  }, [open, initialPhase, bodyRisk, planSlug, workUnitTitle, resetRoster]);
+  }, [open, resetRoster]);
 
   const toggleRepo = useCallback((repo: string) => {
     setSelectedRepos((prev) =>
@@ -332,6 +288,67 @@ export function SpawnModal({
     setRefusal(null);
   }, [deviceIdValue, capabilities]);
 
+  /** The computer as the operator knows it; its id only when it has no name. */
+  const computerName = useCallback(
+    (id: string) => findRosterDevice(devices, id)?.hostname || id,
+    [devices]
+  );
+
+  const unselectedNamed = namedRepos.filter((r) => !allRepos.includes(r));
+  const selectNamed = () => {
+    const known = unselectedNamed.filter((r) =>
+      (KNOWN_REPOS as readonly string[]).includes(r)
+    );
+    const others = unselectedNamed.filter((r) => !known.includes(r));
+    setSelectedRepos((was) => [...was, ...known]);
+    if (others.length > 0) {
+      setOtherRepos((was) =>
+        [was.trim(), ...others].filter(Boolean).join(", ")
+      );
+    }
+  };
+
+  /** Everything that still keeps Start disabled, in the form's own order. */
+  const needed = [
+    ...(bodyConfirm !== null && !bodyAcknowledged
+      ? ["your tick at the plan document notice"]
+      : []),
+    ...(initialPrompt.trim() === "" ? ["instructions"] : []),
+    ...(allRepos.length === 0 ? ["a repository"] : []),
+    ...(!automatic && !deviceIdValid ? ["a valid computer id"] : []),
+  ];
+  /** Set options of the closed fold: nothing that is sent stays unseen. */
+  const setOptions = [
+    ...(anchored && phase.trim() !== ""
+      ? [
+          parsePlanPhase(phase) === undefined
+            ? `phase “${phase.trim()}” has no number, so it is not sent`
+            : `phase ${parsePlanPhase(phase)}`,
+        ]
+      : []),
+    ...(intent.trim() !== "" ? [`description “${intent.trim()}”`] : []),
+    ...(parsedCapabilities.length > 0
+      ? [`must have ${parsedCapabilities.join(", ")}`]
+      : []),
+    ...(parsedOverlapPaths.length > 0
+      ? [
+          `${parsedOverlapPaths.length} file${parsedOverlapPaths.length === 1 ? "" : "s"} named`,
+        ]
+      : []),
+  ];
+  const touched =
+    initialPrompt !== openedWith ||
+    allRepos.length > 0 ||
+    !automatic ||
+    phase !== (initialPhase ?? "") ||
+    intent !== "" ||
+    capabilities !== "" ||
+    overlapPaths !== "";
+  /** A stray press outside or Escape must not throw the operator's work away. */
+  const keepWhenTouched = (e: Event) => {
+    if (touched || submitting) e.preventDefault();
+  };
+
   const canSubmit = canSubmitSpawn({
     submitting,
     automatic,
@@ -368,7 +385,7 @@ export function SpawnModal({
         /** No readable answer came back from a request that may have been
          *  acted on: say so, never "failed" — a blind retry could make two. */
         const outcomeUnknown = (detail: string) => {
-          const derived = outcomeUnknownRefusal(detail);
+          const derived = inFormWords(outcomeUnknownRefusal(detail));
           setRefusalDevice(sentDevice);
           setRefusal(derived);
           toast.error(derived.headline);
@@ -388,11 +405,13 @@ export function SpawnModal({
           } catch {
             // An unreadable refusal body still has a status to go on.
           }
-          const derived = describeSpawnRefusal(res.status, text, {
-            pinned,
-            deviceName: pinned ? deviceHeadlineName(sentDevice) : "",
-            deviceId: sentDevice,
-          });
+          const derived = inFormWords(
+            describeSpawnRefusal(res.status, text, {
+              pinned,
+              deviceName: pinned ? deviceHeadlineName(sentDevice) : "",
+              deviceId: sentDevice,
+            })
+          );
           setRefusal(derived);
           setRefusalDevice(sentDevice);
           toast.error(derived.headline);
@@ -420,31 +439,29 @@ export function SpawnModal({
         // are different spawns, and the operator should never have to guess.
         const placement = describeSpawnPlacement(
           result,
-          deviceLabel,
+          computerName,
           parsedCapabilities.length > 0
         );
-        // Label the spawn shape in the confirmation: an unanchored session
-        // is legitimate, but the operator should never have to guess which
-        // one they just created.
-        const label = anchored
-          ? `for ${planSlug}`
-          : "(unanchored — no plan anchor)";
-        // Name the account outcome too: "the machine chose" and "you pinned
-        // one" are different spawns, and the operator should not have to
-        // guess which one they just got.
-        const accountLabel =
-          accountPin === ""
-            ? " — account chosen by the machine"
-            : ` — pinned to ${accountPin}`;
-        const summary = result.agent_id
-          ? `Spawned agent ${result.agent_id} ${label} ${placement.text}${accountLabel}`
-          : `Agent spawned ${label} ${placement.text}${accountLabel}`;
+        // "Requested", not "started": coord accepted it, the computer still
+        // has to open it.
+        const summary =
+          `Session requested${anchored ? ` for ${planSlug}` : ""} ${placement.text}. ` +
+          (accountPin === ""
+            ? "The computer chooses the Claude account."
+            : `Claude account: ${accountPin}.`);
+        const where = {
+          description: (
+            <Link href="/sessions" className="underline underline-offset-2">
+              See it under Sessions
+            </Link>
+          ),
+        };
         // Capabilities sent to a coord that ignored them is not a plain
         // success: the session may be on a machine that lacks them.
         if (placement.capabilitiesUnchecked) {
-          toast.warning(summary);
+          toast.warning(summary, where);
         } else {
-          toast.success(summary);
+          toast.success(summary, where);
         }
         onSuccess?.(result);
         onClose();
@@ -457,7 +474,7 @@ export function SpawnModal({
       anchored,
       phase,
       deviceId,
-      deviceLabel,
+      computerName,
       deviceHeadlineName,
       parsedCapabilities,
       allRepos,
@@ -471,30 +488,39 @@ export function SpawnModal({
   );
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    // Not while a request runs: its answer would close whatever form is open then.
+    <Dialog open={open} onOpenChange={(o) => !o && !submitting && onClose()}>
       <DialogContent
-        className="max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="max-h-[90dvh] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 p-4 sm:max-w-2xl sm:p-6"
         data-testid="coord-spawn-modal"
+        onInteractOutside={keepWhenTouched}
+        onEscapeKeyDown={keepWhenTouched}
       >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Rocket className="h-4 w-4" />
-            {anchored ? "Spawn agent from plan" : "New session"}
-          </DialogTitle>
-          <DialogDescription>
-            Mint a coord agent on a device coord picks, or on one you name.
-            Coord acquires claims, allocates the worktree, and delivers your
-            initial prompt on first tick.
-          </DialogDescription>
+        <DialogHeader className="pr-6 text-left">
+          <DialogTitle>Start a session</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="-mx-1 min-w-0 space-y-4 overflow-y-auto overflow-x-hidden px-1">
+          <DialogDescription>
+            An AI agent follows your instructions on one of your computers. It
+            starts when you press Start, and is then listed under{" "}
+            <Link
+              href="/sessions"
+              target="_blank"
+              className="underline underline-offset-2"
+            >
+              Sessions
+            </Link>
+            .
+          </DialogDescription>
+
           {anchored ? (
             <div className="space-y-1.5">
               <Label htmlFor="spawn-plan-slug">Plan</Label>
               <Input
                 id="spawn-plan-slug"
                 value={planSlug}
+                title={planSlug}
                 readOnly
                 disabled
                 className="font-mono text-xs"
@@ -503,27 +529,16 @@ export function SpawnModal({
             </div>
           ) : (
             <p
-              className="rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground"
+              className="text-xs text-muted-foreground"
               data-testid="coord-spawn-unanchored-notice"
             >
-              <span className="font-medium text-foreground">
-                Unanchored session
-              </span>{" "}
-              — no plan, phase or intent. The session is listed on{" "}
-              <span className="font-mono">/sessions</span> like any other and
-              appears under no plan. What it gives up is the <em>advance</em>{" "}
-              overlap signal from declared paths; file claims, tenant scoping
-              and worktree allocation are unchanged.
+              This session is not tied to a plan.
             </p>
           )}
 
           {bodyConfirm && (
-            /* Directly under the Plan field, because it is a statement ABOUT
-               that plan. Neutral container, shared chip: the hue comes from
-               `describeHasBody` so an `unknown` cannot borrow a `false`'s
-               colour, and nothing here mints a red or an amber of its own
-               (style guide §4.1). `data-risk` carries the arm so a page spec
-               or a test can tell the two apart without reading the prose. */
+            /* The hue comes from the shared chip, so an unknown cannot borrow
+               the colour of a proven absence. */
             <div
               className="space-y-2 rounded-md border border-border bg-muted/40 p-2"
               data-testid="coord-spawn-body-confirm"
@@ -551,9 +566,6 @@ export function SpawnModal({
               <p className="text-xs text-muted-foreground">
                 {bodyConfirm.detail}
               </p>
-              {/* One checkbox, never a refusal: authoring the plan from the
-                  work unit's metadata is a legitimate spawn and the reason
-                  this is a confirm rather than a block (§9). */}
               <label
                 htmlFor="spawn-body-ack"
                 className="flex cursor-pointer items-start gap-2 text-xs text-foreground"
@@ -570,33 +582,101 @@ export function SpawnModal({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="spawn-plan-phase">
-              Phase{" "}
-              <span className="text-xs text-muted-foreground">(optional)</span>
-            </Label>
+            <Label htmlFor="spawn-prompt">Instructions</Label>
+            <Textarea
+              id="spawn-prompt"
+              rows={6}
+              value={initialPrompt}
+              onChange={(e) => setInitialPrompt(e.target.value)}
+              placeholder="What should the session do, and when is it done?"
+              className="field-sizing-fixed max-h-[60vh] resize-y"
+              aria-describedby={
+                openedWith !== "" ? "spawn-prompt-note" : undefined
+              }
+              data-testid="coord-spawn-initial-prompt"
+            />
+            {openedWith !== "" && (
+              <p
+                id="spawn-prompt-note"
+                className="text-xs text-muted-foreground"
+                data-testid="coord-spawn-prompt-seed-notice"
+              >
+                {bodyConfirm?.promptNote ??
+                  "Filled in for you, and agents may have written parts of it. Read it, and change it as you need."}
+              </p>
+            )}
+          </div>
+
+          <div
+            className="space-y-1.5"
+            role="group"
+            aria-labelledby="spawn-repos-label"
+          >
+            <Label id="spawn-repos-label">Repositories</Label>
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="coord-spawn-repos-rationale"
+            >
+              At least one. The session works in its own copy of each.
+            </p>
+            {unselectedNamed.length > 0 && (
+              <p
+                className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                data-testid="coord-spawn-named-repos"
+              >
+                The plan names {unselectedNamed.join(", ")}.{" "}
+                <button
+                  type="button"
+                  className="text-foreground underline underline-offset-2"
+                  onClick={selectNamed}
+                  data-testid="coord-spawn-select-named"
+                >
+                  Select {unselectedNamed.length === 1 ? "it" : "these"}
+                </button>
+              </p>
+            )}
+            <div
+              className="grid grid-cols-1 gap-x-2 gap-y-1.5 rounded-md border border-border p-2 min-[400px]:grid-cols-2 sm:grid-cols-3"
+              data-testid="coord-spawn-repos"
+            >
+              {KNOWN_REPOS.map((repo) => {
+                const id = `spawn-repo-${repo}`;
+                return (
+                  <label
+                    key={repo}
+                    htmlFor={id}
+                    className="flex cursor-pointer items-center gap-2 text-sm"
+                  >
+                    <Checkbox
+                      id={id}
+                      checked={selectedRepos.includes(repo)}
+                      onCheckedChange={() => toggleRepo(repo)}
+                      data-testid={`coord-spawn-repo-${repo}`}
+                    />
+                    <span className="font-mono text-xs">{repo}</span>
+                  </label>
+                );
+              })}
+            </div>
             <Input
-              id="spawn-plan-phase"
-              value={phase}
-              onChange={(e) => setPhase(e.target.value)}
-              placeholder='e.g. "Phase 4" or "Wave 4 — spawn UI"'
-              data-testid="coord-spawn-phase"
+              value={otherRepos}
+              onChange={(e) => setOtherRepos(e.target.value)}
+              placeholder="Others, separated by commas"
+              aria-label="Other repositories"
+              className="text-xs"
+              data-testid="coord-spawn-other-repos"
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="spawn-device">
-              Device{" "}
-              <span className="text-xs text-muted-foreground">
-                (optional — blank lets coord pick)
-              </span>
-            </Label>
+            <Label htmlFor="spawn-device">Computer</Label>
             {devicesLoading ? (
               // Not a Skeleton: <Label htmlFor="spawn-device"> needs a real
               // labelable control in EVERY branch, and a <div> cannot be one.
               <Input
                 id="spawn-device"
                 disabled
-                placeholder="Loading devices…"
+                placeholder="Reading the computers…"
                 className="font-mono text-xs"
                 data-testid="coord-spawn-device-loading"
               />
@@ -607,7 +687,7 @@ export function SpawnModal({
                 value={deviceId}
                 onChange={(e) => setDeviceId(e.target.value)}
                 disabled={submitting}
-                placeholder="blank = automatic, or a device id (uuid) to pin"
+                placeholder="empty = automatic, or the computer's id"
                 className="font-mono text-xs"
                 spellCheck={false}
                 aria-invalid={deviceIdValue.length > 0 && !deviceIdValid}
@@ -622,7 +702,7 @@ export function SpawnModal({
                 value={deviceId}
                 onChange={setDeviceId}
                 disabled={submitting}
-                placeholder="Automatic — coord picks a device"
+                placeholder="Automatic"
                 data-testid="coord-spawn-device-select"
                 aria-describedby={
                   devicesError ? "spawn-device-notice" : undefined
@@ -649,8 +729,8 @@ export function SpawnModal({
                 className="text-xs text-destructive"
                 data-testid="coord-spawn-device-invalid"
               >
-                Not a uuid — coord types `target_device_id` as `Uuid` and
-                rejects the body with 422.
+                This is not a computer id. It looks like
+                00000000-0000-0000-0000-000000000000.
               </p>
             )}
             {/* Only offer the return trip when there is something to return
@@ -669,41 +749,29 @@ export function SpawnModal({
                   }}
                 >
                   {manualDevice
-                    ? `Choose from the roster (${pickableDevices(devices).shown.length})`
-                    : "Enter a device id instead"}
+                    ? `Choose from the list (${pickableDevices(devices).shown.length})`
+                    : "Enter an id instead"}
                 </button>
               )}
-            {/* Say which arm this spawn is on BEFORE submit. Calm hue on both:
-                neither is waiting on anyone (style guide R3); the difference
-                is stated in words. `data-placement` carries the arm for a
-                spec or test without reading the prose. */}
-            <div
-              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground"
+            <p
+              className="text-xs text-muted-foreground"
               data-testid="coord-spawn-placement-mode"
               data-placement={automatic ? "automatic" : "pin"}
               role="status"
               aria-live="polite"
             >
               {automatic ? (
-                <span>
-                  <span className="font-medium text-foreground">Automatic</span>{" "}
-                  — coord picks an online, undrained device of this tenant that
-                  has the required capabilities and room under its session cap.
-                </span>
+                "One of your computers that is on and has room is picked for you."
               ) : (
                 <>
-                  <span>
-                    <span className="font-medium text-foreground">Pinned</span>{" "}
-                    to{" "}
-                    <span className="font-mono">
-                      {deviceIdValid
-                        ? deviceLabel(deviceIdValue)
-                        : deviceIdValue}
-                    </span>
-                    . Coord checks it and refuses — it never moves the session —
-                    if this device is offline, lacks a required capability, is
-                    not an agent host, or is drained.
+                  Only on{" "}
+                  <span className="text-foreground">
+                    {deviceIdValid
+                      ? computerName(deviceIdValue)
+                      : deviceIdValue}
                   </span>
+                  : if it cannot take the session, nothing starts and you are
+                  told why.{" "}
                   <button
                     type="button"
                     className="underline underline-offset-2 hover:text-foreground"
@@ -711,200 +779,21 @@ export function SpawnModal({
                     disabled={submitting}
                     onClick={() => setDeviceId("")}
                   >
-                    Use automatic placement
+                    Back to automatic
                   </button>
                 </>
               )}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="spawn-capabilities">
-              Required capabilities{" "}
-              <span className="text-xs text-muted-foreground">(optional)</span>
-            </Label>
-            <Input
-              id="spawn-capabilities"
-              value={capabilities}
-              onChange={(e) => setCapabilities(e.target.value)}
-              disabled={submitting}
-              placeholder="e.g. os:linux, docker"
-              className="font-mono text-xs"
-              spellCheck={false}
-              data-testid="coord-spawn-capabilities"
-            />
-            <p className="text-xs text-muted-foreground">
-              {automatic
-                ? "Coord only picks a device that advertises every one of these."
-                : "Coord refuses the named device if it lacks any of these — " +
-                  "where coord supports capability checks. If it does not, " +
-                  "the spawn confirmation says the list was not checked."}
             </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="spawn-account">
-              Claude account{" "}
-              <span className="text-xs text-muted-foreground">(optional)</span>
-            </Label>
-
-            {/* Phase 2: say what the machine will do BEFORE offering to
-                override it. `known: false` is rendered as an emphasised
-                unknown rather than the `least_usage` default, because the
-                default is what the runner does — not what we observed. */}
+            {/* Whose quota is spent: in view even while the fold is closed. */}
             <p
-              id="spawn-account-mode"
-              className={
-                selectionMode.known
-                  ? "text-xs text-muted-foreground"
-                  : "text-xs font-medium text-foreground"
-              }
-              data-testid="coord-spawn-account-mode"
+              className="text-xs text-muted-foreground"
+              data-testid="coord-spawn-account-summary"
             >
-              {selectionMode.known
-                ? `Left unpinned, this machine will use: ${selectionMode.text}`
-                : `Left unpinned, what this machine will use is ${selectionMode.text}`}
+              Claude account:{" "}
+              <span className="text-foreground">
+                {accountPin === "" ? "chosen by the computer" : accountPin}
+              </span>
             </p>
-
-            {accountRoster.kind === "ready" ? (
-              <ul
-                className="divide-y divide-border rounded-md border border-border"
-                data-testid="coord-spawn-account-roster"
-              >
-                {accountRoster.accounts.map((a) => {
-                  const weekly = formatUtilization(weeklyReading(a));
-                  const session = formatUtilization(a.session_utilization);
-                  return (
-                    <li
-                      key={a.account_label}
-                      className="flex flex-wrap items-center gap-x-2 gap-y-1 p-2 text-xs"
-                      data-testid={`coord-spawn-account-row-${a.account_label}`}
-                    >
-                      <span className="font-mono">{a.account_label}</span>
-                      {a.is_active === true && (
-                        <span className="font-medium text-foreground">
-                          active now
-                        </span>
-                      )}
-                      {typeof a.is_active !== "boolean" && (
-                        <span className="text-muted-foreground">
-                          active: unknown
-                        </span>
-                      )}
-                      {a.exhausted === true && (
-                        <span className="text-destructive">
-                          exhausted — will not serve
-                        </span>
-                      )}
-                      {a.stale === true && (
-                        <span className="text-destructive">
-                          stale — this device stopped reporting, so the numbers
-                          beside it are last-known, not current
-                        </span>
-                      )}
-                      {a.error === true && (
-                        <span className="text-destructive">
-                          the device reported an error reading this account
-                        </span>
-                      )}
-                      <span className="text-muted-foreground">
-                        weekly {weekly ?? "unknown"} · session{" "}
-                        {session ?? "unknown"}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p
-                id="spawn-account-notice"
-                role="status"
-                aria-live="polite"
-                className={
-                  accountRoster.kind === "fault"
-                    ? "text-xs text-destructive"
-                    : "text-xs text-muted-foreground"
-                }
-                data-testid="coord-spawn-account-notice"
-              >
-                {accountRoster.message}
-              </p>
-            )}
-
-            {unreadableAccountRows > 0 && (
-              <p
-                className="text-xs text-destructive"
-                data-testid="coord-spawn-account-unreadable"
-              >
-                {unreadableAccountRows} row(s) in coord&apos;s account roster
-                carried no usable device id or account label and were dropped.
-                They cannot be attributed to any machine, so the list above may
-                be incomplete.
-              </p>
-            )}
-
-            {columnsProvisioned === false && accountRoster.kind === "ready" && (
-              <p
-                className="text-xs text-muted-foreground"
-                data-testid="coord-spawn-account-columns-notice"
-              >
-                Coord&apos;s account table predates the{" "}
-                <span className="font-mono">is_active</span> /{" "}
-                <span className="font-mono">account_selection_mode</span>{" "}
-                columns, so the usage numbers are real but which account is
-                active, and by what rule, is unknown.
-              </p>
-            )}
-
-            {/* Phase 3: the pin itself. Defaulting to "let the machine
-                choose" keeps today's rotation EXACTLY unchanged — the key is
-                omitted from the body, not sent empty. */}
-            <Select value={account} onValueChange={setAccount}>
-              <SelectTrigger
-                id="spawn-account"
-                data-testid="coord-spawn-account-select"
-                aria-describedby={
-                  accountRoster.kind === "ready"
-                    ? "spawn-account-mode"
-                    : "spawn-account-mode spawn-account-notice"
-                }
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ACCOUNT_AUTO}>
-                  Let the machine choose
-                </SelectItem>
-                {accountRoster.kind === "ready" &&
-                  accountRoster.accounts.map((a) => (
-                    <SelectItem
-                      key={a.account_label}
-                      value={a.account_label}
-                      textValue={a.account_label}
-                    >
-                      <span className="font-mono text-xs">
-                        {a.account_label}
-                      </span>
-                      {a.is_active === true && (
-                        <span className="ml-2 text-xs text-muted-foreground">
-                          (active now)
-                        </span>
-                      )}
-                      {a.exhausted === true && (
-                        <span className="ml-2 text-xs text-muted-foreground">
-                          (exhausted)
-                        </span>
-                      )}
-                      {a.stale === true && (
-                        <span className="ml-2 text-xs text-muted-foreground">
-                          (stale)
-                        </span>
-                      )}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-
             {/* Flagged accounts stay SELECTABLE on purpose: `exhausted` and
                 `stale` are observations, and a stale row's `exhausted:false`
                 is exactly as out of date as its `exhausted:true`. Disabling
@@ -918,115 +807,269 @@ export function SpawnModal({
                   data-testid="coord-spawn-account-pin-warning"
                 >
                   {pinnedRow.exhausted === true
-                    ? `${pinnedRow.account_label} last reported as exhausted, so this spawn may not get a usable session.`
-                    : `${pinnedRow.account_label} is stale — this device stopped reporting, so its usage is last-known rather than current.`}
+                    ? `${pinnedRow.account_label} has reported that its limit is used up, so the session may not be able to work.`
+                    : `${pinnedRow.account_label} has stopped reporting: its numbers are the last known ones.`}
                 </p>
               )}
           </div>
 
-          <div className="space-y-1.5">
-            <Label>Repos</Label>
-            <p
-              className="text-xs text-muted-foreground"
-              data-testid="coord-spawn-repos-rationale"
-            >
-              At least one is required even without a plan: coord derives the
-              session&apos;s tenant from the repo list before anything else, and
-              allocates the agent&apos;s worktree from it.
-            </p>
-            <div
-              className="grid grid-cols-2 gap-1.5 rounded-md border border-border p-2"
-              data-testid="coord-spawn-repos"
-            >
-              {KNOWN_REPOS.map((repo) => {
-                const id = `spawn-repo-${repo}`;
-                const checked = selectedRepos.includes(repo);
-                return (
-                  <label
-                    key={repo}
-                    htmlFor={id}
-                    className="flex items-center gap-2 text-sm cursor-pointer"
-                  >
-                    <Checkbox
-                      id={id}
-                      checked={checked}
-                      onCheckedChange={() => toggleRepo(repo)}
-                      data-testid={`coord-spawn-repo-${repo}`}
-                    />
-                    <span className="font-mono text-xs">{repo}</span>
-                  </label>
-                );
-              })}
-            </div>
-            <Input
-              value={otherRepos}
-              onChange={(e) => setOtherRepos(e.target.value)}
-              placeholder="other repos (comma-separated)"
-              className="text-xs"
-              data-testid="coord-spawn-other-repos"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="spawn-intent">
-              Intent{" "}
-              <span className="text-xs text-muted-foreground">(optional)</span>
-            </Label>
-            <Input
-              id="spawn-intent"
-              value={intent}
-              onChange={(e) => setIntent(e.target.value)}
-              placeholder="One-liner describing what this agent will do"
-              data-testid="coord-spawn-intent"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="spawn-overlap">
-              Declared overlap paths (one per line, optional)
-            </Label>
-            <Textarea
-              id="spawn-overlap"
-              rows={3}
-              value={overlapPaths}
-              onChange={(e) => setOverlapPaths(e.target.value)}
-              placeholder={
-                "backend/app/api/v1/endpoints/operations.py\nfrontend/src/app/(app)/admin/coord/spawn/page.tsx"
-              }
-              className="font-mono text-xs"
-              data-testid="coord-spawn-overlap-paths"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="spawn-prompt">Initial prompt</Label>
-            <Textarea
-              id="spawn-prompt"
-              rows={6}
-              value={initialPrompt}
-              onChange={(e) => setInitialPrompt(e.target.value)}
-              placeholder="You are Wave N of plan X. Your scope: ..."
-              data-testid="coord-spawn-initial-prompt"
-            />
-            {/* A pre-filled field with no explanation reads as one the
-                operator must not touch, and this one they should. */}
-            {bodyConfirm && (
-              <p
-                className="text-xs text-muted-foreground"
-                data-testid="coord-spawn-prompt-seed-notice"
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-x-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-ml-2 px-2"
+                aria-expanded={moreOpen}
+                aria-controls="spawn-more"
+                onClick={() => setMoreOpen((was) => !was)}
+                data-testid="coord-spawn-more"
               >
-                {bodyConfirm.promptNote}
-              </p>
-            )}
-          </div>
+                {moreOpen ? (
+                  <ChevronDown className="size-3.5" aria-hidden />
+                ) : (
+                  <ChevronRight className="size-3.5" aria-hidden />
+                )}
+                More options
+              </Button>
+              {!moreOpen && setOptions.length > 0 && (
+                <span
+                  className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                  data-testid="coord-spawn-set-options"
+                >
+                  Set: {setOptions.join(" · ")}
+                </span>
+              )}
+            </div>
+            <div id="spawn-more" hidden={!moreOpen} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="spawn-account">Claude account</Label>
 
+                {/* An unknown rule is said, never shown as the default one. With no
+                computer chosen there is no rule to state. */}
+                {accountRoster.kind !== "no-device" && (
+                  <p
+                    id="spawn-account-mode"
+                    className={
+                      selectionMode.known
+                        ? "text-xs text-muted-foreground"
+                        : "text-xs text-foreground"
+                    }
+                    data-testid="coord-spawn-account-mode"
+                  >
+                    {selectionMode.known
+                      ? `If you choose none, this computer takes ${selectionMode.text}.`
+                      : `If you choose none, which one this computer takes is ${selectionMode.text}`}
+                  </p>
+                )}
+
+                {accountRoster.kind === "ready" ? (
+                  <ul
+                    className="divide-y divide-border rounded-md border border-border"
+                    data-testid="coord-spawn-account-roster"
+                  >
+                    {accountRoster.accounts.map((a) => {
+                      const weekly = formatUtilization(weeklyReading(a));
+                      const session = formatUtilization(a.session_utilization);
+                      return (
+                        <li
+                          key={a.account_label}
+                          className="flex flex-wrap items-center gap-x-2 gap-y-1 p-2 text-xs"
+                          data-testid={`coord-spawn-account-row-${a.account_label}`}
+                        >
+                          <span className="font-mono">{a.account_label}</span>
+                          {a.is_active === true && (
+                            <span className="font-medium text-foreground">
+                              in use now
+                            </span>
+                          )}
+                          {typeof a.is_active !== "boolean" && (
+                            <span className="text-muted-foreground">
+                              in use: unknown
+                            </span>
+                          )}
+                          {a.exhausted === true && (
+                            <span className="text-destructive">
+                              limit used up
+                            </span>
+                          )}
+                          {a.stale === true && (
+                            <span className="text-destructive">
+                              stopped reporting, last known numbers
+                            </span>
+                          )}
+                          {a.error === true && (
+                            <span className="text-destructive">
+                              could not be read
+                            </span>
+                          )}
+                          <span className="text-muted-foreground">
+                            week {weekly ?? "unknown"} · 5 hours{" "}
+                            {session ?? "unknown"}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p
+                    id="spawn-account-notice"
+                    role="status"
+                    aria-live="polite"
+                    className={
+                      accountRoster.kind === "fault"
+                        ? "text-xs text-destructive"
+                        : "text-xs text-muted-foreground"
+                    }
+                    data-testid="coord-spawn-account-notice"
+                  >
+                    {accountRoster.message}
+                  </p>
+                )}
+
+                {unreadableAccountRows > 0 && (
+                  <p
+                    className="text-xs text-destructive"
+                    data-testid="coord-spawn-account-unreadable"
+                  >
+                    {unreadableAccountRows} account
+                    {unreadableAccountRows === 1 ? "" : "s"} could not be read,
+                    so this list may not be complete.
+                  </p>
+                )}
+
+                {columnsProvisioned === false &&
+                  accountRoster.kind === "ready" && (
+                    <p
+                      className="text-xs text-muted-foreground"
+                      data-testid="coord-spawn-account-columns-notice"
+                    >
+                      This server does not record which account is in use, or by
+                      what rule one is chosen.
+                    </p>
+                  )}
+
+                <Select value={account} onValueChange={setAccount}>
+                  <SelectTrigger
+                    id="spawn-account"
+                    data-testid="coord-spawn-account-select"
+                    aria-describedby={
+                      accountRoster.kind === "ready"
+                        ? "spawn-account-mode"
+                        : accountRoster.kind === "no-device"
+                          ? "spawn-account-notice"
+                          : "spawn-account-mode spawn-account-notice"
+                    }
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ACCOUNT_AUTO}>
+                      Let the computer choose
+                    </SelectItem>
+                    {accountRoster.kind === "ready" &&
+                      accountRoster.accounts.map((a) => (
+                        <SelectItem
+                          key={a.account_label}
+                          value={a.account_label}
+                          textValue={a.account_label}
+                        >
+                          <span className="font-mono text-xs">
+                            {a.account_label}
+                          </span>
+                          {a.is_active === true && (
+                            <span className="ml-2 text-xs text-muted-foreground">
+                              (in use now)
+                            </span>
+                          )}
+                          {a.exhausted === true && (
+                            <span className="ml-2 text-xs text-muted-foreground">
+                              (limit used up)
+                            </span>
+                          )}
+                          {a.stale === true && (
+                            <span className="ml-2 text-xs text-muted-foreground">
+                              (stopped reporting)
+                            </span>
+                          )}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {anchored && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="spawn-plan-phase">Phase of the plan</Label>
+                  <Input
+                    id="spawn-plan-phase"
+                    value={phase}
+                    onChange={(e) => setPhase(e.target.value)}
+                    placeholder="For example 4"
+                    data-testid="coord-spawn-phase"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="spawn-intent">Short description</Label>
+                <Input
+                  id="spawn-intent"
+                  value={intent}
+                  onChange={(e) => setIntent(e.target.value)}
+                  placeholder="One line, so that other sessions know what this one does"
+                  data-testid="coord-spawn-intent"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="spawn-capabilities">
+                  What the computer must have
+                </Label>
+                <Input
+                  id="spawn-capabilities"
+                  value={capabilities}
+                  onChange={(e) => setCapabilities(e.target.value)}
+                  disabled={submitting}
+                  placeholder="For example os:linux, docker"
+                  className="font-mono text-xs"
+                  spellCheck={false}
+                  data-testid="coord-spawn-capabilities"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="spawn-overlap">
+                  Files it will change, one per line
+                </Label>
+                <Textarea
+                  id="spawn-overlap"
+                  rows={3}
+                  value={overlapPaths}
+                  onChange={(e) => setOverlapPaths(e.target.value)}
+                  placeholder="frontend/src/app/page.tsx"
+                  className="font-mono text-xs"
+                  aria-describedby="spawn-overlap-note"
+                  data-testid="coord-spawn-overlap-paths"
+                />
+                <p
+                  id="spawn-overlap-note"
+                  className="text-xs text-muted-foreground"
+                >
+                  Other sessions see this, so that two do not change the same
+                  files.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2">
           {refusal && (
-            /* A refusal is the operator's move now, so it takes the
-               destructive hue on the headline only (R3); the detail and the
-               remedy are words. `coord-spawn-error` is the frozen testid the
-               plain error line carried; `data-refusal` names the arm. */
+            /* Above the buttons, outside the scrolling part: the press that
+               caused it was there. */
             <div
-              className="space-y-1 rounded-md border border-border p-2"
+              className="max-h-40 space-y-1 overflow-y-auto rounded-md border border-border p-2"
               data-testid="coord-spawn-refusal"
               data-refusal={refusal.kind}
               role="alert"
@@ -1051,6 +1094,18 @@ export function SpawnModal({
                   data-testid="coord-spawn-refusal-remedy"
                 >
                   {refusal.remedy}
+                  {refusal.kind === "outcome_unknown" && (
+                    <>
+                      {" "}
+                      <Link
+                        href="/sessions"
+                        target="_blank"
+                        className="underline underline-offset-2"
+                      >
+                        Open Sessions
+                      </Link>
+                    </>
+                  )}
                 </p>
               )}
               {/* Only for a drained device the operator NAMED — see
@@ -1068,34 +1123,38 @@ export function SpawnModal({
                     onClick={() => void handleSubmit(refusalDevice)}
                     data-testid="coord-spawn-override-drain"
                   >
-                    Spawn on this drained device anyway
+                    Start on this computer anyway
                   </Button>
                 )}
             </div>
           )}
+          <DialogFooter className="flex-row flex-wrap items-center justify-end">
+            {needed.length > 0 && (
+              <p
+                className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-0 sm:grow"
+                data-testid="coord-spawn-needed"
+              >
+                Still needed: {needed.join(", ")}.
+              </p>
+            )}
+            <Button
+              variant="outline"
+              onClick={onClose}
+              disabled={submitting}
+              data-testid="coord-spawn-cancel"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void handleSubmit()}
+              disabled={!canSubmit}
+              data-testid="coord-spawn-submit"
+            >
+              <Play className="size-3.5" aria-hidden />
+              {submitting ? "Starting…" : "Start"}
+            </Button>
+          </DialogFooter>
         </div>
-
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={onClose}
-            disabled={submitting}
-            data-testid="coord-spawn-cancel"
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={() => void handleSubmit()}
-            disabled={!canSubmit}
-            data-testid="coord-spawn-submit"
-          >
-            {submitting
-              ? "Spawning..."
-              : anchored
-                ? "Spawn"
-                : "Spawn unanchored"}
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

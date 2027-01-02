@@ -47,7 +47,7 @@ import {
   type FollowupView,
   type OpenFollowup,
 } from "./followupStatus";
-import { followupTitle } from "./followupText";
+import { followupInstructions, followupTitle } from "./followupText";
 import {
   setFollowupResolution,
   useFollowupOverview,
@@ -99,8 +99,10 @@ interface LastChange {
 export function FollowupListView({ view, size, repo }: FollowupFilters) {
   const pager = useCursorPager();
   const { reset } = pager;
-  /** Held here, not in the row: a refresh may drop the row meanwhile. */
-  const [starting, setStarting] = useState(false);
+  /** The follow-up whose form is open, and those a session was requested for.
+   *  Held here, not in the row: a refresh may drop the row meanwhile. */
+  const [starting, setStarting] = useState<OpenFollowup | null>(null);
+  const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
   const [change, setChange] = useState<LastChange | null>(null);
   const [undoing, setUndoing] = useState(false);
 
@@ -229,7 +231,8 @@ export function FollowupListView({ view, size, repo }: FollowupFilters) {
       followup={f}
       expanded={ctx.expanded}
       onToggle={ctx.onToggle}
-      onStart={() => setStarting(true)}
+      started={started.has(f.edge_id)}
+      onStart={setStarting}
       onChanged={onChanged}
     />
   );
@@ -495,10 +498,17 @@ export function FollowupListView({ view, size, repo }: FollowupFilters) {
         )}
       </section>
 
-      {starting && (
+      {starting !== null && (
         // No plan: the session is for the follow-up, not for the plan that
         // left it behind.
-        <SpawnModal open onClose={() => setStarting(false)} />
+        <SpawnModal
+          open
+          instructions={followupInstructions(starting)}
+          onClose={() => setStarting(null)}
+          onSuccess={() =>
+            setStarted((was) => new Set(was).add(starting.edge_id))
+          }
+        />
       )}
     </div>
   );

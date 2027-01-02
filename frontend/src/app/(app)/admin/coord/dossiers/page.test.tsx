@@ -588,7 +588,7 @@ describe("CoordDossiersPage", () => {
     );
   });
 
-  it("starting a fix copies the instruction, opens the form, and marks the row", async () => {
+  it("starting a fix opens the form filled in, copies nothing, and marks the row", async () => {
     const user = userEvent.setup();
     const write = vi
       .spyOn(navigator.clipboard, "writeText")
@@ -597,17 +597,20 @@ describe("CoordDossiersPage", () => {
     render(<CoordDossiersPage />);
     const [row] = await rowsShown();
     await user.click(within(row!).getByRole("button", { expanded: false }));
-    expect(
-      screen.getByText("/pvi dossier:worktree-sibling-build-dependency")
-    ).toBeInTheDocument();
+    const command = "/pvi dossier:worktree-sibling-build-dependency";
     await user.click(screen.getByTestId("coord-dossier-start"));
-    expect(write).toHaveBeenCalledWith(
-      "/pvi dossier:worktree-sibling-build-dependency"
+    expect(spawnProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ instructions: command })
     );
+    expect(write).not.toHaveBeenCalled();
     await user.click(await screen.findByTestId("spawn-modal"));
     expect(screen.getByTestId("coord-dossier-note")).toHaveTextContent(
-      "Session started"
+      "Session requested"
     );
+
+    // For a session that already runs, copying is still one press.
+    await user.click(screen.getByTestId("coord-dossier-copy"));
+    expect(write).toHaveBeenCalledWith(command);
   });
 
   it("Fix in progress names the session, or says none was reported", async () => {

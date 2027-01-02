@@ -83,8 +83,8 @@ describe("describeSpawnRefusal — pin_ineligible", () => {
     expect(r.headline).not.toContain(DEV);
     expect(r.detail).toContain(`device id ${DEV}`);
     expect(r.detail).toMatch(/no fresh heartbeat/);
-    expect(r.remedy).toMatch(/does not move a session off a device you named/);
-    expect(r.remedy).toMatch(/automatic placement/);
+    expect(r.remedy).toMatch(/never moved off a computer you chose/);
+    expect(r.remedy).toMatch(/“Automatic”/);
     expect(r.offerOverride).toBe(false);
   });
 
@@ -98,9 +98,7 @@ describe("describeSpawnRefusal — pin_ineligible", () => {
       }),
       pin
     );
-    expect(r.headline).toMatch(
-      /lacks required capabilities: docker, os:windows/
-    );
+    expect(r.headline).toMatch(/does not have docker, os:windows/);
   });
 
   it("says a CI runner is not an agent host", () => {
@@ -109,7 +107,7 @@ describe("describeSpawnRefusal — pin_ineligible", () => {
       envelope({ error: "pin_ineligible", reason: "not_an_agent_host" }),
       pin
     );
-    expect(r.headline).toMatch(/is a CI runner, not an agent host/);
+    expect(r.headline).toMatch(/only runs tests and takes no sessions/);
   });
 
   it("passes an unrecognised reason through rather than inventing one", () => {
@@ -136,8 +134,8 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.kind).toBe("no_eligible_device");
-    expect(r.headline).toBe("No online device advertises gpu");
-    expect(r.remedy).toMatch(/drop the requirement/);
+    expect(r.headline).toBe("No computer that is on has gpu");
+    expect(r.remedy).toMatch(/remove the requirement/);
   });
 
   it("no_capable_device with no requirement says nothing is online", () => {
@@ -146,7 +144,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       envelope({ error: "no_eligible_device", outcome: "no_capable_device" }),
       auto
     );
-    expect(r.headline).toMatch(/No online device of this tenant/);
+    expect(r.headline).toMatch(/None of your computers that are on/);
   });
 
   it("no_capable_device without coord's counts keeps the start-a-machine advice", () => {
@@ -162,7 +160,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.detail).toBe("coord's own words");
-    expect(r.remedy).toMatch(/Start a machine that has those capabilities/);
+    expect(r.remedy).toMatch(/Start a computer that has these/);
   });
 
   it("no_capable_device names online devices that still owe their probes, and does not say to start one", () => {
@@ -179,14 +177,14 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       }),
       auto
     );
-    expect(r.headline).toBe("No online device advertises cred:gh");
+    expect(r.headline).toBe("No computer that is on has cred:gh");
     expect(r.detail).toBe(
-      "coord's own words · 2 devices online have not yet run the credential probes this work needs; retry once they have."
+      "coord's own words · 2 computers online have not yet run the credential probes this work needs; retry once they have."
     );
     expect(r.remedy).toBe(
-      "Spawn again once those devices have run their credential probes, or drop the requirement."
+      "Try again once those computers have checked their credentials, or remove the requirement."
     );
-    expect(r.remedy).not.toMatch(/Start a machine/);
+    expect(r.remedy).not.toMatch(/Start a computer/i);
   });
 
   it("no_capable_device with one unprobed device and no named capability keeps the remedy short", () => {
@@ -199,9 +197,9 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       }),
       auto
     );
-    expect(r.detail).toMatch(/^1 device online has not yet run/);
+    expect(r.detail).toMatch(/^1 computer online has not yet run/);
     expect(r.remedy).toBe(
-      "Spawn again once those devices have run their credential probes."
+      "Try again once those computers have checked their credentials."
     );
   });
 
@@ -219,10 +217,10 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.detail).toBe(
-      "coord's own words · 1 device able to take this work was last seen too long ago to wait for."
+      "coord's own words · 1 computer able to take this work was last seen too long ago to wait for."
     );
     // Nothing online owes a probe, so a machine genuinely has to come up.
-    expect(r.remedy).toMatch(/Start a machine that has those capabilities/);
+    expect(r.remedy).toMatch(/Start a computer that has these/);
   });
 
   it("no_capable_device does not tell the operator to wait for probes that cannot supply a gpu", () => {
@@ -241,10 +239,10 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       }),
       auto
     );
-    expect(r.headline).toBe("No online device advertises gpu, cred:gh");
+    expect(r.headline).toBe("No computer that is on has gpu, cred:gh");
     expect(r.detail).toBe("coord's own words");
     expect(r.remedy).toBe(
-      "Start a machine that has those capabilities, or drop the requirement."
+      "Start a computer that has these, or remove the requirement."
     );
   });
 
@@ -263,10 +261,10 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
     );
     // One detail segment after coord's words, not "they have. · 2 devices".
     expect(r.detail).toBe(
-      "coord's own words · 1 device online has not yet run the credential probes this work needs; retry once it has. 2 devices able to take this work were last seen too long ago to wait for."
+      "coord's own words · 1 computer online has not yet run the credential probes this work needs; retry once it has. 2 computers able to take this work were last seen too long ago to wait for."
     );
     expect(r.remedy).toBe(
-      "Spawn again once those devices have run their credential probes, or start a machine that has those capabilities."
+      "Try again once those computers have checked their credentials, or start a computer that has these."
     );
   });
 
@@ -283,11 +281,11 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
     );
     expect(r.detail).toBe("");
     expect(r.remedy).toBe(
-      "Start a machine that has those capabilities, or drop the requirement."
+      "Start a computer that has these, or remove the requirement."
     );
   });
 
-  it("no_capable_device with probes owed, a quiet capable device and no named capability has no dangling 'those capabilities'", () => {
+  it("no_capable_device with probes owed, a quiet capable device and no named capability has no dangling 'that has these'", () => {
     const r = describeSpawnRefusal(
       409,
       envelope({
@@ -299,9 +297,9 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.remedy).toBe(
-      "Spawn again once those devices have run their credential probes, or start one of this tenant's machines."
+      "Try again once those computers have checked their credentials, or start another of your computers."
     );
-    expect(r.remedy).not.toMatch(/those capabilities/);
+    expect(r.remedy).not.toMatch(/that has these/);
   });
 
   it("no_capable_device reads a count that is not a number as 0", () => {
@@ -316,7 +314,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.detail).toBe("");
-    expect(r.remedy).toMatch(/Start one of this tenant's machines/);
+    expect(r.remedy).toMatch(/Start one of your computers/);
   });
 
   it("no_capable_device reads a fractional or negative count as 0, never '1.5 devices'", () => {
@@ -331,7 +329,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.detail).toBe("");
-    expect(r.remedy).toMatch(/Start one of this tenant's machines/);
+    expect(r.remedy).toMatch(/Start one of your computers/);
   });
 
   it("all_capable_drained", () => {
@@ -340,14 +338,14 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       envelope({ error: "no_eligible_device", outcome: "all_capable_drained" }),
       auto
     );
-    expect(r.headline).toMatch(/is drained/);
+    expect(r.headline).toMatch(/takes no new work now/);
     expect(r.offerOverride).toBe(false);
   });
 
   it("all_capable_offline says the capable device is offline and to start it", () => {
     for (const [n, said] of [
-      [1, /The device that could take this session is offline/],
-      [3, /Every device that could take this session is offline/],
+      [1, /The computer that could take this session is offline/],
+      [3, /Every computer that could take this session is offline/],
     ] as const) {
       const r = describeSpawnRefusal(
         409,
@@ -361,7 +359,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       );
       expect(r.kind).toBe("no_eligible_device");
       expect(r.headline).toMatch(said);
-      expect(r.remedy).toMatch(/Start that machine/);
+      expect(r.remedy).toMatch(/Start that computer/);
       expect(r.detail).toMatch(/is offline/);
       expect(r.offerOverride).toBe(false);
     }
@@ -380,7 +378,6 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
     expect(r.kind).toBe("no_eligible_device");
     expect(r.headline).toMatch(/has a role that takes no sessions/);
     expect(r.remedy).toMatch(/workhorse/);
-    expect(r.remedy).toMatch(/does not lift a role/);
     expect(r.offerOverride).toBe(false);
   });
 
@@ -398,7 +395,6 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
     expect(r.kind).toBe("pin_ineligible");
     expect(r.headline).toBe("merytshost has a role that takes no sessions");
     expect(r.detail).toContain(`device id ${DEV}`);
-    expect(r.remedy).toMatch(/does not lift a role/);
     expect(r.remedy).toMatch(/workhorse/);
     expect(r.offerOverride).toBe(false);
   });
@@ -414,7 +410,7 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       auto
     );
     expect(r.kind).toBe("no_eligible_device");
-    expect(r.headline).toBe("Coord found no device for this session");
+    expect(r.headline).toBe("No computer was found for this session");
     expect(r.detail).toBe("outcome: all_capable_teleported · d");
   });
 
@@ -427,11 +423,11 @@ describe("describeSpawnRefusal — no_eligible_device", () => {
       }),
       auto
     );
-    expect(r.headline).toMatch(/session cap/);
+    expect(r.headline).toMatch(/is full/);
     // Plain words for the setting, not the column name (R8).
     expect(r.remedy).not.toMatch(/max_concurrent_agents/);
-    expect(r.remedy).toMatch(/limit on concurrent/);
-    expect(r.remedy).toMatch(/never refused for capacity/);
+    expect(r.remedy).toMatch(/session limit/);
+    expect(r.remedy).toMatch(/never refused for being full/);
   });
 });
 
@@ -448,7 +444,7 @@ describe("describeSpawnRefusal — drains", () => {
   it("offers the override for a drained device the operator NAMED", () => {
     const r = describeSpawnRefusal(409, envelope(drained), pin);
     expect(r.kind).toBe("device_drained");
-    expect(r.headline).toBe("merytshost is drained");
+    expect(r.headline).toBe("merytshost takes no new work now");
     expect(r.detail).toContain(`device id ${DEV}`);
     expect(r.detail).toMatch(/reason: rebuild/);
     expect(r.detail).toMatch(/drained by ops@example.com/);
@@ -458,7 +454,7 @@ describe("describeSpawnRefusal — drains", () => {
   it("does NOT offer the override when coord placed the session", () => {
     const r = describeSpawnRefusal(409, envelope(drained), auto);
     expect(r.offerOverride).toBe(false);
-    expect(r.remedy).toMatch(/Spawn again/);
+    expect(r.remedy).toMatch(/Try again/);
   });
 
   it("drain_unreadable fails closed and is never overridable", () => {
@@ -472,8 +468,10 @@ describe("describeSpawnRefusal — drains", () => {
         ctx
       );
       expect(r.kind).toBe("drain_unreadable");
-      expect(r.headline).toMatch(/cannot read which devices are drained/);
-      expect(r.remedy).toMatch(/does not cover this case/);
+      expect(r.headline).toMatch(
+        /Which computers take new work could not be read/
+      );
+      expect(r.remedy).toMatch(/Try again/);
       expect(r.offerOverride).toBe(false);
     }
   });
@@ -487,7 +485,7 @@ describe("describeSpawnRefusal — the rest", () => {
       auto
     );
     expect(r.kind).toBe("automatic_unsupported");
-    expect(r.remedy).toMatch(/Name a device/);
+    expect(r.remedy).toMatch(/Choose a computer/);
   });
 
   it("falls back to the status and coord's code for anything else", () => {
@@ -497,7 +495,7 @@ describe("describeSpawnRefusal — the rest", () => {
       pin
     );
     expect(r.kind).toBe("other");
-    expect(r.headline).toBe("Spawn refused — HTTP 400");
+    expect(r.headline).toBe("The session was not started (HTTP 400)");
     expect(r.detail).toBe("coord error: invalid_body · bad repos");
   });
 });
@@ -510,7 +508,7 @@ describe("describeSpawnPlacement", () => {
       label
     );
     expect(r.placedBy).toBe("coord");
-    expect(r.text).toBe(`on host (${DEV}) — placed by coord`);
+    expect(r.text).toBe(`on host (${DEV}), picked automatically`);
   });
   it("says it went to your pin", () => {
     const r = describeSpawnPlacement(
@@ -518,12 +516,12 @@ describe("describeSpawnPlacement", () => {
       label
     );
     expect(r.placedBy).toBe("pin");
-    expect(r.text).toMatch(/the device you named/);
+    expect(r.text).toMatch(/the computer you chose/);
   });
   it("reports an absent placed_by as not reported, never guessed", () => {
     const r = describeSpawnPlacement({ target_device_id: DEV }, label);
     expect(r.placedBy).toBeNull();
-    expect(r.text).toMatch(/did not report who chose/);
+    expect(r.text).toMatch(/who picked it was not reported/);
   });
 });
 
@@ -539,7 +537,7 @@ describe("describeSpawnRefusal — coord never answered", () => {
       auto
     );
     expect(r.kind).toBe("unreachable");
-    expect(r.headline).toBe("The spawn did not reach coord");
+    expect(r.headline).toBe("The request did not get through");
     expect(r.detail).toBe("coord is not reachable");
   });
   it("a 504 warns the spawn may have landed", () => {
@@ -556,7 +554,7 @@ describe("describeSpawnRefusal — coord never answered", () => {
         auto
       );
       expect(r.kind).toBe("other");
-      expect(r.headline).not.toMatch(/did not reach coord/);
+      expect(r.headline).not.toMatch(/did not get through/);
       expect(r.detail).toContain("coord error: upstream_nats_down");
       expect(r.detail).toContain("nats is down");
     }
@@ -576,12 +574,12 @@ describe("describeSpawnPlacement — capabilities vs an older coord", () => {
   it("says plainly the capabilities were NOT checked when placed_by is absent", () => {
     const r = describeSpawnPlacement({ target_device_id: DEV }, label, true);
     expect(r.capabilitiesUnchecked).toBe(true);
-    expect(r.text).toMatch(/required capabilities were NOT checked/);
+    expect(r.text).toMatch(/must have was NOT checked/);
   });
   it("says nothing about capabilities when none were sent", () => {
     const r = describeSpawnPlacement({ target_device_id: DEV }, label, false);
     expect(r.capabilitiesUnchecked).toBe(false);
-    expect(r.text).not.toMatch(/capabilities/);
+    expect(r.text).not.toMatch(/NOT checked/);
   });
   it("a placed_by answer means they were checked", () => {
     const r = describeSpawnPlacement(

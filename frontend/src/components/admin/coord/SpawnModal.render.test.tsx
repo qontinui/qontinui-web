@@ -210,8 +210,8 @@ describe("SpawnModal device roster", () => {
     // The empty case must be a STATEMENT, not a blank control: a 200 with
     // no devices is a real answer about liveness, not a failure.
     const notice = await screen.findByTestId("coord-spawn-device-notice");
-    expect(notice.textContent).toMatch(/0 live devices/i);
-    expect(notice.textContent).toMatch(/heartbeat/i);
+    expect(notice.textContent).toMatch(/None of your computers is reporting/i);
+    expect(notice.textContent).toMatch(/can still be missing/i);
     // ...and it must leave a way to proceed.
     expect(screen.getByTestId("coord-spawn-device-input")).toBeTruthy();
   });
@@ -230,7 +230,7 @@ describe("SpawnModal device roster", () => {
     renderModal();
 
     const notice = await screen.findByTestId("coord-spawn-device-notice");
-    expect(notice.textContent).toMatch(/0 live devices/i);
+    expect(notice.textContent).toMatch(/None of your computers is reporting/i);
     expect(notice.textContent).toMatch(/4800 devices were retired/);
     expect(notice.textContent).toMatch(/not a withheld machine/);
   });
@@ -256,7 +256,7 @@ describe("SpawnModal device roster", () => {
     renderModal();
 
     const notice = await screen.findByTestId("coord-spawn-device-notice");
-    expect(notice.textContent).toMatch(/No runner machine to offer/);
+    expect(notice.textContent).toMatch(/None of your computers is listed/);
     expect(notice.textContent).toMatch(/2 devices were retired/);
   });
 
@@ -293,7 +293,9 @@ describe("SpawnModal device roster", () => {
     // 403 is an auth/proxy fault with a completely different fix from the
     // empty-roster case — the operator must be able to tell them apart.
     expect(notice.textContent).toMatch(/403/);
-    expect(notice.textContent).not.toMatch(/0 live devices/i);
+    expect(notice.textContent).not.toMatch(
+      /None of your computers is reporting/i
+    );
     // A fault is an error, not information, and is styled as one.
     expect(notice.className).toContain("text-destructive");
     expect(screen.getByTestId("coord-spawn-device-input")).toBeTruthy();
@@ -534,7 +536,7 @@ describe("SpawnModal Claude account roster", () => {
     // Phase 2's whole deliverable: the implicit machine-global behaviour is
     // stated, not left for the operator to infer from a dropdown.
     const mode = await screen.findByTestId("coord-spawn-account-mode");
-    expect(mode.textContent).toMatch(/least-usage rotation/i);
+    expect(mode.textContent).toMatch(/used least/i);
     expect(mode.textContent).not.toMatch(/unknown/i);
 
     const roster = screen.getByTestId("coord-spawn-account-roster");
@@ -543,14 +545,14 @@ describe("SpawnModal Claude account roster", () => {
     expect(screen.queryByTestId("coord-spawn-account-notice")).toBeNull();
 
     const gmail = screen.getByTestId("coord-spawn-account-row-.claude-gmail");
-    expect(gmail.textContent).toMatch(/active now/i);
+    expect(gmail.textContent).toMatch(/in use now/i);
     expect(gmail.textContent).toMatch(/40%/);
 
     // ...and an account that will not serve is FLAGGED rather than quietly
     // offered as if it were interchangeable with the others.
     const work = screen.getByTestId("coord-spawn-account-row-.claude-work");
-    expect(work.textContent).toMatch(/exhausted/i);
-    expect(work.textContent).not.toMatch(/active now/i);
+    expect(work.textContent).toMatch(/limit (is )?used up/i);
+    expect(work.textContent).not.toMatch(/in use now/i);
 
     // A local path must never reach this surface — identity on the wire is
     // the config-dir basename, deliberately.
@@ -568,10 +570,10 @@ describe("SpawnModal Claude account roster", () => {
     const row = await screen.findByTestId(
       "coord-spawn-account-row-.claude-gmail"
     );
-    expect(row.textContent).toMatch(/stale/i);
+    expect(row.textContent).toMatch(/stopped reporting/i);
     // The number is still shown — it is the last known one — but the row
     // says so, which is the difference between a snapshot and a lie.
-    expect(row.textContent).toMatch(/last-known/i);
+    expect(row.textContent).toMatch(/last known/i);
     expect(row.textContent).toMatch(/40%/);
   });
 
@@ -596,10 +598,10 @@ describe("SpawnModal Claude account roster", () => {
     const failed = await screen.findByTestId(
       "coord-spawn-account-row-.claude-gmail"
     );
-    expect(failed.textContent).toMatch(/weekly unknown/);
+    expect(failed.textContent).toMatch(/week unknown/);
     // A 429 carries its reset, so its figure is a reading.
     const limited = screen.getByTestId("coord-spawn-account-row-.claude-work");
-    expect(limited.textContent).toMatch(/weekly 98%/);
+    expect(limited.textContent).toMatch(/week 98%/);
   });
 
   it("renders a genuinely empty roster as an ANSWER, not as a failure", async () => {
@@ -610,8 +612,7 @@ describe("SpawnModal Claude account roster", () => {
     await renderWithDevice(user);
 
     const notice = await screen.findByTestId("coord-spawn-account-notice");
-    expect(notice.textContent).toMatch(/provisioned/i);
-    expect(notice.textContent).toMatch(/no runner has reported/i);
+    expect(notice.textContent).toMatch(/no computer has reported/i);
     // Information, not an error — the two are styled differently on purpose.
     expect(notice.className).not.toContain("text-destructive");
     expect(screen.queryByTestId("coord-spawn-account-roster")).toBeNull();
@@ -639,9 +640,9 @@ describe("SpawnModal Claude account roster", () => {
     // string. An unprovisioned table has observed nothing, so reporting it
     // as "no accounts" would state a fact nobody has.
     expect(unknownNotice.textContent).not.toBe(emptyText);
-    expect(unknownNotice.textContent).toMatch(/claude_account_usage/);
-    expect(unknownNotice.textContent).toMatch(/UNKNOWN/);
-    expect(unknownNotice.textContent).not.toMatch(/least.usage/i);
+    expect(unknownNotice.textContent).toMatch(/not recorded on this server/);
+    expect(unknownNotice.textContent).toMatch(/unknown/);
+    expect(unknownNotice.textContent).not.toMatch(/used least/i);
   });
 
   it("treats a MISSING provisioning flag as unknown, never as provisioned", async () => {
@@ -657,9 +658,9 @@ describe("SpawnModal Claude account roster", () => {
     await renderWithDevice(user);
 
     const notice = await screen.findByTestId("coord-spawn-account-notice");
-    expect(notice.textContent).toMatch(/did not report whether/i);
-    expect(notice.textContent).toMatch(/UNKNOWN/);
-    expect(notice.textContent).not.toMatch(/no runner has reported/i);
+    expect(notice.textContent).toMatch(/did not say whether/i);
+    expect(notice.textContent).toMatch(/unknown/);
+    expect(notice.textContent).not.toMatch(/no computer has reported/i);
   });
 
   it("surfaces a non-2xx as a fault, distinct from both empty and unprovisioned", async () => {
@@ -670,7 +671,7 @@ describe("SpawnModal Claude account roster", () => {
 
     const notice = await screen.findByTestId("coord-spawn-account-notice");
     expect(notice.textContent).toMatch(/403/);
-    expect(notice.textContent).toMatch(/UNKNOWN/);
+    expect(notice.textContent).toMatch(/unknown/);
     // A fault is an error and is styled as one; the empty case is not.
     expect(notice.className).toContain("text-destructive");
   });
@@ -690,7 +691,7 @@ describe("SpawnModal Claude account roster", () => {
     expect(notice.textContent).toMatch(
       /claude-accounts returned HTTP 401: Not authenticated/
     );
-    expect(notice.textContent).toMatch(/UNKNOWN/);
+    expect(notice.textContent).toMatch(/unknown/);
   });
 
   it("surfaces a transport failure the same way", async () => {
@@ -719,15 +720,15 @@ describe("SpawnModal Claude account roster", () => {
 
     const mode = await screen.findByTestId("coord-spawn-account-mode");
     expect(mode.textContent).toMatch(/unknown/i);
-    expect(mode.textContent).toMatch(/not necessarily least-usage/i);
+    expect(mode.textContent).not.toMatch(/used least/i);
 
     // ...and the row says which account is active is unknown too, rather
     // than rendering a null `is_active` as "not active".
     const row = screen.getByTestId("coord-spawn-account-row-.claude-gmail");
-    expect(row.textContent).toMatch(/active: unknown/i);
+    expect(row.textContent).toMatch(/in use: unknown/i);
     expect(
       screen.getByTestId("coord-spawn-account-columns-notice").textContent
-    ).toMatch(/predates/i);
+    ).toMatch(/does not record/i);
   });
 
   it("says the roster is per-machine before a device is chosen", async () => {
@@ -740,8 +741,12 @@ describe("SpawnModal Claude account roster", () => {
     // With no device named the spawn is AUTOMATIC, so the notice says who
     // picks the account (the machine coord picks) rather than demanding a
     // device first.
-    expect(notice.textContent).toMatch(/no device is named/i);
-    expect(notice.textContent).toMatch(/name a device to pin an account/i);
+    expect(notice.textContent).toMatch(
+      /computer that gets the session chooses/i
+    );
+    expect(notice.textContent).toMatch(
+      /choose a computer above to choose the account/i
+    );
     expect(screen.queryByTestId("coord-spawn-account-roster")).toBeNull();
   });
 });
@@ -755,7 +760,7 @@ describe("SpawnModal account pin", () => {
     await screen.findByTestId("coord-spawn-account-roster");
     expect(
       screen.getByTestId("coord-spawn-account-select").textContent
-    ).toMatch(/let the machine choose/i);
+    ).toMatch(/let the computer choose/i);
 
     await fillNonDeviceRequirements(user);
     await user.click(screen.getByTestId("coord-spawn-submit"));
@@ -816,7 +821,7 @@ describe("SpawnModal account pin", () => {
     // can itself be out of date, so the operator is warned, not overruled.
     expect(
       screen.getByTestId("coord-spawn-account-pin-warning").textContent
-    ).toMatch(/exhausted/i);
+    ).toMatch(/limit (is )?used up/i);
     expect(
       (screen.getByTestId("coord-spawn-submit") as HTMLButtonElement).disabled
     ).toBe(false);
@@ -839,7 +844,7 @@ describe("SpawnModal account pin", () => {
     // default while the roster is unknown — the notice says it is unknown.
     expect(
       screen.getByTestId("coord-spawn-account-notice").textContent
-    ).toMatch(/UNKNOWN/);
+    ).toMatch(/unknown/);
   });
 
   it("drops a pin when the operator switches machines", async () => {
@@ -862,7 +867,7 @@ describe("SpawnModal account pin", () => {
 
     expect(
       screen.getByTestId("coord-spawn-account-select").textContent
-    ).toMatch(/let the machine choose/i);
+    ).toMatch(/let the computer choose/i);
   });
 });
 
@@ -912,8 +917,8 @@ describe("SpawnModal account roster — states that must not be invented", () =>
 
     const mode = screen.getByTestId("coord-spawn-account-mode");
     expect(mode.textContent).toMatch(/could not be read/i);
-    expect(mode.textContent).not.toMatch(/has not reported a selection mode/i);
-    expect(mode.textContent).toMatch(/not necessarily least-usage/i);
+    expect(mode.textContent).not.toMatch(/has not reported its rule/i);
+    expect(mode.textContent).not.toMatch(/used least/i);
   });
 
   it("does not describe a machine at all before one is chosen", async () => {
@@ -923,9 +928,7 @@ describe("SpawnModal account roster — states that must not be invented", () =>
     renderModal();
     await screen.findByTestId("coord-spawn-account-notice");
 
-    const mode = screen.getByTestId("coord-spawn-account-mode");
-    expect(mode.textContent).toMatch(/until a device is chosen/i);
-    expect(mode.textContent).not.toMatch(/has not reported/i);
+    expect(screen.queryByTestId("coord-spawn-account-mode")).toBeNull();
   });
 
   it("keeps the columns caveat off screen when there are no numbers to caveat", async () => {
@@ -956,11 +959,11 @@ describe("SpawnModal account roster — states that must not be invented", () =>
     const orphan = await screen.findByTestId(
       "coord-spawn-account-row-.claude-work"
     );
-    expect(orphan.textContent).toMatch(/active: unknown/i);
+    expect(orphan.textContent).toMatch(/in use: unknown/i);
     // ...and the row that DID report is still shown as reporting.
     expect(
       screen.getByTestId("coord-spawn-account-row-.claude-gmail").textContent
-    ).toMatch(/active now/i);
+    ).toMatch(/in use now/i);
   });
 });
 
@@ -1005,7 +1008,7 @@ describe("SpawnModal body guard", () => {
     expect(notice).toHaveAttribute("data-risk", "absent");
     expect(
       screen.getByTestId("coord-spawn-body-confirm-absent")
-    ).toHaveTextContent("This work unit has no plan document.");
+    ).toHaveTextContent("This work has no plan document.");
     // The shared chip travels with it, so the modal and `/plans` cannot
     // describe the same work unit differently.
     expect(
@@ -1046,7 +1049,7 @@ describe("SpawnModal body guard", () => {
     // read as a field they must not touch.
     expect(
       screen.getByTestId("coord-spawn-prompt-seed-notice")
-    ).toHaveTextContent(/Edit it freely/);
+    ).toHaveTextContent(/Change it as you need/);
   });
 
   it("words the unknown arm as UNPROVEN, never as a proven absence", async () => {
@@ -1059,10 +1062,9 @@ describe("SpawnModal body guard", () => {
 
     const notice = await screen.findByTestId("coord-spawn-body-confirm");
     expect(notice).toHaveAttribute("data-risk", "unproven");
-    expect(notice).toHaveTextContent(/UNPROVEN, not proof of absence/);
-    expect(notice).not.toHaveTextContent(
-      "This work unit has no plan document."
-    );
+    expect(notice).toHaveTextContent(/could not be confirmed/);
+    expect(notice).toHaveTextContent(/One may exist and not be visible here/);
+    expect(notice).not.toHaveTextContent("This work has no plan document.");
     // The arm is named, not just the ignorance.
     expect(notice).toHaveTextContent(/ever been written/);
     // The chip is the amber unknown, not the settled one.

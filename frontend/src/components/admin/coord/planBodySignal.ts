@@ -268,8 +268,7 @@ export interface BodyMarker {
  * hues that carry severity; a positive chip is neither, and this is the same
  * green `planStatus`' `ready` tone already uses.
  */
-const CONFIRMED_GREEN =
-  "bg-green-500/5 text-green-300 border-green-500/25";
+const CONFIRMED_GREEN = "bg-green-500/5 text-green-300 border-green-500/25";
 
 /** The dated observation both provenance tooltips carry. Stated, never asserted. */
 const SCREEN_CAVEAT =
@@ -496,17 +495,12 @@ export function deriveSpawnBodyConfirm(
   if (plan.has_body === false) {
     return {
       risk: "absent",
-      headline: "This work unit has no plan document.",
-      detail:
-        "The plan library holds no artifact for this slug, and capture is " +
-        "live for a populated corpus — so this absence is evidence, not a " +
-        "gap in what we can see. The session you are about to spawn will " +
-        "have to author the plan before it can implement anything.",
-      acknowledge: "I understand — spawn a session to author the plan",
+      headline: "This work has no plan document.",
+      detail: "The session has to write the plan before it can build anything.",
+      acknowledge: "Start anyway: the session writes the plan first",
       promptNote:
-        "Seeded because this work unit has no plan document: it tells the " +
-        "session to author one from the unit's metadata rather than to " +
-        "implement a plan that does not exist. Edit it freely.",
+        "Filled in because there is no plan document: it tells the session " +
+        "to write the plan first. Change it as you need.",
       testId: "coord-spawn-body-confirm-absent",
     };
   }
@@ -515,18 +509,15 @@ export function deriveSpawnBodyConfirm(
     const why = describeBodyUnknownReason(plan.body_unknown_reason);
     return {
       risk: "unproven",
-      headline: "No plan document could be confirmed for this work unit.",
+      headline: "Whether this work has a plan document could not be confirmed.",
       detail:
-        `The plan library could not settle it${why ? ` — ${why}` : ""}, and ` +
-        "no plan scanner has ever seen a file for this unit either. That is " +
-        "UNPROVEN, not proof of absence: the document may exist and be " +
-        `invisible from here. ${SCREEN_CAVEAT} The session may find a plan; ` +
-        "it may instead have to author one.",
-      acknowledge: "I understand — spawn a session that may have to author it",
+        `One may exist and not be visible here${why ? `: ${why}` : ""}. ` +
+        "The session looks for the plan first, and writes one if there is none.",
+      acknowledge: "Start anyway: the session may have to write the plan first",
       promptNote:
-        "Seeded because no plan document could be confirmed for this work " +
-        "unit: it tells the session to look for the plan first and to author " +
-        "one only if there is none. Edit it freely.",
+        "Filled in because no plan document could be confirmed: it tells the session " +
+        "to look for the plan, and to write one only if there is none. " +
+        "Change it as you need.",
       testId: "coord-spawn-body-confirm-unproven",
     };
   }

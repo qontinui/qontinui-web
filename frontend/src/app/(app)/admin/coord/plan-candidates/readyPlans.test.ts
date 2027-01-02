@@ -8,6 +8,7 @@ import {
   filterPlans,
   inWords,
   readPrerequisites,
+  readyInstructions,
   repoOptions,
   whyFirst,
   type PrerequisiteStatus,
@@ -189,5 +190,39 @@ describe("filters", () => {
       { repo: "web", count: 2 },
       { repo: "coord", count: 1 },
     ]);
+  });
+});
+
+describe("the instructions a session starts with", () => {
+  it("are the plan alone when nothing stands against it", () => {
+    const text = readyInstructions(one(row("2026-12-01-clean")));
+    expect(text).toContain("Plan: 2026-12-01-clean");
+    expect(text).not.toMatch(/has changed|started this plan|come first/);
+  });
+
+  it("carry what the row says to look at first", () => {
+    const text = readyInstructions(
+      one(
+        row(
+          "2026-12-02-after",
+          { depends_on: ["2026-12-01-before"] },
+          { vet_state: "moved", first_in_progress_at: "2026-12-08T10:00:00Z" }
+        )
+      )
+    );
+    expect(text).toContain(
+      "The code this plan was checked against has changed"
+    );
+    expect(text).toContain("A session started this plan before");
+    expect(text).toContain("2026-12-01-before");
+  });
+
+  it("say so when the sessions of the plan were not read", () => {
+    const text = readyInstructions(
+      one(row("2026-12-01-a", {}, { live_sessions: null }))
+    );
+    expect(text).toContain(
+      "another session works on this plan now is not known"
+    );
   });
 });

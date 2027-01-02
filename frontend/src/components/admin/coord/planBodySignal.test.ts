@@ -95,12 +95,12 @@ describe("describeHasBody — the verdict", () => {
     ["capture_unreadable", "could not be read"],
     ["unjoinable_row", "without a usable slug"],
     ["no_org_principal", "no credential the plan library"],
-  ] as const)("explains the %s arm rather than saying only 'unknown'", (
-    reason,
-    fragment
-  ) => {
-    expect(describeHasBody("unknown", reason)!.title).toContain(fragment);
-  });
+  ] as const)(
+    "explains the %s arm rather than saying only 'unknown'",
+    (reason, fragment) => {
+      expect(describeHasBody("unknown", reason)!.title).toContain(fragment);
+    }
+  );
 
   it("still renders an unknown chip when no reason was supplied", () => {
     // A build that serves `has_body` without `body_unknown_reason` must not
@@ -117,7 +117,9 @@ describe("describeHasBody — the verdict", () => {
   });
 
   it("says why a false is evidence at all", () => {
-    expect(describeHasBody(false, null)!.title).toContain("absence IS evidence");
+    expect(describeHasBody(false, null)!.title).toContain(
+      "absence IS evidence"
+    );
   });
 });
 
@@ -160,10 +162,10 @@ describe("deriveSpawnBodyConfirm — the spawn guard (Phase 3)", () => {
     );
     expect(c).not.toBeNull();
     expect(c!.risk).toBe("absent");
-    expect(c!.headline).toBe("This work unit has no plan document.");
+    expect(c!.headline).toBe("This work has no plan document.");
     // The COST is what the operator is being asked to accept, so it has to
     // be in the words — not just the fact.
-    expect(c!.detail).toMatch(/have to author the plan/);
+    expect(c!.detail).toMatch(/has to write the plan/);
   });
 
   it("confirms on unknown + never_scanned, worded as UNPROVEN", () => {
@@ -177,9 +179,9 @@ describe("deriveSpawnBodyConfirm — the spawn guard (Phase 3)", () => {
     expect(c).not.toBeNull();
     expect(c!.risk).toBe("unproven");
     // The honesty gate: this arm must never read like the `absent` arm.
-    expect(c!.headline).toContain("No plan document could be confirmed");
-    expect(c!.detail).toContain("UNPROVEN, not proof of absence");
-    expect(c!.detail).toContain("SCREEN, not a verdict");
+    expect(c!.headline).toContain("could not be confirmed");
+    expect(c!.detail).toContain("One may exist and not be visible here");
+    expect(c!.detail).toContain("looks for the plan first");
     expect(c!.headline).not.toBe(
       deriveSpawnBodyConfirm(row({ has_body: false }))!.headline
     );
@@ -317,7 +319,9 @@ describe("filterPlansByBodySignal", () => {
     "filters on provenance=%s",
     (value, expected) => {
       expect(
-        slugs(filterPlansByBodySignal(rows, { provenance: [value], hasBody: [] }))
+        slugs(
+          filterPlansByBodySignal(rows, { provenance: [value], hasBody: [] })
+        )
       ).toEqual(expected);
     }
   );
@@ -326,11 +330,16 @@ describe("filterPlansByBodySignal", () => {
     ["yes", ["b"]],
     ["no", ["a"]],
     ["unknown", ["c"]],
-  ] as [HasBodyFilter, string[]][])("filters on document=%s", (value, expected) => {
-    expect(
-      slugs(filterPlansByBodySignal(rows, { provenance: [], hasBody: [value] }))
-    ).toEqual(expected);
-  });
+  ] as [HasBodyFilter, string[]][])(
+    "filters on document=%s",
+    (value, expected) => {
+      expect(
+        slugs(
+          filterPlansByBodySignal(rows, { provenance: [], hasBody: [value] })
+        )
+      ).toEqual(expected);
+    }
+  );
 
   it("is multi-select within a strip", () => {
     expect(

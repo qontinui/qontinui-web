@@ -7,15 +7,17 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 const get = vi.fn();
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => "/admin/coord/history",
-  useSearchParams: () => new URLSearchParams(),
-  useParams: () => ({}),
+const spawnProps = vi.fn();
+vi.mock("@/components/admin/coord/SpawnModal", () => ({
+  SpawnModal: (props: unknown) => {
+    spawnProps(props);
+    return <div data-testid="spawn-modal" />;
+  },
 }));
 
 vi.mock("@/contexts/auth-context", () => ({
@@ -75,5 +77,21 @@ describe("/admin/coord/history", () => {
       "/api/v1/operations/plans?status=archived&limit=50",
       "/api/v1/operations/plans?status=shipped&limit=50",
     ]);
+  });
+
+  it("opens the form here for the plan of the row, filled in", async () => {
+    render(<CoordHistoryPage />);
+    await userEvent.click(
+      within(await screen.findByTestId("coord-plan-card")).getByRole("button")
+    );
+    await userEvent.click(screen.getByTestId("coord-plan-card-spawn-btn"));
+    expect(screen.getByTestId("spawn-modal")).toBeInTheDocument();
+    expect(spawnProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        planSlug: "2026-10-01-a-shipped-unit",
+        workUnit: expect.objectContaining({ status: "shipped" }),
+        instructions: expect.stringContaining("Finish only that"),
+      })
+    );
   });
 });

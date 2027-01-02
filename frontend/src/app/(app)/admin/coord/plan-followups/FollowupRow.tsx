@@ -42,8 +42,8 @@ const CLOSED_LABELS: Partial<Record<FollowupState, string>> = {
 const LINK = "underline underline-offset-2 [overflow-wrap:anywhere]";
 
 export interface FollowupRowActions {
-  /** Open the form for a new session; the instructions are on the clipboard. */
-  onStart: () => void;
+  /** Open the form for a new session, filled in with these instructions. */
+  onStart: (followup: OpenFollowup) => void;
   /** It was closed without a fix, or put back under Not picked up. */
   onChanged: (followup: OpenFollowup, to: "dismissed" | "open") => void;
 }
@@ -201,32 +201,22 @@ function ReasonForm({
 
 function Actions({
   followup: f,
+  started,
   onStart,
   onChanged,
-}: { followup: OpenFollowup } & FollowupRowActions) {
+}: { followup: OpenFollowup; started: boolean } & FollowupRowActions) {
   const [asking, setAsking] = useState(false);
-  const [started, setStarted] = useState(false);
   const state = f.state ?? "open";
 
-  const copy = async (): Promise<boolean> => {
+  const copy = async () => {
     try {
       await navigator.clipboard.writeText(followupInstructions(f));
-      return true;
+      toast.success("Instructions copied.");
     } catch {
       toast.error(
         "The browser did not allow copying. Select the note and copy it by hand."
       );
-      return false;
     }
-  };
-  const copyOnly = async () => {
-    if (await copy()) toast.success("Instructions copied.");
-  };
-  const copyAndStart = async () => {
-    if (!(await copy())) return;
-    toast.success("Instructions copied. Paste them as the prompt.");
-    setStarted(true);
-    onStart();
   };
   const change = async (to: "dismissed" | "open", reason: string) => {
     await setFollowupResolution(f.edge_id, to, reason);
@@ -264,8 +254,8 @@ function Actions({
           <>
             <Button
               size="sm"
-              onClick={() => void copyAndStart()}
-              title="Copies the instructions and opens the form for a new session. Nothing starts until you confirm it there."
+              onClick={() => onStart(f)}
+              title="Opens the form for a new session with the instructions filled in. Nothing starts until you press Start there."
               data-testid="coord-followup-start"
             >
               <Play className="size-3.5" aria-hidden />
@@ -275,7 +265,7 @@ function Actions({
               {...NAVIGATION_ONLY_PROPS}
               size="sm"
               variant="outline"
-              onClick={() => void copyOnly()}
+              onClick={() => void copy()}
               title="The note, its files and how to record the outcome, for a session that is already running"
               data-testid="coord-followup-copy"
             >
@@ -306,7 +296,7 @@ function Actions({
           className="text-xs text-muted-foreground"
           data-testid="coord-followup-started"
         >
-          The instructions are copied.{" "}
+          Session requested.{" "}
           {state === "open" &&
             "This stays under “Not picked up” until the session has a pull request for it."}
         </p>
@@ -402,12 +392,15 @@ export function FollowupRow({
   expanded,
   onToggle,
   showSize = true,
+  started,
   ...actions
 }: {
   followup: OpenFollowup;
   expanded: boolean;
   /** Off where every row in the list has the same size. */
   showSize?: boolean;
+  /** A session for it was requested from this page. */
+  started: boolean;
   onToggle: () => void;
 } & FollowupRowActions) {
   const date = rowDate(f);
@@ -484,7 +477,7 @@ export function FollowupRow({
             <Outcome followup={f} />
           </div>
         }
-        actions={<Actions followup={f} {...actions} />}
+        actions={<Actions followup={f} started={started} {...actions} />}
         history={<Origin followup={f} />}
       />
     </RecordRow>

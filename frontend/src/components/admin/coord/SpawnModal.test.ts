@@ -26,6 +26,7 @@ import {
   filterAccountsForDevice,
   formatUtilization,
   parsePlanPhase,
+  planInstructions,
 } from "./spawnModel";
 import type { ClaudeAccountRow } from "@/lib/api/operations/agents";
 
@@ -317,7 +318,7 @@ describe("deriveAccountRoster", () => {
       tenantRosterSize: 0,
     });
     expect(empty.kind).toBe("empty");
-    expect(empty.message).toMatch(/provisioned/i);
+    expect(empty.message).toMatch(/No computer has reported/i);
     // "the tenant has rows, this device has none" is a different answer again.
     const otherDevice = deriveAccountRoster({
       ...ok,
@@ -326,7 +327,7 @@ describe("deriveAccountRoster", () => {
     });
     expect(otherDevice.kind).toBe("empty");
     expect(otherDevice.message).not.toBe(empty.message);
-    expect(otherDevice.message).toMatch(/this device/i);
+    expect(otherDevice.message).toMatch(/this computer/i);
   });
 
   it("keeps a roster it actually read even when the provisioning flag is absent", () => {
@@ -351,7 +352,7 @@ describe("deriveAccountRoster", () => {
       deviceAccounts: [],
     });
     expect(state.kind).toBe("empty");
-    expect(state.message).toMatch(/this device/i);
+    expect(state.message).toMatch(/this computer/i);
   });
 
   it("says a device has to be picked before a per-machine roster means anything", () => {
@@ -377,7 +378,7 @@ describe("describeSelectionMode", () => {
         ],
         true
       )
-    ).toEqual({ known: true, text: expect.stringMatching(/least-usage/i) });
+    ).toEqual({ known: true, text: expect.stringMatching(/used least/i) });
     expect(
       describeSelectionMode(
         [
@@ -424,7 +425,7 @@ describe("describeSelectionMode", () => {
       );
       expect(described.known).toBe(false);
       expect(described.text).toMatch(/unknown/i);
-      expect(described.text).toMatch(/not necessarily least-usage/i);
+      expect(described.text).not.toMatch(/used least/i);
     }
   });
 
@@ -433,7 +434,7 @@ describe("describeSelectionMode", () => {
     const withoutColumns = describeSelectionMode([], false);
     expect(withColumns.known).toBe(false);
     expect(withoutColumns.known).toBe(false);
-    expect(withoutColumns.text).toMatch(/predates the selection columns/i);
+    expect(withoutColumns.text).toMatch(/does not record the rule/i);
     expect(withoutColumns.text).not.toBe(withColumns.text);
   });
 });
@@ -456,7 +457,7 @@ describe("describeSelectionMode — the cause has to be observed too", () => {
     }
     expect(fault.text).toMatch(/could not be read/i);
     expect(loading.text).toMatch(/not been read yet/i);
-    expect(noDevice.text).toMatch(/until a device is chosen/i);
+    expect(noDevice.text).toMatch(/until a computer is chosen/i);
     expect(ready.text).toMatch(/has not reported/i);
     // ...and each cause is a DIFFERENT string, which is the whole point.
     expect(
@@ -490,7 +491,7 @@ describe("describeSelectionMode — the cause has to be observed too", () => {
       true
     );
     expect(described.known).toBe(false);
-    expect(described.text).toMatch(/disagree/i);
+    expect(described.text).toMatch(/different rules/i);
     expect(described.text).toMatch(/least_usage/);
     expect(described.text).toMatch(/manual/);
   });
@@ -598,5 +599,24 @@ describe("buildSpawnRequestBody — automatic placement vs a pin (coord#2403)", 
     expect(
       buildSpawnRequestBody({ ...minimal, deviceId: base.deviceId })
     ).not.toHaveProperty("override_drain");
+  });
+});
+
+describe("planInstructions", () => {
+  it("names the plan and asks for it to be built", () => {
+    const text = planInstructions({
+      slug: "2026-12-01-x",
+      title: "Faster lists",
+      status: "vetted",
+    });
+    expect(text).toMatch(/^Implement this plan\./);
+    expect(text).toContain("Plan: 2026-12-01-x\nTitle: Faster lists");
+  });
+
+  it("asks only for what is missing when the plan is finished", () => {
+    const text = planInstructions({ slug: "2026-12-01-x", status: "shipped" });
+    expect(text).not.toMatch(/Implement this plan/);
+    expect(text).toMatch(/marked “Shipped”.*Finish only that/i);
+    expect(text).not.toContain("Title:");
   });
 });

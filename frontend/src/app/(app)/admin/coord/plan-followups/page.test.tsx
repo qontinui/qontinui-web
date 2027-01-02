@@ -5,7 +5,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { OpenFollowup, OpenFollowupResponse } from "./followupStatus";
 
@@ -340,37 +340,37 @@ describe("being fixed", () => {
 });
 
 describe("starting a session", () => {
-  const clipboard = (writeText: () => Promise<void>) => {
+  it("opens the form filled in, tied to no plan, and marks the row only once it was requested", async () => {
     const user = userEvent.setup();
-    const spy = vi.fn(writeText);
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: spy },
-    });
-    return { user, spy };
-  };
-
-  it("copies the instructions and opens the form, tied to no plan", async () => {
-    const { user, spy } = clipboard(async () => undefined);
     render(<CoordPlanFollowupsPage />);
     const detail = await openFirst(user);
     await user.click(detail.getByTestId("coord-followup-start"));
-    expect(await screen.findByTestId("spawn-modal")).toBeInTheDocument();
-    expect(spy).toHaveBeenCalledWith(expect.stringContaining(LONG_NOTE));
-    expect(spawnProps.mock.calls[0]?.[0]).not.toHaveProperty("planSlug");
+    await screen.findByTestId("spawn-modal");
+    const props = spawnProps.mock.lastCall?.[0] as {
+      instructions: string;
+      onSuccess: (agent: object) => void;
+    };
+    expect(props.instructions).toContain(LONG_NOTE);
+    expect(props.instructions).toContain("- acme/widgets:backend/app/a.py:17");
+    expect(props).not.toHaveProperty("planSlug");
+    expect(detail.queryByTestId("coord-followup-started")).toBeNull();
+
+    act(() => props.onSuccess({}));
     expect(detail.getByTestId("coord-followup-started")).toHaveTextContent(
-      "stays under “Not picked up” until the session has a pull request"
+      "Session requested. This stays under “Not picked up” until the session has a pull request"
     );
   });
 
-  it("does not open a form with nothing to paste", async () => {
-    const { user } = clipboard(async () => {
-      throw new Error("denied");
-    });
+  it("copies the instructions for a session that already runs", async () => {
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
     render(<CoordPlanFollowupsPage />);
     const detail = await openFirst(user);
-    await user.click(detail.getByTestId("coord-followup-start"));
-    await waitFor(() => expect(toasts.error).toHaveBeenCalled());
+    await user.click(detail.getByTestId("coord-followup-copy"));
+    expect(write).toHaveBeenCalledWith(expect.stringContaining(LONG_NOTE));
+    expect(toasts.success).toHaveBeenCalledWith("Instructions copied.");
     expect(screen.queryByTestId("spawn-modal")).toBeNull();
   });
 });
@@ -397,6 +397,34 @@ describe("closed", () => {
     expect(screen.getByTestId("coord-followups-list")).toHaveTextContent(
       "In the order they were recorded"
     );
+  });
+
+  it("is opened again with a reason", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?tab=resolved");
+    store = (qs) =>
+      qs.get("state") === "resolved"
+        ? page([row({ state: "dismissed", resolved_at: daysAgo(3) })])
+        : defaultStore(qs);
+    render(<CoordPlanFollowupsPage />);
+    const detail = await openFirst(user);
+    expect(detail.queryByTestId("coord-followup-start")).toBeNull();
+    await user.click(detail.getByTestId("coord-followup-reopen"));
+    expect(detail.getByTestId("coord-followup-reason-confirm")).toBeDisabled();
+    await user.type(
+      detail.getByTestId("coord-followup-reason"),
+      "it broke again"
+    );
+    await user.click(detail.getByTestId("coord-followup-reason-confirm"));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        "/api/v1/plan-library/edges/e1/resolution",
+        { resolution: "open", resolution_note: "it broke again" }
+      )
+    );
+    expect(
+      await screen.findByTestId("coord-followups-change")
+    ).toBeInTheDocument();
   });
 });
 

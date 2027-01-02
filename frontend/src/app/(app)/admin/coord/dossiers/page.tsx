@@ -314,36 +314,14 @@ function DossiersPage() {
     }
   }, [cursor, question, rows]);
 
-  const copyCommand = useCallback(async (name: string): Promise<boolean> => {
+  const onCopy = useCallback(async (name: string) => {
     try {
       await navigator.clipboard.writeText(fixCommand(name));
-      return true;
+      toast.success("Instruction copied");
     } catch {
-      return false;
+      toast.error("Could not copy. Select the text and copy it.");
     }
   }, []);
-
-  const onCopy = useCallback(
-    async (name: string) => {
-      if (await copyCommand(name)) toast.success("Instruction copied");
-      else toast.error("Could not copy. Select the text and copy it.");
-    },
-    [copyCommand]
-  );
-
-  const onStart = useCallback(
-    async (name: string) => {
-      const copied = await copyCommand(name);
-      setStarting(name);
-      toast.info(
-        copied
-          ? "Instruction copied. Paste it into “Initial prompt”."
-          : "Type this into “Initial prompt”:",
-        { description: fixCommand(name), duration: 30_000 }
-      );
-    },
-    [copyCommand]
-  );
 
   const counts = states?.key === stateKey ? states.counts : null;
   const readinessCounts =
@@ -517,7 +495,7 @@ function DossiersPage() {
             started={started.has((d.slug ?? "").trim())}
             expanded={ctx.expanded}
             onToggle={ctx.onToggle}
-            onStart={onStart}
+            onStart={setStarting}
             onCopy={onCopy}
             onShowAlone={(name) => onView({ ...DEFAULT_VIEW, slug: name })}
           />
@@ -586,6 +564,7 @@ function DossiersPage() {
       {starting !== null && (
         <SpawnModal
           open
+          instructions={fixCommand(starting)}
           onClose={() => setStarting(null)}
           onSuccess={() => setStarted((was) => new Set(was).add(starting))}
         />

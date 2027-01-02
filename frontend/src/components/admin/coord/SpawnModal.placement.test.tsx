@@ -92,8 +92,11 @@ afterEach(() => {
   cleanup();
 });
 
-async function openReady(user: ReturnType<typeof userEvent.setup>) {
-  render(<SpawnModal open onClose={() => {}} />);
+async function openReady(
+  user: ReturnType<typeof userEvent.setup>,
+  onClose: () => void = () => {}
+) {
+  render(<SpawnModal open onClose={onClose} />);
   await screen.findByTestId("coord-spawn-device-input");
   await user.click(screen.getByTestId("coord-spawn-repo-qontinui-web"));
   await user.type(screen.getByTestId("coord-spawn-initial-prompt"), "go");
@@ -116,7 +119,7 @@ describe("SpawnModal placement — the request", () => {
 
     const mode = screen.getByTestId("coord-spawn-placement-mode");
     expect(mode.getAttribute("data-placement")).toBe("automatic");
-    expect(mode.textContent).toMatch(/coord picks/i);
+    expect(mode.textContent).toMatch(/picked for you/i);
 
     const btn = screen.getByTestId("coord-spawn-submit") as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
@@ -138,7 +141,7 @@ describe("SpawnModal placement — the request", () => {
 
     const mode = screen.getByTestId("coord-spawn-placement-mode");
     expect(mode.getAttribute("data-placement")).toBe("pin");
-    expect(mode.textContent).toMatch(/never moves the session/);
+    expect(mode.textContent).toMatch(/nothing starts and you are told why/);
 
     await submit(user);
     await waitFor(() => expect(spawnBodies).toHaveLength(1));
@@ -188,7 +191,7 @@ describe("SpawnModal placement — the outcome", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const msg = String(toastSuccess.mock.calls[0][0]);
     expect(msg).toContain(DEVICE);
-    expect(msg).toMatch(/placed by coord/);
+    expect(msg).toMatch(/picked automatically/);
   });
 
   it("says a pinned session went to the device you named", async () => {
@@ -202,7 +205,7 @@ describe("SpawnModal placement — the outcome", () => {
     await submit(user);
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     expect(String(toastSuccess.mock.calls[0][0])).toMatch(
-      /the device you named/
+      /the computer you chose/
     );
   });
 });
@@ -241,7 +244,7 @@ describe("SpawnModal placement — refusals", () => {
     ).toContain(DEVICE);
     expect(
       screen.getByTestId("coord-spawn-refusal-remedy").textContent
-    ).toMatch(/automatic placement/);
+    ).toMatch(/“Automatic”/);
     expect(screen.queryByTestId("coord-spawn-override-drain")).toBeNull();
   });
 
@@ -255,7 +258,7 @@ describe("SpawnModal placement — refusals", () => {
       { pin: true }
     );
     expect(screen.getByTestId("coord-spawn-error").textContent).toMatch(
-      /lacks a required capability: docker/
+      /does not have docker/
     );
   });
 
@@ -266,14 +269,14 @@ describe("SpawnModal placement — refusals", () => {
     );
     expect(panel.getAttribute("data-refusal")).toBe("no_eligible_device");
     expect(screen.getByTestId("coord-spawn-error").textContent).toMatch(
-      /session cap/
+      /is full/
     );
   });
 
   it("drain_unreadable says spawns fail closed and offers no override", async () => {
     await refusedWith({ error: "drain_unreadable", hint: "h" }, { pin: true });
     expect(screen.getByTestId("coord-spawn-error").textContent).toMatch(
-      /cannot read which devices are drained/
+      /could not be read, so nothing is started/
     );
     expect(screen.queryByTestId("coord-spawn-override-drain")).toBeNull();
   });
@@ -302,7 +305,7 @@ describe("SpawnModal placement — refusals", () => {
     );
     expect(
       screen.getByTestId("coord-spawn-refusal-remedy").textContent
-    ).toMatch(/Spawn again/);
+    ).toMatch(/Try again/);
     expect(screen.queryByTestId("coord-spawn-override-drain")).toBeNull();
   });
 
@@ -401,10 +404,10 @@ describe("SpawnModal placement — a refusal describes the form that was sent", 
     await screen.findByTestId("coord-spawn-refusal");
     expect(
       screen.getByTestId("coord-spawn-refusal-detail").textContent
-    ).toMatch(/1 device online has not yet run the credential probes/);
+    ).toMatch(/1 computer online has not yet run the credential probes/);
     const remedy = screen.getByTestId("coord-spawn-refusal-remedy").textContent;
-    expect(remedy).toMatch(/Spawn again once those devices have run/);
-    expect(remedy).not.toMatch(/Start a machine/);
+    expect(remedy).toMatch(/Try again once those computers have checked/);
+    expect(remedy).not.toMatch(/Start a computer/i);
   });
 });
 
@@ -417,11 +420,11 @@ describe("SpawnModal placement — no readable answer", () => {
     const panel = await screen.findByTestId("coord-spawn-refusal");
     expect(panel.getAttribute("data-refusal")).toBe("outcome_unknown");
     expect(screen.getByTestId("coord-spawn-error").textContent).toMatch(
-      /may or may not have landed/
+      /may or may not have started/
     );
     expect(
       screen.getByTestId("coord-spawn-refusal-remedy").textContent
-    ).toMatch(/Check the sessions list/);
+    ).toMatch(/Look under Sessions/);
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
@@ -456,7 +459,179 @@ describe("SpawnModal placement — capabilities an older coord ignored", () => {
     await waitFor(() => expect(toastWarning).toHaveBeenCalled());
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(String(toastWarning.mock.calls[0][0])).toMatch(
-      /required capabilities were NOT checked/
+      /must have was NOT checked/
     );
+  });
+});
+
+describe("SpawnModal: the request of a caller that passes no instructions", () => {
+  // The whole body, key by key: a new default here would change what every
+  // opening page starts.
+  it("New session sends the prompt and the repository, nothing else", async () => {
+    const user = userEvent.setup();
+    await openReady(user);
+    await submit(user);
+    await waitFor(() => expect(spawnBodies).toHaveLength(1));
+    expect(spawnBodies[0]).toEqual({
+      repos: [{ repo: "qontinui-web" }],
+      initial_prompt: "go",
+    });
+  });
+
+  it("a plan row sends its plan and phase too, and every option that was set", async () => {
+    const user = userEvent.setup();
+    render(
+      <SpawnModal
+        open
+        onClose={() => {}}
+        planSlug="2026-08-25-example-plan"
+        workUnit={{ title: "Example", status: "in_progress", has_body: true }}
+        initialPhase="Phase 4"
+      />
+    );
+    await screen.findByTestId("coord-spawn-device-input");
+    expect(screen.getByTestId("coord-spawn-initial-prompt")).toHaveValue("");
+    // Folded, and still said: it is sent.
+    expect(screen.getByTestId("coord-spawn-set-options")).toHaveTextContent(
+      "Set: phase 4"
+    );
+    await user.click(screen.getByTestId("coord-spawn-more"));
+    await user.type(screen.getByTestId("coord-spawn-intent"), "fix it");
+    await user.type(screen.getByTestId("coord-spawn-overlap-paths"), "a.ts");
+    await user.click(screen.getByTestId("coord-spawn-repo-qontinui-web"));
+    await user.type(screen.getByTestId("coord-spawn-other-repos"), "acme/x");
+    await user.type(screen.getByTestId("coord-spawn-initial-prompt"), "go");
+    await submit(user);
+    await waitFor(() => expect(spawnBodies).toHaveLength(1));
+    expect(spawnBodies[0]).toEqual({
+      work_unit_slug: "2026-08-25-example-plan",
+      plan_phase: 4,
+      repos: [{ repo: "qontinui-web" }, { repo: "acme/x" }],
+      intent: "fix it",
+      declared_overlap_paths: ["a.ts"],
+      initial_prompt: "go",
+    });
+  });
+});
+
+describe("SpawnModal: instructions from the opening page", () => {
+  const TEXT = "Do this.\n<img src=x onerror=alert(1)> **now**";
+  const field = () =>
+    screen.getByTestId("coord-spawn-initial-prompt") as HTMLTextAreaElement;
+
+  it("puts them in the editable field as plain text and sends nothing by itself", async () => {
+    const user = userEvent.setup();
+    render(<SpawnModal open onClose={() => {}} instructions={TEXT} />);
+    await screen.findByTestId("coord-spawn-device-input");
+    expect(field().value).toBe(TEXT);
+    expect(document.querySelector("img")).toBeNull();
+    expect(
+      screen.getByTestId("coord-spawn-prompt-seed-notice")
+    ).toHaveTextContent(/agents may have written parts of it/);
+    // No repository, computer or account came with them.
+    expect(screen.getByTestId("coord-spawn-needed")).toHaveTextContent(
+      "Still needed: a repository."
+    );
+    expect(screen.getByTestId("coord-spawn-submit")).toBeDisabled();
+    expect(spawnBodies).toHaveLength(0);
+
+    await user.click(screen.getByTestId("coord-spawn-repo-qontinui-web"));
+    await user.type(field(), " And test it.");
+    expect(spawnBodies).toHaveLength(0);
+    await submit(user);
+    await waitFor(() => expect(spawnBodies).toHaveLength(1));
+    expect(spawnBodies[0]).toEqual({
+      repos: [{ repo: "qontinui-web" }],
+      initial_prompt: `${TEXT} And test it.`,
+    });
+  });
+
+  it("keeps the operator's changes when the page behind renders newer text, and on Escape", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <SpawnModal open onClose={onClose} instructions="first" />
+    );
+    await screen.findByTestId("coord-spawn-device-input");
+    await user.type(field(), " changed");
+    rerender(<SpawnModal open onClose={onClose} instructions="second" />);
+    expect(field().value).toBe("first changed");
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("coord-spawn-cancel"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets 'write the plan first' win when the plan has no document", async () => {
+    render(
+      <SpawnModal
+        open
+        onClose={() => {}}
+        planSlug="2026-09-01-x"
+        workUnit={{ title: "T", status: "vetted", has_body: false }}
+        instructions="Implement this plan."
+      />
+    );
+    await screen.findByTestId("coord-spawn-device-input");
+    expect(field().value).toContain("AUTHOR the plan");
+    expect(field().value).not.toContain("Implement this plan.");
+    expect(screen.getByTestId("coord-spawn-needed")).toHaveTextContent(
+      "your tick at the plan document notice, a repository"
+    );
+  });
+
+  it("selects the repositories the plan names only when asked", async () => {
+    const user = userEvent.setup();
+    render(
+      <SpawnModal
+        open
+        onClose={() => {}}
+        instructions="go"
+        namedRepos={["qontinui-web", "gears"]}
+      />
+    );
+    await screen.findByTestId("coord-spawn-device-input");
+    expect(
+      screen.getByTestId("coord-spawn-repo-qontinui-web")
+    ).not.toBeChecked();
+    await user.click(screen.getByTestId("coord-spawn-select-named"));
+    expect(screen.getByTestId("coord-spawn-repo-qontinui-web")).toBeChecked();
+    expect(screen.getByTestId("coord-spawn-other-repos")).toHaveValue("gears");
+    expect(screen.queryByTestId("coord-spawn-named-repos")).toBeNull();
+  });
+
+  it("says that a phase without a number is not sent", async () => {
+    render(
+      <SpawnModal
+        open
+        onClose={() => {}}
+        planSlug="2026-08-25-example-plan"
+        initialPhase="verifying"
+      />
+    );
+    await screen.findByTestId("coord-spawn-device-input");
+    expect(screen.getByTestId("coord-spawn-set-options")).toHaveTextContent(
+      "phase “verifying” has no number, so it is not sent"
+    );
+  });
+
+  it("cannot be closed while the request runs", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    let answer: () => void = () => {};
+    const route = net.route;
+    net.route = (url, init) =>
+      url.includes("/agents/spawn")
+        ? new Promise((resolve) => {
+            answer = () => resolve(respond(200, { agent_id: "a" }));
+          })
+        : route(url, init);
+    await openReady(user, onClose);
+    await submit(user);
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    answer();
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

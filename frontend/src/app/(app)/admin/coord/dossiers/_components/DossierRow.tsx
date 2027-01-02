@@ -85,7 +85,7 @@ export function DossierRow({
   const status = deriveDossierStatus(dossier);
   const { name, sentence } = dossierName(dossier);
   const plans = remediationsOf(dossier).map(fixPlan);
-  const note = started ? "Session started" : workNote(plans, live);
+  const note = started ? "Session requested" : workNote(plans, live);
   // On a tab of one state its badge would be the same word on every row.
   const sameWord = tab === "none" || tab === "fixing" || tab === "shipped";
   const ready = tab === "none" && dossier.readiness === READY;
@@ -284,7 +284,7 @@ function DossierDetail({
                 size="sm"
                 variant={fixUnknown || started ? "outline" : "default"}
                 onClick={() => onStart(slug)}
-                title="Opens the form that starts a session, and copies the instruction to paste there. Nothing starts until you confirm it."
+                title="Opens the form that starts a session, with the instruction filled in. Nothing starts until you press Start there."
                 data-testid="coord-dossier-start"
               >
                 <Play className="size-3.5" aria-hidden />
@@ -318,7 +318,7 @@ function DossierDetail({
           </div>
           {slug && !open && (
             <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-              <span>The session needs this instruction:</span>
+              <span>For a session that already runs:</span>
               <code className="select-all text-foreground [overflow-wrap:anywhere]">
                 {fixCommand(slug)}
               </code>

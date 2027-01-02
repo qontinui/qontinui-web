@@ -56,6 +56,7 @@ import {
   filterPlans,
   inWords,
   readPrerequisites,
+  readyInstructions,
   repoOptions,
   whyFirst,
   type PrerequisiteIndex,
@@ -67,6 +68,9 @@ import {
   useReadyPlans,
   type ReadyState,
 } from "./useReadyPlans";
+
+/** What the form opens with: the plan, and the row's own facts about it. */
+type StartTarget = SpawnTarget & { plan: ReadyPlan };
 
 const FIRST_SHOWN = 5;
 const REST_SHOWN = 10;
@@ -195,7 +199,7 @@ function PlanRow({
   expanded: boolean;
   onToggle: () => void;
   actions: ReturnType<typeof useArtifactDocument>;
-  onStart: (target: SpawnTarget) => void;
+  onStart: (target: StartTarget) => void;
 }) {
   const { item } = plan;
   const date = planIdentity(item.slug, item.authoredAt);
@@ -257,7 +261,7 @@ function PlanRow({
         item={item}
         difficulty={cell}
         actions={actions}
-        onStart={onStart}
+        onStart={(target) => onStart({ ...target, plan })}
       />
     </RecordRow>
   );
@@ -350,7 +354,7 @@ function PlanCandidates() {
   const [waitingOpen, setWaitingOpen] = useState(false);
   const [takenOpen, setTakenOpen] = useState(false);
   /** Held here, not in the row: a refresh may move the row meanwhile. */
-  const [spawning, setSpawning] = useState<SpawnTarget | null>(null);
+  const [spawning, setSpawning] = useState<StartTarget | null>(null);
 
   /** coord lists a new session only after a while; the row says it at once. */
   const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
@@ -703,6 +707,8 @@ function PlanCandidates() {
           }
           planSlug={spawning.planSlug}
           workUnit={spawning.workUnit}
+          instructions={readyInstructions(spawning.plan)}
+          namedRepos={spawning.plan.repos}
         />
       )}
     </div>

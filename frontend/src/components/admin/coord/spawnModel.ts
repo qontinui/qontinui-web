@@ -10,6 +10,34 @@
  */
 
 import type { ClaudeAccountRow } from "@/lib/api/operations/agents";
+import {
+  describePlanStatus,
+  isTerminalPlanStatus,
+} from "@/components/admin/coord/planStatus";
+
+/**
+ * Starting instructions for a session on one plan. The title is text somebody
+ * wrote: it goes into the form's editable field and nowhere else.
+ */
+export function planInstructions(plan: {
+  slug: string;
+  title?: string | null;
+  status?: string | null;
+}): string {
+  const title = (plan.title ?? "").trim();
+  const names = [`Plan: ${plan.slug}`, ...(title ? [`Title: ${title}`] : [])];
+  return [
+    ...(isTerminalPlanStatus(plan.status)
+      ? [
+          `This plan is marked “${describePlanStatus(plan.status).label}”. Check on the current main branch what it delivered, and say what is missing. Finish only that.`,
+        ]
+      : [
+          "Implement this plan. Read it in the plan library first, and check that it still fits the current main branch.",
+        ]),
+    "",
+    ...names,
+  ].join("\n");
+}
 
 /**
  * Canonical repo slug list. Mirrors the set coord uses for
@@ -82,24 +110,23 @@ export function deriveAccountRoster(input: {
   deviceAccounts: ClaudeAccountRow[];
 }): AccountRosterState {
   if (input.loading) {
-    return { kind: "loading", message: "Loading the account roster…" };
+    return { kind: "loading", message: "Loading the accounts…" };
   }
   if (input.fault !== null) {
     return {
       kind: "fault",
       message:
-        `Could not read the Claude account roster — ${input.fault} ` +
-        "This is UNKNOWN, not “no accounts”: leaving the pin alone still " +
-        "works, but what the machine will then pick is not visible here.",
+        `The Claude accounts could not be read: ${input.fault} ` +
+        "You can still start: the computer then chooses, and which account " +
+        "it takes is unknown here.",
     };
   }
   if (!input.deviceChosen) {
     return {
       kind: "no-device",
       message:
-        "No device is named, so coord picks the machine and that machine's " +
-        "own rule picks the account. Name a device to pin an account — the " +
-        "roster and the selection rule are per-machine.",
+        "The computer that gets the session chooses the account. Choose a " +
+        "computer above to choose the account yourself.",
     };
   }
   // Rows in hand are rows in hand. `table_provisioned` is load-bearing ONLY
@@ -124,27 +151,24 @@ export function deriveAccountRoster(input: {
       kind: "unknown",
       message:
         (input.tableProvisioned === false
-          ? "Coord has no `coord.claude_account_usage` table on this deployment, so no account has ever been observed. "
-          : "Coord did not report whether its account table is provisioned, so an empty roster cannot be read as an answer. ") +
-        "UNKNOWN, not “no accounts” — spawn without a pin and the machine " +
-        "chooses by its own rule.",
+          ? "Accounts are not recorded on this server, "
+          : "The server did not say whether accounts are recorded, ") +
+        "so which accounts this computer has is unknown. You can still " +
+        "start: the computer then chooses.",
     };
   }
   return {
     kind: "empty",
     message:
       input.tenantRosterSize === 0
-        ? "Coord's account table is provisioned and holds no rows for this " +
-          "tenant: no runner has reported its Claude accounts yet. A device " +
-          "reports on its ~10-minute usage refresh, so a machine that just " +
-          "started is legitimately absent."
-        : "Coord has account rows for this tenant but none for this device: " +
-          "that machine's runner has not reported its Claude accounts yet.",
+        ? "No computer has reported its Claude accounts yet. They report " +
+          "about every 10 minutes, so one that just started is not here yet."
+        : "This computer has not reported its Claude accounts yet.",
   };
 }
 
 const SELECTION_MODE_LABELS: Record<string, string> = {
-  least_usage: "least-usage rotation across its accounts",
+  least_usage: "the one of its accounts that is used least",
   manual: "the account pinned in its own settings",
 };
 
@@ -185,32 +209,24 @@ export function describeSelectionMode(
     // deletes). Picking the first would silently resolve a contradiction.
     return {
       known: false,
-      text:
-        `unknown — this machine's rows disagree about the rule (${declared.join(", ")}), ` +
-        "so none of them can be reported as current.",
+      text: `unknown: this computer reported different rules (${declared.join(", ")}).`,
     };
   }
   const cause =
     rosterKind === "loading"
-      ? "unknown — the account roster has not been read yet."
+      ? "unknown: the accounts have not been read yet."
       : rosterKind === "fault"
-        ? "unknown — the account roster could not be read, so this machine was never asked."
+        ? "unknown: the accounts could not be read."
         : rosterKind === "no-device"
-          ? "unknown until a device is chosen — the selection rule is per-machine."
+          ? "unknown until a computer is chosen."
           : rosterKind === "unknown"
-            ? "unknown — coord could not say whether it has ever observed this machine's accounts."
+            ? "unknown: whether this computer ever reported its accounts is not known."
             : columnsProvisioned === false
-              ? "unknown — coord's account table predates the selection columns, so no mode has been recorded."
-              : "unknown — this machine has not reported a selection mode.";
+              ? "unknown: this server does not record the rule."
+              : "unknown: this computer has not reported its rule.";
   return {
     known: false,
-    // The trailing clause is load-bearing: `least_usage` is the RUNNER's
-    // `#[default]`, and an operator who knows that would otherwise fill the
-    // blank in with it themselves.
-    text:
-      rosterKind === "no-device"
-        ? cause
-        : `${cause} It is not necessarily least-usage.`,
+    text: cause,
   };
 }
 

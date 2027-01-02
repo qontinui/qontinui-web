@@ -45,6 +45,8 @@ import {
   type HealthStripLevel,
 } from "@/components/console";
 import { PlanRow } from "@/components/admin/coord/PlanRow";
+import { SpawnModal } from "@/components/admin/coord/SpawnModal";
+import { planInstructions } from "@/components/admin/coord/spawnModel";
 import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
 import { fetchPlans, planRowsOf } from "@/lib/api/operations/coordPlans";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
@@ -125,6 +127,9 @@ export default function CoordHistoryPage() {
   const shipped = useSection("shipped");
   const archived = useSection("archived");
   const [active, setActive] = useState<SectionId>("shipped");
+
+  /** Held here, not in the row: a poll may drop the row meanwhile. */
+  const [starting, setStarting] = useState<CoordPlanRow | null>(null);
 
   const current = active === "shipped" ? shipped : archived;
 
@@ -230,18 +235,33 @@ export default function CoordHistoryPage() {
         loaded={current.settled}
         skeletonRows={6}
         renderRow={(p, ctx) => (
-          <PlanRow plan={p} expanded={ctx.expanded} onToggle={ctx.onToggle} />
+          <PlanRow
+            plan={p}
+            expanded={ctx.expanded}
+            onToggle={ctx.onToggle}
+            onStart={setStarting}
+          />
         )}
+        // Nothing under a failed read: the failure above is the honest answer,
+        // and "no plans" would read unknown as empty.
         empty={
-          current.error ? // never answered is the empty-is-not-unknown mistake. The failure // Gated on `error`: asserting "no shipped plans" on a request that
-          // message above is the honest rendering.
-          null : (
+          current.error ? null : (
             <p className="text-sm text-muted-foreground italic">
               No {active} plans in the last 50.
             </p>
           )
         }
       />
+
+      {starting !== null && (
+        <SpawnModal
+          open
+          onClose={() => setStarting(null)}
+          planSlug={starting.slug}
+          workUnit={starting}
+          instructions={planInstructions(starting)}
+        />
+      )}
     </div>
   );
 }

@@ -207,6 +207,7 @@ test.describe("Admin - Coord spawn-from-plan", () => {
     await page.getByRole("option", { name: /test-host/ }).click();
 
     await page.getByTestId("coord-spawn-repo-qontinui-web").click();
+    await page.getByTestId("coord-spawn-more").click();
     await page.getByTestId("coord-spawn-intent").fill("test spawn from e2e");
     await page
       .getByTestId("coord-spawn-initial-prompt")

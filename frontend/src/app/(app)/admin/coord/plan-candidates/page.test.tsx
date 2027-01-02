@@ -193,6 +193,7 @@ describe("starting one", () => {
       expect.objectContaining({
         planSlug: "2026-12-01-goal",
         workUnit: expect.objectContaining({ has_body: true }),
+        instructions: expect.stringContaining("Plan: 2026-12-01-goal"),
       })
     );
     await userEvent.click(screen.getByText("confirm"));
