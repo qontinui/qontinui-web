@@ -2,7 +2,15 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi_users_db_sqlalchemy.generics import GUID
-from sqlalchemy import Boolean, DateTime, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,7 +37,12 @@ class User(Base):
     """
 
     __tablename__ = "users"
-    __table_args__ = {"schema": "auth"}
+    __table_args__ = (
+        CheckConstraint(
+            "account_scope IN ('full', 'workspace')", name="ck_users_account_scope"
+        ),
+        {"schema": "auth"},
+    )
 
     # fastapi-users compatible columns (declared directly; no hashed_password)
     id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=uuid.uuid4)
@@ -73,6 +86,13 @@ class User(Base):
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
         onupdate=lambda: datetime.now(UTC),
+    )
+
+    #: What the account may reach (``bizclient_02``): ``full`` is the whole
+    #: product, ``workspace`` only the customer workspace. Enforced by
+    #: ``ck_users_account_scope``.
+    account_scope: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("'full'"), default="full"
     )
 
     # Phase 1 Analytics fields
