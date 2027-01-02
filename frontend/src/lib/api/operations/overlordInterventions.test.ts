@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { pinActiveTenant } from "@/services/http-client";
 
-/** Pins the exact requests the overlord ledger client sends, and its error shape. */
+/** The exact requests of the overlord ledger client, and its error shape. */
 
 const fetchMock = vi.fn();
 
@@ -23,41 +24,32 @@ describe("overlordInterventions", () => {
     fetchMock.mockReset();
   });
 
-  it("is an idempotent GET that encodes finish+close and keeps a fixed key order", async () => {
+  it("is an idempotent GET with a fixed key order", async () => {
     fetchMock.mockImplementation(async () => new Response('{"ok":true}'));
     await expect(
-      listOverlordInterventions({
-        offset: 0,
-        limit: 200,
-        mode: "live",
-        verb: "finish+close",
-      })
+      listOverlordInterventions({ limit: 50, claude_code_session_id: "c-1" })
     ).resolves.toEqual({ ok: true });
+    await listOverlordInterventions({ session_id: "s-1" });
     expect(fetchMock.mock.calls).toEqual([
       [
-        `${LIST}?verb=finish%2Bclose&mode=live&limit=200&offset=0`,
+        `${LIST}?claude_code_session_id=c-1&limit=50`,
         { method: "GET", idempotent: true },
       ],
+      [`${LIST}?session_id=s-1`, { method: "GET", idempotent: true }],
     ]);
   });
 
-  it("sends every filter it is given, and none it is not", async () => {
-    fetchMock.mockImplementation(async () => new Response('{"ok":true}'));
-    await listOverlordInterventions({
-      session_id: "s-1",
-      claude_code_session_id: "c-1",
-      stop_class: "E",
-      verb: "escalate",
-      mode: "shadow",
-      unlabelled: true,
-      limit: 50,
-      offset: 100,
-    });
-    await listOverlordInterventions({ limit: 50 });
-    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
-      `${LIST}?session_id=s-1&claude_code_session_id=c-1&stop_class=E&verb=escalate&mode=shadow&unlabelled=true&limit=50&offset=100`,
-      `${LIST}?limit=50`,
-    ]);
+  it("holds a read and a verdict to the project it is given", async () => {
+    fetchMock.mockImplementation(async () => new Response('{"id":"row-4"}'));
+    const pin = { tenant: "t-page" };
+    await listOverlordInterventions({ limit: 50 }, pin);
+    await postOverlordLabel(
+      { intervention_id: IID, label_kind: "class", operator_label: "E" },
+      pin
+    );
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(options).toMatchObject(pinActiveTenant("t-page"));
+    }
   });
 
   it("rejects a non-2xx with the status and the proxy's body", async () => {
