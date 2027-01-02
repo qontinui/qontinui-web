@@ -1,0 +1,533 @@
+{
+  "version": "1.0",
+  "id": "overview-style-product",
+  "name": "OverviewStyleProduct",
+  "description": "Project Overview, one product's style (/overview/style/<product>). Plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it Phase 5. metadata.routeStubs answers the read with the typed fixture SPEC_PRODUCT of src/app/(app)/overview/_lib/style-fixtures.ts, and style/spec.test.tsx holds the two together. Each text is given twice, as `expected` and as `target.criteria.textContains`, because Spec CI matches the criteria alone. The definitions in metadata.assumptions are those of audience_profile/business-leader, block overview-style; each is proposed, for the operator to correct. What this spec is for: each undecided part names what stands in for it, and a value that ships without a decision is marked as not decided.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": ["overview", "style", "route-stub", "product"],
+    "assumptions": [
+      {
+        "question": "overview-style.sponsor.2",
+        "term": "Not decided",
+        "definition": "A part of the look (logo, main colours, typeface, interface colours, code typeface) that the product's design source states as undeclared, or that ships today without anyone having decided it, or a logo the product's media list calls undecided. A part counts as decided only when all of it is. The page names what shows in its place. Being in use is never read as having been decided.",
+        "status": "proposed"
+      },
+      {
+        "question": "overview-style.sponsor.3",
+        "term": "Where it appears",
+        "definition": "One plain sentence the team writes beside each file, not a list of source files.",
+        "status": "proposed"
+      },
+      {
+        "question": "overview-style.sponsor.4",
+        "term": "Allowed to use",
+        "definition": "The licence and origin recorded beside the file. Where either is not recorded, the page says that it is not known. It never says \"yes\" because nobody objected.",
+        "status": "proposed"
+      },
+      {
+        "question": "overview-style.sponsor.4",
+        "term": "Made by AI",
+        "definition": "Recorded beside the file as yes, no or not known, and shown as that.",
+        "status": "proposed"
+      }
+    ],
+    "settleUntilPresent": [
+      {
+        "id": "overview.style-product.name"
+      }
+    ],
+    "routeStubs": [
+      {
+        "urlPattern": "**/api/v1/overview/style/spec-ci-product",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "tenant_id": "00000000-0000-4000-8000-00000000000a",
+          "app": {
+            "app_id": "spec-ci-product",
+            "name": "Boat",
+            "name_source": "declared",
+            "repo": "example/spec-ci-product",
+            "root": "design",
+            "state": "recorded",
+            "reason": null,
+            "detail": null,
+            "commit": "cccccccccccccccccccccccccccccccccccccccc",
+            "commit_time": "2026-12-20T09:00:00Z",
+            "mirror": {
+              "state": "current",
+              "fetched_seconds_ago": 60
+            },
+            "look": {
+              "parts": [
+                {
+                  "part": "logo",
+                  "name": "Logo",
+                  "state": "undecided",
+                  "values": [],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "main_colours",
+                  "name": "Main colours",
+                  "state": "in_use",
+                  "values": ["#336699", "#ffcc00"],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "typeface",
+                  "name": "Typeface",
+                  "state": "in_use",
+                  "values": ["Geist"],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "interface_colours",
+                  "name": "Interface colours",
+                  "state": "in_use",
+                  "values": ["#101010"],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "code_typeface",
+                  "name": "Code typeface",
+                  "state": "undecided",
+                  "values": [],
+                  "leaves": [],
+                  "stands_in": "Geist Mono",
+                  "reason": null
+                }
+              ],
+              "main_colours": [
+                {
+                  "path": "color.brand.blue",
+                  "name": "Blue",
+                  "used_for": "Where blue is used",
+                  "state": "in_use",
+                  "value": "#336699"
+                },
+                {
+                  "path": "color.brand.sun",
+                  "name": "Sun",
+                  "used_for": "Where sun is used",
+                  "state": "decided",
+                  "value": "#ffcc00"
+                }
+              ],
+              "typefaces": [
+                {
+                  "path": "type.family.sans",
+                  "part": "typeface",
+                  "state": "in_use",
+                  "family": "Geist",
+                  "value": "Inter, sans-serif",
+                  "files": [],
+                  "library": "next/font",
+                  "stands_in": null
+                },
+                {
+                  "path": "type.family.mono",
+                  "part": "code_typeface",
+                  "state": "undecided",
+                  "family": null,
+                  "value": null,
+                  "files": [],
+                  "library": null,
+                  "stands_in": "Geist Mono"
+                }
+              ]
+            },
+            "logo": null
+          },
+          "compiled": {
+            "name": "shop",
+            "title": "Shop",
+            "framework": "nextjs",
+            "look": {
+              "parts": [
+                {
+                  "part": "logo",
+                  "name": "Logo",
+                  "state": "undecided",
+                  "values": [],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "main_colours",
+                  "name": "Main colours",
+                  "state": "in_use",
+                  "values": ["#336699", "#ffcc00"],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "typeface",
+                  "name": "Typeface",
+                  "state": "in_use",
+                  "values": ["Geist"],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "interface_colours",
+                  "name": "Interface colours",
+                  "state": "in_use",
+                  "values": ["#101010"],
+                  "leaves": [],
+                  "stands_in": null,
+                  "reason": null
+                },
+                {
+                  "part": "code_typeface",
+                  "name": "Code typeface",
+                  "state": "undecided",
+                  "values": [],
+                  "leaves": [],
+                  "stands_in": "Geist Mono",
+                  "reason": null
+                }
+              ],
+              "main_colours": [
+                {
+                  "path": "color.brand.blue",
+                  "name": "Blue",
+                  "used_for": "Where blue is used",
+                  "state": "in_use",
+                  "value": "#336699"
+                },
+                {
+                  "path": "color.brand.sun",
+                  "name": "Sun",
+                  "used_for": "Where sun is used",
+                  "state": "decided",
+                  "value": "#ffcc00"
+                }
+              ],
+              "typefaces": [
+                {
+                  "path": "type.family.sans",
+                  "part": "typeface",
+                  "state": "in_use",
+                  "family": "Geist",
+                  "value": "Inter, sans-serif",
+                  "files": [],
+                  "library": "next/font",
+                  "stands_in": null
+                },
+                {
+                  "path": "type.family.mono",
+                  "part": "code_typeface",
+                  "state": "undecided",
+                  "family": null,
+                  "value": null,
+                  "files": [],
+                  "library": null,
+                  "stands_in": "Geist Mono"
+                }
+              ]
+            },
+            "leaves": [
+              {
+                "path": "color.role.accent",
+                "group": "color",
+                "type": "color",
+                "state": "decided",
+                "value": "#aa0000",
+                "css": "#aa0000",
+                "stands_in": null,
+                "reason": null
+              },
+              {
+                "path": "space.scale.1",
+                "group": "space",
+                "type": "dimension",
+                "state": "decided",
+                "value": "4px",
+                "css": "4px",
+                "stands_in": null,
+                "reason": null
+              }
+            ],
+            "media": [],
+            "media_recorded": true,
+            "libraries": [
+              {
+                "kind": "icons",
+                "name": "lucide",
+                "used_for": "The icons of the console",
+                "origin": "vendored",
+                "licence": "ISC",
+                "licence_note": null,
+                "ai_generated": false,
+                "family": null
+              },
+              {
+                "kind": "font",
+                "name": "next/font",
+                "used_for": "The icons of the console",
+                "origin": "vendored",
+                "licence": "unknown",
+                "licence_note": null,
+                "ai_generated": null,
+                "family": "Geist"
+              }
+            ],
+            "excluded": [
+              {
+                "reason": "documentation",
+                "files": 3
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "states": [
+    {
+      "id": "overview-style-product-look",
+      "name": "The look",
+      "description": "The product's undecided parts, main colours and typefaces.",
+      "assertions": [
+        {
+          "id": "overview-style-product-look-elem-0",
+          "description": "the product's name",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.name",
+              "textContains": "Boat"
+            },
+            "label": "the product's name"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Boat"
+        },
+        {
+          "id": "overview-style-product-look-elem-1",
+          "description": "the version and its date",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.version",
+              "textContains": "From the newest version, 20 Dec 2026. What people see online can be older."
+            },
+            "label": "the version and its date"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "From the newest version, 20 Dec 2026. What people see online can be older."
+        },
+        {
+          "id": "overview-style-product-look-elem-2",
+          "description": "what stands in for the logo",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.undecided.logo",
+              "textContains": "No logo decided yet — the name is shown instead"
+            },
+            "label": "what stands in for the logo"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "No logo decided yet — the name is shown instead"
+        },
+        {
+          "id": "overview-style-product-look-elem-3",
+          "description": "what stands in for the typeface",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.undecided.typeface",
+              "textContains": "Typeface — shown in Geist for now"
+            },
+            "label": "what stands in for the typeface"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Typeface — shown in Geist for now"
+        },
+        {
+          "id": "overview-style-product-look-elem-4",
+          "description": "the main colours",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.colours",
+              "textContains": "Blue"
+            },
+            "label": "the main colours"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Blue"
+        },
+        {
+          "id": "overview-style-product-look-elem-5",
+          "description": "a colour's value as a copy action",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.copy.color.brand.blue",
+              "textContains": "#336699"
+            },
+            "label": "a colour's value as a copy action"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "#336699"
+        },
+        {
+          "id": "overview-style-product-look-elem-6",
+          "description": "a typeface without a file shows no sample",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.typefaces",
+              "textContains": "Sample not available — this typeface is loaded from elsewhere"
+            },
+            "label": "a typeface without a file shows no sample"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Sample not available — this typeface is loaded from elsewhere"
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    },
+    {
+      "id": "overview-style-product-below",
+      "name": "Below the first screen",
+      "description": "The rest of the look, the files and libraries, and the designer's numbers.",
+      "assertions": [
+        {
+          "id": "overview-style-product-below-elem-0",
+          "description": "the other colours, closed",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.other-colours.toggle",
+              "textContains": "All other colours (1)"
+            },
+            "label": "the other colours, closed"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "All other colours (1)"
+        },
+        {
+          "id": "overview-style-product-below-elem-1",
+          "description": "a notice where a right of use is not known",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.files.notices",
+              "textContains": "Right of use not known for 1 of 2 items."
+            },
+            "label": "a notice where a right of use is not known"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Right of use not known for 1 of 2 items."
+        },
+        {
+          "id": "overview-style-product-below-elem-2",
+          "description": "what is not listed",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.files.not-listed",
+              "textContains": "Not listed: drawings that are part of the program itself, and 3 test or documentation pictures."
+            },
+            "label": "what is not listed"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Not listed: drawings that are part of the program itself, and 3 test or documentation pictures."
+        },
+        {
+          "id": "overview-style-product-below-elem-3",
+          "description": "the numbers for a designer, closed",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.designers.toggle",
+              "textContains": "Details for designers"
+            },
+            "label": "the numbers for a designer, closed"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Details for designers"
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ]
+}

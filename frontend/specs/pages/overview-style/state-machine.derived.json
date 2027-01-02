@@ -1,0 +1,443 @@
+{
+  "version": "1.0",
+  "id": "overview-style",
+  "name": "OverviewStyle",
+  "description": "Project Overview, Style (/overview/style): what each product looks like, and what about its look nobody has decided. Plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it Phase 5. metadata.routeStubs answers the read with the typed fixture SPEC_STYLES of src/app/(app)/overview/_lib/style-fixtures.ts, and style/spec.test.tsx holds the two together. Each text is given twice, as `expected` and as `target.criteria.textContains`, because Spec CI matches the criteria alone. The definitions in metadata.assumptions are those of audience_profile/business-leader, block overview-style; each is proposed, for the operator to correct. What this spec is for: \"not decided\", \"not recorded\", \"could not be read\" and \"still being collected\" are four different sentences on one page.",
+  "provenance": {
+    "source": "ai-generated",
+    "appId": "qontinui-web"
+  },
+  "metadata": {
+    "tags": ["overview", "style", "route-stub", "products"],
+    "assumptions": [
+      {
+        "question": "overview-style.sponsor.1",
+        "term": "Product",
+        "definition": "One app with screens, under the title its own design/assets.json gives it. A repository can hold several. When no title is recorded, the team sees the repository's name with the note that it is one, and a customer sees \"A product without a name yet\".",
+        "status": "proposed"
+      },
+      {
+        "question": "overview-style.sponsor.2",
+        "term": "Not decided",
+        "definition": "A part of the look (logo, main colours, typeface, interface colours, code typeface) that the product's design source states as undeclared, or that ships today without anyone having decided it, or a logo the product's media list calls undecided. A part counts as decided only when all of it is. The page names what shows in its place. Being in use is never read as having been decided.",
+        "status": "proposed"
+      },
+      {
+        "question": "overview-style.sponsor.5",
+        "term": "Everything",
+        "definition": "A product that has screens and no recorded style is listed as not recorded yet. A product the page could not read says so. Neither is left out.",
+        "status": "proposed"
+      }
+    ],
+    "settleUntilPresent": [
+      {
+        "id": "overview.style.summary"
+      }
+    ],
+    "routeStubs": [
+      {
+        "urlPattern": "**/api/v1/overview/style",
+        "status": 200,
+        "contentType": "application/json",
+        "body": {
+          "tenant_id": "00000000-0000-4000-8000-00000000000a",
+          "as_of": "2027-01-02T12:00:00Z",
+          "apps": [
+            {
+              "app_id": "atlas",
+              "name": "Atlas",
+              "name_source": "declared",
+              "repo": "example/atlas",
+              "root": "design",
+              "state": "recorded",
+              "reason": null,
+              "detail": null,
+              "commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "commit_time": "2026-12-20T09:00:00Z",
+              "mirror": {
+                "state": "current",
+                "fetched_seconds_ago": 60
+              },
+              "look": {
+                "parts": [
+                  {
+                    "part": "logo",
+                    "name": "Logo",
+                    "state": "decided",
+                    "values": ["public/media/brand/logo.svg"],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "main_colours",
+                    "name": "Main colours",
+                    "state": "decided",
+                    "values": ["#336699", "#ffcc00"],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "typeface",
+                    "name": "Typeface",
+                    "state": "decided",
+                    "values": ["Inter"],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "interface_colours",
+                    "name": "Interface colours",
+                    "state": "decided",
+                    "values": ["#336699"],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "code_typeface",
+                    "name": "Code typeface",
+                    "state": "none",
+                    "values": [],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": "It shows no code."
+                  }
+                ],
+                "main_colours": [
+                  {
+                    "path": "color.brand.blue",
+                    "name": "Blue",
+                    "used_for": "Where blue is used",
+                    "state": "decided",
+                    "value": "#336699"
+                  },
+                  {
+                    "path": "color.brand.sun",
+                    "name": "Sun",
+                    "used_for": "Where sun is used",
+                    "state": "decided",
+                    "value": "#ffcc00"
+                  }
+                ],
+                "typefaces": [
+                  {
+                    "path": "type.family.sans",
+                    "part": "typeface",
+                    "state": "decided",
+                    "family": "Inter",
+                    "value": "Inter, sans-serif",
+                    "files": [],
+                    "library": null,
+                    "stands_in": null
+                  }
+                ]
+              },
+              "logo": null
+            },
+            {
+              "app_id": "boat",
+              "name": "Boat",
+              "name_source": "declared",
+              "repo": "example/boat",
+              "root": "design",
+              "state": "recorded",
+              "reason": null,
+              "detail": null,
+              "commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "commit_time": "2026-12-20T09:00:00Z",
+              "mirror": {
+                "state": "current",
+                "fetched_seconds_ago": 60
+              },
+              "look": {
+                "parts": [
+                  {
+                    "part": "logo",
+                    "name": "Logo",
+                    "state": "undecided",
+                    "values": [],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "main_colours",
+                    "name": "Main colours",
+                    "state": "undecided",
+                    "values": [],
+                    "leaves": [],
+                    "stands_in": "the interface colours",
+                    "reason": null
+                  },
+                  {
+                    "part": "typeface",
+                    "name": "Typeface",
+                    "state": "in_use",
+                    "values": ["Geist"],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "interface_colours",
+                    "name": "Interface colours",
+                    "state": "in_use",
+                    "values": ["#101010"],
+                    "leaves": [],
+                    "stands_in": null,
+                    "reason": null
+                  },
+                  {
+                    "part": "code_typeface",
+                    "name": "Code typeface",
+                    "state": "undecided",
+                    "values": [],
+                    "leaves": [],
+                    "stands_in": "Geist Mono",
+                    "reason": null
+                  }
+                ],
+                "main_colours": [],
+                "typefaces": [
+                  {
+                    "path": "type.family.sans",
+                    "part": "typeface",
+                    "state": "in_use",
+                    "family": "Geist",
+                    "value": "Inter, sans-serif",
+                    "files": [],
+                    "library": "next/font",
+                    "stands_in": null
+                  },
+                  {
+                    "path": "type.family.mono",
+                    "part": "code_typeface",
+                    "state": "undecided",
+                    "family": null,
+                    "value": null,
+                    "files": [],
+                    "library": null,
+                    "stands_in": "Geist Mono"
+                  }
+                ]
+              },
+              "logo": null
+            },
+            {
+              "app_id": "mill",
+              "name": "Mill",
+              "name_source": "repository",
+              "repo": "example/mill",
+              "root": null,
+              "state": "not_recorded",
+              "reason": null,
+              "detail": null,
+              "commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "commit_time": "2026-12-20T09:00:00Z",
+              "mirror": {
+                "state": "current",
+                "fetched_seconds_ago": 60
+              },
+              "look": null,
+              "logo": null
+            },
+            {
+              "app_id": "lamp",
+              "name": "Lamp",
+              "name_source": "declared",
+              "repo": "example/lamp",
+              "root": "design",
+              "state": "unreadable",
+              "reason": "compiled_unparseable",
+              "detail": null,
+              "commit": "cccccccccccccccccccccccccccccccccccccccc",
+              "commit_time": "2026-12-20T09:00:00Z",
+              "mirror": {
+                "state": "current",
+                "fetched_seconds_ago": 60
+              },
+              "look": null,
+              "logo": null
+            }
+          ],
+          "unread": [
+            {
+              "repo": "example/new",
+              "state": "reading"
+            }
+          ],
+          "repos": {
+            "owned": 4,
+            "read": 4,
+            "without_app": 0
+          }
+        }
+      }
+    ]
+  },
+  "states": [
+    {
+      "id": "overview-style-list",
+      "name": "The products",
+      "description": "One row for each product, undecided ones first, each with the sentence for its state.",
+      "assertions": [
+        {
+          "id": "overview-style-list-elem-0",
+          "description": "the list of products",
+          "category": "element-presence",
+          "severity": "critical",
+          "assertionType": "exists",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.products"
+            },
+            "label": "the list of products"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true
+        },
+        {
+          "id": "overview-style-list-elem-1",
+          "description": "how many products have something undecided, are not recorded, or could not be read",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.summary",
+              "textContains": "1 of 4 products has undecided parts. 1 has no recorded style. 1 could not be read."
+            },
+            "label": "how many products have something undecided, are not recorded, or could not be read"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "1 of 4 products has undecided parts. 1 has no recorded style. 1 could not be read."
+        },
+        {
+          "id": "overview-style-list-elem-2",
+          "description": "what is still being collected",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.unread",
+              "textContains": "We are still collecting 1 more. Try again in a minute."
+            },
+            "label": "what is still being collected"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "We are still collecting 1 more. Try again in a minute."
+        },
+        {
+          "id": "overview-style-list-elem-3",
+          "description": "each undecided part by name",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.product-boat.undecided",
+              "textContains": "Not decided: logo, main colours, typeface, interface colours, code typeface"
+            },
+            "label": "each undecided part by name"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Not decided: logo, main colours, typeface, interface colours, code typeface"
+        },
+        {
+          "id": "overview-style-list-elem-4",
+          "description": "a product with everything decided says so",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.product-atlas.undecided",
+              "textContains": "Every part of the look is decided"
+            },
+            "label": "a product with everything decided says so"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Every part of the look is decided"
+        },
+        {
+          "id": "overview-style-list-elem-5",
+          "description": "a product without a recorded style",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.product-mill.state",
+              "textContains": "No style recorded yet. The team adds it."
+            },
+            "label": "a product without a recorded style"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "No style recorded yet. The team adds it."
+        },
+        {
+          "id": "overview-style-list-elem-6",
+          "description": "a product named only after its repository",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.product-mill",
+              "textContains": "Named after its repository"
+            },
+            "label": "a product named only after its repository"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Named after its repository"
+        },
+        {
+          "id": "overview-style-list-elem-7",
+          "description": "a product that could not be read is not one without a style",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style.product-lamp.state",
+              "textContains": "We could not read this one. It is tried again by itself."
+            },
+            "label": "a product that could not be read is not one without a style"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "We could not read this one. It is tried again by itself."
+        }
+      ],
+      "provenance": {
+        "source": "ai-generated"
+      }
+    }
+  ]
+}

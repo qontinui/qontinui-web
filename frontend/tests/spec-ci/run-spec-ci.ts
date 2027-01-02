@@ -1084,6 +1084,12 @@ function routeForSpec(
     "overview-domain-cost-compounded": "/overview",
     "overview-domain-cost-did-not-compound": "/overview",
     "overview-domain-cost-unfalsifiable": "/overview",
+    // The Overview's Style pages (plan
+    // `2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-the-overview-shows-it`
+    // Phase 5). metadata.routeStubs answers the list's read and the one
+    // product's; the product's id is a sentinel.
+    "overview-style": "/overview/style",
+    "overview-style-product": "/overview/style/spec-ci-product",
     "coord-devops-readout-known": "/admin/coord/devops",
     "coord-devops-readout-unknown": "/admin/coord/devops",
     // The Rust advisory census section (plan
