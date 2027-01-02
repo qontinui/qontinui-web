@@ -226,8 +226,8 @@ export function PlanListDetail({
           <Sessions item={item} />
           {blocked && (
             <p>
-              The plan says it is blocked. Read why in its text before you start
-              a session.
+              The plan says it is blocked. Look for the reason in its text, and
+              in the record at the top of it, before you start a session.
             </p>
           )}
           {item.documentStatus !== null && (

@@ -22,11 +22,23 @@ function Markdown({ children }: { children: string }) {
   );
 }
 
-export function PlanText({ body, title }: { body: string; title: string }) {
-  const { record, rest } = splitRecord(planText(body, planTitle(title, "")));
+export function PlanText({
+  body,
+  title,
+  fold = true,
+}: {
+  body: string;
+  title: string;
+  /** Off for a document that is no plan: what it opens with is its own text. */
+  fold?: boolean;
+}) {
+  const text = planText(body, planTitle(title, ""));
+  const { record, rest } = fold
+    ? splitRecord(text)
+    : { record: null, rest: text };
   if (record === null) return <Markdown>{rest}</Markdown>;
-  const { said, waiting, namesOperator } = recordLine(
-    record.markdown,
+  const { status, said, waiting, namesOperator } = recordLine(
+    record,
     new Date()
   );
   return (
@@ -36,6 +48,12 @@ export function PlanText({ body, title }: { body: string; title: string }) {
         data-testid="plan-text-record"
       >
         <summary className="w-fit cursor-pointer">
+          {status !== "" && (
+            <span className="text-foreground">
+              {status}
+              {!status.endsWith("…") && "."}{" "}
+            </span>
+          )}
           {said} {namesOperator && "It mentions the operator. "}
           <span className="underline underline-offset-2">
             <span className="group-open:hidden">Show the record</span>

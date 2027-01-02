@@ -85,16 +85,28 @@ export function topicReason(
   return { text: reason, subproject: null };
 }
 
+/** How coord's reasons begin. A title can hold a colon of its own. */
+const REASON =
+  /: (?:an operator question is waiting: |gate `|session |no member session |coord could not |the subproject has |nothing is live |cannot tell whether |the dependency of |[a-z_]+ could not be read: )/;
+
+/** The subproject `<title>: <reason>` names: its text up to the reason, or up
+ *  to the first colon where the reason is not one of those. */
+function namedSubproject(topReason: string): string {
+  const known = topReason.search(REASON);
+  const at = known >= 0 ? known : topReason.indexOf(": ");
+  return at >= 0 ? topReason.slice(0, at) : topReason;
+}
+
 /**
- * What holds the topic up: the one subproject coord names. Where coord gave a
- * reason, equal text is the same hold-up; where it only noted its own read
- * trouble, the name is, since that note changes from one check to the next.
- * `null` for a topic that is not held up.
+ * What holds the topic up: the one subproject coord names. Its reason is left
+ * out, which differs from one check to the next. Two subprojects with one
+ * title are one here, so a count of them stays a minimum. `null` for a topic
+ * that is not held up.
  */
 export function blockerKey(t: TopicSummary): string | null {
   if ((t.headline !== "needs_you" && t.headline !== "stalled") || !t.top_reason)
     return null;
-  return `${t.headline}:${topicReason(t)?.subproject ?? t.top_reason}`;
+  return `${t.headline}:${namedSubproject(t.top_reason)}`;
 }
 
 /** How many topics each hold-up holds. */

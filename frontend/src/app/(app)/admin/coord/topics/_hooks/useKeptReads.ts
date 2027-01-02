@@ -4,7 +4,7 @@
  * next of those topics must not ask again.
  */
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 const KEEP_MS = 5 * 60_000;
 
@@ -17,6 +17,9 @@ export interface KeptReads {
   /** The operator asked for new answers. */
   forget: () => void;
 }
+
+/** With `round`, which each `forget` moves on: an open row reads again. */
+export type KeptReadsInUse = KeptReads & { round: number };
 
 export function createKeptReads(now: () => number = Date.now): KeptReads {
   const kept = new Map<string, { at: number; answer: Promise<unknown> }>();
@@ -34,7 +37,12 @@ export function createKeptReads(now: () => number = Date.now): KeptReads {
   return { keep, forget: () => kept.clear() };
 }
 
-export function useKeptReads(): KeptReads {
+export function useKeptReads(): KeptReadsInUse {
   const [reads] = useState(() => createKeptReads());
-  return reads;
+  const [round, setRound] = useState(0);
+  const forget = useCallback(() => {
+    reads.forget();
+    setRound((was) => was + 1);
+  }, [reads]);
+  return { keep: reads.keep, forget, round };
 }

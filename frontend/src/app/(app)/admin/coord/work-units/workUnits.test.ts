@@ -4,12 +4,34 @@ import {
   describeUnitsHeadline,
   handedOverPr,
   looksLikeName,
+  inWords,
   matchesSearch,
+  notedForYou,
   parseUnitTab,
   readBlock,
   unitDay,
   unitTitle,
 } from "./workUnits";
+
+it("says how many blocks name the operator without a question to look up", () => {
+  expect(
+    notedForYou(
+      [
+        "HELD behind gate 31bf60d9 (operator_approval): a disk is full",
+        "Operator hold until the cutover",
+        "HELD behind acme/widget#12; operator must approve the migration",
+        "HELD behind acme/widget#12; needs approval",
+        "HELD behind gate 31bf60d9 (operator_approval); operator question aed42b7b",
+        "HELD behind operator question 6bd95fa5",
+        "HELD behind disk budget",
+      ].map(inWords)
+    )
+  ).toEqual([
+    "2 noted as waiting for your approval",
+    "3 more notes name the operator",
+  ]);
+  expect(notedForYou([])).toEqual([]);
+});
 
 const pr = (metadata: Record<string, unknown>) => ({
   slug: "shepherd-acme-widget-12",

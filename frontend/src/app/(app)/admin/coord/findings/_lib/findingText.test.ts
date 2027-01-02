@@ -7,6 +7,7 @@ import {
   displayTopic,
   exactNames,
   findingMarkdown,
+  groupByTitle,
   kindLabel,
   matchesSearch,
   nextVisit,
@@ -20,6 +21,30 @@ const GATE = "6cd2b7a5-d544-400f-8d45-b4925ab72b5f";
 const row = (over: Partial<CoordFindingRow> = {}): CoordFindingRow => ({
   finding_id: "fec41291-67ed-4cf8-b331-888ad1126b45",
   ...over,
+});
+
+it("one row holds findings of one title, recipient, sort and dossier", () => {
+  const same = { title: "Main is red", kind: "gotcha", topic: "ci" };
+  const rows = [
+    row({ finding_id: "1", ...same }),
+    row({ finding_id: "2", ...same, topic: "merge" }),
+    row({ finding_id: "3", ...same, topic: "operator-notify" }),
+    row({ finding_id: "4", ...same, kind: "status" }),
+    row({ finding_id: "5", ...same, topic: "dossier:red-main" }),
+    row({
+      finding_id: "6",
+      ...same,
+      artifact_refs: { dossier_slug: "red-main" },
+    }),
+    row({
+      finding_id: "7",
+      ...same,
+      artifact_refs: { dossier_slug: "flakes" },
+    }),
+  ];
+  expect(
+    groupByTitle(rows, rows).map((g) => g.members.map((m) => m.finding_id))
+  ).toEqual([["1", "2"], ["3"], ["4"], ["5", "6"], ["7"]]);
 });
 
 describe("words for a finding", () => {

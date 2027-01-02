@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   blockerReach,
+  needsYouBlockers,
   noneStuckText,
   oldestCheck,
   readableTitle,
@@ -155,6 +156,20 @@ it("one subproject is one hold-up though coord's read trouble changed", () => {
       top_reason: `S: gates could not be read: only the first 25 of ${n}`,
     });
   expect([...blockerReach([unread(82), unread(83)]).values()]).toEqual([2]);
+});
+
+it("one subproject is one hold-up whatever the reason, a colon in its title too", () => {
+  const held = (top_reason: string) =>
+    topic({ headline: "needs_you", top_reason });
+  const topics = [
+    held("Plan: the gate: an operator question is waiting: which: a or b?"),
+    held("Plan: the gate: gate `g` waits for your approval"),
+    held("Plan: the door: session 1 has been idle since noon"),
+    held("Other: something new"),
+    held("Other: something else"),
+  ];
+  expect([...blockerReach(topics).values()]).toEqual([2, 1, 2]);
+  expect(needsYouBlockers(topics)).toBe(3);
 });
 
 it("the subproject the row names comes first, with a real reason too", () => {

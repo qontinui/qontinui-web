@@ -289,6 +289,21 @@ describe("CoordTopicsPage", () => {
     );
   });
 
+  it("does not say that none needs you beside topics nobody could read", async () => {
+    fetchTopics.mockResolvedValue(
+      list([
+        topic({}),
+        topic({ id: "u", headline: "unknown", top_reason: null }),
+      ])
+    );
+    render(<CoordTopicsPage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-topics-strip")).toHaveTextContent(
+        "None of the topics that were read needs you, 1 stalled, 1 unknown"
+      )
+    );
+  });
+
   it("never gives the all-clear for a list coord cut short", async () => {
     fetchTopics.mockResolvedValue({
       ...list([topic({ headline: "done", top_reason: null })]),
@@ -546,6 +561,25 @@ describe("CoordTopicsPage", () => {
           screen.getByTestId("coord-topic-facts")
         ) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
+    });
+
+    it("reads an open row again on Refresh", async () => {
+      fetchTopic.mockResolvedValue({ members: [member({})] });
+      fetchSubproject.mockResolvedValue({
+        verdict: { headline: "needs_you", reasons: [question] },
+      });
+      await open();
+      await screen.findByTestId("coord-topic-waits");
+      fetchSubproject.mockResolvedValue({
+        verdict: { headline: "done", reasons: [] },
+      });
+      fireEvent.click(screen.getByTestId("coord-topics-refresh"));
+      await waitFor(() =>
+        expect(screen.getByTestId("coord-topic-waits")).toHaveTextContent(
+          "no longer holds this topic up"
+        )
+      );
+      expect(fetchTopic).toHaveBeenCalledTimes(2);
     });
 
     it("keeps the noted question when the check fails", async () => {

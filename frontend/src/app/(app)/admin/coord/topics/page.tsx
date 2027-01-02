@@ -140,7 +140,7 @@ export default function CoordTopicsPage() {
       : inView.filter((t) => matchesTopic(t, needle));
   }, [inView, q]);
 
-  const { keep, forget } = useKeptReads();
+  const { keep, forget, round } = useKeptReads();
   // Choosing a tab drops a search that was typed but not yet applied.
   const [chosen, setChosen] = useState(0);
 
@@ -206,7 +206,13 @@ export default function CoordTopicsPage() {
   const oldest = oldestCheck(topics);
 
   const list: RecordListProps<TopicSummary>["renderRow"] = (t, ctx) => (
-    <TopicRow t={t} held={heldWith(t, reach)} keep={keep} {...ctx} />
+    <TopicRow
+      t={t}
+      held={heldWith(t, reach)}
+      keep={keep}
+      round={round}
+      {...ctx}
+    />
   );
   const expansion = {
     expandedKey: openKey,
@@ -330,6 +336,7 @@ export default function CoordTopicsPage() {
                 held={heldWith(t, reach)}
                 sayHeld
                 keep={keep}
+                round={round}
                 {...ctx}
               />
             )}
@@ -466,7 +473,7 @@ function deriveHealth(i: {
   if (stalled > 0)
     return {
       level: "amber",
-      headline: `${i.floor ? "None of the topics that were read needs you" : "No topic needs you"}, ${rest.join(", ")}`,
+      headline: `${i.floor || unknown > 0 ? "None of the topics that were read needs you" : "No topic needs you"}, ${rest.join(", ")}`,
     };
   if (i.failed) return { level: "amber", headline: "The last refresh failed" };
   if (unknown > 0)
@@ -539,6 +546,7 @@ function TopicRow({
   held,
   sayHeld = false,
   keep,
+  round,
   expanded,
   onToggle,
 }: {
@@ -548,6 +556,7 @@ function TopicRow({
   /** Say so on the closed row: the others are not in this list. */
   sayHeld?: boolean;
   keep: KeptRead;
+  round: number;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -598,7 +607,7 @@ function TopicRow({
       expanded={expanded}
       onToggle={onToggle}
     >
-      <TopicRowDetail t={t} others={others} keep={keep} />
+      <TopicRowDetail t={t} others={others} keep={keep} round={round} />
     </RecordRow>
   );
 }

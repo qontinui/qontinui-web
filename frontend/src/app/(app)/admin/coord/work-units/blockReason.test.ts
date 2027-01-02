@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockWords, copiedFromPlan } from "./blockReason";
+import { besideAnswer, blockWords, copiedFromPlan } from "./blockReason";
 
 const says = (raw: string) => blockWords(raw)?.says ?? null;
 
@@ -92,10 +92,49 @@ describe("blockWords", () => {
       question: "aed42b7b",
       ends: null,
     });
+  });
+
+  it("does not drop a second wait that names the operator", () => {
     expect(
-      blockWords("HELD behind acme/widget#1; operator question aed42b7b closed")
-        ?.question
+      blockWords(
+        "HELD: repo_intake HOLD repo_backlog (runner 17.6d); operator question aed42b7b"
+      )
+    ).toMatchObject({
+      says: "Waits until runner takes new work again: its backlog is too long. It is also noted as waiting for your answer.",
+      question: "aed42b7b",
+    });
+    expect(
+      blockWords("Waiting on operator question aed42b7b-1111")
+    ).toMatchObject({
+      says: "Noted as waiting for your answer to a question.",
+      question: "aed42b7b",
+    });
+    // What only the text can say is left to it.
+    for (const raw of [
+      "HELD behind acme/widget#12; operator must approve the migration",
+      "HELD behind acme/widget#12; needs approval",
+      "HELD behind disk budget (session 7b8fa567); an operator question is open",
+      "HELD behind acme/widget#1; operator question aed42b7b closed",
+      "HELD behind operator question 6bd95fa5; operator question aed42b7b",
+      "HELD behind operator question 6bd95fa5; needs operator approval",
+      "HELD behind operator question 6bd95fa5 and aed42b7b",
+      "HELD behind acme/widget#12; gate 31bf60d9 (operator_approval)",
+      "HELD: repo_intake HOLD repo_backlog (runner 17.6d; operator must approve the cutover)",
+      "HELD behind operator approval, disk 5 GB free < 10 GB",
+    ]) {
+      expect(blockWords(raw)).toBeNull();
+    }
+  });
+
+  it("drops only the answer from two waits", () => {
+    expect(
+      besideAnswer("Noted as waiting for your answer to a question.")
     ).toBeNull();
+    expect(
+      besideAnswer(
+        "Waits for free disk space. It is also noted as waiting for your answer."
+      )
+    ).toBe("Waits for free disk space.");
   });
 
   it.each([
@@ -127,6 +166,11 @@ describe("blockWords", () => {
     expect(ends("resume gate 3919e851 expired")).toBeNull();
     expect(ends("resume gate 3919e851 (expired)")).toBeNull();
     expect(ends("resume gate 3919e851, cancelled")).toBeNull();
+    expect(ends("resume gate 3919e851 fired")).toBeNull();
+    expect(ends("resume gate 3919e851 (denied)")).toBeNull();
+    expect(ends("resume gate 3919e851 (timed out)")).toBeNull();
+    expect(ends("resume gate 3919e851 (already spent)")).toBeNull();
+    expect(ends("fired resume gate 3919e851")).toBeNull();
     expect(ends("no resume gate 3919e851")).toBeNull();
   });
 

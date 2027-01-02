@@ -4,7 +4,7 @@ import { PlanText } from "./PlanText";
 import { recordLine, splitRecord } from "./planRecord";
 
 const RECORD = `> **Status: SHIPPED 2026-11-19.** Phases 0 to 4 landed.
-> Waiting on the operator: question c7141912, which name to use. It blocks Phase 5.
+> Gates: waiting on the operator, question c7141912, which name to use. It blocks Phase 5.
 > Vetted-by: subagent 2026-12-02, blob 4e018d39
 > Checks: routes, schema`;
 const REST = "> **Repos:** web\n\n## Why\n\nBecause.";
@@ -13,7 +13,10 @@ const NOW = new Date("2026-12-20T00:00:00Z");
 describe("splitRecord", () => {
   it("takes the leading record off, and only that", () => {
     expect(splitRecord(`${RECORD}\n\n${REST}`)).toEqual({
-      record: { markdown: RECORD },
+      record: {
+        markdown: RECORD,
+        status: "SHIPPED 2026-11-19. Phases 0 to 4 landed.",
+      },
       rest: REST,
     });
   });
@@ -64,12 +67,86 @@ describe("splitRecord on texts as they are", () => {
   });
 });
 
+describe("what is not folded", () => {
+  const check = `> Vetted-by: subagent ${"x".repeat(300)}`;
+  const rest = (head: string) => splitRecord(`${head}\n\n## Why\n\nText.`).rest;
+
+  it("keeps what is about the plan, with no blank line before it", () => {
+    const found = rest(
+      `> **Status: SHIPPED 2026-11-19.**\n> Depends-On: 2026-11-01-other\n${check}\n> **Repo(s):** web\n> - **Area:** \`ci\``
+    );
+    expect(found).toBe(
+      "> Depends-On: 2026-11-01-other\n> **Repo(s):** web\n> - **Area:** `ci`\n\n## Why\n\nText."
+    );
+  });
+
+  it("keeps a line that says it is held, and tears no sentence", () => {
+    expect(
+      rest(
+        `> **Status: VETTED 2026-10-18** on one more machine (\`box\`)\n> now runs it.\n${check}\n> HELD: behind the gate.`
+      )
+    ).toBe("> HELD: behind the gate.\n\n## Why\n\nText.");
+  });
+
+  it("keeps a sentence of its own under the status, not a wrapped one", () => {
+    const wide =
+      "> The second sentence of this line goes on until the page is full and";
+    expect(
+      rest(
+        `> **Status: DONE.** It landed and it was\n> read back.\n> This replaces the old door.\n${wide}\n${check}`
+      )
+    ).toMatch(/^> This replaces the old door\./);
+    expect(
+      rest(
+        `${wide.replace("> ", "> **Status: DONE.** ").slice(0, 76)}.\n> Averyverylongword goes on with the status.\n${check}`
+      )
+    ).toBe("## Why\n\nText.");
+  });
+
+  it.each([
+    "BLOCKED 2026-11-15",
+    "HELD behind a pull request",
+    "READ 2026-11-15, VERDICT UNKNOWN",
+    "REFUTED 2026-11-15",
+    "IN PROGRESS, Phase 4 HELD 2026-10-04",
+    "VETTED 2026-10-18, against main abc. HELD 2026-10-18 behind a pull request",
+  ])("keeps the whole status of a plan that stands still: %s", (status) => {
+    const text = `> **Status: ${status}.** The reason is a full disk.`;
+    expect(rest(`${text}\n${check}`)).toBe(`${text}\n\n## Why\n\nText.`);
+  });
+});
+
 describe("recordLine", () => {
-  const line = (text: string) => recordLine(text, NOW);
+  it("says what the plan is at, and no check over a verdict that is not good", () => {
+    const markdown = "> Vetted-by: subagent 2026-12-02";
+    expect(
+      recordLine(of(markdown, "BLOCKED 2026-11-15. Why: a disk."), NOW)
+    ).toMatchObject({
+      status: "BLOCKED 2026-11-15",
+      said: "Checked by agents 2 Dec.",
+    });
+    for (const [by, status] of [
+      ["subagent", "STOPPED: VERDICT UNKNOWN (final)"],
+      ["subagent: REFUTED 2026-12-02", "DRAFT"],
+      ["subagent (fresh context). Verdict: NOT READY, 3 blockers.", "DRAFT"],
+      ["subagent\n> Verdict: REFUTED", "DRAFT"],
+      ["inherited from the first plan, not re-run", "DRAFT"],
+      ["(none)", "DRAFT"],
+      ["_pending_", "DRAFT"],
+      ["**not vetted**", "DRAFT"],
+    ] as const) {
+      expect(recordLine(of(`> Vetted-by: ${by}`, status), NOW).said).toBe(
+        "Status notes by agents."
+      );
+    }
+  });
+
+  const of = (markdown: string, status = "") => ({ markdown, status });
+  const line = (text: string) => recordLine(of(text), NOW);
 
   it("dates the check, and names the year of another one", () => {
     expect(line(RECORD).said).toBe("Checked by agents 2 Dec.");
-    expect(recordLine(RECORD, new Date("2027-01-02T12:00:00Z")).said).toBe(
+    expect(recordLine(of(RECORD), new Date("2027-01-02T12:00:00Z")).said).toBe(
       "Checked by agents 2 Dec 2026."
     );
     expect(
@@ -121,6 +198,7 @@ describe("recordLine", () => {
     "Open: Phase 3, waiting on operator question 6ff7a518.",
     "Phase 4 cutover needs the operator's root line.",
     "Surfaced for user: 1 (who pays for it).",
+    "Phase 2 waits for your approval.",
   ])("shows what waits for the operator: %s", (text) => {
     expect(line(`> Status: DRAFT.\n> ${text}`).waiting).toEqual([text]);
   });
@@ -160,8 +238,11 @@ it("folds the record, but not what it says waits for the operator", () => {
   const fold = screen.getByTestId("plan-text-record");
   expect(fold).not.toHaveAttribute("open");
   expect(fold).toHaveTextContent("blob 4e018d39");
+  expect(fold.querySelector("summary")).toHaveTextContent(
+    "SHIPPED 2026-11-19. Checked by agents 2 Dec"
+  );
   expect(screen.getByTestId("plan-text-waiting")).toHaveTextContent(
-    "Waiting on the operator: question c7141912, which name to use."
+    "Gates: waiting on the operator, question c7141912, which name to use."
   );
   expect(screen.getByText("Because.")).toBeInTheDocument();
 });

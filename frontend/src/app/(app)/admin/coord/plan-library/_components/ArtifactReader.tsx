@@ -13,7 +13,7 @@
  * escapes HTML and loads no remote images.
  */
 
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
 import { Copy, History } from "lucide-react";
 import { toast } from "sonner";
 import { RecordDetail, absoluteTime, relativeTime } from "@/components/console";
@@ -98,8 +98,9 @@ export function ArtifactReader({
       });
   }, [id, inRow]);
 
-  // A link to another site opens beside the report, not over it.
-  useEffect(() => {
+  // A link to another site opens beside the report, not over it. Before the
+  // text is painted: there is no moment in which a press would leave the page.
+  useLayoutEffect(() => {
     for (const a of textRef.current?.querySelectorAll<HTMLAnchorElement>(
       "a[href]"
     ) ?? []) {
@@ -208,7 +209,12 @@ export function ArtifactReader({
                 This document has no text.
               </p>
             ) : (
-              <PlanText body={body} title={detail.title} />
+              <PlanText
+                body={body}
+                title={detail.title}
+                // Only plans carry the agents' checking record.
+                fold={detail.kind === "plan"}
+              />
             )}
           </div>
         }

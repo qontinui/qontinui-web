@@ -70,6 +70,7 @@ import {
   type UnitCount,
   type UnitGroup,
   type UnitTab,
+  notedForYou,
 } from "./workUnits";
 
 const GROUP_SHOWN = 3;
@@ -331,6 +332,10 @@ export function WorkUnitsView({
   const asking = [...reasons.values()].flatMap((r) =>
     typeof r === "object" && r.question !== null ? [r.question] : []
   );
+  // Counted apart: nothing here can tell whether an approval is still owed.
+  const noted = notedForYou(
+    [...reasons.values()].flatMap((r) => (typeof r === "object" ? [r] : []))
+  );
   const reasonsRead = reasons.size === groups.blocked.length;
   const questionOf = useNamedQuestions(
     reasonsRead ? asking : [],
@@ -385,6 +390,7 @@ export function WorkUnitsView({
     yours === 0 && yoursUnread
       ? "whether any waits for your answer could not be read"
       : null,
+    ...noted,
     headline.detail,
     readAt !== null
       ? `read ${relativeTime(new Date(readAt).toISOString())}`

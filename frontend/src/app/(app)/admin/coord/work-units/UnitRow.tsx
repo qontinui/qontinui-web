@@ -19,6 +19,7 @@ import {
 import type { DifficultyCell } from "@/components/admin/coord/planDifficulty";
 import type { SpawnTarget } from "../plans/PlanListDetail";
 import { sessionLabel } from "../plans/planList";
+import { besideAnswer } from "./blockReason";
 import { UnitDetail } from "./UnitDetail";
 import type { BlockState, QuestionState } from "./useWorkUnits";
 import {
@@ -36,13 +37,17 @@ function blockLine(
   block: BlockState | undefined,
   question: QuestionState | null
 ): string {
-  if (question?.state === "open") return "Waits for your answer to a question.";
+  // What stands beside the question is not settled by it.
+  const other = typeof block === "object" ? besideAnswer(block.why) : null;
+  if (question?.state === "open") {
+    return ["Waits for your answer to a question.", other]
+      .filter(Boolean)
+      .join(" ");
+  }
   if (question?.state === "gone") {
-    const gone = "The question it waited for is no longer open.";
-    // An approval is not settled by the question beside it.
-    return typeof block === "object" && /\bapproval\b/.test(block.why)
-      ? `${block.why} The question with it is no longer open.`
-      : gone;
+    return other !== null
+      ? `${other} The question with it is no longer open.`
+      : "The question it waited for is no longer open.";
   }
   if (typeof block === "object") return block.why;
   const own = blockedOn(row);

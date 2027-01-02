@@ -7,7 +7,7 @@
  * answer is computed when asked, so it is read here, for one subproject.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,12 +58,21 @@ type Reading<T> =
   | { state: "failed" }
   | { state: "loaded"; value: T };
 
-/** One read, made when the row is opened. */
-function useReading<T>(read: () => Promise<T>, key: string): Reading<T> {
+/** One read, made when the row is opened and again in each `round` (the
+ *  operator pressed Refresh). */
+function useReading<T>(
+  read: () => Promise<T>,
+  key: string,
+  round: number,
+  /** Leave the last answer on screen while the next round is read. */
+  hold = false
+): Reading<T> {
+  const asked = useRef(key);
   const [reading, setReading] = useState<Reading<T>>({ state: "pending" });
   useEffect(() => {
     let live = true;
-    setReading({ state: "pending" });
+    if (!hold || asked.current !== key) setReading({ state: "pending" });
+    asked.current = key;
     read().then(
       (value) => live && setReading({ state: "loaded", value }),
       () => live && setReading({ state: "failed" })
@@ -73,7 +82,7 @@ function useReading<T>(read: () => Promise<T>, key: string): Reading<T> {
     };
     // `read` is a new function each render; `key` names what it asks for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, round]);
   return reading;
 }
 
@@ -145,11 +154,13 @@ function WaitsFor({
   member,
   noted,
   keep,
+  round,
   onMovedOn,
 }: {
   member: TopicMember;
   noted: Noted | null;
   keep: KeptRead;
+  round: number;
   onMovedOn: () => void;
 }) {
   const id = member.subproject_id;
@@ -165,7 +176,8 @@ function WaitsFor({
         );
         return verdict ? { verdict, at: new Date().toISOString() } : null;
       }),
-    id
+    id,
+    round
   );
   const movedOn =
     reading.state === "loaded" &&
@@ -266,11 +278,13 @@ function StuckSubprojects({
   members,
   noted,
   keep,
+  round,
 }: {
   t: TopicSummary;
   members: readonly TopicMember[];
   noted: ReadonlyMap<string, Noted> | null;
   keep: KeptRead;
+  round: number;
 }) {
   const { kind } = deriveTopicStatus(t);
   const [asked, setAsked] = useState(1);
@@ -302,6 +316,7 @@ function StuckSubprojects({
                     member={m}
                     noted={note}
                     keep={keep}
+                    round={round}
                     onMovedOn={onMovedOn}
                   />
                 ) : (
@@ -337,9 +352,12 @@ export function TopicRowDetail({
   t,
   others,
   keep,
+  round,
 }: {
   t: TopicSummary;
   keep: KeptRead;
+  /** Moves on when the operator asks for new answers. */
+  round: number;
   /** How many other topics the same subproject holds up. */
   others: number;
 }) {
@@ -353,7 +371,9 @@ export function TopicRowDetail({
             fetchTopic(t.id, COORD_DASHBOARD_POLL_OPTIONS)
           )
         : Promise.resolve(null),
-    `${t.id}:${stuckKind}`
+    `${t.id}:${stuckKind}`,
+    round,
+    true
   );
   // Beside the members, not after them.
   const noted = useReading(
@@ -361,7 +381,9 @@ export function TopicRowDetail({
       kind === "needs_you"
         ? keep("noted", readNoted)
         : Promise.resolve<ReadonlyMap<string, Noted>>(new Map()),
-    kind
+    kind,
+    round,
+    true
   );
   const members =
     reading.state === "loaded" ? (reading.value?.members ?? null) : null;
@@ -412,6 +434,7 @@ export function TopicRowDetail({
               members={members}
               noted={noted.state === "loaded" ? noted.value : null}
               keep={keep}
+              round={round}
             />
           )}
           {reason !== null && members === null && (

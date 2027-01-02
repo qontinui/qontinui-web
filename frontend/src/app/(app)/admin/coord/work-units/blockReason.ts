@@ -45,16 +45,14 @@ function intake(repos: readonly string[], backlog: boolean): string | null {
 
 type Shape = [RegExp, (m: RegExpExecArray) => string | null];
 
+const ALSO_ANSWER = "It is also noted as waiting for your answer.";
+const ANSWER = "Noted as waiting for your answer to a question.";
+export const APPROVAL = "Noted as waiting for your approval.";
+
 /** After the word "HELD". */
 const HELD: readonly Shape[] = [
-  [
-    /^behind operator question [0-9a-f]{8}/,
-    () => "Noted as waiting for your answer to a question.",
-  ],
-  [
-    /^behind gate \S+ \(operator_approval\)/,
-    () => "Noted as waiting for your approval.",
-  ],
+  [/^behind operator question [0-9a-f]{8}/, () => ANSWER],
+  [/^behind gate \S+ \(operator_approval\)/, () => APPROVAL],
   [
     /^: repo_intake HOLD( repo_backlog)? \(([^)]*)\)/,
     (m) => intake(heldRepos(m[2] ?? ""), m[1] !== undefined),
@@ -108,6 +106,10 @@ const OTHER: readonly Shape[] = [
       "Not counted as shipped: a check found that its result does not hold.",
   ],
   [
+    /^waiting (?:on|for) (?:the )?operator question [0-9a-f]{8}[0-9a-f-]*/i,
+    () => ANSWER,
+  ],
+  [
     /^Rust test run: heavy build slot busy$/,
     () => "Waits for a free build slot to run its tests.",
   ],
@@ -121,26 +123,72 @@ const OTHER: readonly Shape[] = [
   ],
 ];
 
+const OVER =
+  "(?:expired|closed|cancell?ed|withdrawn|fired|denied|rejected|refused by|cleared|failed|retired|replaced|superseded|consumed)";
+
 function endsText(raw: string): string | null {
   // A gate that is over ends nothing.
-  if (/\bgates?\b[^;]*\b(?:expired|closed|cancelled|withdrawn)\b/i.test(raw)) {
+  if (
+    new RegExp(`\\bgates?\\b[^;]*\\b${OVER}\\b`, "i").test(raw) ||
+    new RegExp(`\\b${OVER} (?:\\w+ )?gates?\\b`, "i").test(raw)
+  ) {
     return null;
   }
   if (
-    /(?<!\bno )\bresume gates? [0-9a-f]{8}[0-9a-f-]*(?=[.,;:]|$| [(+])/i.test(
+    /(?<!\bno )\bresume gates? [0-9a-f]{8}[0-9a-f-]*(?=[.,;:]|$| \+| \((?:pr_merged|unit_status|time_elapsed|session|device|due|at|in|on|for|when|after|until)\b)/i.test(
       raw
     )
   ) {
     return "A gate is set to take it up again then.";
   }
   if (
-    /(?<!\bno )\brecheck gate [0-9a-f]{8}[0-9a-f-]*(?=[.,;:]|$| [(+])/i.test(
+    /(?<!\bno )\brecheck gate [0-9a-f]{8}[0-9a-f-]*(?=[.,;:]|$| \+| \((?:pr_merged|unit_status|time_elapsed|session|device|due|at|in|on|for|when|after|until)\b)/i.test(
       raw
     )
   ) {
     return "A gate is set to look at it again then.";
   }
   return null;
+}
+
+/** A text can name a second thing it waits for, after the first. */
+const OPERATOR_TOO = /operator|approv|question|\byour\b/i;
+/** "operator question 6bd95fa5 and aed42b7b": the second has no name. */
+const MORE_IDS =
+  /\bquestions? [0-9a-f]{8}[0-9a-f-]*\s*(?:,|and|or|&|\+|\/)\s*(?:and )?[0-9a-f]{8}\b/i;
+const QUESTION = /\boperator question ([0-9a-f]{8})/gi;
+const SETTLED = /\b(?:no|not|closed|answered|withdrawn|settled|resolved)\b/i;
+
+/**
+ * What the text says of the operator beside the wait `says` names: nothing, a
+ * question that can be looked up, or `null` for what only the text can say.
+ */
+function beside(
+  says: string,
+  text: string,
+  rest: string
+): { says: string; question: string | null } | null {
+  const ids = [
+    ...new Set([...text.matchAll(QUESTION)].map((m) => m[1] as string)),
+  ];
+  const own = says === ANSWER || says === APPROVAL;
+  // All of the text, less what the sentence or the question accounts for.
+  const others = (
+    says === APPROVAL ? text.replace("(operator_approval)", "") : text
+  ).replace(QUESTION, "");
+  if (ids.length > 1 || MORE_IDS.test(text) || OPERATOR_TOO.test(others)) {
+    return null;
+  }
+  const [question = null] = ids;
+  if (question === null || own) return { says, question };
+  return SETTLED.test(rest)
+    ? null
+    : { says: `${says} ${ALSO_ANSWER}`, question };
+}
+
+/** What `says` waits for besides the operator's answer, or `null`. */
+export function besideAnswer(says: string): string | null {
+  return says === ANSWER ? null : says.replace(` ${ALSO_ANSWER}`, "");
 }
 
 export function blockWords(raw: string): BlockWords | null {
@@ -151,13 +199,8 @@ export function blockWords(raw: string): BlockWords | null {
     const match = shape.exec(rest);
     const says = match && words(match);
     if (!says) continue;
-    return {
-      says,
-      question: says.startsWith("Noted as waiting for your")
-        ? (/\boperator question ([0-9a-f]{8})/.exec(text)?.[1] ?? null)
-        : null,
-      ends: endsText(text),
-    };
+    const whole = beside(says, text, rest.slice(match[0].length));
+    return whole && { ...whole, ends: endsText(text) };
   }
   return null;
 }

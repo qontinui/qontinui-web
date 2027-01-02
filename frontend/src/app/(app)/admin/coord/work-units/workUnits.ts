@@ -17,7 +17,7 @@ import type {
   WorkUnitOverview,
 } from "@/lib/api/operations/coordPlans";
 import { planTitle, readWork, type LivePlanRow } from "../plans/planList";
-import { blockWords, copiedFromPlan } from "./blockReason";
+import { APPROVAL, blockWords, copiedFromPlan } from "./blockReason";
 import { overviewTotalFor } from "./planWalk";
 import { SHEPHERD_SLUG_PREFIX } from "./plansHealth";
 
@@ -251,6 +251,29 @@ export function readBlock(
     recorded: false,
     since,
   };
+}
+
+/**
+ * Blocks that wait for an approval, or name the operator and no question that
+ * can be looked up: how many, in words, since the line on top does not count them as waiting.
+ */
+export function notedForYou(
+  blocks: readonly Pick<BlockReading, "why" | "raw" | "question">[]
+): string[] {
+  // An approval is owed beside a question too.
+  const approvals = blocks.filter((b) => b.why === APPROVAL).length;
+  const named = blocks.filter(
+    (b) =>
+      b.question === null &&
+      b.raw === null &&
+      /operator|\bapprov|\byour (?:answer|decision)\b/i.test(b.why)
+  ).length;
+  return [
+    approvals > 0 ? `${approvals} noted as waiting for your approval` : null,
+    named > 0
+      ? `${named} more ${named === 1 ? "note names" : "notes name"} the operator`
+      : null,
+  ].filter((part) => part !== null);
 }
 
 /** coord's text as one sentence, or as it is when its shape is not known. */

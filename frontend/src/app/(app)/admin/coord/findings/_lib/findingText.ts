@@ -7,7 +7,7 @@
  * internal spellings; each is turned into words or into a link here.
  */
 
-import type { CoordFindingRow } from "./findingStatus";
+import { dossierSlug, type CoordFindingRow } from "./findingStatus";
 import { dossierHref } from "../../dossiers/_lib/dossierDeepLink";
 
 /** The subject agents file a note under when it is meant for the operator. */
@@ -130,13 +130,25 @@ export function displayTitle(row: Pick<CoordFindingRow, "title">): string {
   return bare === "" ? title : bare;
 }
 
-/** What makes findings one row: their title. One without a title is alone. */
+/**
+ * What makes findings one row: their title, and all the row says beside it:
+ * for whom it is, of which sort, and from which dossier. One without a title
+ * is alone.
+ */
 export function titleKey(
-  row: Pick<CoordFindingRow, "title" | "finding_id">
+  row: Pick<
+    CoordFindingRow,
+    "title" | "finding_id" | "topic" | "kind" | "artifact_refs"
+  >
 ): string {
-  return (row.title ?? "").trim()
-    ? displayTitle(row).toLowerCase()
-    : row.finding_id;
+  if (!(row.title ?? "").trim()) return row.finding_id;
+  const topic = (row.topic ?? "").trim();
+  return JSON.stringify([
+    displayTitle(row).toLowerCase(),
+    topic === OPERATOR_TOPIC,
+    (row.kind ?? "").trim(),
+    dossierSlug(row) ?? (topic.startsWith("dossier:") ? topic.slice(8) : ""),
+  ]);
 }
 
 /** Findings with one title: one row. */

@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ArtifactDetailPanel } from "./ArtifactDetailPanel";
-import { headingAnchor } from "./ArtifactReader";
+import { ArtifactReader, headingAnchor } from "./ArtifactReader";
 import type { WorkArtifactDetail } from "../types";
 
 const BODY = [
@@ -85,6 +85,23 @@ describe("the text comes first", () => {
       "target",
       "_blank"
     );
+  });
+
+  it("folds the checking record of a plan, and nothing of another kind", async () => {
+    const body = `> **Status: SHIPPED 2026-12-01.**\n> Vetted-by: subagent 2026-12-02\n> Checks: ${"routes ".repeat(50)}\n\n## Why\n\nText.`;
+    const { unmount } = render(
+      <ArtifactReader
+        detail={detail({ kind: "plan", body })}
+        inRow
+        onShowRecord={vi.fn()}
+        onClose={onClose}
+      />
+    );
+    expect(screen.getByTestId("plan-text-record")).toBeInTheDocument();
+    unmount();
+    await open({ body });
+    expect(screen.queryByTestId("plan-text-record")).toBeNull();
+    expect(screen.getByText(/Vetted-by/)).toBeVisible();
   });
 
   it("starts at its top when another document follows", async () => {
