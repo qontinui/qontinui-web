@@ -1,0 +1,254 @@
+[
+  {
+    "id": "GHSA-24c4-3p7v-29cm",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-28qf-cpwq-vmc2",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-2g87-pp6c-29x5",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-3rp8-rxj8-mvjw",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-5rmc-48h2-hvcm",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-5wr8-gcqf-gqf3",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-9xw5-w5jj-pvcg",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-cq5v-8q36-5273",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-h4cc-hm5h-fmm9",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-jm3w-gw2p-xjfj",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-pw86-h8fm-j323",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-xgw8-8ccx-rmqh",
+    "package": "aiohttp",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of geoip2; no backend module imports aiohttp. Fixed by aiohttp 3.14.4 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-45c3-73f7-pv4m",
+    "package": "dnspython",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of email-validator. Fixed by dnspython 2.9.2 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-vvf4-9x63-8xvv",
+    "package": "dnspython",
+    "scope": "prod",
+    "reason": "Installed only as a dependency of email-validator. Fixed by dnspython 2.9.2 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-v4x8-3wr5-3wq8",
+    "package": "filelock",
+    "scope": "dev",
+    "reason": "Dev groups only, used by virtualenv, pre-commit and tox, never in production. Fixed by filelock 4.2.1 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-9v8h-qqgm-4m35",
+    "package": "pyarrow",
+    "scope": "prod",
+    "reason": "In the Brotli decoder; backend/app only writes Snappy parquet and never reads it. Fixed by pyarrow 26.0.1, which that plan ships with fixes to the archive deletion the upgrade would otherwise turn on",
+    "expires": "2027-01-31",
+    "plan": "2026-12-30-qontinui-web-pyarrow-brotli-advisory",
+    "phase": 1
+  },
+  {
+    "id": "GHSA-8988-9cw3-xx77",
+    "package": "urllib3",
+    "scope": "prod",
+    "reason": "Reached through botocore, requests and sentry-sdk, against the hosts the backend is configured with. Fixed by urllib3 2.8.0 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-vxq7-64xx-v4gw",
+    "package": "urllib3",
+    "scope": "prod",
+    "reason": "Reached through botocore, requests and sentry-sdk, against the hosts the backend is configured with. Fixed by urllib3 2.8.0 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 5
+  },
+  {
+    "id": "GHSA-394h-qwmc-48pf",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-5vjq-rrrf-7h2q",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-6w3r-xr62-4xcp",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-8rjx-v5ww-45pp",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-94p9-xgh2-xp45",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-c947-3pg5-gm8q",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-c978-59m8-c77v",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-p58f-9548-mpm2",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-vxj4-q4g9-crj7",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  },
+  {
+    "id": "GHSA-x78j-v8h9-3j2q",
+    "package": "virtualenv",
+    "scope": "dev",
+    "reason": "Dev groups only, run by pre-commit and tox on developer machines and in CI, never in production. Fixed by virtualenv 21.14.9 or later",
+    "expires": "2027-01-31",
+    "plan": "2026-12-18-qontinui-web-has-331-open-pip-advisories-that-no-plan-fixes",
+    "phase": 7
+  }
+]

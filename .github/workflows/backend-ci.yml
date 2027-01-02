@@ -1544,99 +1544,6 @@ jobs:
         with:
           sarif_file: 'trivy-results.sarif'
 
-      - name: Free disk space
-        id: free_disk
-        if: runner.environment == 'github-hosted'
-        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          tool-cache: false
-          android: true
-          dotnet: true
-          haskell: true
-          large-packages: false
-          swap-storage: false
-
-      - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
-        id: siblings
-        run: |
-          cd "$GITHUB_WORKSPACE/.."
-          # The self-hosted workspace parent persists between jobs.
-          rm -rf qontinui-schemas qontinui-cloud-control
-          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
-          bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
-
-      - name: Set up Python
-        id: setup_python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      # Poetry, its config, its cache, its virtualenvs and pip's cache live under
-      # $RUNNER_TEMP: on the
-      # self-hosted light lane every runner shares one unix user's HOME, so the
-      # default ~/.local and ~/.cache/pypoetry would be written by concurrent jobs.
-      # The installer runs from $RUNNER_TEMP under `python3 -P`, as in `lint`,
-      # whose comment says why.
-      - name: Install Poetry
-        id: poetry_install
-        working-directory: ${{ runner.temp }}
-        run: |
-          export POETRY_HOME="$RUNNER_TEMP/poetry"
-          set -o pipefail
-          curl -fsSL https://install.python-poetry.org | python3 -P -
-          echo "$POETRY_HOME/bin" >> "$GITHUB_PATH"
-          echo "POETRY_CACHE_DIR=$RUNNER_TEMP/poetry-cache" >> "$GITHUB_ENV"
-          echo "POETRY_VIRTUALENVS_PATH=$RUNNER_TEMP/poetry-venvs" >> "$GITHUB_ENV"
-          echo "POETRY_CONFIG_DIR=$RUNNER_TEMP/poetry-config" >> "$GITHUB_ENV"
-          # pip's cache moves only on the self-hosted pool; hosted keeps the
-          # default ~/.cache/pip (this job configures no setup-python cache).
-          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
-            echo "PIP_CACHE_DIR=$RUNNER_TEMP/pip-cache" >> "$GITHUB_ENV"
-          fi
-
-      - name: Install dependencies
-        run: poetry install --no-interaction --no-root
-
-      - name: Install qontinui-cloud-control into poetry venv
-        # Path is ../../qontinui-cloud-control because working-directory is
-        # ./backend (one level deeper than the repo root the clone sits beside).
-        run: poetry run pip install -e ../../qontinui-cloud-control
-
-      # Split out of the safety check (plan
-      # 2026-11-11-web-setup-step-deaths-declare-not-a-verdict): this is a tool
-      # download from PyPI, a SETUP step for the setup-death declarer below,
-      # while the check itself is a VERDICT step. Fused, a PyPI outage read as
-      # a failed scan and could never be declared.
-      #
-      # The venv's own interpreter, by path, never `poetry run pip`. `poetry
-      # run` runs a `[tool.poetry.scripts]` entry of the PR's pyproject.toml
-      # in place of an installed command of the same name (measured on Poetry
-      # 2.5.1: a `pip` script there ran instead of pip), so the PR could kill
-      # this SETUP step with its own file; and it execs `<venv>/bin/python -m
-      # pip` with no interpreter flag, which puts this job's ./backend first
-      # on sys.path. `-P` keeps the checkout off sys.path for the interpreter
-      # started here. PYTHONSAFEPATH stays as the backstop for any Python
-      # started in turn (pip can start children, to build an sdist say): a
-      # child inherits the variable and the cwd, but not the flag. It is
-      # harmless to poetry itself, an entry-point script that imports from
-      # its own venv (measured: `poetry env info --executable` answers the
-      # same under it).
-      - name: Install safety
-        id: safety_install
-        env:
-          PYTHONSAFEPATH: '1'
-        # This row still reads the PR's backend/poetry.toml through poetry
-        # (`create = false` empties `poetry env info -e`; `no-pip = true`
-        # leaves the venv without pip), so every backend-ci carrier's
-        # HARNESS_PATHS_RE lists ^backend/poetry\.toml$: a PR that edits it
-        # is never declared not a verdict.
-        run: |
-          "$(poetry env info --executable)" -P -m pip install safety
-
-      - name: Run safety check (dependency vulnerabilities)
-        id: safety_check
-        run: poetry run safety check --json || true
-
       # Setup-death declarer (plan 2026-11-11-web-setup-step-deaths-declare-not-a-verdict):
       # titles this check's red "SETUP FAILED", with the not-a-verdict phrase
       # coord re-runs on, ONLY when a SETUP row concluded failure, no VERDICT row
@@ -1653,14 +1560,8 @@ jobs:
           DECLARE_JOB: Security Scanning
           SETUP_STEPS: |
             Install Trivy|${{ steps.trivy_install.outcome }}|${{ steps.trivy_install.conclusion }}
-            Free disk space|${{ steps.free_disk.outcome }}|${{ steps.free_disk.conclusion }}
-            Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)|${{ steps.siblings.outcome }}|${{ steps.siblings.conclusion }}
-            Set up Python|${{ steps.setup_python.outcome }}|${{ steps.setup_python.conclusion }}
-            Install Poetry|${{ steps.poetry_install.outcome }}|${{ steps.poetry_install.conclusion }}
-            Install safety|${{ steps.safety_install.outcome }}|${{ steps.safety_install.conclusion }}
           VERDICT_STEPS: |
             Run Trivy vulnerability scanner|${{ steps.trivy_scan.outcome }}|${{ steps.trivy_scan.conclusion }}
-            Run safety check (dependency vulnerabilities)|${{ steps.safety_check.outcome }}|${{ steps.safety_check.conclusion }}
           HARNESS_PATHS_RE: '^\.github/workflows/backend-ci\.yml$|^\.github/actions/|^\.github/scripts/declare-setup-death\.sh$|^\.github/scripts/harness-diff-guard\.sh$|^\.github/scripts/fetch-pinned-binary\.sh$|^backend/poetry\.toml$'
         run: |
           if [ ! -f .github/scripts/declare-setup-death.sh ]; then

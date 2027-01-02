@@ -28,6 +28,10 @@ on:
       # compares with the /api proxy's limit. The test asserts this entry
       # appears in BOTH filters.
       - "backend/app/api/v1/endpoints/videos.py"
+      # The arms, waiver rules and BASE resolution that gate imports, which the
+      # same tests cover. The pip audit gate shares the file, so a PR for that
+      # gate can change it with nothing under frontend/ touched.
+      - "scripts/ci/audit-gate-core.mjs"
   push:
     branches: [main, develop]
     paths:
@@ -47,6 +51,7 @@ on:
       - ".github/workflows/frontend-npm-audit.yml"
       # Read by config/proxy-body-limit.test.mjs; see the pull_request filter above.
       - "backend/app/api/v1/endpoints/videos.py"
+      - "scripts/ci/audit-gate-core.mjs"
   workflow_dispatch:
     inputs:
       # The seeded randomized-order run (plan

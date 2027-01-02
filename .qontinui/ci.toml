@@ -91,8 +91,7 @@
 #    "Run Trivy vulnerability scanner" is a GitHub Action
 #    (aquasecurity/trivy-action), not a command; the ci_node tool registry is
 #    CLOSED (a manifest names a tool, it never supplies a URL) and trivy is not
-#    in it. "Run safety check" ends in `|| true` — a shell metacharacter that is
-#    banned in argv, and a step that cannot fail is not a gate worth mirroring.
+#    in it.
 #
 # 4. secret-scan.yml's "Run gitleaks" step — A TOOL THIS LANE CANNOT OBTAIN,
 #    AND A DIFF RANGE THAT DOES NOT EXIST OFF GITHUB.
