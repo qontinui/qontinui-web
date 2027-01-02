@@ -162,7 +162,15 @@ export function PublishSidebar({
           data-ui-bridge-id="marketplace.publish-error"
         >
           <AlertDescription className="space-y-2">
-            <BackendErrorMessage error={publishError} />
+            <BackendErrorMessage
+              error={publishError}
+              // The same missing field, with nothing wrong in the code.
+              nextStep={
+                isTakenVersion(publishError)
+                  ? "You do not need to change anything. Select Publish Package again, and the new version number is chosen for you."
+                  : undefined
+              }
+            />
             {publishError instanceof PublishVersionError &&
               publishError.issues.length > 0 && (
                 <>
@@ -175,13 +183,6 @@ export function PublishSidebar({
                   <ScanIssueList issues={publishError.issues} />
                 </>
               )}
-            {/* The same missing field, with nothing wrong in the code. */}
-            {isTakenVersion(publishError) && (
-              <p>
-                You do not need to change anything. Select Publish Package
-                again, and the new version number is chosen for you.
-              </p>
-            )}
           </AlertDescription>
         </Alert>
       )}

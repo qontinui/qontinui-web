@@ -27,6 +27,11 @@
  *   lets a scenario count the refusals an operator still meets without a next
  *   action.
  *
+ * A surface that carries out the next action itself passes `nextStep`, which
+ * stands in place of a refusal envelope's sentence: the generic sentence tells
+ * the reader to edit a request they cannot see. `detail`, terms and the
+ * `data-refusal-*` attributes stay.
+ *
  * Presentation only: it reads nothing and fetches nothing.
  */
 
@@ -52,6 +57,11 @@ export interface BackendErrorMessageProps {
    * its message.
    */
   error: unknown;
+  /**
+   * What the reader does on this surface, in place of a refusal envelope's
+   * sentence and action. Other readings ignore it.
+   */
+  nextStep?: string;
   className?: string;
   "data-testid"?: string;
 }
@@ -200,6 +210,7 @@ function NextActionAffordance({ refusal }: { refusal: DecodedRefusal }) {
 
 export function BackendErrorMessage({
   error,
+  nextStep,
   className,
   "data-testid": testId,
 }: BackendErrorMessageProps) {
@@ -243,8 +254,8 @@ export function BackendErrorMessage({
       className={cn("inline-flex flex-col gap-1", className)}
     >
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span data-refusal-sentence>{reading.sentence}</span>
-        <NextActionAffordance refusal={refusal} />
+        <span data-refusal-sentence>{nextStep ?? reading.sentence}</span>
+        {nextStep === undefined && <NextActionAffordance refusal={refusal} />}
       </span>
       {detail !== null && (
         <span className="text-xs text-muted-foreground" data-refusal-detail>

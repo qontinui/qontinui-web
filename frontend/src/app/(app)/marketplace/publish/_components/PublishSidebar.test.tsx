@@ -108,6 +108,11 @@ describe("PublishSidebar", () => {
       screen.getByText(/new version number is chosen for you/)
     ).toBeInTheDocument();
     expect(screen.queryByText(/Correct the code/)).not.toBeInTheDocument();
+    // The generic next step contradicts it: there is no "version" to correct.
+    expect(
+      screen.queryByText(/sending it unchanged fails/)
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(sentence)).toBeInTheDocument();
   });
 
   it("names each unmet rule as the reason publishing is off", () => {
