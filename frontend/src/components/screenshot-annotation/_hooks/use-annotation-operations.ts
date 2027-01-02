@@ -10,7 +10,6 @@ import {
   SearchRegion as ContextSearchRegion,
   State,
   StateImage,
-  Pattern,
 } from "../../../contexts/automation-context/types";
 import { toast } from "sonner";
 import { useAutomation } from "../../../contexts/automation-context";
@@ -24,6 +23,11 @@ import {
   convertToContextRegion,
   convertToContextLocation,
 } from "../screenshot-annotation-utils";
+import {
+  findSearchRegion,
+  removeSearchRegion,
+  writeSearchRegions,
+} from "./search-region-copies";
 
 interface AnnotationStateSetters {
   setScreenshots: React.Dispatch<React.SetStateAction<Screenshot[]>>;
@@ -154,15 +158,7 @@ function withoutRegion(state: State, region: ScreenshotRegion): State {
     ...state,
     stateImages: state.stateImages.map((image: StateImage) =>
       image.id === region.saveToStateImageId
-        ? {
-            ...image,
-            patterns: image.patterns.map((pattern: Pattern) => ({
-              ...pattern,
-              searchRegions: pattern.searchRegions.filter(
-                (sr) => sr.id !== region.id
-              ),
-            })),
-          }
+        ? removeSearchRegion(image, region.id)
         : image
     ),
   };
@@ -281,9 +277,7 @@ export function useAnnotationOperations(
     const image = state?.stateImages.find(
       (i) => i.id === from.saveToStateImageId
     );
-    const item = image?.patterns
-      .flatMap((pattern) => pattern.searchRegions)
-      .find((sr) => sr.id === from.id);
+    const item = image && findSearchRegion(image, from.id);
     if (!item) return;
     const instead = before?.search?.insteadAt;
     if (instead && sameArea(instead, item)) {
@@ -397,7 +391,7 @@ export function useAnnotationOperations(
     const elsewhere: string[] = [];
     const unconverted: string[] = [];
 
-    // Handle SearchRegions - they belong to Patterns, not State.regions
+    // Handle SearchRegions - they belong to StateImages, not State.regions
     const updatedStateImages = state.stateImages.map((image: StateImage) => {
       // Find SearchRegions for this StateImage using saveToStateImageId
       const searchRegionsForImage = searchRegions.filter(
@@ -406,87 +400,56 @@ export function useAnnotationOperations(
 
       if (searchRegionsForImage.length === 0) return image;
 
-      // Add/update SearchRegions in the first pattern
-      const updatedPatterns = image.patterns.map(
-        (pattern: Pattern, idx: number) => {
-          if (idx === 0) {
-            // Convert screenshot SearchRegions to Pattern SearchRegions
-            const patternSearchRegions = searchRegionsForImage.map(
-              (r: ScreenshotRegion) => {
-                const held = heldFor(r);
-                const existing = held
-                  ? asSearchRegion(held.latest)
-                  : pattern.searchRegions.find((sr) => sr.id === r.id);
-                const own =
-                  held?.search &&
-                  keepsPlace(
-                    held.search.item,
-                    areaOf(held.search.from.bounds),
-                    areaOf(r.bounds)
-                  )
-                    ? held.search
-                    : undefined;
-                let area = areaOf(r.bounds);
-                if (existing && !held && regionKeepsPlace(existing, r)) {
-                  area = areaOf(existing);
-                } else if (own || (capturedOn && !r.linkedStateObjectId)) {
-                  // A search region is relative to its StateImage's monitor
-                  const toImage = (
-                    from: Area,
-                    monitors: number[] | undefined
-                  ) =>
-                    convertFrame(from, monitors, image.monitors, knownMonitors);
-                  const ownPlace =
-                    own && toImage(areaOf(own.item), own.monitors);
-                  const place =
-                    ownPlace ?? (capturedOn && toImage(area, capturedOn));
-                  area = place ?? area;
-                  const label = `"${r.name}" on "${image.name}"`;
-                  // The place of a linked region comes from the other image
-                  if (!r.linkedStateObjectId) {
-                    if (!place) {
-                      unconverted.push(label);
-                    } else if (
-                      !isOnMonitors(area, image.monitors, knownMonitors)
-                    ) {
-                      elsewhere.push(label);
-                    }
-                  }
-                  if (held && own) {
-                    const insteadAt = ownPlace ? undefined : area;
-                    heldRegions.current.set(r.id, {
-                      ...held,
-                      search: { ...own, insteadAt },
-                    });
-                  }
-                }
-                return layOverExisting<ContextSearchRegion>(
-                  existing && [existing],
-                  {
-                    id: r.id,
-                    name: r.name,
-                    ...area,
-                    referenceImageId: r.linkedStateObjectId, // Link to the StateImage that defines position
-                  }
-                );
-              }
-            );
-
-            // Merge with existing search regions
-            const mergedSearchRegions = [
-              ...pattern.searchRegions.filter(
-                (sr) => !patternSearchRegions.find((psr) => psr.id === sr.id)
-              ),
-              ...patternSearchRegions,
-            ];
-
-            return { ...pattern, searchRegions: mergedSearchRegions };
+      const converted = searchRegionsForImage.map((r: ScreenshotRegion) => {
+        const held = heldFor(r);
+        const existing = held
+          ? asSearchRegion(held.latest)
+          : findSearchRegion(image, r.id);
+        const own =
+          held?.search &&
+          keepsPlace(
+            held.search.item,
+            areaOf(held.search.from.bounds),
+            areaOf(r.bounds)
+          )
+            ? held.search
+            : undefined;
+        let area = areaOf(r.bounds);
+        if (existing && !held && regionKeepsPlace(existing, r)) {
+          area = areaOf(existing);
+        } else if (own || (capturedOn && !r.linkedStateObjectId)) {
+          // A search region is relative to its StateImage's monitor
+          const toImage = (from: Area, monitors: number[] | undefined) =>
+            convertFrame(from, monitors, image.monitors, knownMonitors);
+          const ownPlace = own && toImage(areaOf(own.item), own.monitors);
+          const place = ownPlace ?? (capturedOn && toImage(area, capturedOn));
+          area = place ?? area;
+          const label = `"${r.name}" on "${image.name}"`;
+          // The place of a linked region comes from the other image
+          if (!r.linkedStateObjectId) {
+            if (!place) {
+              unconverted.push(label);
+            } else if (!isOnMonitors(area, image.monitors, knownMonitors)) {
+              elsewhere.push(label);
+            }
           }
-          return pattern;
+          if (held && own) {
+            const insteadAt = ownPlace ? undefined : area;
+            heldRegions.current.set(r.id, {
+              ...held,
+              search: { ...own, insteadAt },
+            });
+          }
         }
-      );
+        return layOverExisting<ContextSearchRegion>(existing && [existing], {
+          id: r.id,
+          name: r.name,
+          ...area,
+          referenceImageId: r.linkedStateObjectId, // Link to the StateImage that defines position
+        });
+      });
 
-      return { ...image, patterns: updatedPatterns };
+      return writeSearchRegions(image, converted);
     });
 
     await updateState({

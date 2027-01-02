@@ -37,6 +37,10 @@ vi.mock("@/hooks/useRunnerMonitors", () => ({
 const toast = vi.hoisted(() => ({ warning: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 
+import {
+  assignMonitors,
+  noRegionChanges,
+} from "../../../lib/state-image-monitors";
 import { useAnnotationOperations } from "./use-annotation-operations";
 
 const STATE = "state-1";
@@ -757,8 +761,133 @@ describe("moving an annotation", () => {
         act(() => result.current.operations.handleRegionUpdate(r)),
       location: (l: ScreenshotLocation) =>
         act(() => result.current.operations.handleLocationUpdate(l)),
+      remove: (id: string) =>
+        act(() => result.current.operations.handleRegionDelete(id)),
     };
   }
+
+  describe("to a StateImage without patterns", () => {
+    const bare = {
+      id: "image-2",
+      name: "image-2",
+      shared: false,
+      patterns: [],
+    };
+    const own = (id: string) =>
+      app.state(STATE).stateImages.find((i) => i.id === id)!.searchRegions;
+    let app: ReturnType<typeof live>;
+    const start = (
+      stateImages: State["stateImages"],
+      regions = [searchRegion()]
+    ) => {
+      app = live([stateWith({ stateImages })], { regions });
+    };
+    const kept = expect.objectContaining({
+      id: "region-1",
+      x: 1,
+      y: 2,
+      offsetX: 5,
+    });
+
+    it("keeps a search region moved to a StateImage without patterns", async () => {
+      start([image("image-1", ["region-1"]), bare]);
+      await app.region(searchRegion({ saveToStateImageId: "image-2" }));
+      expect(searchRegions(app.state(STATE), "image-1")).toEqual([]);
+      expect(own("image-2")).toEqual([kept]);
+    });
+
+    it("keeps it when the panel moves it in two steps", async () => {
+      app = live(
+        [
+          stateWith({ stateImages: [image("image-1", ["region-1"])] }),
+          stateWith({ id: OTHER, stateImages: [bare] }),
+        ],
+        { regions: [searchRegion()] }
+      );
+      const chosen = searchRegion({
+        saveToStateImageStateId: OTHER,
+        saveToStateImageId: undefined,
+      });
+      await app.region(chosen);
+      await app.region({ ...chosen, saveToStateImageId: "image-2" });
+      expect(app.state(OTHER).stateImages[0]!.searchRegions).toEqual([kept]);
+    });
+
+    it("keeps a new drawn search region", async () => {
+      const operations = render(stateWith({ stateImages: [bare] }), {});
+      await act(() =>
+        operations.handleRegionCreate(
+          searchRegion({ saveToStateImageId: "image-2" })
+        )
+      );
+      expect(savedState().stateImages[0]!.searchRegions).toEqual([
+        expect.objectContaining({ id: "region-1", x: 1, y: 2, width: 3 }),
+      ]);
+    });
+
+    it("leaves one copy when it moves on to an image with a pattern", async () => {
+      start([image("image-1", ["region-1"]), bare, image("image-3")]);
+      await app.region(searchRegion({ saveToStateImageId: "image-2" }));
+      await app.region(searchRegion({ saveToStateImageId: "image-3" }));
+      expect(own("image-2")).toEqual([]);
+      expect(searchRegions(app.state(STATE), "image-3")).toEqual([kept]);
+      expect(own("image-3")).toBeUndefined();
+    });
+
+    it("is removed when the annotation is deleted", async () => {
+      start([image("image-1", ["region-1"]), bare]);
+      await app.region(searchRegion({ saveToStateImageId: "image-2" }));
+      await app.remove("region-1");
+      expect(own("image-2")).toEqual([]);
+    });
+
+    it("does not hide the regions at StateImage level from the search", async () => {
+      const other = {
+        id: "region-2",
+        name: "Other",
+        x: 9,
+        y: 9,
+        width: 1,
+        height: 1,
+      };
+      start([
+        image("image-1", ["region-1"]),
+        { ...image("image-2"), searchRegions: [other] },
+      ]);
+      await app.region(searchRegion({ saveToStateImageId: "image-2" }));
+      expect(searchRegions(app.state(STATE), "image-2")).toEqual([]);
+      expect(own("image-2")).toEqual([other, kept]);
+    });
+
+    it("writes an edit back to the StateImage's own list", async () => {
+      start([image("image-1", ["region-1"]), bare]);
+      await app.region(searchRegion({ saveToStateImageId: "image-2" }));
+      await app.region(
+        searchRegion({ saveToStateImageId: "image-2", name: "Renamed" })
+      );
+      expect(own("image-2")).toEqual([
+        expect.objectContaining({ name: "Renamed", offsetX: 5 }),
+      ]);
+    });
+
+    it("is converted with the displays of the StateImage", async () => {
+      start([image("image-1", ["region-1"]), bare]);
+      await app.region(searchRegion({ saveToStateImageId: "image-2" }));
+      const changes = noRegionChanges();
+      const assigned = assignMonitors(
+        { ...app.state(STATE).stateImages[1]!, monitors: [0] },
+        [1],
+        [
+          { index: 0, x: 0, y: 0, width: 1920, height: 1080 },
+          { index: 1, x: 1920, y: 100, width: 1920, height: 1080 },
+        ],
+        changes
+      );
+      expect(assigned.searchRegions).toEqual([
+        expect.objectContaining({ x: -1919, y: -98 }),
+      ]);
+    });
+  });
 
   it("gives a region its monitors back when the type is changed and changed back", async () => {
     const app = live([stateWith({ regions: [stateRegion] })], {
