@@ -51,12 +51,13 @@ async def collect_user_files(db: AsyncSession, user_id: UUID) -> UserFiles:
         select(User.avatar_url).where(User.id == user_id).with_for_update()  # type: ignore[call-overload]
     )
     # An organization refuses the delete of its owner. Held, it still will after
-    # this read, so there is nothing to look for.
+    # this read, so there is nothing to look for. Held as weakly as its foreign key
+    # does: a member change locks the organization and then needs its actor's row.
     if await db.scalar(
         select(Organization.id)
         .where(Organization.owner_id == user_id)
         .limit(1)
-        .with_for_update()
+        .with_for_update(read=True, key_share=True)
     ):
         return UserFiles(stored={}, project_ids=[], shared_paths=[], avatar_url=None)
     projects = (

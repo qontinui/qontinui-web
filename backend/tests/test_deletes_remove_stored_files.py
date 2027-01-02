@@ -5,6 +5,7 @@ Through the routes, on the migrated schema, over a storage that holds its files 
 memory: each file exists before the delete.
 """
 
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -30,6 +31,7 @@ from app.models.storage_usage import StorageUsage
 from app.models.template_candidate import TemplateCandidate
 from app.models.training_job import TrainingJob, TrainingJobStatus
 from app.models.user import User
+from app.repositories.organization import organization_repo
 from app.services import avatar_service as avatar_module
 from app.services import project_file_references
 from app.services.project_file_references import delete_files
@@ -540,6 +542,34 @@ async def test_a_refused_user_delete_removes_no_file(
     assert await _exists(session_factory, User, target.id)
     assert storage.files == files
     assert path.exists()
+
+
+@pytest.mark.asyncio
+async def test_a_refused_user_delete_does_not_wait_for_a_member_change(
+    session_factory: SessionFactory, storage: _Storage
+) -> None:
+    """A member change holds the organization, then needs its actor's user row. A
+    delete that holds the user and waits for the organization would deadlock.
+    """
+    admin = await _add_user(session_factory)
+    target = await _add_user(session_factory)
+    organization = Organization(
+        id=uuid.uuid4(),
+        name="personal",
+        slug=uuid.uuid4().hex,
+        owner_id=target.id,
+        settings={},
+    )
+    await _add(session_factory, organization)
+
+    async with session_factory() as db:
+        await organization_repo.lock(db, organization.id)
+        response = await asyncio.wait_for(
+            _delete_over_http(session_factory, f"/api/v1/users/{target.id}", admin),
+            timeout=30,
+        )
+
+    assert response.status_code == 409, response.text
 
 
 @pytest.mark.asyncio
