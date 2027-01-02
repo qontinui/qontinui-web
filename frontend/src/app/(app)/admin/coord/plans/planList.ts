@@ -162,7 +162,10 @@ export interface LiveWork {
   bySlug: ReadonlyMap<string, WorkReading>;
 }
 
-function workingSession(session: ReconciliationLiveSession): WorkingSession {
+/** Who works, as coord's list of plans tells it. */
+export function workingSession(
+  session: ReconciliationLiveSession
+): WorkingSession {
   const lastSeen = session.updated_at ?? null;
   const custody = session.custody;
   switch (custody?.state) {

@@ -9,15 +9,22 @@ import {
 } from "@/app/(app)/admin/coord/work-units/blockReason";
 import { reasonWords, shortened } from "./words";
 
-const NONE = "No reason was recorded.";
+/** Written by a program about its own doing, so it gives no reason. */
+const BY_A_PROGRAM =
+  /^\s*(?:derived: (?:phase|predicate|the `|`)|plan file status edge:)/i;
 
-export function blockedWords(note: unknown): string {
-  if (typeof note !== "string" || note.trim() === "" || copiedFromPlan(note))
-    return NONE;
-  const known = blockWords(note);
-  if (known) return known.says;
-  const text = reasonWords(note);
-  return text.length < 8 || /^derived\b/.test(text)
-    ? NONE
-    : `Coord's note: “${shortened(text, 200)}”`;
+export const isMachineNote = (note: string): boolean =>
+  BY_A_PROGRAM.test(note) || copiedFromPlan(note);
+
+/** From the first of the notes that gives a reason. */
+export function blockedWords(...notes: readonly unknown[]): string {
+  const note = notes.find(
+    (n): n is string =>
+      typeof n === "string" && n.trim() !== "" && !isMachineNote(n)
+  );
+  if (note === undefined) return "No reason was recorded.";
+  return (
+    blockWords(note)?.says ??
+    `Coord's note: “${shortened(reasonWords(note) || note, 200)}”`
+  );
 }

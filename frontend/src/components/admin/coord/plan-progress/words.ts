@@ -140,8 +140,9 @@ export function askedWords(text: string, most: number): string {
 const SESSION_OR_PLAN =
   /(?<=[(,;])\s*(?:session|plan)\s+(?:[0-9a-f]{8}[\w-]*|\d{4}-\d{2}-\d{2}-[\w-]+)/g;
 const IDS = /\s*\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{22,}\b/g;
+/** "; resume gate 6bd95fa5-… (pr_merged)", but not what follows it. */
 const GATE_NAMES =
-  /[;,.]?\s*(?:\b(?:resume|recheck|sibling)\s+)?gates?\s+[0-9a-f]{8}.*$/i;
+  /(?:[;,]\s*|\s+|^)(?:(?:resume|recheck|sibling)\s+)?gates?\s+[0-9a-f]{8}[0-9a-f-]*(?:\s*\([^)]*\))?/gi;
 
 /** A reason somebody recorded, without the names of sessions and gates. */
 export function reasonWords(text: string): string {
@@ -155,6 +156,17 @@ export function reasonWords(text: string): string {
     .trim();
 }
 
+/** Marks that the runner leaves in place of a last sentence. */
+const NO_SENTENCE =
+  /^(?:relayed_gate_outcome\b.*|swept-nothing-owed|dismissed)$/s;
+
+/** What a session said when it closed; null when it said nothing. */
+export function closingWords(raw: string | null | undefined): string | null {
+  const text = raw?.trim() ?? "";
+  return NO_SENTENCE.test(text) ? null : reasonWords(text) || null;
+}
+
+const ONLY_AN_ID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/;
 const STARTED_BY_A_GATE = /^gate-continuation:unit:[0-9a-f-]{36}:(.+)$/s;
 const STARTED_FOR_A_CHANGE =
   /^gate-continuation:claim:pr:([\w.-]+\/[\w.-]+)#(\d+)$/;
@@ -163,10 +175,11 @@ const STARTED_FOR_A_CHANGE =
 export function sessionName(raw: string | null | undefined): string | null {
   const name = raw?.trim() ?? "";
   const label = STARTED_BY_A_GATE.exec(name)?.[1];
-  if (label) return label;
+  if (label) return `Session “${label}”`;
   const [, repo, number] = STARTED_FOR_A_CHANGE.exec(name) ?? [];
-  return repo && number
-    ? `Work on #${number} in ${repoName(repo)}`
+  if (repo && number) return `Work on #${number} in ${repoName(repo)}`;
+  return name.startsWith("gate-continuation:") || ONLY_AN_ID.test(name)
+    ? null
     : name || null;
 }
 

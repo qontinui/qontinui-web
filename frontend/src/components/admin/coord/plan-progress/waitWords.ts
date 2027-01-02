@@ -1,8 +1,26 @@
 /** The words around a wait on a plan's page: what follows it, and when. */
 import { phaseWords } from "./phaseLabels";
-import type { Start } from "./starts";
+import type { Start, WaitReading } from "./starts";
+import { valueOf, type Part } from "./types";
 import type { Wait } from "./waits";
 import { counted, dayAndTimeWords, dayWords, onDayWords } from "./words";
+
+/** What is not known about the plans that come first; null when all is. */
+export function unreadPlansWords(plans: number | null): string | null {
+  if (plans === 0) return null;
+  if (plans === null)
+    return "Whether other plans must ship first could not be read.";
+  return `It names ${counted(plans, "plan that comes", "plans that come")} first. Whether ${plans === 1 ? "it has" : "they have"} shipped is not known.`;
+}
+
+/** A count stands there only when it is the whole count. */
+export function waitsHeading(part: Part<WaitReading>): string {
+  const waits = valueOf(part);
+  const count = waits?.waits.length ?? 0;
+  const more = !waits?.complete || waits.unreadDependencies !== 0;
+  if (count === 0) return more ? "What it waits for" : "Waits for nothing";
+  return more ? `Waits for at least ${count}` : `Waits for ${count}`;
+}
 
 /** How many others a session also waits for; 0 when it needs none of them. */
 function othersOf(wait: Wait, starts: readonly Start[]): number {

@@ -1,22 +1,22 @@
 /**
  * What the closed lines of a plan's page say: each states its main number.
- * `reading` is true while a part it is made from is still on its way.
+ *
+ * "None" is said only of a part that was read. One that is still on its way,
+ * or that could not be read, has a sentence of its own.
  */
-import type { Change } from "./changes";
+import type { ChangeReading } from "./changes";
 import type { PlanPullRequest } from "./pullRequests";
 import type { SessionReading } from "./sessions";
-import { agoWords, counted } from "./words";
+import type { Part } from "./types";
+import { agoWords, counted, listWords } from "./words";
 
-const unread = (reading: boolean) => (reading ? "Reading…" : "Not known");
+const MISSING = { reading: "Reading…", not_read: "Not known" } as const;
 
-export function sessionsLine(
-  sessions: SessionReading | null,
-  reading: boolean
-): string {
-  if (sessions === null) return unread(reading);
-  const { all, total, exact, lines } = sessions;
-  if (!all)
-    return `Its gates started ${total === 0 ? "none" : counted(total, "session")}. Others are ${reading ? "still being read" : "not known"}.`;
+export function sessionsLine(sessions: Part<SessionReading>): string {
+  if (sessions.state !== "read") return MISSING[sessions.state];
+  const { others, total, exact, lines } = sessions.value;
+  if (others !== "read")
+    return `Its gates started ${total === 0 ? "none" : counted(total, "session")}. Others are ${others === "reading" ? "still being read" : "not known"}.`;
   if (total === 0) return "None is known to have worked on it.";
   const of = total > lines.length ? ` of the newest ${lines.length}` : "";
   return `${exact ? "" : "Up to "}${counted(total, "session")}. ${endsWords(lines, of)}`;
@@ -37,10 +37,15 @@ function endsWords(lines: SessionReading["lines"], of: string): string {
 }
 
 export function pullRequestsLine(
-  pullRequests: readonly PlanPullRequest[] | null,
-  reading: boolean
+  part: Part<readonly PlanPullRequest[]>
 ): string {
-  if (pullRequests === null) return unread(reading);
+  if (part.state !== "read") return MISSING[part.state];
+  const pullRequests = part.value.filter((p) => p.number !== null);
+  const commits = part.value.length - pullRequests.length;
+  const landed =
+    commits > 0 &&
+    `${counted(commits, "commit")} landed without a pull request`;
+  if (pullRequests.length === 0 && landed) return landed;
   if (pullRequests.length === 0)
     return "None names this plan. One may exist that does not.";
   const count = (state: PlanPullRequest["state"]) =>
@@ -51,20 +56,35 @@ export function pullRequestsLine(
     [count("closed"), "closed without landing"],
     [count(null), "not known"],
   ] as const;
-  return `${counted(pullRequests.length, "pull request")}: ${parts
+  const counts = parts
     .filter(([n]) => n > 0)
     .map(([n, words]) => `${n} ${words}`)
-    .join(", ")}`;
+    .join(", ");
+  return `${counted(pullRequests.length, "pull request")}: ${counts}${landed ? `. ${landed}` : ""}`;
 }
 
-export function changesLine(
-  changes: readonly Change[] | null,
-  now: number,
-  reading: boolean
-): string {
-  if (changes === null) return unread(reading);
-  const [last] = changes;
-  return last === undefined
-    ? "No change is recorded."
-    : `Last ${agoWords(last.at, now)}: ${last.what}`;
+/** What the list of changes leaves out; null when it is complete. */
+export function changesMissing({
+  onTheWay,
+  unread,
+}: ChangeReading): string | null {
+  if (unread.length > 0) return `Not known here: ${listWords(unread)}.`;
+  return onTheWay.length > 0
+    ? `Still being read: ${listWords(onTheWay)}.`
+    : null;
+}
+
+export function changesLine(changes: ChangeReading, now: number): string {
+  const [last] = changes.items;
+  const missing = changesMissing(changes);
+  if (last === undefined)
+    return missing === null
+      ? "No change is recorded."
+      : changes.unread.length > 0
+        ? "Not known"
+        : "Reading…";
+  const words = `Last ${agoWords(last.at, now)}: ${last.what}`;
+  return missing === null
+    ? words
+    : `${words}. ${changes.unread.length > 0 ? "Not every change is known." : "More is being read."}`;
 }

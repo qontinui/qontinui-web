@@ -7,16 +7,11 @@
 
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
 import type { DeliveryView } from "@/lib/api/operations/coordPlans";
-import {
-  questionsInReading,
-  readAsks,
-  waitOfAsk,
-  type AskReading,
-} from "./asks";
+import { readAsks, waitOfAsk, type AsksReading } from "./asks";
 import { blockedWords } from "./blockedWords";
-import { readChanges, type Change } from "./changes";
+import { readChanges, type ChangeReading } from "./changes";
 import { startedAt } from "./gateRoles";
-import { outlookOf } from "./outlook";
+import { outlookOf, type Outlook } from "./outlook";
 import { readPhases, type PhaseReading } from "./phaseState";
 import { lastChangeWords, type PlanFacts } from "./planFacts";
 import { planStateOf, type PlanState } from "./planState";
@@ -33,28 +28,34 @@ import {
 import { readWaits, type WaitReading } from "./starts";
 import { documentSays, statusKindOf } from "./statusWords";
 import {
+  mapPart,
+  NOT_READ,
+  read,
+  READING,
   servedPart,
   valueOf,
+  type Part,
   type PlanProgressInput,
   type PlanRecord,
 } from "./types";
 import { later } from "./waits";
-import { DAY, msOf, withoutMarks } from "./words";
+import { DAY, msOf, sessionName, withoutMarks } from "./words";
 
 /** Coord's own rule for a plan that stopped. */
 const QUIET_AFTER = 14 * DAY;
 
-/** What a plan's page says. Null for what was not read. */
+/** What a plan's page says. Each part knows whether it was read. */
 export interface PlanProgress {
   title: string;
   state: PlanState;
-  /** What the operator is asked, the longest wait first. */
-  asks: AskReading[] | null;
+  /** What the operator is asked. */
+  asks: Part<AsksReading>;
   phases: PhaseReading;
-  waits: WaitReading | null;
-  pullRequests: PlanPullRequest[] | null;
-  sessions: SessionReading | null;
-  changes: Change[] | null;
+  waits: Part<WaitReading>;
+  pullRequests: Part<PlanPullRequest[]>;
+  sessions: Part<SessionReading>;
+  changes: ChangeReading;
+  /** The newest change that is known. */
   lastChangeAt: number | null;
 }
 
@@ -71,7 +72,7 @@ function lastChange(
   return newest([
     msOf(record?.unit.created_at),
     msOf(record?.unit.first_in_progress_at),
-    ...(record?.history.map((h) => msOf(h.transitioned_at)) ?? []),
+    ...(record?.history?.map((h) => msOf(h.transitioned_at)) ?? []),
     ...(valueOf(input.gates)?.rows.map(startedAt) ?? []),
     ...(proof?.phases_attested_detail?.map((d) => msOf(d.attested_at)) ?? []),
   ]);
@@ -88,34 +89,51 @@ function statusOf(record: PlanRecord | null): PlanFacts["status"] {
     word,
     since:
       newest(
-        record.history
+        (record.history ?? [])
           .filter((h) => h.to_status === word && h.from_status !== word)
           .map((h) => msOf(h.transitioned_at))
       ) ?? (kind === "shipped" ? msOf(record.unit.first_shipped_at) : null),
     wasStarted:
       !!record.unit.first_in_progress_at ||
-      record.history.some((h) => started(h.from_status)),
+      !!record.history?.some((h) => started(h.from_status)),
   };
 }
 
 function blockedBecause(record: PlanRecord | null): string | null {
   if (!record) return null;
-  const change = record.history.find((h) => h.to_status === "blocked");
-  return blockedWords(change?.reason || record.unit.metadata?.blocked_on);
+  const change = record.history?.find((h) => h.to_status === "blocked");
+  return blockedWords(record.unit.metadata?.blocked_on, change?.reason);
+}
+
+/** A pull request landed on a day that is not known. It may be newer than
+ *  every change that is. */
+function landedOnUnknownDay(
+  input: PlanProgressInput,
+  pullRequests: readonly PlanPullRequest[] | null
+): boolean {
+  return (
+    !servedPart(input.answer, "last_change") &&
+    !!pullRequests?.some(
+      (p) => p.state === "landed" && p.landedAt === null && !p.planTextOnly
+    )
+  );
 }
 
 /** Coord's class where it is served, else worked out by the same rule. */
 function isQuiet(
   input: PlanProgressInput,
   lastChangeAt: number | null,
-  unfinished: PlanFacts["unfinished"]
+  unfinished: PlanFacts["unfinished"],
+  newerIsPossible: boolean
 ): boolean | null {
   const served = servedPart(input.answer, "class");
   if (served) return served.class === "stalled";
   if (unfinished === null || lastChangeAt === null) return null;
   // Coord's answer decides it, so its own rule waits until that is there.
   if (input.answer.state === "reading") return null;
-  return unfinished.length === 0 && input.now - lastChangeAt >= QUIET_AFTER;
+  if (unfinished.length > 0 || input.now - lastChangeAt < QUIET_AFTER)
+    return false;
+  return newerIsPossible ? null : true;
 }
 
 /** Landed pull requests that do not say which phase they deliver. */
@@ -128,9 +146,54 @@ function landedWithoutPhase(
     pullRequests?.filter((p) => p.state === "landed" && !p.planTextOnly) ?? [];
   if (servedPart(input.answer, "pull_requests"))
     return landed.filter((p) => p.phases?.length === 0).length;
-  // Coord cannot tell what is left exactly when none of them names a phase.
-  return proof !== null && proof.phases_remaining === null ? landed.length : 0;
+  // Citations do not say it. Only when no phase at all was delivered is it
+  // certain that none of them names one.
+  const delivered = [
+    ...(proof?.phases_delivered ?? []),
+    ...(proof?.phases_delivered_labels ?? []),
+  ];
+  return proof?.phases_remaining === null && delivered.length === 0
+    ? landed.length
+    : 0;
 }
+
+/** Null while a start can stand among the gates that were not read. */
+function knownOutlook(
+  input: PlanProgressInput,
+  waits: WaitReading | null
+): Outlook | null {
+  if (waits === null) return null;
+  const outlook = outlookOf(waits, input.now);
+  return waits.complete ||
+    servedPart(input.answer, "starts") ||
+    outlook.kind === "due" ||
+    outlook.kind === "will_start"
+    ? outlook
+    : null;
+}
+
+/** Null when somebody may have worked on it whom nothing here names. */
+function isUntouched(
+  confirmed: PlanFacts["confirmed"],
+  sessions: SessionReading | null,
+  pullRequests: readonly PlanPullRequest[] | null
+): boolean | null {
+  if (
+    (confirmed?.confirmed ?? 0) > 0 ||
+    (sessions?.total ?? 0) > 0 ||
+    pullRequests?.some((p) => !p.planTextOnly)
+  )
+    return false;
+  return confirmed !== null &&
+    sessions?.others === "read" &&
+    pullRequests !== null
+    ? true
+    : null;
+}
+
+/** What takes the place of something made from a part that is not there. */
+const missing = (part: Part<unknown>): Part<never> =>
+  part.state === "reading" ? READING : NOT_READ;
 
 // ---------------------------------------------------------------------------
 
@@ -138,11 +201,14 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const record = valueOf(input.record);
   const proof = valueOf(input.proof);
   const inOrder = readWaits(input);
-  const pullRequests = readPullRequests(input);
-  const sessions = readSessions(input);
-  const asks = readAsks(input, inOrder);
+  const pullRequestsPart = readPullRequests(input);
+  const pullRequests = valueOf(pullRequestsPart);
+  const sessionsPart = readSessions(input);
+  const sessions = valueOf(sessionsPart);
+  const asksPart = readAsks(input, inOrder);
+  const asks = valueOf(asksPart);
   const yours = new Set(
-    asks?.flatMap(({ ask }) => waitOfAsk(ask, inOrder) ?? [])
+    asks?.items.flatMap(({ ask }) => waitOfAsk(ask, inOrder) ?? [])
   );
   const waits = inOrder && {
     ...inOrder,
@@ -153,6 +219,9 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     sessions,
     pullRequests,
     asksYou: (w) => yours.has(w),
+    onTheWay: [input.gates, sessionsPart, pullRequestsPart].some(
+      (part) => part.state === "reading"
+    ),
   });
   const working =
     servedPart(input.answer, "working_now")?.items ?? valueOf(input.workingNow);
@@ -167,6 +236,9 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
       )
       .map((p) => ({ name: pullRequestWords(p), open: p.state === "open" })) ??
     null;
+  const newerIsPossible = landedOnUnknownDay(input, pullRequests);
+  // Those the gates started are not all of them, so they decide nothing.
+  const everySession = sessions?.others === "read" ? sessions.lines : null;
   const facts: PlanFacts = {
     now: input.now,
     reading:
@@ -177,52 +249,56 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
         input.gates,
         input.answer,
         input.workingNow,
-      ].some((part) => part.state === "reading") || questionsInReading(input)
+      ].some((part) => part.state === "reading") || asks?.others === "reading"
         ? "Reading the plan…"
         : null,
     status: statusOf(record),
     documentSays: documentSays(record?.documentStatus),
+    documentRead: record?.documentRead ?? false,
     confirmed: phases.confirmed,
-    asks: asks?.map(({ open }) => open) ?? null,
+    asks: asks?.items.map(({ open }) => open) ?? null,
+    asksUnread: asks?.others !== "read",
     working:
-      working?.flatMap((w) => {
-        const at = msOf(w.reported_at);
-        return at === null ? [] : [{ name: w.name, at }];
-      }) ?? null,
-    outlook: waits && outlookOf(waits, input.now),
+      working?.map((w) => ({
+        name: sessionName(w.name),
+        at: msOf(w.reported_at),
+      })) ?? null,
+    outlook: knownOutlook(input, waits),
     failedStart: waits?.failed ?? null,
     unfinished,
     landedWithoutPhase: landedWithoutPhase(input, pullRequests, proof),
-    quiet: isQuiet(input, lastChangeAt, unfinished),
+    quiet: isQuiet(
+      input,
+      lastChangeAt,
+      unfinished,
+      newerIsPossible || record?.history === null
+    ),
     lastChangeAt,
+    landedOnUnknownDay: newerIsPossible,
     lastChangeWas: lastChangeWords(servedPart(input.answer, "last_change")),
-    // Those the gates started are not all of them, so they decide nothing.
-    sessions: sessions?.all ? sessions.lines : null,
-    unreadPlans: waits?.unreadDependencies ?? 0,
+    sessions: everySession,
+    unreadPlans: waits ? waits.unreadDependencies : 0,
     blockedBecause: blockedBecause(record),
-    incompleteSessions: incompleteInARow(sessions?.lines ?? []),
-    untouched:
-      sessions?.total === 0 &&
-      (phases.confirmed?.confirmed ?? 0) === 0 &&
-      pullRequests !== null &&
-      pullRequests.every((p) => p.planTextOnly),
+    incompleteSessions: incompleteInARow(everySession ?? []),
+    untouched: isUntouched(phases.confirmed, sessions, pullRequests),
   };
   return {
     title: withoutMarks(planTitle(record?.unit.title, input.slug)),
     state: planStateOf(facts),
-    asks,
+    asks: asksPart,
     phases,
-    waits,
-    pullRequests,
-    sessions,
-    changes:
-      record &&
-      readChanges({
-        history: record.history,
-        pullRequests: pullRequests ?? [],
-        proof,
-        sessions: sessions?.lines ?? [],
-      }),
+    waits: waits === null ? missing(input.gates) : read(waits),
+    pullRequests: pullRequestsPart,
+    sessions: sessionsPart,
+    changes: readChanges({
+      history:
+        record?.history === null
+          ? NOT_READ
+          : mapPart(input.record, (r) => r.history ?? []),
+      pullRequests: pullRequestsPart,
+      proof: input.proof,
+      sessions: sessionsPart,
+    }),
     lastChangeAt,
   };
 }

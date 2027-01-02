@@ -55,6 +55,8 @@ export interface PhaseLine extends PhaseRef, Mark, FoundForPhase {
 }
 
 export interface PhaseReading {
+  /** What holds the phases is still on its way. */
+  onTheWay: boolean;
   lines: PhaseLine[];
   /** Null when it is not known for every phase. */
   confirmed: ConfirmedPhases | null;
@@ -65,6 +67,8 @@ interface PhaseSources {
   sessions: SessionReading | null;
   pullRequests: readonly PlanPullRequest[] | null;
   asksYou: (wait: Wait) => boolean;
+  /** One of the three is still on its way. */
+  onTheWay: boolean;
 }
 
 /** "Phase 4a" also goes by coord's number 4, unless another phase of the plan
@@ -169,9 +173,11 @@ function markOfNothing(s: PhaseSources): Pick<Mark, "state"> & Partial<Mark> {
   if (!s.waits?.complete || s.sessions === null || s.pullRequests === null)
     return {
       state: "not_read",
-      reason: "not everything about it was read",
+      reason: s.onTheWay
+        ? "what holds it is still being read"
+        : "not everything about it was read",
       explain: [
-        "Nothing confirms this phase. Not everything about it was read.",
+        `Nothing confirms this phase. ${s.onTheWay ? "What holds it is still being read." : "Not everything about it was read."}`,
       ],
     };
   // Only coord's answer about one plan says what its pull requests are for.
@@ -220,6 +226,7 @@ export function readPhases(
 ): PhaseReading {
   const { phases, confirmed } = readProof(metadata, proof);
   return {
+    onTheWay: sources.onTheWay,
     lines: phases.map((p, place): PhaseLine => {
       const found = foundFor(namesOf(p, phases), sources);
       return {

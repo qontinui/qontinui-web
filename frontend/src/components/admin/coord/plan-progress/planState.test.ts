@@ -6,7 +6,6 @@ import { readPlanProgress } from "./readPlanProgress";
 import {
   answer,
   daysAgo,
-  DID_START,
   gate,
   gatesOf,
   inDays,
@@ -23,6 +22,7 @@ import {
   type GateRow,
   type PlanProgressInput,
   type PlanRecord,
+  type ServedSession,
 } from "./types";
 import { HOUR } from "./words";
 
@@ -326,7 +326,9 @@ describe("the state of a plan", () => {
       stateOf({ record: blocked, gates: gates(gate(STARTS)) })
     ).toMatchObject({
       kind: "waiting",
-      detail: expect.arrayContaining(["It is marked as blocked."]),
+      detail: expect.arrayContaining([
+        "It is marked as blocked. Coord's note: “No licence yet”",
+      ]),
     });
   });
 
@@ -488,6 +490,7 @@ describe("the state of a plan", () => {
       stateOf({
         record: moved("draft", "vetted", 27, { first_in_progress_at: null }),
         proof: read({ phases_declared_indices: [1, 2, 3, 4] }),
+        answer: read(answer()),
       })
     ).toMatchObject({
       kind: "not_started",
@@ -496,6 +499,13 @@ describe("the state of a plan", () => {
       sentence: "Nothing is set to start it.",
       detail: ["It was checked and ready to build 27 days ago."],
     });
+    // Without coord's answer a session may have worked on it.
+    expect(
+      stateOf({
+        record: moved("draft", "vetted", 27, { first_in_progress_at: null }),
+        proof: read({ phases_declared_indices: [1, 2, 3, 4] }),
+      }).detail
+    ).toContain("Whether anybody worked on it is not known.");
   });
 
   it("20: status not known, for any other word and for none", () => {
@@ -558,18 +568,36 @@ describe("the word and the sentence of a state", () => {
 
 describe("the sentences below it", () => {
   it("say that sessions did not get it done, when several did not", () => {
-    const silent = (days: number) =>
-      gate({
-        ...DID_START,
-        continuation_state: "work_unreported",
-        continuation_consumed_at: daysAgo(days),
-      });
-    expect(stateOf({ gates: gates(silent(20), silent(30)) }).detail).toContain(
+    const silent = (days: number): ServedSession => ({
+      session_id: `s-${days}`,
+      name: "build it",
+      computer: null,
+      via: "gate",
+      gate_id: null,
+      phase_name: null,
+      started_at: daysAgo(days),
+      last_report_at: null,
+      ended_at: daysAgo(days),
+      end: "gave_up",
+      closing_line: null,
+    });
+    const detail = (...items: ServedSession[]) =>
+      stateOf({
+        answer: read(
+          answer({
+            sessions: {
+              state: "read",
+              total: items.length,
+              unresolved: 0,
+              items,
+            },
+          })
+        ),
+      }).detail.join(" ");
+    expect(detail(silent(20), silent(30))).toContain(
       "The last 2 sessions did not report their work complete."
     );
-    expect(stateOf({ gates: gates(silent(20)) }).detail).not.toContain(
-      "The last 1 sessions did not report their work complete."
-    );
+    expect(detail(silent(20))).not.toContain("did not report their work");
   });
 
   it("are at most four", () => {

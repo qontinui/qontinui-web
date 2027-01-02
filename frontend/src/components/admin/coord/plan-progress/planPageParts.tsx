@@ -153,12 +153,20 @@ export function RawNames({ children }: { children: string }) {
 export function PullRequestLink({
   repo,
   number,
+  commit = null,
 }: {
   repo: string;
   number: number | null;
+  /** The commit, when it landed without a pull request. */
+  commit?: string | null;
 }) {
   const words = pullRequestWords({ repo, number });
-  const href = number === null ? null : githubPrUrl(`${repo}#${number}`);
+  const href =
+    number !== null
+      ? githubPrUrl(`${repo}#${number}`)
+      : commit !== null && /^[\w.-]+\/[\w.-]+$/.test(repo)
+        ? `https://github.com/${repo}/commit/${encodeURIComponent(commit)}`
+        : null;
   if (href === null) return <>{words}</>;
   return (
     <a

@@ -128,9 +128,16 @@ export async function fetchAnsweredPolicyGapQuestions(
 }
 
 /** `GET /agent-questions/{question_id}` (handler `get_agent_question`). */
-export async function fetchAgentQuestion(questionId: string): Promise<unknown> {
+export async function fetchAgentQuestion(
+  questionId: string,
+  options: HttpOptions = {}
+): Promise<unknown> {
   const url = `${OPERATIONS_BASE}/agent-questions/${encodeURIComponent(questionId)}`;
-  const res = await httpClient.fetch(url, { method: "GET", idempotent: true });
+  const res = await httpClient.fetch(url, {
+    ...options,
+    method: "GET",
+    idempotent: true,
+  });
   return readJson<unknown>(res, `GET ${url}`);
 }
 

@@ -16,6 +16,7 @@ import {
   onDayWords,
   reasonWords,
   repoName,
+  closingWords,
   sessionName,
   shortened,
   sinceWords,
@@ -93,9 +94,29 @@ describe("texts", () => {
   it("takes the names of sessions and gates out of a reason", () => {
     expect(
       reasonWords(
-        "Phase 2 waits for a decision (session 5e5cd665-a4c2-4bdb-923c-31c8118f00b6); gate 556a577e watches"
+        "Phase 2 waits for a decision (session 5e5cd665-a4c2-4bdb-923c-31c8118f00b6); gate 556a577e"
       )
     ).toBe("Phase 2 waits for a decision");
+    // What follows the gate's name is the reason as well.
+    expect(
+      reasonWords(
+        "HELD behind #12; resume gate 556a577e-c513-4bab-9891-b27e14808fda (pr_merged). The vendor signs on Friday."
+      )
+    ).toBe("HELD behind #12. The vendor signs on Friday.");
+  });
+
+  it("shows no mark of the runner as a session's last sentence", () => {
+    for (const mark of [
+      "relayed_gate_outcome: pass",
+      "swept-nothing-owed",
+      "dismissed",
+      " ",
+      null,
+    ])
+      expect(closingWords(mark)).toBeNull();
+    expect(closingWords("Dismissed the old lock.")).toBe(
+      "Dismissed the old lock."
+    );
   });
 
   it("joins a list, and goes on after when", () => {
@@ -114,7 +135,7 @@ describe("a session's name", () => {
     [
       "the label of the gate that started it",
       `${made}unit:7eb45548-c513-4bab-9891-b27e14808fda:Phase 34 (run 4): check`,
-      "Phase 34 (run 4): check",
+      "Session “Phase 34 (run 4): check”",
     ],
     [
       "the pull request that it was started for",
@@ -122,10 +143,11 @@ describe("a session's name", () => {
       "Work on #143 in qontinui-coord",
     ],
     [
-      "a shape that no rule knows, as it is",
+      "no name, when it is a mark of coord that no rule knows",
       `${made}claim:lane:qontinui/qontinui-coord:auto-3`,
-      `${made}claim:lane:qontinui/qontinui-coord:auto-3`,
+      null,
     ],
+    ["no name, when it is an id", "7eb45548-c513-4bab-9891-b27e14808fda", null],
     ["none", null, null],
     ["an empty one", " ", null],
   ])("%s", (_name, raw, words) => {
@@ -236,8 +258,18 @@ describe("why a plan is blocked", () => {
     [null],
     [""],
     ["plan file status edge: vetted -> blocked"],
-    ["derived: something"],
+    ["derived: phase evidence"],
+    ["derived: the `shipped` predicate no longer holds (a phase)"],
   ])("says that none was recorded for %s", (note) => {
     expect(blockedWords(note)).toBe("No reason was recorded.");
+  });
+
+  it("takes the plan's own note before the change of its status", () => {
+    expect(blockedWords("The vendor must sign first", "An older one")).toBe(
+      "Coord's note: “The vendor must sign first”"
+    );
+    expect(
+      blockedWords("plan file status edge: vetted -> blocked", "No licence")
+    ).toBe("Coord's note: “No licence”");
   });
 });

@@ -119,6 +119,7 @@ export function record(
       },
     ],
     documentStatus: null,
+    documentRead: true,
     ...rest,
   };
 }

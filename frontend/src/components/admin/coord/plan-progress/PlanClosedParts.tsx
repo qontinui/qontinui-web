@@ -13,8 +13,13 @@ import {
   RecordRow,
   RowTime,
 } from "@/components/console";
-import type { Change } from "./changes";
-import { changesLine, pullRequestsLine, sessionsLine } from "./closedLines";
+import type { Change, ChangeReading } from "./changes";
+import {
+  changesLine,
+  changesMissing,
+  pullRequestsLine,
+  sessionsLine,
+} from "./closedLines";
 import { phaseWords } from "./phaseLabels";
 import {
   NarrowReason,
@@ -24,6 +29,7 @@ import {
 } from "./planPageParts";
 import type { PlanPullRequest } from "./pullRequests";
 import type { SessionLine, SessionReading } from "./sessions";
+import { valueOf, type Part } from "./types";
 import { counted, dayAndTimeWords, repoName } from "./words";
 
 const FIRST = 8;
@@ -98,7 +104,12 @@ function SessionRow({
       status={<NarrowReason>{end}</NarrowReason>}
       reason={end}
       time={
-        <RowTime at={iso(session.lastAt)} {...MOMENT_WORDS[session.lastWas]} />
+        session.lastAt !== null && (
+          <RowTime
+            at={iso(session.lastAt)}
+            {...MOMENT_WORDS[session.lastWas]}
+          />
+        )
       }
       expanded={expanded}
       onToggle={onToggle}
@@ -109,8 +120,9 @@ function SessionRow({
           <div className="space-y-1.5">
             <p>
               {sentence(what)}
-              {computer && ` on the computer ${computer}`}
-              {startedAt !== null && `, ${dayAndTimeWords(startedAt)}`}.{" "}
+              {computer && ` on the computer ${computer}`}.{" "}
+              {startedAt !== null &&
+                `It started on ${dayAndTimeWords(startedAt)}. `}
               {session.over === null
                 ? "Whether it has ended is not known."
                 : `It ${session.over ? end : "has not ended yet"}.`}
@@ -177,21 +189,19 @@ export function SessionLines({
 }
 
 export function PlanSessions({
-  sessions,
-  reading,
+  part,
   wide,
 }: {
-  sessions: SessionReading | null;
-  /** A part they are made from is still on its way. */
-  reading: boolean;
+  part: Part<SessionReading>;
   wide: boolean;
 }) {
+  const sessions = valueOf(part);
   const unresolved = sessions?.unresolved ?? 0;
   const unlisted = sessions ? sessions.total - sessions.lines.length : 0;
   return (
     <ClosedPart
       title="Sessions"
-      line={sessionsLine(sessions, reading)}
+      line={sessionsLine(part)}
       wide={wide}
       testId="coord-plan-sessions"
     >
@@ -199,9 +209,9 @@ export function PlanSessions({
         sessions={sessions?.lines ?? []}
         wide={wide}
         empty={
-          sessions !== null
+          sessions?.others === "read"
             ? "Nobody is known to have worked on it."
-            : reading
+            : (sessions?.others ?? part.state) === "reading"
               ? "Reading who worked on it…"
               : "Who worked on it could not be read."
         }
@@ -307,7 +317,11 @@ function PullRequestRow({
         }
         actions={
           <p className="text-xs">
-            <PullRequestLink repo={p.repo} number={p.number} />
+            <PullRequestLink
+              repo={p.repo}
+              number={p.number}
+              commit={p.commit}
+            />
           </p>
         }
       />
@@ -316,14 +330,13 @@ function PullRequestRow({
 }
 
 export function PlanPullRequests({
-  pullRequests,
-  reading,
+  part,
   wide,
 }: {
-  pullRequests: readonly PlanPullRequest[] | null;
-  reading: boolean;
+  part: Part<readonly PlanPullRequest[]>;
   wide: boolean;
 }) {
+  const pullRequests = valueOf(part);
   const { shown, more } = useShown(
     pullRequests ?? [],
     wide ? FIRST_WHEN_WIDE : FIRST,
@@ -332,7 +345,7 @@ export function PlanPullRequests({
   return (
     <ClosedPart
       title="Pull requests"
-      line={pullRequestsLine(pullRequests, reading)}
+      line={pullRequestsLine(part)}
       wide={wide}
       testId="coord-plan-pull-requests"
     >
@@ -358,7 +371,7 @@ export function PlanPullRequests({
           <p className="text-sm text-muted-foreground">
             {pullRequests !== null
               ? "A pull request names a plan in its description. None does so here."
-              : reading
+              : part.state === "reading"
                 ? "Reading its pull requests…"
                 : "Its pull requests could not be read."}
           </p>
@@ -414,32 +427,32 @@ export function ChangeLines({
 
 export function PlanChanges({
   changes,
-  reading,
   now,
   wide,
 }: {
-  changes: readonly Change[] | null;
-  reading: boolean;
+  changes: ChangeReading;
   now: number;
   wide: boolean;
 }) {
+  const missing = changesMissing(changes);
   return (
     <ClosedPart
       title="What happened"
-      line={changesLine(changes, now, reading)}
+      line={changesLine(changes, now)}
       wide={wide}
       testId="coord-plan-changes"
     >
-      {changes !== null && changes.length > 0 ? (
-        <ChangeLines changes={changes} wide={wide} />
+      {changes.items.length > 0 && (
+        <ChangeLines changes={changes.items} wide={wide} />
+      )}
+      {missing !== null ? (
+        <p className="text-xs text-muted-foreground">{missing}</p>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          {changes !== null
-            ? "Nothing is recorded since the plan was written."
-            : reading
-              ? "Reading what happened…"
-              : "What happened could not be read."}
-        </p>
+        changes.items.length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            Nothing is recorded since the plan was written.
+          </p>
+        )
       )}
     </ClosedPart>
   );

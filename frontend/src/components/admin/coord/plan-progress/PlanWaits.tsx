@@ -13,7 +13,7 @@ import {
   untilLabel,
 } from "@/components/console";
 import { Button } from "@/components/ui/button";
-import { askVerb, waitOfAsk, type AskReading } from "./asks";
+import { askVerb, waitOfAsk, type AskReading, type AsksReading } from "./asks";
 import { WAIT_LABEL } from "./conditionWords";
 import { askHref, gateHref, planHref } from "./links";
 import {
@@ -25,12 +25,15 @@ import {
 } from "./planPageParts";
 import { PLAN_WAIT_PALETTE, waitStatus } from "./planProgressStatus";
 import type { Start, WaitReading } from "./starts";
+import { valueOf, type Part } from "./types";
 import type { Wait } from "./waits";
 import {
   followsSentence,
   followsWords,
   sinceVerb,
   timesOfWait,
+  unreadPlansWords,
+  waitsHeading,
 } from "./waitWords";
 import { clockWords, dayWords } from "./words";
 
@@ -170,46 +173,40 @@ function WaitRow({
 }
 
 export function PlanWaits({
-  waits,
+  part,
   asks,
   planCannotGoOn,
-  reading,
   wide,
   now,
 }: {
-  /** Null when they were not read. */
-  waits: WaitReading | null;
-  asks: readonly AskReading[] | null;
+  part: Part<WaitReading>;
+  asks: Part<AsksReading>;
   planCannotGoOn: boolean;
-  /** They are still on their way. */
-  reading: boolean;
   wide: boolean;
   now: number;
 }) {
+  const waits = valueOf(part);
+  const morePlans = waits && unreadPlansWords(waits.unreadDependencies);
   const { shown, more } = useShown(
     waits?.waits ?? [],
     wide ? FIRST_WHEN_WIDE : FIRST,
     "waits"
   );
   const askOf = (wait: Wait) =>
-    asks?.find((a) => waitOfAsk(a.ask, waits) === wait) ?? null;
+    valueOf(asks)?.items.find((a) => waitOfAsk(a.ask, waits) === wait) ?? null;
   const note = (text: ReactNode) => (
     <p className="text-sm text-muted-foreground">{text}</p>
   );
-  const count = waits?.waits.length;
   return (
     <section
       className="space-y-2"
       aria-labelledby="plan-waits"
       data-testid="coord-plan-waits"
     >
-      <SectionHead
-        id="plan-waits"
-        title={count === 0 ? "Waits for nothing" : `Waits for ${count ?? "–"}`}
-      />
+      <SectionHead id="plan-waits" title={waitsHeading(part)} />
       {waits === null ? (
         note(
-          reading
+          part.state === "reading"
             ? "Reading what it waits for…"
             : "What it waits for could not be read."
         )
@@ -236,6 +233,7 @@ export function PlanWaits({
               {line}
             </p>
           ))}
+          {morePlans !== null && note(morePlans)}
           {!waits.complete &&
             note("More is set for this plan than could be read at once.")}
         </>

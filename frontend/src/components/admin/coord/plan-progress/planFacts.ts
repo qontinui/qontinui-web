@@ -10,6 +10,8 @@
 import type { Outlook } from "./outlook";
 import type { ConfirmedPhases } from "./phaseProof";
 import type { FailedStart } from "./starts";
+import { unreadPlansWords } from "./waitWords";
+import type { SessionMoment } from "./sessions";
 import type { DocumentSays, StatusKind } from "./statusWords";
 import type { LastChange } from "./types";
 import { agoWords, counted, shortened } from "./words";
@@ -28,6 +30,7 @@ export interface SessionFact {
   name: string | null;
   /** Its last report, or its start when it never reported. */
   lastAt: number | null;
+  lastWas: SessionMoment;
   /** False only for one that has not ended. */
   over: boolean | null;
 }
@@ -52,8 +55,12 @@ export interface PlanFacts {
     wasStarted: boolean;
   } | null;
   documentSays: DocumentSays | null;
+  /** False when nobody could look what its own text says. */
+  documentRead: boolean;
   confirmed: ConfirmedPhases | null;
   asks: OpenAsk[] | null;
+  /** More than these may be asked. */
+  asksUnread: boolean;
   /** Sessions that reported work within the last hour. */
   working: { name: string | null; at: number | null }[] | null;
   outlook: Outlook | null;
@@ -64,19 +71,24 @@ export interface PlanFacts {
   /** Coord counts it as stopped: no change for 14 days, and nothing next. */
   quiet: boolean | null;
   lastChangeAt: number | null;
+  /** A pull request landed, and on which day is not known: `lastChangeAt` may
+   *  be too early. */
+  landedOnUnknownDay: boolean;
   /** What the last change was, as a sentence. */
   lastChangeWas: string | null;
   /** The newest first. */
   sessions: SessionFact[] | null;
-  /** Plans it names as coming first whose state nobody read. */
-  unreadPlans: number;
+  /** Plans it names as coming first whose state nobody read; null when it is
+   *  not known whether it names any. */
+  unreadPlans: number | null;
   /** Why it is marked as blocked, as a sentence. */
   blockedBecause: string | null;
   /** How many of its last sessions ended without saying that their work is
    *  complete, in a row. */
   incompleteSessions: number;
-  /** Nothing at all is recorded about work on it. */
-  untouched: boolean;
+  /** Nothing at all is recorded about work on it; null when that is not
+   *  known. */
+  untouched: boolean | null;
 }
 
 /** " 28 days ago", or nothing when the time is not known. */
@@ -164,14 +176,15 @@ export function lastChangeWords(change: LastChange | null): string | null {
 export function moreWords(
   f: PlanFacts,
   { withAge = true } = {}
-): (string | false)[] {
+): (string | null | false)[] {
   return [
     f.confirmed !== null && progressWords(f.confirmed),
     withAge &&
       f.lastChangeAt !== null &&
-      `The last change was ${agoWords(f.lastChangeAt, f.now)}.`,
-    f.unreadPlans > 0 &&
-      `It names ${counted(f.unreadPlans, "plan that comes", "plans that come")} first. Whether ${f.unreadPlans === 1 ? "it has" : "they have"} shipped is not known.`,
+      (f.landedOnUnknownDay
+        ? `The last known change was ${agoWords(f.lastChangeAt, f.now)}. When its pull requests landed is not known.`
+        : `The last change was ${agoWords(f.lastChangeAt, f.now)}.`),
+    unreadPlansWords(f.unreadPlans),
     f.confirmed !== null &&
       !everyPhaseConfirmed(f.confirmed) &&
       f.landedWithoutPhase > 0 &&

@@ -59,7 +59,7 @@ export interface WaitReading {
   /** What starts once the plan itself has moved on. Not waits. */
   afterwards: string[];
   /** Plans named as coming first whose state is not known. */
-  unreadDependencies: number;
+  unreadDependencies: number | null;
   /** False when coord holds more gates than it returned. */
   complete: boolean;
 }
@@ -239,13 +239,19 @@ function afterwardsLine(gates: readonly GateRow[]): string[] {
   ];
 }
 
-/** Adds the plans that must ship first. Returns how many were not read. No
+/** Adds the plans that must ship first. Returns how many were not read, or null
+ *  when nobody knows whether there are any. No
  *  session follows them: coord starts one only for a plan that carries a
  *  start of its own, and no plan does. */
-function addDependencies(input: PlanProgressInput, book: WaitBook): number {
+function addDependencies(
+  input: PlanProgressInput,
+  book: WaitBook
+): number | null {
   const served = servedPart(input.answer, "waits_for_plans");
   if (!served) {
-    const named = valueOf(input.record)?.unit.metadata?.depends_on;
+    const record = valueOf(input.record);
+    if (record === null) return null;
+    const named = record.unit.metadata?.depends_on;
     return Array.isArray(named) ? named.length : 0;
   }
   for (const p of served.items.filter((x) => x.gate_id === null))

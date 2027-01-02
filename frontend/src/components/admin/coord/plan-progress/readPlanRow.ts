@@ -66,6 +66,23 @@ function workingOf(working: PlanRow["working_now"]): PlanFacts["working"] {
   return working ? [{ name: null, at: null }] : [];
 }
 
+function isUntouched(
+  row: PlanRow,
+  confirmed: PlanFacts["confirmed"]
+): boolean | null {
+  const { started_at, pull_requests_landed: landed, pull_request_open } = row;
+  if (
+    started_at !== null ||
+    (confirmed?.confirmed ?? 0) > 0 ||
+    (landed ?? 0) > 0 ||
+    pull_request_open === true
+  )
+    return false;
+  return confirmed === null || landed === null || pull_request_open === null
+    ? null
+    : true;
+}
+
 export function factsOfRow(row: PlanRow, now: number): PlanFacts {
   const confirmed = confirmedOf(row);
   const open = row.pull_request_open;
@@ -82,8 +99,11 @@ export function factsOfRow(row: PlanRow, now: number): PlanFacts {
       wasStarted: row.started_at !== null,
     },
     documentSays: documentSays(row.document_status),
+    // Whether the library was read is known for the whole list.
+    documentRead: true,
     confirmed,
     asks: row.asks?.map((ask) => ({ ...askWords(ask), then: null })) ?? null,
+    asksUnread: row.asks === null,
     working: workingOf(row.working_now),
     outlook: outlookOfRow(row),
     failedStart: null,
@@ -91,16 +111,13 @@ export function factsOfRow(row: PlanRow, now: number): PlanFacts {
     landedWithoutPhase: 0,
     quiet: row.class === "stalled",
     lastChangeAt: msOf(row.last_change.at),
+    landedOnUnknownDay: false,
     lastChangeWas: lastChangeWords(row.last_change),
     sessions: null,
     unreadPlans: 0,
     blockedBecause: null,
     incompleteSessions: 0,
-    untouched:
-      row.started_at === null &&
-      (confirmed?.confirmed ?? 0) === 0 &&
-      row.pull_requests_landed === 0 &&
-      open === false,
+    untouched: isUntouched(row, confirmed),
   };
 }
 

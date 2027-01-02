@@ -30,6 +30,10 @@ vi.mock("@/services/service-factory", async () => {
   };
 });
 
+vi.mock("@/contexts/auth-context", () => ({
+  useAuth: () => ({ isCoordAdmin: true }),
+}));
+
 import { PlanPage } from "./PlanPage";
 
 async function openForm(button: string) {
@@ -87,6 +91,18 @@ describe("the start form of a plan's page", () => {
     fireEvent.click(form.getByTestId("coord-spawn-select-named"));
     await waitFor(() => expect(web).toBeChecked());
     expect(sent).toEqual([]);
+  });
+
+  it("warns when the plan has no text, and asks for a tick", async () => {
+    const none = { has_body: false, body_provenance: "never_scanned" } as const;
+    server.plan = planAnswer({ record: read(record(none)) });
+    const form = await openForm("Start a session…");
+    expect(
+      form.getByTestId("coord-spawn-body-confirm-absent")
+    ).toHaveTextContent("This work has no plan document.");
+    expect(
+      form.getByTestId<HTMLTextAreaElement>("coord-spawn-initial-prompt").value
+    ).not.toContain("Implement this plan");
   });
 
   it("asks for a check when the plan's own text says that it is finished", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { httpClient } from "@/services/service-factory";
 import type {
   WorkArtifactDetail,
@@ -14,19 +14,24 @@ export type DocumentReading =
   | { state: "none" }
   | { state: "loaded"; detail: WorkArtifactDetail };
 
-/** The document of a plan: by its id where that is known, else by the name. */
+/** The document of a plan: by its id where that is known, else by the name.
+ *  A refresh that fails keeps the text that was read before. */
 export function usePlanDocument({
   artifactId,
   slug,
 }: {
   artifactId: string | null;
   slug: string;
-}): DocumentReading {
+}): DocumentReading & { refresh(): Promise<void> } {
   const [reading, setReading] = useState<DocumentReading>({ state: "pending" });
-  useEffect(() => {
-    let live = true;
-    setReading({ state: "pending" });
-    void (async () => {
+  const readNow = useCallback(
+    async (isWanted: () => boolean) => {
+      const settle = (next: DocumentReading) => {
+        if (!isWanted()) return;
+        setReading((last) =>
+          next.state === "failed" && last.state === "loaded" ? last : next
+        );
+      };
       try {
         let id = artifactId;
         // A document is tied to its unit by `work_unit_slug`, which may differ
@@ -43,21 +48,29 @@ export function usePlanDocument({
           );
           id = found.items[0]?.id ?? null;
         }
-        if (id === null) {
-          if (live) setReading({ state: "none" });
-          return;
-        }
+        if (id === null) return settle({ state: "none" });
         const detail = await httpClient.get<WorkArtifactDetail>(
           `/api/v1/plan-library/${encodeURIComponent(id)}`
         );
-        if (live) setReading({ state: "loaded", detail });
+        settle({ state: "loaded", detail });
       } catch {
-        if (live) setReading({ state: "failed" });
+        settle({ state: "failed" });
       }
-    })();
+    },
+    [artifactId, slug]
+  );
+  const live = useRef<symbol | null>(null);
+  const start = useCallback(() => {
+    const mine = Symbol("read");
+    live.current = mine;
+    return readNow(() => live.current === mine);
+  }, [readNow]);
+  useEffect(() => {
+    setReading({ state: "pending" });
+    void start();
     return () => {
-      live = false;
+      live.current = null;
     };
-  }, [artifactId, slug]);
-  return reading;
+  }, [start]);
+  return { ...reading, refresh: start };
 }

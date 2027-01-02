@@ -39,6 +39,11 @@ vi.mock("@/services/service-factory", async () => ({
   httpClient: httpClientOf(() => server),
 }));
 
+let isCoordAdmin = true;
+vi.mock("@/contexts/auth-context", () => ({
+  useAuth: () => ({ isCoordAdmin }),
+}));
+
 vi.mock("@/components/admin/coord/SpawnModal", () => ({
   SpawnModal: ({ onSuccess, onClose }: Record<string, () => void>) => (
     <div role="dialog">
@@ -98,6 +103,7 @@ const manyPhases = (n: number, confirmed: number) =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   server = testServer();
+  isCoordAdmin = true;
 });
 
 afterEach(() => {
@@ -227,7 +233,9 @@ describe("the page of one plan", () => {
     expect(part("state")).toHaveAttribute("data-health-level", "neutral");
     expect(textOf(part("page"))).toContain("Reading the plan…");
     expect(textOf(part("page"))).toContain("Reading its phases…");
-    expect(textOf(part("waits"))).toBe("Waits for –Reading what it waits for…");
+    expect(textOf(part("waits"))).toBe(
+      "What it waits forReading what it waits for…"
+    );
     for (const closed of ["sessions", "pull-requests", "changes"])
       expect(textOf(part(closed))).toContain("Reading…");
     expect(textOf(part("page"))).not.toMatch(/not known|could not|\b0\b/i);
@@ -267,7 +275,7 @@ describe("a part that could not be read", () => {
     server.gates = new Fails(502);
     await page();
     expect(textOf(part("waits"))).toBe(
-      "Waits for –What it waits for could not be read."
+      "What it waits forWhat it waits for could not be read."
     );
     expect(parts("phase")).toHaveLength(4);
     const [confirmed, ...others] = parts("phase").map(textOf);
@@ -302,10 +310,54 @@ describe("a part that could not be read", () => {
     fireEvent.click(part("refresh"));
     await waitFor(() =>
       expect(textOf(part("state"))).toContain(
-        "This may be out of date: the last refresh failed. Everything here was read at 12:00 or later."
+        "This may be out of date: the last refresh failed. Everything here was read today at 12:00 or later."
       )
     );
     expect(parts("wait")).toHaveLength(1);
+  });
+});
+
+describe("answers that grow old", () => {
+  it("are not shown as good when they could not be read again", async () => {
+    server.progress = answer({
+      class: { state: "read", class: "working", rule: "" },
+      working_now: {
+        state: "read",
+        items: [
+          { session_id: "s-1", name: "build it", reported_at: daysAgo(0) },
+        ],
+      },
+    });
+    await page();
+    const level = () => part("state").getAttribute("data-health-level");
+    expect(level()).toBe("neutral");
+    server.progress = new Fails(502);
+    vi.setSystemTime(NOW + 11 * 60_000);
+    await act(async () => {
+      fireEvent.click(part("refresh"));
+    });
+    await waitFor(() =>
+      expect(textOf(part("state"))).toContain("This may be out of date")
+    );
+    expect(level()).toBe("amber");
+  });
+
+  it("are read again with the plan's text", async () => {
+    await page();
+    press("Read the plan");
+    await waitFor(() =>
+      expect(textOf(part("phases"))).toContain("holds no text")
+    );
+    server.text = "# A plan\n\nIt has a text now.";
+    fireEvent.click(part("refresh"));
+    await waitFor(() =>
+      expect(textOf(part("phases"))).toContain("It has a text now.")
+    );
+    server.text = new Fails(500);
+    await act(async () => {
+      fireEvent.click(part("refresh"));
+    });
+    expect(textOf(part("phases"))).toContain("It has a text now.");
   });
 });
 
@@ -413,6 +465,24 @@ describe("its phases", () => {
     expect(textOf(parts("phase")[2] as Element)).toContain(
       "It waits for this: #4760 lands in qontinui-coord."
     );
+  });
+
+  it("open to what they waited for when it can no longer happen", async () => {
+    server.gates = {
+      gates: [
+        gate({
+          ...STARTS,
+          phase_name: "Phase 3",
+          verdict: "failed",
+          verdict_reason: "PR closed unmerged",
+        }),
+      ],
+    };
+    await page();
+    const third = parts("phase")[2] as HTMLElement;
+    fireEvent.click(within(third).getByRole("button"));
+    expect(textOf(third)).toContain("It waited for this: ");
+    expect(textOf(third)).not.toContain("It waits for this: ");
   });
 
   it("name the open pull request that is for the whole plan", async () => {
@@ -776,6 +846,33 @@ describe("what the operator can do", () => {
     expect(textOf(part("started"))).toBe(
       "Started 11 minutes ago, no report yet"
     );
+  });
+
+  it("sees no more that he started one once a session has reported", async () => {
+    await page();
+    fireEvent.click(part("start-session"));
+    press("Start it");
+    vi.setSystemTime(NOW + 60_000);
+    server.liveSessions = [
+      {
+        updated_at: new Date(NOW + 50_000).toISOString(),
+        custody: { state: "sole", session_id: "s-1", session_name: "go on" },
+      },
+    ];
+    await act(async () => {
+      fireEvent.click(part("refresh"));
+    });
+    await waitFor(() =>
+      expect(textOf(part("state"))).toContain("go on reported work on it")
+    );
+    expect(screen.queryByTestId("coord-plan-started")).toBeNull();
+  });
+
+  it("starts nothing without the right to", async () => {
+    isCoordAdmin = false;
+    await page();
+    expect(textOf(part("state"))).toContain("Stopped.");
+    expect(screen.queryByTestId("coord-plan-start-session")).toBeNull();
   });
 
   it("is not pressed to start one while the plan still waits", async () => {

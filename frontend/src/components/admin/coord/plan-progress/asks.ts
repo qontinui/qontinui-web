@@ -8,10 +8,13 @@ import { isOpenGate } from "./gateRoles";
 import type { OpenAsk } from "./planFacts";
 import type { WaitReading } from "./starts";
 import {
-  servedPart,
+  eitherPart,
+  mapPart,
+  partOfAnswer,
   valueOf,
   type Ask,
   type GateRow,
+  type Part,
   type PlanProgressInput,
 } from "./types";
 import type { Wait } from "./waits";
@@ -70,38 +73,85 @@ function askOfGate(
     : null;
 }
 
-/** Whether a question of this plan is for the operator is known only from its own record. */
-export const questionsInReading = (input: PlanProgressInput): boolean =>
-  !servedPart(input.answer, "decisions") &&
-  [...input.questions.values()].some((q) => q.state === "reading");
-
 /** What the operator is asked, and what follows. */
 export interface AskReading {
   ask: Ask;
   open: OpenAsk;
 }
 
-/** The longest wait first; null when it is not known. */
+export interface AsksReading {
+  /** The longest wait first. */
+  items: AskReading[];
+  /** "read" when these are all; else what became of the rest. */
+  others: Part<unknown>["state"];
+}
+
+/** Until coord serves them they are read from the gates. Branch clean-ups ask
+ *  the operator too, but not about this plan, so they are no wait of it. */
+function asksOfGates(
+  { gates, questions }: PlanProgressInput,
+  waits: WaitReading | null
+): Part<{ items: Ask[]; others: AsksReading["others"] }> {
+  return mapPart(gates, ({ rows, complete }) => {
+    const asking = rows.filter(
+      (g) =>
+        isOpenGate(g) &&
+        !g.muted &&
+        waits?.waits.some((w) => w.gates.includes(g))
+    );
+    const states = asking.flatMap(({ predicate: { question_id: id, kind } }) =>
+      kind === "question_answered" && typeof id === "string"
+        ? [questions.get(id)?.state ?? "not_read"]
+        : []
+    );
+    const of = (state: AsksReading["others"]) => states.includes(state);
+    return {
+      items: asking.flatMap((g) => askOfGate(g, questions) ?? []),
+      others: of("reading")
+        ? "reading"
+        : of("not_read") || !complete
+          ? "not_read"
+          : "read",
+    };
+  });
+}
+
+/** One question is one thing to answer, however many gates wait for it. */
+function onceEach(asks: readonly Ask[]): Ask[] {
+  const seen = new Set<string>();
+  return asks.filter(({ question_id: id }) => {
+    if (id === null) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/** Those that are known stand there, also when others could not be read. */
 export function readAsks(
   input: PlanProgressInput,
   waits: WaitReading | null
-): AskReading[] | null {
-  // Until coord serves them they are read from the gates. Branch clean-ups
-  // ask the operator too, but not about this plan, so they are no wait of it.
-  const served = servedPart(input.answer, "decisions");
-  if (questionsInReading(input)) return null;
-  const asks =
-    served?.items ??
-    valueOf(input.gates)
-      ?.rows.filter((g) => isOpenGate(g) && !g.muted)
-      .flatMap((g) => askOfGate(g, input.questions) ?? [])
-      .filter((a) => waitOfAsk(a, waits) !== undefined);
-  if (!asks) return null;
-  return asks
-    .map((ask): AskReading => {
-      const follows = waitOfAsk(ask, waits)?.follows ?? "not_known";
-      const then = follows === "not_known" ? null : follows;
-      return { ask, open: { ...askWords(ask), then } };
+): Part<AsksReading> {
+  const served = mapPart(partOfAnswer(input.answer, "decisions"), (d) => ({
+    items: d.items,
+    others: "read" as const,
+  }));
+  return mapPart(
+    eitherPart<{ items: Ask[]; others: AsksReading["others"] }>(
+      served,
+      asksOfGates(input, waits)
+    ),
+    ({ items, others }): AsksReading => ({
+      others,
+      items: onceEach(items)
+        .map((ask): AskReading => {
+          const follows = waitOfAsk(ask, waits)?.follows ?? "not_known";
+          const then = follows === "not_known" ? null : follows;
+          return { ask, open: { ...askWords(ask), then } };
+        })
+        .sort(
+          (a, b) => (a.open.since ?? Infinity) - (b.open.since ?? Infinity)
+        ),
     })
-    .sort((a, b) => (a.open.since ?? 0) - (b.open.since ?? 0));
+  );
 }

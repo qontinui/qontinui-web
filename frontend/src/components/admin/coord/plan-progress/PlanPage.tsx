@@ -20,7 +20,9 @@ import {
   usePlanDocument,
   type DocumentReading,
 } from "@/app/(app)/admin/coord/plans/usePlanDocument";
+import { CoordAdminOnly } from "@/components/admin/coord/CoordAdminOnly";
 import { askVerb, type AskReading } from "./asks";
+import { valueOf } from "./types";
 import { askHref, planSearchHref, unitHref } from "./links";
 import { PlanChanges, PlanPullRequests, PlanSessions } from "./PlanClosedParts";
 import { PlanPhases } from "./PlanPhases";
@@ -31,32 +33,37 @@ import { lastSessionWords, type SessionReading } from "./sessions";
 import { reposNamedBy, startText } from "./startForm";
 import { summaryOf } from "./summaryLine";
 import { ToneStrip } from "./ToneStrip";
-import {
-  usePlanProgress,
-  type PlanReading,
-  type SlotKey,
-} from "./usePlanProgress";
+import { usePlanProgress, type PlanReading } from "./usePlanProgress";
 import { useWide } from "./useWide";
-import { agoWords, clockWords, MINUTE } from "./words";
+import { agoWords, listWords, MINUTE, onDayWords } from "./words";
 
 /** From this much content on, the phases and the rest stand side by side. */
 const WIDE_FROM = 1600;
 /** So long a started session may take before the button returns. */
 const QUIET_START = 10 * MINUTE;
+/** After this long without a fresh read nothing here is known to be good. */
+const TOO_OLD = 10 * MINUTE;
 
 function StateLine({ reading }: { reading: PlanReading }) {
   const { state } = reading.progress;
-  const { readAt, late, now } = reading;
+  const { readAt, late, now, missing } = reading;
   const age =
-    readAt === null
+    readAt === null || state.kind === "reading"
       ? null
       : late
-        ? `This may be out of date: the last refresh failed. Everything here was read at ${clockWords(readAt)} or later.`
+        ? `This may be out of date: the last refresh failed. Everything here was read ${onDayWords(readAt, now)} or later.`
         : `Read ${agoWords(readAt, now)}.`;
-  const detail = [...state.detail, age].filter(Boolean).join(" ");
+  const detail = [
+    ...state.detail,
+    missing.length > 0 && `Could not be read: ${listWords(missing)}.`,
+    age,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const old = late && readAt !== null && now - readAt > TOO_OLD;
   return (
     <ToneStrip
-      tone={state.tone}
+      tone={old && state.tone !== "red" ? "amber" : state.tone}
       headline={stateWords(state)}
       detail={detail}
       data-testid="coord-plan-state"
@@ -213,22 +220,30 @@ function UnknownPlan({ slug }: { slug: string }) {
 
 export function PlanPage({ slug }: { slug: string }) {
   const reading = usePlanProgress(slug);
-  const document = usePlanDocument({ artifactId: null, slug });
+  const { refresh: readDocumentAgain, ...document } = usePlanDocument({
+    artifactId: null,
+    slug,
+  });
   const { wide, ref } = useWide(WIDE_FROM);
   const [readsText, setReadsText] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startedAt, setStartedAt] = useState<number | null>(null);
 
   const { progress, now, record, unknown } = reading;
-  const { state, asks, waits, sessions } = progress;
+  const { state } = progress;
+  const asks = valueOf(progress.asks)?.items ?? [];
+  const sessions = valueOf(progress.sessions);
   const summary =
     document.state === "loaded" ? summaryOf(document.detail.body) : null;
-  const waitsForYou = state.kind === "needs_you" && asks !== null;
-  const awaits = (...parts: SlotKey[]) =>
-    parts.some((part) => reading.onTheWay.has(part));
-  // Without coord's answer only the sessions that gates started are known.
-  const lastSession =
-    sessions !== null && (sessions.all || !awaits("answer")) ? sessions : null;
+  // A start from here is news until some session has reported after it.
+  const reported = Math.max(
+    0,
+    ...(
+      sessions?.lines.map((l) => (l.lastWas === "started" ? 0 : l.lastAt)) ?? []
+    ).map((at) => at ?? 0),
+    ...reading.workingAt
+  );
+  const unheard = startedAt !== null && reported > startedAt ? null : startedAt;
 
   return (
     <div
@@ -259,20 +274,24 @@ export function PlanPage({ slug }: { slug: string }) {
           />
         </div>
         <div className="order-4 col-span-2 empty:hidden @min-[45rem]/plan-page:order-none @min-[45rem]/plan-page:col-span-1">
-          {!unknown && (state.action !== null || startedAt !== null) && (
-            <StartButton
-              action={state.action}
-              startedAt={startedAt}
-              now={now}
-              // What the form says about the document must be settled first.
-              disabled={document.state === "pending"}
-              onStart={() => setStarting(true)}
-            />
+          {!unknown && (state.action !== null || unheard !== null) && (
+            <CoordAdminOnly>
+              <StartButton
+                action={state.action}
+                startedAt={unheard}
+                now={now}
+                // What the form says about the document must be settled first.
+                disabled={document.state === "pending"}
+                onStart={() => setStarting(true)}
+              />
+            </CoordAdminOnly>
           )}
         </div>
         <RefreshButton
           className="order-1 @min-[45rem]/plan-page:order-none"
-          onRefresh={reading.refresh}
+          onRefresh={() =>
+            Promise.all([reading.refresh(), readDocumentAgain()])
+          }
           label="Read this plan again"
           title="The page also reads itself again every minute."
           data-testid="coord-plan-refresh"
@@ -280,7 +299,7 @@ export function PlanPage({ slug }: { slug: string }) {
         {!unknown && (
           <div className="order-3 col-span-full space-y-3 @min-[45rem]/plan-page:order-none">
             <StateLine reading={reading} />
-            {waitsForYou && <AskOfYou asks={asks} />}
+            {state.kind === "needs_you" && <AskOfYou asks={asks} />}
           </div>
         )}
       </div>
@@ -289,7 +308,7 @@ export function PlanPage({ slug }: { slug: string }) {
         <UnknownPlan slug={slug} />
       ) : (
         <>
-          {(summary !== null || lastSession !== null) && (
+          {(summary !== null || sessions !== null) && (
             <div className="max-w-5xl space-y-1.5">
               {summary !== null && (
                 <Clamped
@@ -299,8 +318,8 @@ export function PlanPage({ slug }: { slug: string }) {
                   data-testid="coord-plan-summary"
                 />
               )}
-              {lastSession !== null && (
-                <LastSession sessions={lastSession} now={now} />
+              {sessions !== null && (
+                <LastSession sessions={sessions} now={now} />
               )}
             </div>
           )}
@@ -308,14 +327,8 @@ export function PlanPage({ slug }: { slug: string }) {
           <div className="grid gap-x-8 gap-y-6 @min-[1600px]/plan-page:grid-cols-[min(60%,1100px)_minmax(0,1fr)]">
             <PlanPhases
               phases={progress.phases}
-              reading={
-                awaits("record")
-                  ? "phases"
-                  : awaits("gates", "answer")
-                    ? "holds"
-                    : null
-              }
-              known={{ starts: waits?.starts ?? [], now }}
+              reading={reading.recordOnTheWay}
+              known={{ starts: valueOf(progress.waits)?.starts ?? [], now }}
               wide={wide}
               action={
                 <TextButton
@@ -333,29 +346,15 @@ export function PlanPage({ slug }: { slug: string }) {
             </PlanPhases>
             <div className="min-w-0 space-y-4">
               <PlanWaits
-                waits={waits}
-                asks={asks}
+                part={progress.waits}
+                asks={progress.asks}
                 planCannotGoOn={state.kind === "cannot_go_on"}
-                reading={awaits("gates")}
                 wide={wide}
                 now={now}
               />
-              <PlanSessions
-                sessions={sessions}
-                reading={awaits("gates", "answer")}
-                wide={wide}
-              />
-              <PlanPullRequests
-                pullRequests={progress.pullRequests}
-                reading={awaits("record", "answer")}
-                wide={wide}
-              />
-              <PlanChanges
-                changes={progress.changes}
-                reading={awaits("record")}
-                now={now}
-                wide={wide}
-              />
+              <PlanSessions part={progress.sessions} wide={wide} />
+              <PlanPullRequests part={progress.pullRequests} wide={wide} />
+              <PlanChanges changes={progress.changes} now={now} wide={wide} />
             </div>
           </div>
 
@@ -386,16 +385,28 @@ export function PlanPage({ slug }: { slug: string }) {
           planSlug={slug}
           workUnit={{
             // A search that found no text is not proof that there is none.
-            has_body: document.state === "loaded" ? true : "unknown",
+            has_body:
+              document.state === "loaded"
+                ? true
+                : (record?.unit.has_body ?? "unknown"),
+            body_provenance: record?.unit.body_provenance,
+            body_unknown_reason: record?.unit.body_unknown_reason,
             title: progress.title,
             status: record?.unit.status,
           }}
           instructions={startText(
-            { slug, status: record?.unit.status, now },
+            {
+              slug,
+              status: record?.unit.status,
+              now: reading.readAt ?? now,
+            },
             progress
           )}
           namedRepos={reposNamedBy(record?.unit.metadata)}
-          onSuccess={() => setStartedAt(Date.now())}
+          onSuccess={() => {
+            setStartedAt(Date.now());
+            void reading.refresh();
+          }}
         />
       )}
     </div>

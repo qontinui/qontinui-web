@@ -5,8 +5,11 @@
 
 import type { CitationRow } from "@/lib/api/operations/coordPlans";
 import {
-  servedPart,
+  eitherPart,
+  mapPart,
+  partOfAnswer,
   valueOf,
+  type Part,
   type PlanProgressInput,
   type PullRequestRef,
   type PullRequestState,
@@ -18,6 +21,8 @@ export interface PlanPullRequest {
   repo: string;
   /** Null for a commit that landed without a pull request. */
   number: number | null;
+  /** The name of that commit. */
+  commit: string | null;
   title: string | null;
   /** Null: coord does not know whether it landed. */
   state: PullRequestState | null;
@@ -42,6 +47,7 @@ function ofCitation(c: CitationRow): PlanPullRequest {
   return {
     repo: c.repo,
     number: c.pr_number ?? null,
+    commit: c.commit_sha ?? null,
     title: null,
     state: stateOfCitation(c),
     landedAt: null,
@@ -52,27 +58,49 @@ function ofCitation(c: CitationRow): PlanPullRequest {
   };
 }
 
-function ofServed(p: ServedPullRequest): PlanPullRequest {
+/** Only the citation says that one changed nothing but the plan's text. */
+function isTextOnly(
+  p: ServedPullRequest,
+  citations: readonly CitationRow[] | null
+): boolean {
+  return !!citations?.some(
+    (c) =>
+      c.document_citation === true &&
+      c.pr_number === p.number &&
+      c.repo.toLowerCase() === p.repo.toLowerCase()
+  );
+}
+
+function ofServed(
+  p: ServedPullRequest,
+  citations: readonly CitationRow[] | null
+): PlanPullRequest {
   return {
     repo: p.repo,
     number: p.number,
+    commit: null,
     title: p.title,
     state: p.state,
     landedAt: p.landed_at,
     replacedBy: p.replaced_by,
     phases: p.whole_plan === true ? null : p.phases,
     wholePlan: p.whole_plan === true,
-    planTextOnly: false,
+    planTextOnly: isTextOnly(p, citations),
   };
 }
 
-/** The plan's pull requests, or null when neither read answered. */
+/** The plan's pull requests, from either of two reads. */
 export function readPullRequests(
   input: PlanProgressInput
-): PlanPullRequest[] | null {
-  const served = servedPart(input.answer, "pull_requests");
-  if (served) return served.items.filter((p) => p.cited).map(ofServed);
-  return valueOf(input.citations)?.map(ofCitation) ?? null;
+): Part<PlanPullRequest[]> {
+  return eitherPart(
+    mapPart(partOfAnswer(input.answer, "pull_requests"), ({ items }) =>
+      items
+        .filter((p) => p.cited)
+        .map((p) => ofServed(p, valueOf(input.citations)))
+    ),
+    mapPart(input.citations, (rows) => rows.map(ofCitation))
+  );
 }
 
 /** "#4760 in qontinui-coord", or "a commit in qontinui-coord". */

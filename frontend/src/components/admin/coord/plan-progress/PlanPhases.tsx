@@ -190,12 +190,9 @@ function PhaseList({
   );
 }
 
-/** What of the phases is still on its way: all of it, or what holds them. */
-type OnTheWay = "phases" | "holds" | null;
-
 /** What stands in place of the list. */
-function emptyWords(phases: PhaseReading, reading: OnTheWay): string {
-  if (reading === "phases") return "Reading its phases…";
+function emptyWords(phases: PhaseReading, reading: boolean): string {
+  if (reading) return "Reading its phases…";
   if (phases.confirmed === null) return "Its phases could not be read.";
   return phases.confirmed.wholePlan
     ? "This plan names no phases. One landed pull request covers all of it."
@@ -203,16 +200,17 @@ function emptyWords(phases: PhaseReading, reading: OnTheWay): string {
 }
 
 /** What the marks of the list cannot say, or null. */
-function unmarkedWords(
-  { lines, confirmed }: PhaseReading,
-  reading: OnTheWay
-): string | null {
+function unmarkedWords({
+  lines,
+  confirmed,
+  onTheWay,
+}: PhaseReading): string | null {
   if (confirmed === null)
     return lines.some((l) => l.state !== "not_read")
       ? "Not all of its phases could be read, so how many are confirmed is not known."
       : "Whether they are confirmed could not be read.";
   if (lines.some((l) => l.state === "not_read"))
-    return reading
+    return onTheWay
       ? "Reading what the others wait for…"
       : "Only whether they are confirmed could be read, not what holds the others.";
   return lines.every((l) => l.state === "nothing_recorded")
@@ -229,7 +227,8 @@ export function PlanPhases({
   action,
 }: {
   phases: PhaseReading;
-  reading: OnTheWay;
+  /** The plan's record is still on its way. */
+  reading: boolean;
   known: PhaseContext;
   wide: boolean;
   /** Stands beside the count: "Read the plan". */
@@ -248,7 +247,7 @@ export function PlanPhases({
   const marked = lines.some(
     (l) => l.state !== "nothing_recorded" && l.state !== "not_read"
   );
-  const unmarked = unmarkedWords(phases, reading);
+  const unmarked = unmarkedWords(phases);
 
   return (
     <section

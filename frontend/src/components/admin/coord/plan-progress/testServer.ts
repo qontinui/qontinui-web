@@ -73,6 +73,7 @@ export function planAnswer(
     work_unit: unit,
     recent_history: history,
     document_status: documentStatus,
+    document_status_read: true,
     citations: more.citations?.state === "read" ? more.citations.value : [],
     delivery:
       more.proof?.state === "read"

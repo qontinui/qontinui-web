@@ -8,13 +8,22 @@
 import { startedAt } from "./gateRoles";
 import { phasesNamedBy, phaseWords } from "./phaseLabels";
 import {
-  servedPart,
-  valueOf,
+  eitherPart,
+  mapPart,
+  partOfAnswer,
+  type Part,
   type GateRow,
   type PlanProgressInput,
   type ServedSession,
 } from "./types";
-import { agoWords, counted, msOf, sessionName, shortened } from "./words";
+import {
+  agoWords,
+  closingWords,
+  counted,
+  msOf,
+  sessionName,
+  shortened,
+} from "./words";
 
 /** What a session's last known time stands for. */
 export type SessionMoment = "ended" | "reported" | "started";
@@ -44,8 +53,9 @@ export interface SessionLine {
 }
 
 export interface SessionReading {
-  /** False when only those are known that the plan's gates started. */
-  all: boolean;
+  /** The sessions that the plan's gates did not start: "read" when they are
+   *  among these lines. */
+  others: Part<unknown>["state"];
   total: number;
   /**
    * False when `total` can be too high: the start by a gate and the pull
@@ -67,7 +77,8 @@ function startedFor(phases: readonly string[]): string {
   return words ? `started for ${words}` : "started by one of its gates";
 }
 
-const SERVED_WHAT: Record<Exclude<ServedSession["via"], "gate">, string> = {
+/** Coord may add a word that is not here yet. */
+const SERVED_WHAT: Readonly<Record<string, string>> = {
   worktree: "worked on its code",
   pull_request: "opened one of its pull requests",
   declared: "said that it works on this plan",
@@ -75,7 +86,7 @@ const SERVED_WHAT: Record<Exclude<ServedSession["via"], "gate">, string> = {
 
 export const END_NOT_KNOWN = "end not known";
 
-const SERVED_END: Record<NonNullable<ServedSession["end"]>, string> = {
+const SERVED_END: Readonly<Record<string, string>> = {
   finished: "finished",
   gave_up: GAVE_UP,
   closed: "closed",
@@ -102,18 +113,22 @@ function lastOf(s: ServedSession): Pick<SessionLine, "lastAt" | "lastWas"> {
 
 function ofServed(s: ServedSession, index: number): SessionLine {
   const phases = s.via === "gate" ? phasesNamedBy(s.phase_name) : [];
+  const end = SERVED_END[s.end ?? ""];
   return {
     key: s.session_id ?? `${s.gate_id ?? "session"}-${index}`,
     id: s.session_id,
     name: sessionName(s.name),
     computer: s.computer,
-    what: s.via === "gate" ? startedFor(phases) : SERVED_WHAT[s.via],
+    what:
+      s.via === "gate"
+        ? startedFor(phases)
+        : (SERVED_WHAT[s.via] ?? "worked for this plan"),
     phases,
     startedAt: msOf(s.started_at),
     ...lastOf(s),
-    end: s.end === null ? END_NOT_KNOWN : SERVED_END[s.end],
-    over: s.end === null ? null : s.end !== "open",
-    closingLine: s.closing_line?.trim() || null,
+    end: end ?? END_NOT_KNOWN,
+    over: end === undefined ? null : s.end !== "open",
+    closingLine: closingWords(s.closing_line),
     incomplete: INCOMPLETE.has(s.end),
   };
 }
@@ -139,40 +154,42 @@ function ofGate(g: GateRow): SessionLine {
     lastAt: at,
     lastWas: "started",
     end: end ?? "no report yet",
-    over: end !== undefined,
+    // Nobody told coord yet, and the session can be gone all the same.
+    over: end === undefined ? null : true,
     closingLine: null,
     incomplete: end !== undefined && g.continuation_state !== "work_completed",
   };
 }
 
-/** Null when neither coord's read nor the gates were read. */
-export function readSessions(input: PlanProgressInput): SessionReading | null {
-  const newestFirst = (a: SessionLine, b: SessionLine) =>
-    (b.lastAt ?? 0) - (a.lastAt ?? 0);
-  const served = servedPart(input.answer, "sessions");
-  if (served)
-    return {
-      all: true,
-      total: served.total,
-      exact:
-        served.total === served.items.length &&
-        served.items.every((s) => s.session_id !== null),
-      unresolved: served.unresolved,
-      lines: served.items.map(ofServed).sort(newestFirst),
-    };
-  const gates = valueOf(input.gates);
-  if (!gates) return null;
-  const lines = gates.rows
-    .filter((g) => startedAt(g) !== null)
-    .map(ofGate)
-    .sort(newestFirst);
-  return {
-    all: false,
-    total: lines.length,
-    exact: true,
-    unresolved: 0,
-    lines,
-  };
+const newestFirst = (a: SessionLine, b: SessionLine) =>
+  (b.lastAt ?? 0) - (a.lastAt ?? 0);
+
+/** From coord's read for one plan; until that is there, from the gates. */
+export function readSessions(input: PlanProgressInput): Part<SessionReading> {
+  const served = partOfAnswer(input.answer, "sessions");
+  return eitherPart(
+    mapPart(
+      served,
+      ({ total, unresolved, items }): SessionReading => ({
+        others: "read",
+        total,
+        exact:
+          total === items.length && items.every((s) => s.session_id !== null),
+        unresolved,
+        lines: items.map(ofServed).sort(newestFirst),
+      })
+    ),
+    mapPart(input.gates, ({ rows }): SessionReading => {
+      const started = rows.filter((g) => startedAt(g) !== null);
+      return {
+        others: served.state,
+        total: started.length,
+        exact: true,
+        unresolved: 0,
+        lines: started.map(ofGate).sort(newestFirst),
+      };
+    })
+  );
 }
 
 /** How many of the last ones ended without saying that they are done. */
@@ -210,11 +227,12 @@ function lastWords(last: SessionLine, now: number): string {
 
 /** One line on who worked on the plan last; null when nobody is known to. */
 export function lastSessionWords(
-  { all, total, exact, lines }: SessionReading,
+  { others, total, exact, lines }: SessionReading,
   now: number
 ): string | null {
   const [last] = lines;
-  if (!all) {
+  if (others === "reading") return null;
+  if (others === "not_read") {
     if (!last) return null;
     const when = last.lastAt === null ? "" : agoWords(last.lastAt, now);
     const which = when && total > 1 ? `the last one ${when}` : when;

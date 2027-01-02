@@ -18,6 +18,7 @@ import {
 import {
   NOT_READ,
   read,
+  valueOf,
   type PlanProgressInput,
   type ServedPullRequest,
   type ServedSession,
@@ -34,7 +35,11 @@ describe("what the operator is asked", () => {
       ...more,
     });
   const asks = (more: Partial<PlanProgressInput>) =>
-    progress(more).asks?.map((a) => [a.open.kind, a.open.text, a.open.then]);
+    valueOf(progress(more).asks)?.items.map((a) => [
+      a.open.kind,
+      a.open.text,
+      a.open.then,
+    ]);
 
   it("is an open approval that only he may give", () => {
     expect(asks({ gates: read(gatesOf([approval(STARTS)])) })).toEqual([
@@ -85,7 +90,40 @@ describe("what the operator is asked", () => {
   });
 
   it("is not known when nothing was read", () => {
-    expect(progress({ gates: NOT_READ }).asks).toBeNull();
+    expect(progress({ gates: NOT_READ }).asks.state).toBe("not_read");
+  });
+
+  it("is known only in part when a question could not be read", () => {
+    const asked = (question_id: string) =>
+      gate({ predicate: { kind: "question_answered", question_id } });
+    const found = progress({
+      gates: read(gatesOf([asked("q"), asked("r")])),
+      questions: new Map([
+        ["q", read({ text: "Which table?", forOperator: true, open: true })],
+        ["r", NOT_READ],
+      ]),
+    });
+    expect(valueOf(found.asks)).toMatchObject({
+      items: [{ open: { text: "Which table?" } }],
+      others: "not_read",
+    });
+    expect(found.state.detail).toContain(
+      "Whether anything else waits for you could not be read."
+    );
+  });
+
+  it("is one question, however many gates wait for its answer", () => {
+    const question = gate({
+      predicate: { kind: "question_answered", question_id: "q" },
+    });
+    expect(
+      asks({
+        gates: read(gatesOf([question, { ...question, gate_id: "other" }])),
+        questions: new Map([
+          ["q", read({ text: "Which table?", forOperator: true, open: true })],
+        ]),
+      })
+    ).toHaveLength(1);
   });
 });
 
@@ -112,7 +150,8 @@ describe("the pull requests of a plan", () => {
     ],
   ])("as cited: %s", (_name, more, state) => {
     expect(
-      progress({ citations: read([cited(more)]) }).pullRequests?.[0]?.state
+      valueOf(progress({ citations: read([cited(more)]) }).pullRequests)?.[0]
+        ?.state
     ).toBe(state);
   });
 
@@ -129,15 +168,22 @@ describe("the pull requests of a plan", () => {
       replaced_by: null,
     };
     const items = [served, { ...served, number: 9, cited: false }];
-    const found = progress({
-      citations: read([cited({})]),
-      answer: read(answer({ pull_requests: { state: "read", items } })),
-    }).pullRequests;
-    expect(found?.map((p) => [p.number, p.state])).toEqual([[8, "landed"]]);
+    const found = valueOf(
+      progress({
+        citations: read([cited({ pr_number: 8, document_citation: true })]),
+        answer: read(answer({ pull_requests: { state: "read", items } })),
+      }).pullRequests
+    );
+    // Only its citation knows that it changed nothing but the plan's text.
+    expect(found?.map((p) => [p.number, p.state, p.planTextOnly])).toEqual([
+      [8, "landed", true],
+    ]);
   });
 
   it("are not known when neither was read", () => {
-    expect(progress({ citations: NOT_READ }).pullRequests).toBeNull();
+    expect(progress({ citations: NOT_READ }).pullRequests.state).toBe(
+      "not_read"
+    );
   });
 });
 
@@ -164,18 +210,20 @@ describe("the sessions of a plan", () => {
     started_at: daysAgo(16),
   };
   const sessionsOf = (...items: ServedSession[]) =>
-    progress({
-      answer: read(
-        answer({
-          sessions: {
-            state: "read",
-            total: items.length,
-            unresolved: 0,
-            items,
-          },
-        })
-      ),
-    }).sessions;
+    valueOf(
+      progress({
+        answer: read(
+          answer({
+            sessions: {
+              state: "read",
+              total: items.length,
+              unresolved: 0,
+              items,
+            },
+          })
+        ),
+      }).sessions
+    );
   const last = (...items: ServedSession[]) => {
     const found = sessionsOf(...items);
     return found && lastSessionWords(found, NOW);
@@ -277,19 +325,53 @@ describe("the sessions of a plan", () => {
   });
 
   it("are only those of the gates without coord's answer, and say so", () => {
-    const found = progress({
-      gates: read(gatesOf([gate(DID_START), gate(DID_START), gate()])),
-    }).sessions;
-    expect(found).toMatchObject({ all: false, total: 2 });
+    const found = valueOf(
+      progress({
+        gates: read(gatesOf([gate(DID_START), gate(DID_START), gate()])),
+      }).sessions
+    );
+    expect(found).toMatchObject({ others: "not_read", total: 2 });
     expect(found && lastSessionWords(found, NOW)).toBe(
       "Its gates started 2 sessions, the last one 3 days ago. Others are not known."
     );
   });
 
   it("are not said to be none when nobody asked coord for all of them", () => {
-    const found = progress().sessions;
+    const found = valueOf(progress().sessions);
     expect(found && lastSessionWords(found, NOW)).toBeNull();
     expect(last()).toBe("No session is known to have worked on it.");
+  });
+});
+
+describe("words that coord may add", () => {
+  const added = {
+    session_id: "s-1",
+    name: "build it",
+    computer: null,
+    via: "a_new_way",
+    gate_id: null,
+    phase_name: null,
+    started_at: daysAgo(3),
+    last_report_at: null,
+    ended_at: null,
+    end: "a_new_end",
+    closing_line: "relayed_gate_outcome: pass",
+  } as unknown as ServedSession;
+
+  it("are said in general words, and no word is made up", () => {
+    const sessions = {
+      state: "read" as const,
+      total: 1,
+      unresolved: 0,
+      items: [added],
+    };
+    const found = progress({ answer: read(answer({ sessions })) }).sessions;
+    expect(valueOf(found)?.lines[0]).toMatchObject({
+      what: "worked for this plan",
+      end: "end not known",
+      over: null,
+      closingLine: null,
+    });
   });
 });
 
@@ -317,13 +399,19 @@ describe("what happened to a plan", () => {
             phase_index: 1,
             attested_at: daysAgo(20),
             evidence_kind: "pr",
-            resolution: "verified",
+            resolution: "resolved",
+          },
+          {
+            phase_index: 2,
+            attested_at: daysAgo(10),
+            evidence_kind: "pr",
+            resolution: "retracted",
           },
         ],
       }),
       gates: read(gatesOf([gate({ ...DID_START, phase_name: "Phase 2" })])),
     });
-    expect(found.changes?.map((c) => [c.what, c.reason])).toEqual([
+    expect(found.changes.items.map((c) => [c.what, c.reason])).toEqual([
       ["A session was started for phase 2", null],
       ["Phase 1 was recorded as done", null],
       ["Its status went from “Vetted” to “In progress”", null],
@@ -331,7 +419,10 @@ describe("what happened to a plan", () => {
     expect(found.lastChangeAt).toBe(Date.parse(daysAgo(3)));
   });
 
-  it("is not known without the plan's record", () => {
-    expect(progress({ record: NOT_READ }).changes).toBeNull();
+  it("names what it could not look into", () => {
+    expect(progress({ record: NOT_READ }).changes).toMatchObject({
+      onTheWay: [],
+      unread: expect.arrayContaining(["changes of its status"]),
+    });
   });
 });

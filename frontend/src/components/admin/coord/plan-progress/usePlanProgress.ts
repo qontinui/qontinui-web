@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   useGuardedPoll,
   type ReadGuard,
@@ -19,12 +19,16 @@ import {
   planRowsOf,
   type PlanDeliveryResponse,
 } from "@/lib/api/operations/coordPlans";
+import type { LivePlanRow } from "@/app/(app)/admin/coord/plans/planList";
+import { workingSession } from "@/app/(app)/admin/coord/plans/planList";
 import { isOpenGate } from "./gateRoles";
 import { readPlanProgress, type PlanProgress } from "./readPlanProgress";
 import {
   NOT_READ,
   READING,
   read,
+  servedPart,
+  valueOf,
   type AskedQuestion,
   type GateRow,
   type Part,
@@ -35,6 +39,7 @@ import {
   type WorkingNow,
 } from "./types";
 import { partOf, WAITING, type Slot } from "./useSlot";
+import { msOf } from "./words";
 
 export const PLAN_POLL_MS = 60_000;
 /** The most gates coord returns at once. */
@@ -45,7 +50,7 @@ interface Reads {
   gates: Slot<PlanGates>;
   answer: Slot<PlanProgressAnswer | "not_served">;
   workingNow: Slot<WorkingNow[]>;
-  questions: ReadonlyMap<string, Part<AskedQuestion>>;
+  questions: ReadonlyMap<string, Slot<AskedQuestion>>;
   now: number;
 }
 
@@ -58,7 +63,7 @@ const nothingRead = (): Reads => ({
   now: Date.now(),
 });
 
-export type SlotKey = "record" | "gates" | "answer" | "workingNow";
+type SlotKey = "record" | "gates" | "answer" | "workingNow";
 
 async function readRecord(
   slug: string
@@ -84,7 +89,10 @@ async function readGates(slug: string): Promise<PlanGates> {
     throw new Error("The answer holds gates of other plans.");
   return {
     rows,
-    complete: truncated !== true && (total === null || total <= rows.length),
+    // An older server does not say it: then a full page may not be all.
+    complete:
+      truncated !== true &&
+      (total === null ? rows.length < MOST_GATES : total <= rows.length),
   };
 }
 
@@ -99,12 +107,6 @@ async function readAnswer(
   }
 }
 
-interface LiveSession {
-  agent_session_id?: string | null;
-  session_name?: string | null;
-  updated_at?: string | null;
-}
-
 /** Who reports work now, from the plan's row in the list. */
 async function readWorkingNow(slug: string): Promise<WorkingNow[]> {
   const body = await fetchPlans(
@@ -117,20 +119,17 @@ async function readWorkingNow(slug: string): Promise<WorkingNow[]> {
     ONCE
   );
   const row = planRowsOf(body).find((r) => r.slug === slug) as
-    | { live_sessions?: LiveSession[] | null }
+    | LivePlanRow
     | undefined;
   if (!row?.live_sessions) throw new Error("The list does not name this plan.");
-  return row.live_sessions.flatMap((s) =>
-    s.updated_at
-      ? [
-          {
-            session_id: s.agent_session_id ?? null,
-            name: s.session_name ?? null,
-            reported_at: s.updated_at,
-          },
-        ]
-      : []
-  );
+  return row.live_sessions.map((s) => {
+    const { id, name, lastSeen } = workingSession(s);
+    return {
+      session_id: id,
+      name: id === null ? null : name,
+      reported_at: lastSeen ?? "",
+    };
+  });
 }
 
 function questionIds(gates: readonly GateRow[]): string[] {
@@ -144,25 +143,21 @@ function questionIds(gates: readonly GateRow[]): string[] {
   ];
 }
 
-async function readQuestion(id: string): Promise<Part<AskedQuestion>> {
-  try {
-    const row = (await fetchAgentQuestion(id)) as {
-      question_id?: string;
-      question?: string;
-      audience?: string | null;
-      responded_at?: string | null;
-      withdrawn_at?: string | null;
-    } | null;
-    if (row?.question_id !== id || typeof row.question !== "string")
-      return NOT_READ;
-    return read({
-      text: row.question,
-      forOperator: row.audience === "operator",
-      open: !row.responded_at && !row.withdrawn_at,
-    });
-  } catch {
-    return NOT_READ;
-  }
+async function readQuestion(id: string): Promise<AskedQuestion> {
+  const row = (await fetchAgentQuestion(id, ONCE)) as {
+    question_id?: string;
+    question?: string;
+    audience?: string | null;
+    responded_at?: string | null;
+    withdrawn_at?: string | null;
+  } | null;
+  if (row?.question_id !== id || typeof row.question !== "string")
+    throw new Error("The answer is not about this question.");
+  return {
+    text: row.question,
+    forOperator: row.audience === "operator",
+    open: !row.responded_at && !row.withdrawn_at,
+  };
 }
 
 function pick<T, U>(part: Part<T>, of: (value: T) => U | null | undefined) {
@@ -187,13 +182,15 @@ export function inputOf(slug: string, reads: Reads): PlanProgressInput {
       r.work_unit
         ? {
             unit: r.work_unit,
-            history: r.recent_history ?? [],
+            history: r.recent_history ?? null,
             documentStatus: r.document_status ?? null,
+            // A server that does not say it did not look either.
+            documentRead: r.document_status_read === true,
           }
         : null
     ),
-    proof: pick(record, (r) => r.delivery),
-    citations: pick(record, (r) => r.citations),
+    proof: pick(record, (r) => (r.delivery_error ? null : r.delivery)),
+    citations: pick(record, (r) => (r.citations_error ? null : r.citations)),
     gates: partOf(reads.gates),
     answer,
     // Coord's answer names them itself. Only without it is the list asked.
@@ -206,26 +203,32 @@ export function inputOf(slug: string, reads: Reads): PlanProgressInput {
     questions: new Map(
       questionIds(reads.gates.value?.rows ?? []).map((id) => [
         id,
-        reads.questions.get(id) ?? READING,
+        partOf(reads.questions.get(id) ?? WAITING),
       ])
     ),
   };
+}
+
+function workingTimes({ answer, workingNow }: PlanProgressInput): number[] {
+  const working =
+    servedPart(answer, "working_now")?.items ?? valueOf(workingNow) ?? [];
+  return working.flatMap((w) => msOf(w.reported_at) ?? []);
 }
 
 export interface PlanReading {
   progress: PlanProgress;
   /** No plan of this project has the name. */
   unknown: boolean;
-  /** The parts of which nothing has come back yet, good or bad. */
-  onTheWay: ReadonlySet<SlotKey>;
-  /** The parts that could not be read and for which nothing older is shown. */
-  missing: ReadonlySet<SlotKey | "proof" | "citations">;
+  /** The plan's record has not come back yet, good or bad. */
+  recordOnTheWay: boolean;
+  /** When each session that works now has reported. */
+  workingAt: number[];
+  /** What could not be read and for which nothing older is shown, in words. */
+  missing: string[];
   /** A refresh failed, so at least one part is older than it should be. */
   late: boolean;
   /** Everything shown was read at this time or later. */
   readAt: number | null;
-  /** Coord's read for one plan is served, so its sessions are known. */
-  served: boolean;
   /** The plan as the start form takes it. */
   record: PlanRecord | null;
   now: number;
@@ -234,12 +237,40 @@ export interface PlanReading {
 
 const SLOTS: readonly SlotKey[] = ["record", "gates", "answer", "workingNow"];
 
+const PART_NAMES: Record<SlotKey, string> = {
+  record: "the plan's record",
+  gates: "what it waits for",
+  answer: "coord's summary of its sessions, pull requests and dates",
+  workingNow: "who works on it now",
+};
+
+/** The parts that are missing, by what a reader knows them as. */
+function missingParts(reads: Reads, input: PlanProgressInput): string[] {
+  const { record } = input;
+  const gone = (part: Part<unknown>) => part.state === "not_read";
+  return [
+    ...SLOTS.filter(
+      (key) => reads[key].failed && reads[key].value === null
+    ).map((key) => PART_NAMES[key]),
+    ...(record.state === "read"
+      ? [
+          gone(input.proof) && "the proof of its phases",
+          gone(input.citations) && "its pull requests",
+          !record.value.documentRead && "the status in its own text",
+        ]
+      : []),
+    [...input.questions.values()].some(gone) && "a question it waits for",
+  ].filter((name): name is string => name !== false);
+}
+
 /**
  * Reads one plan. Every part has its own state, so a part that fails or is
  * slow leaves the others: a refresh that fails keeps the last good answer.
  */
 export function usePlanProgress(slug: string): PlanReading {
   const [reads, setReads] = useState<Reads>(nothingRead);
+  /** No plan has this name: then only that is asked again. */
+  const unknown = useRef(false);
 
   const readAll = useCallback(
     async (guard: ReadGuard) => {
@@ -266,25 +297,45 @@ export function usePlanProgress(slug: string): PlanReading {
           return null;
         }
       }
+      async function settleQuestion(id: string) {
+        const put = (of: (old: Slot<AskedQuestion>) => Slot<AskedQuestion>) =>
+          setReads((r) => ({
+            ...r,
+            questions: new Map(r.questions).set(
+              id,
+              of(r.questions.get(id) ?? WAITING)
+            ),
+          }));
+        try {
+          const value = await readQuestion(id);
+          if (guard.isNewest())
+            put(() => ({ value, at: Date.now(), failed: false }));
+        } catch {
+          if (guard.isCurrentQuestion())
+            put((old) => ({ ...old, failed: true }));
+        }
+      }
+      const record = settle("record", readRecord(slug)).then((r) => {
+        if (r !== null && guard.isCurrentQuestion())
+          unknown.current = r === "no_such_plan";
+      });
+      if (unknown.current) return record;
       const gates = settle("gates", readGates(slug));
       const answer = settle("answer", readAnswer(slug)).then(async (a) => {
         // What coord's answer does not say, older reads say in part.
         const served = a === "not_served" ? null : a;
+        if (!guard.isCurrentQuestion()) return;
         await Promise.all([
           served ?? settle("workingNow", readWorkingNow(slug)),
           gates.then(async (g) => {
+            // Without the gates nobody knows what is asked: the last answers stay.
+            if (g === null || !guard.isCurrentQuestion()) return;
             if (served?.decisions.state === "read") return;
-            const ids = questionIds(g?.rows ?? []);
-            const questions = new Map(
-              await Promise.all(
-                ids.map(async (id) => [id, await readQuestion(id)] as const)
-              )
-            );
-            if (guard.isNewest()) setReads((r) => ({ ...r, questions }));
+            await Promise.all(questionIds(g.rows).map(settleQuestion));
           }),
         ]);
       });
-      await Promise.all([settle("record", readRecord(slug)), gates, answer]);
+      await Promise.all([record, gates, answer]);
     },
     [slug]
   );
@@ -292,7 +343,10 @@ export function usePlanProgress(slug: string): PlanReading {
   const { refresh } = useGuardedPoll({
     read: readAll,
     intervalMs: PLAN_POLL_MS,
-    onQuestionChange: useCallback(() => setReads(nothingRead()), []),
+    onQuestionChange: useCallback(() => {
+      unknown.current = false;
+      setReads(nothingRead());
+    }, []),
   });
 
   return useMemo(() => {
@@ -300,25 +354,20 @@ export function usePlanProgress(slug: string): PlanReading {
     const used = SLOTS.filter(
       (key) => key !== "workingNow" || input.workingNow.state !== "not_read"
     );
-    const missing = new Set<SlotKey | "proof" | "citations">(
-      SLOTS.filter((key) => reads[key].failed && reads[key].value === null)
+    const asked = [...input.questions.keys()].flatMap(
+      (id) => reads.questions.get(id) ?? []
     );
-    if (input.record.state === "read") {
-      if (input.proof.state === "not_read") missing.add("proof");
-      if (input.citations.state === "not_read") missing.add("citations");
-    }
     const times = used.flatMap((key) => reads[key].at ?? []);
     return {
       progress: readPlanProgress(input),
       unknown: reads.record.value === "no_such_plan",
-      onTheWay: new Set(
-        SLOTS.filter((key) => reads[key].value === null && !reads[key].failed)
+      recordOnTheWay: input.record.state === "reading",
+      workingAt: workingTimes(input),
+      missing: missingParts(reads, input),
+      late: [...used.map((key) => reads[key]), ...asked].some(
+        (slot) => slot.failed && slot.value !== null
       ),
-      missing,
-      late: used.some((key) => reads[key].failed && reads[key].value !== null),
       readAt: times.length > 0 ? Math.min(...times) : null,
-      served:
-        reads.answer.value !== null && reads.answer.value !== "not_served",
       record: input.record.state === "read" ? input.record.value : null,
       now: reads.now,
       refresh,

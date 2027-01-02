@@ -294,16 +294,18 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
               <ul className="space-y-1" data-testid="coord-plan-evidence-citations">
                 {citations.map((c) => (
                   <li
-                    key={`${c.repo}#${c.pr_number}`}
+                    key={`${c.repo}#${c.pr_number ?? c.commit_sha}`}
                     className="flex flex-wrap items-center gap-2 text-xs"
                     data-testid="coord-plan-evidence-citation"
                   >
                     <span className="font-mono">
-                      {c.repo}#{c.pr_number}
+                      {c.pr_number === null
+                        ? `a commit in ${c.repo}`
+                        : `${c.repo}#${c.pr_number}`}
                     </span>
                     <Badge variant="outline">{describeCitation(c)}</Badge>
                     <CoordAdminOnly>
-                      {isManualCitation(c) && (
+                      {isManualCitation(c) && c.pr_number !== null && (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -312,7 +314,7 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
                             run("Citation removed", () =>
                               removePlanCitation(slug, {
                                 repo: c.repo,
-                                pr_number: c.pr_number,
+                                pr_number: Number(c.pr_number),
                               })
                             )
                           }

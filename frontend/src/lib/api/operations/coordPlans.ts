@@ -465,7 +465,9 @@ export interface DeliveryView {
 
 export interface CitationRow {
   repo: string;
-  pr_number: number;
+  /** Null for a commit that landed without a pull request. */
+  pr_number: number | null;
+  commit_sha?: string | null;
   merged?: boolean | null;
   closed_unmerged?: boolean | null;
   observed?: boolean | null;

@@ -33,6 +33,18 @@ export function valueOf<T>(part: Part<T>): T | null {
   return part.state === "read" ? part.value : null;
 }
 
+/** The same part with something else in it. */
+export function mapPart<T, U>(part: Part<T>, of: (value: T) => U): Part<U> {
+  return part.state === "read" ? read(of(part.value)) : part;
+}
+
+/** The first of two reads for the same thing that is there. */
+export function eitherPart<T>(first: Part<T>, second: Part<T>): Part<T> {
+  if (first.state === "read") return first;
+  if (second.state === "read") return second;
+  return first.state === "reading" ? first : second;
+}
+
 export type {
   Ask,
   LastChange,
@@ -57,13 +69,22 @@ type ReadPart<K extends ServedKey> = Extract<
   { state: "read" }
 >;
 
-/** A part of coord's answer, or null when it was not read. */
+/** A part of coord's answer. */
+export function partOfAnswer<K extends ServedKey>(
+  answer: Part<PlanProgressAnswer>,
+  key: K
+): Part<ReadPart<K>> {
+  if (answer.state !== "read") return answer;
+  const part = answer.value[key];
+  return part?.state === "read" ? read(part as ReadPart<K>) : NOT_READ;
+}
+
+/** The same, or null when it was not read. */
 export function servedPart<K extends ServedKey>(
   answer: Part<PlanProgressAnswer>,
   key: K
 ): ReadPart<K> | null {
-  const part = valueOf(answer)?.[key];
-  return part?.state === "read" ? (part as ReadPart<K>) : null;
+  return valueOf(partOfAnswer(answer, key));
 }
 
 // ---------------------------------------------------------------------------
@@ -74,10 +95,13 @@ export type GateRow = GateListEntry;
 
 export interface PlanRecord {
   unit: CoordWorkUnit;
-  /** The newest changes of its status; coord sends at most ten. */
-  history: PlanHistoryEntry[];
-  /** The status the plan's own text states, or null when none is known. */
+  /** The newest changes of its status; coord sends at most ten. Null when its
+   *  answer leaves them out. */
+  history: PlanHistoryEntry[] | null;
+  /** The status the plan's own text states, or null when it states none. */
   documentStatus: string | null;
+  /** False when the library did not say what the text states. */
+  documentRead: boolean;
 }
 
 export interface PlanGates {

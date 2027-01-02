@@ -11,18 +11,26 @@ import {
   NOW,
   STARTS,
 } from "./testData";
-import { read, type GateRow, type PlanProgressInput } from "./types";
+import {
+  NOT_READ,
+  read,
+  READING,
+  valueOf,
+  type GateRow,
+  type PlanProgressInput,
+} from "./types";
 import {
   followsSentence,
   followsWords,
   sinceVerb,
   timesOfWait,
+  waitsHeading,
 } from "./waitWords";
 
 /** The words around each wait of a plan with these gates. */
 const words = (gates: GateRow[], more: Partial<PlanProgressInput> = {}) => {
-  const { waits } = readPlanProgress(
-    input({ gates: read(gatesOf(gates)), ...more })
+  const waits = valueOf(
+    readPlanProgress(input({ gates: read(gatesOf(gates)), ...more })).waits
   );
   return (waits?.waits ?? []).map((w) => ({
     line: followsWords(w, waits?.starts ?? []),
@@ -129,5 +137,22 @@ describe("the words around a wait", () => {
     ]);
     expect(wait?.verb).toBe("asked");
     expect(wait?.times).toEqual(["Asked on 21 December."]);
+  });
+});
+
+describe("the heading over the waits", () => {
+  const heading = (more: Partial<PlanProgressInput>) =>
+    waitsHeading(readPlanProgress(input(more)).waits);
+  const one = gate({ predicate: landing(7) });
+
+  it.each<[string, Partial<PlanProgressInput>]>([
+    ["Waits for nothing", { gates: read(gatesOf([])) }],
+    ["Waits for 1", { gates: read(gatesOf([one])) }],
+    ["What it waits for", { gates: READING }],
+    ["What it waits for", { gates: NOT_READ }],
+    ["What it waits for", { gates: read(gatesOf([], false)) }],
+    ["Waits for at least 1", { gates: read(gatesOf([one], false)) }],
+  ])("is “%s”", (words, more) => {
+    expect(heading(more)).toBe(words);
   });
 });

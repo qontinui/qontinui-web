@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { CitationRow } from "@/lib/api/operations/coordPlans";
-import { changesLine, pullRequestsLine, sessionsLine } from "./closedLines";
+import {
+  changesLine,
+  changesMissing,
+  pullRequestsLine,
+  sessionsLine,
+} from "./closedLines";
 import { readPlanProgress } from "./readPlanProgress";
 import { answer, daysAgo, gate, gatesOf, input, NOW, STARTS } from "./testData";
 import {
+  mapPart,
   NOT_READ,
   read,
   READING,
@@ -39,10 +45,7 @@ const withSessions = (...items: ServedSession[]) =>
 describe("the closed line of the sessions", () => {
   it("says how many there are and whether one still runs", () => {
     const line = (...items: ServedSession[]) =>
-      sessionsLine(
-        progressOf({ answer: withSessions(...items) }).sessions,
-        false
-      );
+      sessionsLine(progressOf({ answer: withSessions(...items) }).sessions);
     expect(line(session())).toBe("1 session. All have ended.");
     expect(
       line(session(), session({ session_id: "b", ended_at: null, end: "open" }))
@@ -74,14 +77,14 @@ describe("the closed line of the sessions", () => {
         })
       ),
     }).sessions;
-    expect(sessionsLine(known, false)).toBe(
+    expect(sessionsLine(known)).toBe(
       "Up to 141 sessions. One of the newest 2 has not ended yet."
     );
-    const lostAmongMany = known && {
-      ...known,
-      lines: known.lines.map((l) => ({ ...l, over: null })),
-    };
-    expect(sessionsLine(lostAmongMany, false)).toBe(
+    const lostAmongMany = mapPart(known, (r) => ({
+      ...r,
+      lines: r.lines.map((l) => ({ ...l, over: null })),
+    }));
+    expect(sessionsLine(lostAmongMany)).toBe(
       "Up to 141 sessions. For 2 of the newest 2 it is not known whether they have ended."
     );
   });
@@ -93,11 +96,14 @@ describe("the closed line of the sessions", () => {
       continuation_state: "work_completed",
       continuation_consumed_at: daysAgo(4),
     });
-    const { sessions } = progressOf({ gates: read(gatesOf([started])) });
-    expect(sessionsLine(sessions, false)).toBe(
+    const line = (answer: PlanProgressInput["answer"]) =>
+      sessionsLine(
+        progressOf({ gates: read(gatesOf([started])), answer }).sessions
+      );
+    expect(line(NOT_READ)).toBe(
       "Its gates started 1 session. Others are not known."
     );
-    expect(sessionsLine(sessions, true)).toBe(
+    expect(line(READING)).toBe(
       "Its gates started 1 session. Others are still being read."
     );
   });
@@ -120,43 +126,48 @@ describe("the closed line of the pull requests", () => {
         cited({ pr_number: 3 }),
       ]),
     });
-    expect(pullRequestsLine(pullRequests, false)).toBe(
+    expect(pullRequestsLine(pullRequests)).toBe(
       "3 pull requests: 1 landed, 2 open"
     );
   });
 
   it("does not say that there is none", () => {
-    expect(pullRequestsLine([], false)).toBe(
+    expect(pullRequestsLine(read([]))).toBe(
       "None names this plan. One may exist that does not."
+    );
+  });
+
+  it("does not call a commit a pull request", () => {
+    const line = (...citations: CitationRow[]) =>
+      pullRequestsLine(progressOf({ citations: read(citations) }).pullRequests);
+    const commit = cited({ pr_number: null, commit_sha: "a1b2", merged: true });
+    expect(line(commit)).toBe("1 commit landed without a pull request");
+    expect(line(commit, cited({}))).toBe(
+      "1 pull request: 1 open. 1 commit landed without a pull request"
     );
   });
 });
 
 describe("the closed line of what happened", () => {
   it("names the newest change", () => {
-    expect(
-      changesLine(
-        [
-          {
-            key: "b",
-            at: NOW - 2 * 86_400_000,
-            what: "Put back",
-            reason: null,
-          },
-          { key: "a", at: NOW - 9 * 86_400_000, what: "Started", reason: null },
-        ],
-        NOW,
-        false
-      )
-    ).toBe("Last 2 days ago: Put back");
-    expect(changesLine([], NOW, false)).toBe("No change is recorded.");
+    const all = { onTheWay: [], unread: [] };
+    const items = [
+      { key: "b", at: NOW - 2 * 86_400_000, what: "Put back", reason: null },
+      { key: "a", at: NOW - 9 * 86_400_000, what: "Started", reason: null },
+    ];
+    expect(changesLine({ ...all, items }, NOW)).toBe(
+      "Last 2 days ago: Put back"
+    );
+    expect(changesLine({ ...all, items: [] }, NOW)).toBe(
+      "No change is recorded."
+    );
   });
 });
 
 it("keeps what is still being read apart from what could not be read", () => {
-  for (const [part, reading, words] of [
-    [READING, true, "Reading…"],
-    [NOT_READ, false, "Not known"],
+  for (const [part, words] of [
+    [READING, "Reading…"],
+    [NOT_READ, "Not known"],
   ] as const) {
     const p = progressOf({
       record: part,
@@ -165,8 +176,11 @@ it("keeps what is still being read apart from what could not be read", () => {
       gates: part,
       answer: part,
     });
-    expect(sessionsLine(p.sessions, reading)).toBe(words);
-    expect(pullRequestsLine(p.pullRequests, reading)).toBe(words);
-    expect(changesLine(p.changes, NOW, reading)).toBe(words);
+    expect(sessionsLine(p.sessions)).toBe(words);
+    expect(pullRequestsLine(p.pullRequests)).toBe(words);
+    expect(changesLine(p.changes, NOW)).toBe(words);
+    expect(changesMissing(p.changes)).toMatch(
+      words === "Reading…" ? /^Still being read: / : /^Not known here: /
+    );
   }
 });
