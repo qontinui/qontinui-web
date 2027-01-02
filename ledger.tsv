@@ -1,3 +1,4 @@
 # lane ledger v1 lane=qontinui/qontinui-web/auto-22
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2027-01-02T13:53:37Z	open	1						6fac1b26137eb15acaaf59b81c62f57661d110fa	base=main
+2027-01-02T13:53:42Z	acquire	1	2026-12-30-web-redis-subscribers-ignore-a-reconnect					6fac1b26137eb15acaaf59b81c62f57661d110fa	session=36c332fd-34c9-4c3a-bf95-8e913ef81ece device=1e89637e worktree=/home/jspinak/Projects/qontinui-root/agent-worktrees/01a2d6ac-ef8a-72f2-b4b1-17a75223016a/qontinui-web
