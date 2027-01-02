@@ -16,8 +16,9 @@
  * - "Main" category has automationEnabled: true by default
  *
  * CHANGELOG v2.9.0:
- * - Added searchMode to StateImage for controlling how multiple patterns are searched
- * - Options: "separate" (search each pattern individually) or "combined" (use combined vector)
+ * - Added searchMode to StateImage for controlling how it is searched
+ * - Options: "default" (image pattern matching), "rag" (vector search) or
+ *   "template" (template matching)
  *
  * CHANGELOG v2.8.0:
  * - Added RAG_FIND action type for semantic/AI-powered element search
