@@ -155,7 +155,7 @@ def _client(*, operator: bool = True) -> TestClient:
 def _identity_admin_in_other_only() -> Any:
     """Coord's ``/me`` for an operator who is admin in ``other-t`` only.
 
-    Home is ``home-t`` (developer). A SLUG selection is matched web-side but
+    Home is ``home-t`` (operator). A SLUG selection is matched web-side but
     kept as home by coord, so the tenant forwarded must be the one web
     resolved from this membership list, never coord's ``home_tenant_id``.
     """
@@ -165,9 +165,9 @@ def _identity_admin_in_other_only() -> Any:
         operator_id=None,
         home_tenant_id=_GATE_HOME,
         email=None,
-        roles=("developer", "admin"),
+        roles=("operator", "admin"),
         tenants=(
-            CoordTenant(tenant_id=_GATE_HOME, slug="home-t", roles=("developer",)),
+            CoordTenant(tenant_id=_GATE_HOME, slug="home-t", roles=("operator",)),
             CoordTenant(tenant_id=_GATE_OTHER, slug="other-t", roles=("admin",)),
         ),
         is_admin=True,
@@ -193,6 +193,7 @@ def _drive(
     gets: list[MagicMock | Exception],
     posts: list[MagicMock | Exception] | None = None,
     operator: bool = True,
+    no_credential: Exception | None = None,
 ) -> tuple[httpx.Response, AsyncMock]:
     instance = AsyncMock()
     instance.get.side_effect = gets
@@ -200,7 +201,7 @@ def _drive(
     ctor = MagicMock()
     ctor.return_value.__aenter__.return_value = instance
     sa = MagicMock()
-    sa._headers = AsyncMock(return_value=dict(_HEADERS))
+    sa._headers = AsyncMock(return_value=dict(_HEADERS), side_effect=no_credential)
     with (
         patch("app.api.v1.endpoints.overlord_labels.httpx.AsyncClient", ctor),
         patch("app.api.v1.endpoints.overlord_labels.coord_service_account", sa),
@@ -345,23 +346,46 @@ def test_a_blank_note_sends_no_evidence() -> None:
     assert "evidence" not in inst.post.call_args.kwargs["json"]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        # The phase gives the note to the false-finish button only.
+@pytest.mark.parametrize("answer", ["A", "B", "E"])
+def test_a_note_rides_a_class_label_too(answer: str) -> None:
+    resp, inst = _drive(
         {
             "intervention_id": _IID,
             "label_kind": "class",
-            "operator_label": "A",
-            "note": "owed the docs",
+            "operator_label": answer,
+            "note": "the docs were still open",
         },
-        # Bounded so the resent evidence stays far inside coord's 32 KiB cap.
-        {"intervention_id": _IID, "label_kind": "false_finish", "note": "x" * 501},
-    ],
-    ids=["note-on-a-class-label", "note-over-500-chars"],
-)
-def test_a_refused_note_is_422_and_coord_is_never_called(body: dict[str, Any]) -> None:
-    resp, inst = _drive(body, gets=[], posts=[])
+        gets=[_page_with_newest_evidence({"executed": True})],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    sent = inst.post.call_args.kwargs["json"]
+    assert sent["operator_label"] == answer
+    assert sent["evidence"] == {
+        "executed": True,
+        "label_note": "the docs were still open",
+    }
+
+
+def test_a_label_without_a_note_drops_the_note_of_an_earlier_one() -> None:
+    """Coord carries evidence over, and so the words of a label that no longer holds."""
+    resp, inst = _drive(
+        {"intervention_id": _IID, "label_kind": "class", "operator_label": "E"},
+        gets=[
+            _page_with_newest_evidence(
+                {"executed": True, "label_note": "owed the docs"}
+            )
+        ],
+        posts=[_resp(201, {"intervention": _ROW})],
+    )
+    assert resp.status_code == 200, resp.json()
+    assert inst.post.call_args.kwargs["json"]["evidence"] == {"executed": True}
+    assert "note_stored" not in resp.json()
+
+
+def test_a_note_over_2000_characters_is_422_and_coord_is_never_called() -> None:
+    """Bounded so the resent evidence stays far inside coord's 32 KiB cap."""
+    resp, inst = _drive({**_OK_BODY, "note": "x" * 2001}, gets=[], posts=[])
     assert resp.status_code == 422, resp.json()
     inst.get.assert_not_called()
     inst.post.assert_not_called()
@@ -764,6 +788,17 @@ def test_non_operator_is_refused_before_any_coord_call() -> None:
     inst.post.assert_not_called()
 
 
+def test_a_failed_sign_in_to_coord_is_a_typed_502_and_writes_nothing() -> None:
+    failure = httpx.ConnectError("refused")
+    resp, inst = _drive(_OK_BODY, gets=[], no_credential=failure)
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == {
+        "error": "coord_sign_in_failed",
+        "message": "web could not sign in to coord; operator labels unavailable.",
+    }
+    assert inst.get.call_count == inst.post.call_count == 0
+
+
 def test_unauthenticated_request_is_refused() -> None:
     """No dependency override: a request with no operator session is refused."""
     from app.api.v1.endpoints.overlord_labels import router
@@ -1121,12 +1156,12 @@ def test_a_label_is_never_posted_more_than_three_times(
 
 def test_a_padded_note_is_bounded_by_its_trimmed_length() -> None:
     resp, inst = _drive(
-        {**_NOTE_BODY, "note": "  " + "x" * 500 + "   "},
+        {**_NOTE_BODY, "note": "  " + "x" * 2000 + "   "},
         gets=[_evidence_page({"executed": True})],
         posts=[_resp(201, {"intervention": _ROW})],
     )
     assert resp.status_code == 200, resp.json()
-    assert inst.post.call_args.kwargs["json"]["evidence"]["label_note"] == "x" * 500
+    assert inst.post.call_args.kwargs["json"]["evidence"]["label_note"] == "x" * 2000
 
 
 def test_a_note_carrying_a_nul_is_refused_before_coord() -> None:

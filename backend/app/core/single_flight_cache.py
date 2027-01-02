@@ -106,11 +106,19 @@ class SingleFlightCache[K: Hashable, V]:
         self._flight.clear()
 
     async def get_or_load(
-        self, key: K, loader: Callable[[], Awaitable[tuple[V, bool]]]
+        self,
+        key: K,
+        loader: Callable[[], Awaitable[tuple[V, bool]]],
+        *,
+        max_age: float | None = None,
     ) -> tuple[V, float]:
-        """``(value, age_seconds)`` for ``key``, loading it when absent or stale."""
+        """``(value, age_seconds)`` for ``key``, loading it when absent or stale.
+
+        ``max_age``: this caller takes a kept value only while it is younger.
+        """
+        limit = self._ttl if max_age is None else min(max_age, self._ttl)
         entry = self._entries.get(key)
-        if entry is not None and self._clock() - entry.loaded_at < self._ttl:
+        if entry is not None and self._clock() - entry.loaded_at < limit:
             self._entries.move_to_end(key)
         else:
             flight = self._flight.start(key, lambda: self._load(key, loader))

@@ -25,51 +25,59 @@ under test:
   browser VERBATIM;
 * ``pass_id`` — the one input spliced into a URL path — is validated as a
   UUID before coord is called, and forwarded in canonical form;
-* the operator bearer is forwarded and a transport failure is a 502/504, never
-  a fabricated empty ledger.
+* coord is asked on web's service credential, in the tenant the gate for members
+  resolved: it serves these routes only to a token it issued, so the operator's
+  own bearer is a 401 there. Its refusal of that credential is a 502, never the
+  operator's own 401/403;
+* a transport failure is a 502/504, never a fabricated empty ledger.
 """
 
+from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 TEST_TENANT_ID = uuid4()
+TEST_USER_ID = uuid4()
 API_PREFIX = "/api/v1/operations"
 FLOW_ROUTE = f"{API_PREFIX}/coord/overlord/flow"
 PASSES_ROUTE = f"{API_PREFIX}/coord/overlord/passes"
+SERVICE_HEADERS = {
+    "Authorization": "Bearer service-token",
+    "X-Qontinui-User-Id": str(TEST_USER_ID),
+}
 
-TEST_BEARER = "test-cognito-access-token"
 
-
-def _build_test_app() -> FastAPI:
+def _build_test_app(*, member: bool = True) -> FastAPI:
     from app.api.deps import get_current_active_user_async
-    from app.api.v1.endpoints import operations as operations_module
-    from app.api.v1.endpoints.operations import get_tenant_id
-    from app.api.v1.endpoints.operations import router as operations_router
+    from app.api.v1.endpoints.operations import require_coord_tenant_member_target
+    from app.api.v1.endpoints.overlord_flow import router
 
-    test_app = FastAPI()
-    mock_user = MagicMock()
-    mock_user.id = uuid4()
-    mock_user.email = "testuser@example.com"
-    mock_user.is_active = True
-    mock_user.is_verified = True
-    test_app.dependency_overrides[get_current_active_user_async] = lambda: mock_user
-
-    async def _tenant_override() -> UUID:
-        # `async def` is load-bearing: a sync override runs in a worker thread
-        # whose ContextVar write never reaches the request task, so the bearer
-        # `_tenant_headers` reads back would be unset.
-        operations_module._caller_bearer.set(TEST_BEARER)
+    def _gate() -> UUID:
+        if not member:
+            raise HTTPException(status_code=403, detail="tenant_not_resolved")
         return TEST_TENANT_ID
 
-    test_app.dependency_overrides[get_tenant_id] = _tenant_override
-    test_app.include_router(operations_router, prefix="/api/v1/operations")
+    test_app = FastAPI()
+    test_app.dependency_overrides[get_current_active_user_async] = lambda: MagicMock(
+        id=TEST_USER_ID
+    )
+    test_app.dependency_overrides[require_coord_tenant_member_target] = _gate
+    test_app.include_router(router, prefix=API_PREFIX)
     return test_app
+
+
+@pytest.fixture(autouse=True)
+def service_account() -> Iterator[MagicMock]:
+    account = MagicMock()
+    account._headers = AsyncMock(side_effect=lambda _user: dict(SERVICE_HEADERS))
+    with patch("app.api.v1.endpoints.overlord_labels.coord_service_account", account):
+        yield account
 
 
 @pytest.fixture()
@@ -222,6 +230,57 @@ PASS_LIST = {
 }
 
 
+@pytest.mark.parametrize(
+    "route", [FLOW_ROUTE, PASSES_ROUTE, f"{PASSES_ROUTE}/{PASS_ID}"]
+)
+class TestTheCredential:
+    def test_coord_is_asked_on_webs_credential_in_the_gates_tenant(
+        self, auth_client: TestClient, service_account: MagicMock, route: str
+    ):
+        _, mock_instance = _get(auth_client, route, _mock_response(200, {}))
+        assert mock_instance.get.call_args.kwargs["headers"] == {
+            **SERVICE_HEADERS,
+            "X-Qontinui-Active-Tenant": str(TEST_TENANT_ID),
+        }
+        service_account._headers.assert_awaited_once_with(str(TEST_USER_ID))
+
+    @pytest.mark.parametrize("refused", [401, 403])
+    def test_coord_refusing_webs_credential_is_a_502(
+        self, auth_client: TestClient, route: str, refused: int
+    ):
+        body = {"error": "token_carries_no_tenant"}
+        resp, _ = _get(auth_client, route, _mock_response(refused, body))
+        assert resp.status_code == 502
+        detail = resp.json()["detail"]
+        assert detail["coord_status"] == refused
+        assert "your own session is fine" in detail["message"]
+
+    def test_without_that_credential_the_page_is_told_so(
+        self, auth_client: TestClient, service_account: MagicMock, route: str
+    ):
+        from app.services.coord_service_account import CoordServiceAccountDisabledError
+
+        for failure, status_code, error in (
+            (
+                CoordServiceAccountDisabledError("off"),
+                503,
+                "coord_integration_disabled",
+            ),
+            (RuntimeError("coord refused the token"), 502, "coord_sign_in_failed"),
+        ):
+            service_account._headers.side_effect = failure
+            resp, mock_instance = _get(auth_client, route, _mock_response(200, {}))
+            assert resp.status_code == status_code
+            assert resp.json()["detail"]["error"] == error
+            mock_instance.get.assert_not_called()
+
+    def test_who_belongs_to_no_project_reads_nothing(self, route: str):
+        client = TestClient(_build_test_app(member=False))
+        resp, mock_instance = _get(client, route, _mock_response(200, {}))
+        assert resp.status_code == 403
+        mock_instance.get.assert_not_called()
+
+
 class TestOverlordFlowProxy:
     def test_flow_passes_through_untouched(self, auth_client: TestClient):
         resp, mock_instance = _get(auth_client, FLOW_ROUTE, _mock_response(200, FLOW))
@@ -332,11 +391,6 @@ class TestOverlordFlowProxy:
             resp = auth_client.get(f"{FLOW_ROUTE}?runner_port=x")
         assert resp.status_code == 400
         assert resp.json() == {"error": "Failed to deserialize query string"}
-
-    def test_forwards_the_operator_bearer(self, auth_client: TestClient):
-        _, mock_instance = _get(auth_client, FLOW_ROUTE, _mock_response(200, FLOW))
-        headers = mock_instance.get.call_args.kwargs["headers"]
-        assert headers["Authorization"] == f"Bearer {TEST_BEARER}"
 
     def test_coord_unreachable_is_a_502_not_an_empty_ledger(
         self, auth_client: TestClient

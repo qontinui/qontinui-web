@@ -1,7 +1,7 @@
 """``GET /admin/coord/overlord/interventions`` — the ledger read (Phase 5).
 
 Plan ``2026-10-01-overlord-session-supervisor-classifies-stops-and-absorbs-
-avoidable-escalations``. Pins: operator-only access, the forwarding shape to
+avoidable-escalations``. Pins: access for members only, the forwarding shape to
 coord (the label route's service token + ``X-Qontinui-User-Id`` + the effective
 tenant; declared filters forwarded as strings and only when set), coord's page
 passed through untouched, and every failure answered in the READ's words —
@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -64,7 +64,7 @@ def _resp(status: int, body: Any) -> MagicMock:
 
 def _client(*, operator: bool = True) -> TestClient:
     from app.api.deps import get_current_active_user_async
-    from app.api.v1.endpoints.operations import require_coord_tenant_admin_target
+    from app.api.v1.endpoints.operations import require_coord_tenant_member_target
     from app.api.v1.endpoints.overlord_labels import router
 
     app = FastAPI()
@@ -75,10 +75,10 @@ def _client(*, operator: bool = True) -> TestClient:
 
     def _gate() -> UUID:
         if not operator:
-            raise HTTPException(status_code=403, detail="not_coord_tenant_admin")
+            raise HTTPException(status_code=403, detail="tenant_not_resolved")
         return UUID(_TENANT)
 
-    app.dependency_overrides[require_coord_tenant_admin_target] = _gate
+    app.dependency_overrides[require_coord_tenant_member_target] = _gate
     return TestClient(app)
 
 
@@ -87,19 +87,14 @@ def _drive(
     *,
     get: MagicMock | Exception | None = None,
     operator: bool = True,
-    disabled: bool = False,
+    no_credential: Exception | None = None,
 ) -> tuple[httpx.Response, AsyncMock]:
-    from app.services.coord_service_account import CoordServiceAccountDisabledError
-
     instance = AsyncMock()
     instance.get.side_effect = [get if get is not None else _resp(200, _PAGE)]
     ctor = MagicMock()
     ctor.return_value.__aenter__.return_value = instance
     sa = MagicMock()
-    if disabled:
-        sa._headers = AsyncMock(side_effect=CoordServiceAccountDisabledError("off"))
-    else:
-        sa._headers = AsyncMock(return_value=dict(_HEADERS))
+    sa._headers = AsyncMock(return_value=dict(_HEADERS), side_effect=no_credential)
     with (
         patch("app.api.v1.endpoints.overlord_labels.httpx.AsyncClient", ctor),
         patch("app.api.v1.endpoints.overlord_labels.coord_service_account", sa),
@@ -108,12 +103,12 @@ def _drive(
     return resp, instance
 
 
-def _identity_admin_in_other_only() -> Any:
-    """Coord's ``/me`` for an operator who is admin in ``other-t`` only.
+def _identity_of_two_projects() -> Any:
+    """Coord's ``/me`` for a member of ``home-t`` and ``other-t``, admin of neither.
 
-    Home is ``home-t`` (developer). A SLUG selection is matched web-side but
-    kept as home by coord, so the tenant forwarded must be the one web
-    resolved from this membership list, never coord's ``home_tenant_id``.
+    Home is ``home-t``. A SLUG selection is matched web-side but kept as home by
+    coord, so the tenant forwarded must be the one web resolved from this
+    membership list, never coord's ``home_tenant_id``.
     """
     from app.services.coord_identity import CoordIdentity, CoordTenant
 
@@ -121,17 +116,17 @@ def _identity_admin_in_other_only() -> Any:
         operator_id=None,
         home_tenant_id=_GATE_HOME,
         email=None,
-        roles=("developer", "admin"),
+        roles=("operator",),
         tenants=(
-            CoordTenant(tenant_id=_GATE_HOME, slug="home-t", roles=("developer",)),
-            CoordTenant(tenant_id=_GATE_OTHER, slug="other-t", roles=("admin",)),
+            CoordTenant(tenant_id=_GATE_HOME, slug="home-t", roles=("operator",)),
+            CoordTenant(tenant_id=_GATE_OTHER, slug="other-t", roles=("operator",)),
         ),
-        is_admin=True,
+        is_admin=False,
     )
 
 
 def _real_gate_client() -> TestClient:
-    """The router with the REAL tenant-admin dependencies (only the user stubbed)."""
+    """The router with the REAL dependencies (only the user stubbed)."""
     from app.api.deps import get_current_active_user_async
     from app.api.v1.endpoints.overlord_labels import router
 
@@ -158,49 +153,36 @@ def test_it_reads_coord_on_the_label_routes_credential() -> None:
     headers = inst.get.call_args.kwargs["headers"]
     assert headers["Authorization"] == "Bearer service-token"
     assert headers["X-Qontinui-User-Id"] == str(_USER)
-    # The effective tenant require_coord_tenant_admin_target resolved; the service
+    # The effective tenant require_coord_tenant_member_target resolved; the service
     # token is tenant-blind, so this header is what scopes coord's read.
     assert headers["X-Qontinui-Active-Tenant"] == _TENANT
 
 
-def test_declared_filters_are_forwarded_unchanged_as_strings() -> None:
-    _, inst = _drive(
-        "?stop_class=E&verb=finish%2Bclose&mode=live&unlabelled=true"
-        "&limit=50&offset=100&session_id=s1&claude_code_session_id=c1"
-    )
+def test_the_filters_are_forwarded_unchanged_as_strings() -> None:
+    # Also a value that coord refuses: it answers with its own typed 422, and web
+    # restating the bounds would answer a third shape and drift from coord.
+    _, inst = _drive("?limit=99999&session_id=s1&claude_code_session_id=c1")
     assert inst.get.call_args.kwargs["params"] == {
         "session_id": "s1",
         "claude_code_session_id": "c1",
-        "stop_class": "E",
-        "verb": "finish+close",
-        "mode": "live",
-        "unlabelled": "true",
-        "limit": "50",
-        "offset": "100",
+        "limit": "99999",
     }
 
 
-def test_values_coord_owns_are_not_validated_here() -> None:
-    # coord answers a value outside its vocabulary with its own typed 422;
-    # web restating the list would answer a third shape and drift from coord.
-    _, inst = _drive("?stop_class=Q&limit=99999")
-    assert inst.get.call_args.kwargs["params"] == {"stop_class": "Q", "limit": "99999"}
-
-
 def test_an_undeclared_parameter_is_dropped_and_a_blank_one_is_not_sent() -> None:
-    _, inst = _drive("?verb=&tenant_id=x&label_source=operator_page&mode=shadow")
-    assert inst.get.call_args.kwargs["params"] == {"mode": "shadow"}
+    _, inst = _drive("?session_id=&tenant_id=x&stop_class=A&limit=5")
+    assert inst.get.call_args.kwargs["params"] == {"limit": "5"}
 
 
-def test_a_non_admin_is_refused_before_coord_is_called() -> None:
+def test_who_belongs_to_no_project_is_refused_before_coord_is_called() -> None:
     resp, inst = _drive(operator=False)
     assert resp.status_code == 403
     inst.get.assert_not_called()
 
 
 def test_coords_typed_422_passes_through_with_its_status_and_body() -> None:
-    refusal = {"error": "invalid_vocabulary", "field": "stop_class"}
-    resp, _ = _drive("?stop_class=Q", get=_resp(422, refusal))
+    refusal = {"error": "invalid_shape", "field": "session_id"}
+    resp, _ = _drive("?session_id=Q", get=_resp(422, refusal))
     assert resp.status_code == 422
     assert resp.json()["detail"] == refusal
 
@@ -267,9 +249,18 @@ def test_a_transport_failure_says_the_ledger_was_not_read(
 
 
 def test_no_service_credential_is_a_typed_503() -> None:
-    resp, inst = _drive(disabled=True)
+    from app.services.coord_service_account import CoordServiceAccountDisabledError
+
+    resp, inst = _drive(no_credential=CoordServiceAccountDisabledError("off"))
     assert resp.status_code == 503
     assert resp.json()["detail"]["error"] == "coord_integration_disabled"
+    inst.get.assert_not_called()
+
+
+def test_a_failed_sign_in_to_coord_is_a_typed_502() -> None:
+    resp, inst = _drive(no_credential=RuntimeError("coord refused the token"))
+    assert resp.status_code == 502
+    assert resp.json()["detail"]["error"] == "coord_sign_in_failed"
     inst.get.assert_not_called()
 
 
@@ -277,16 +268,18 @@ def test_no_service_credential_is_a_typed_503() -> None:
     ("selection", "forwarded"),
     [
         # A slug: web matches it; coord would keep home. The read must go to
-        # the tenant admin was checked in.
+        # the project the reader chose.
         ("other-t", str(_GATE_OTHER)),
         # The id itself, as the switcher sends it.
         (str(_GATE_OTHER), str(_GATE_OTHER)),
+        # A project the reader does not belong to is never the one that is read.
+        (_TENANT, str(_GATE_HOME)),
     ],
 )
-def test_the_tenant_read_is_the_tenant_admin_was_checked_in(
+def test_a_member_reads_the_project_they_chose_and_belong_to(
     selection: str, forwarded: str
 ) -> None:
-    """The REAL gate: admin is checked and the read scoped in ONE tenant."""
+    """The REAL gate. The lowest role is enough to read."""
     instance = AsyncMock()
     instance.get.side_effect = [_resp(200, _PAGE)]
     ctor = MagicMock()
@@ -296,7 +289,7 @@ def test_the_tenant_read_is_the_tenant_admin_was_checked_in(
     with (
         patch_ops(
             "get_coord_identity",
-            new=AsyncMock(return_value=_identity_admin_in_other_only()),
+            new=AsyncMock(return_value=_identity_of_two_projects()),
         ),
         patch("app.api.v1.endpoints.overlord_labels.httpx.AsyncClient", ctor),
         patch("app.api.v1.endpoints.overlord_labels.coord_service_account", sa),
@@ -308,23 +301,24 @@ def test_the_tenant_read_is_the_tenant_admin_was_checked_in(
     assert inst_header(instance) == forwarded
 
 
-def test_the_real_gate_refuses_a_non_admin_tenant_before_coord() -> None:
-    instance = AsyncMock()
+def test_the_lowest_role_cannot_label() -> None:
+    """The REAL gate of the other route, asked by the person who may read."""
     ctor = MagicMock()
-    ctor.return_value.__aenter__.return_value = instance
     with (
         patch_ops(
             "get_coord_identity",
-            new=AsyncMock(return_value=_identity_admin_in_other_only()),
+            new=AsyncMock(return_value=_identity_of_two_projects()),
         ),
         patch("app.api.v1.endpoints.overlord_labels.httpx.AsyncClient", ctor),
     ):
-        resp = _real_gate_client().get(
-            _URL, headers={"X-Qontinui-Active-Tenant": "home-t"}
+        resp = _real_gate_client().post(
+            _URL.replace("interventions", "labels"),
+            headers={"X-Qontinui-Active-Tenant": "home-t"},
+            json={"intervention_id": str(uuid4()), "operator_label": "A"},
         )
     assert resp.status_code == 403
     assert resp.json()["detail"] == "not_coord_tenant_admin"
-    assert instance.get.call_count == 0
+    ctor.assert_not_called()
 
 
 def inst_header(instance: AsyncMock) -> str:

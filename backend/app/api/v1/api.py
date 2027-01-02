@@ -85,6 +85,8 @@ from app.api.v1.endpoints import (
     notifications,
     operations,
     organizations,
+    overlord_activity,
+    overlord_flow,
     overlord_labels,
     overview,
     pair_codes,
@@ -610,6 +612,17 @@ api_router.include_router(admin_dev.router, tags=["admin-dev"])
 # 2026-10-01-overlord-session-supervisor-..., Phase 2b).
 api_router.include_router(
     overlord_labels.router, prefix="/admin/coord/overlord", tags=["overlord"]
+)
+# The overlord's pass ledger behind the Session Flow page. Under `/operations`, where
+# its routes have always been; a module of its own because coord takes web's service
+# credential for them and not the operator's.
+api_router.include_router(
+    overlord_flow.router, prefix="/operations", tags=["operations"]
+)
+# What the overlord did in a window (plan 2027-01-01-overlord-activity-rules-and-
+# training-in-web, D9).
+api_router.include_router(
+    overlord_activity.router, prefix="/admin/coord/overlord", tags=["overlord"]
 )
 
 # Cloud-control extension hook — no-op when no cloud-control package has

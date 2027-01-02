@@ -46,6 +46,17 @@ class TestSingleFlightCache:
         clock.now += 1
         assert await cache.get_or_load("k", load) == ("v2", 0.0)
 
+    async def test_a_caller_can_ask_for_a_younger_value(self) -> None:
+        clock, load = _Clock(), _Loader()
+        cache = _cache(clock)
+        await cache.get_or_load("k", load)
+        clock.now += 10
+        assert await cache.get_or_load("k", load, max_age=11) == ("v1", 10.0)
+        assert await cache.get_or_load("k", load, max_age=10) == ("v2", 0.0)
+        # Never one that is too old for the others.
+        clock.now += 30
+        assert await cache.get_or_load("k", load, max_age=60) == ("v3", 0.0)
+
     async def test_keys_never_share_a_value(self) -> None:
         load = _Loader()
         cache = _cache(_Clock())

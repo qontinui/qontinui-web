@@ -985,6 +985,660 @@
         "title": "ActiveLockInfo",
         "type": "object"
       },
+      "ActivityAnswer": {
+        "enum": [
+          "A",
+          "B",
+          "E",
+          "U"
+        ],
+        "title": "ActivityAnswer",
+        "type": "string"
+      },
+      "ActivityCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
+          "unverified": {
+            "title": "Unverified",
+            "type": "integer"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "wrong",
+          "missed",
+          "items",
+          "unverified",
+          "at"
+        ],
+        "title": "ActivityCheck",
+        "type": "object"
+      },
+      "ActivityChecks": {
+        "additionalProperties": false,
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "due_after_hours": {
+            "title": "Due After Hours",
+            "type": "integer"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "unchecked": {
+            "title": "Unchecked",
+            "type": "integer"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          },
+          "wrong_ones": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/WrongFinish"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrong Ones"
+          }
+        },
+        "required": [
+          "checked",
+          "wrong",
+          "unchecked",
+          "due_after_hours",
+          "last_at",
+          "wrong_ones"
+        ],
+        "title": "ActivityChecks",
+        "type": "object"
+      },
+      "ActivityGroup": {
+        "enum": [
+          "needs_you",
+          "messages",
+          "went_on",
+          "work_left",
+          "unreadable",
+          "finished",
+          "follow_ups"
+        ],
+        "title": "ActivityGroup",
+        "type": "string"
+      },
+      "ActivityHours": {
+        "description": "The windows the page offers.",
+        "enum": [
+          24,
+          168,
+          720
+        ],
+        "title": "ActivityHours",
+        "type": "integer"
+      },
+      "ActivityLine": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "$ref": "#/components/schemas/ActivityAnswer"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "computer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computer"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "held_back",
+                  "unread",
+                  "already",
+                  "changed",
+                  "not_marked"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish"
+          },
+          "group": {
+            "$ref": "#/components/schemas/ActivityGroup"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityMessage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "moves": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gate",
+                  "note",
+                  "answer",
+                  "nobody"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moves"
+          },
+          "own_work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityOwnWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ActivitySession"
+          },
+          "tab": {
+            "anyOf": [
+              {
+                "enum": [
+                  "closed",
+                  "open"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tab"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work": {
+            "$ref": "#/components/schemas/ActivityWork"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "computer",
+          "at",
+          "answer",
+          "work",
+          "group",
+          "sentence",
+          "result",
+          "finish",
+          "tab",
+          "moves",
+          "message",
+          "own_work",
+          "questions",
+          "verdict",
+          "check"
+        ],
+        "title": "ActivityLine",
+        "type": "object"
+      },
+      "ActivityMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "came_of_it": {
+            "enum": [
+              "went_on",
+              "no_change",
+              "queued",
+              "waiting",
+              "not_recorded"
+            ],
+            "title": "Came Of It",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "text",
+          "came_of_it"
+        ],
+        "title": "ActivityMessage",
+        "type": "object"
+      },
+      "ActivityOwnWork": {
+        "additionalProperties": false,
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "watched": {
+            "title": "Watched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "watched",
+          "open"
+        ],
+        "title": "ActivityOwnWork",
+        "type": "object"
+      },
+      "ActivityPart": {
+        "additionalProperties": false,
+        "properties": {
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "part": {
+            "enum": [
+              "open_tabs",
+              "closed_sessions",
+              "follow_ups",
+              "daily_check",
+              "single_runs"
+            ],
+            "title": "Part",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "fine",
+              "late",
+              "none",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "last_at",
+          "state"
+        ],
+        "title": "ActivityPart",
+        "type": "object"
+      },
+      "ActivityQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "recommendation",
+          "since"
+        ],
+        "title": "ActivityQuestion",
+        "type": "object"
+      },
+      "ActivityRun": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments"
+          },
+          "rules": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rules"
+          }
+        },
+        "required": [
+          "at",
+          "rules",
+          "comments"
+        ],
+        "title": "ActivityRun",
+        "type": "object"
+      },
+      "ActivitySession": {
+        "additionalProperties": false,
+        "properties": {
+          "coord_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coord Id"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "coord_id",
+          "title"
+        ],
+        "title": "ActivitySession",
+        "type": "object"
+      },
+      "ActivityUse": {
+        "additionalProperties": false,
+        "properties": {
+          "decided": {
+            "title": "Decided",
+            "type": "integer"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "follow_ups": {
+            "title": "Follow Ups",
+            "type": "integer"
+          },
+          "kept_open": {
+            "title": "Kept Open",
+            "type": "integer"
+          },
+          "last": {
+            "$ref": "#/components/schemas/DecisionRef"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "wrong": {
+            "title": "Wrong",
+            "type": "integer"
+          },
+          "wrong_ones": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionRef"
+            },
+            "title": "Wrong Ones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "decided",
+          "finished",
+          "kept_open",
+          "follow_ups",
+          "wrong",
+          "wrong_ones",
+          "last_at",
+          "last"
+        ],
+        "title": "ActivityUse",
+        "type": "object"
+      },
+      "ActivityVerdict": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "false_finish": {
+            "title": "False Finish",
+            "type": "boolean"
+          },
+          "right_answer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B",
+                  "E"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Answer"
+          }
+        },
+        "required": [
+          "agreed",
+          "right_answer",
+          "false_finish",
+          "comment",
+          "at"
+        ],
+        "title": "ActivityVerdict",
+        "type": "object"
+      },
+      "ActivityWork": {
+        "enum": [
+          "tab",
+          "closed",
+          "follow_up"
+        ],
+        "title": "ActivityWork",
+        "type": "string"
+      },
       "AdminAgentRegistryResponse": {
         "description": "Response envelope for ``GET /api/v1/agent-registry/admin/registry``.",
         "properties": {
@@ -15152,6 +15806,26 @@
         "title": "CostTrendResponse",
         "type": "object"
       },
+      "CouldNotStart": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "since"
+        ],
+        "title": "CouldNotStart",
+        "type": "object"
+      },
       "CoverageData": {
         "description": "Coverage metrics for an execution run.",
         "properties": {
@@ -17133,6 +17807,33 @@
           "prompt"
         ],
         "title": "DecisionGateRequest",
+        "type": "object"
+      },
+      "DecisionRef": {
+        "additionalProperties": false,
+        "description": "A decision, and the session it judged: an older one is found by that.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          }
+        },
+        "required": [
+          "id",
+          "session"
+        ],
+        "title": "DecisionRef",
         "type": "object"
       },
       "DeferredQuestionBatch": {
@@ -28986,6 +29687,57 @@
         "title": "FolderCreateResponse",
         "type": "object"
       },
+      "FollowUpCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "already_done": {
+            "title": "Already Done",
+            "type": "integer"
+          },
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "handed_on": {
+            "title": "Handed On",
+            "type": "integer"
+          },
+          "not_recorded": {
+            "title": "Not Recorded",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "handed_on",
+          "open",
+          "already_done",
+          "unreadable",
+          "not_recorded"
+        ],
+        "title": "FollowUpCounts",
+        "type": "object"
+      },
+      "FollowUpResult": {
+        "enum": [
+          "done",
+          "handed_on",
+          "open",
+          "already_done",
+          "unreadable",
+          "not_recorded"
+        ],
+        "title": "FollowUpResult",
+        "type": "string"
+      },
       "FollowupAlreadyClaimedBody": {
         "additionalProperties": false,
         "description": "The edge row already has an owner, and it is not the one asked for.",
@@ -30667,6 +31419,50 @@
           "authorized"
         ],
         "title": "GithubOauthStatusResponse",
+        "type": "object"
+      },
+      "GroupCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "follow_ups": {
+            "title": "Follow Ups",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "needs_you": {
+            "title": "Needs You",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "went_on": {
+            "title": "Went On",
+            "type": "integer"
+          },
+          "work_left": {
+            "title": "Work Left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "needs_you",
+          "messages",
+          "went_on",
+          "work_left",
+          "unreadable",
+          "finished",
+          "follow_ups"
+        ],
+        "title": "GroupCounts",
         "type": "object"
       },
       "GuiActionTypeConfigCreate": {
@@ -38626,6 +39422,35 @@
         "title": "NoCapableDeviceOutcome",
         "type": "object"
       },
+      "NoRuleCase": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ActivitySession"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "at",
+          "missing"
+        ],
+        "title": "NoRuleCase",
+        "type": "object"
+      },
       "NodeMetadata": {
         "additionalProperties": true,
         "description": "Metadata for a tree node.\n\nContains action configuration, runtime data, state context, and timing.\nAll fields are optional as different node types populate different fields.",
@@ -40141,6 +40966,155 @@
         "title": "Outcome",
         "type": "object"
       },
+      "OverlordActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityChecks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments_used": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ActivityUse"
+            },
+            "title": "Comments Used",
+            "type": "object"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "could_not_start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CouldNotStart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/GroupCounts"
+          },
+          "follow_ups": {
+            "$ref": "#/components/schemas/FollowUpCounts"
+          },
+          "follow_ups_asking": {
+            "title": "Follow Ups Asking",
+            "type": "integer"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "hours": {
+            "$ref": "#/components/schemas/ActivityHours"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "longest": {
+            "$ref": "#/components/schemas/ActivityHours"
+          },
+          "may_need_you": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityLine"
+            },
+            "title": "May Need You",
+            "type": "array"
+          },
+          "no_rule": {
+            "items": {
+              "$ref": "#/components/schemas/NoRuleCase"
+            },
+            "title": "No Rule",
+            "type": "array"
+          },
+          "overruled": {
+            "items": {
+              "$ref": "#/components/schemas/OverruledRule"
+            },
+            "title": "Overruled",
+            "type": "array"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "read_at": {
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          },
+          "rules_used": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ActivityUse"
+            },
+            "title": "Rules Used",
+            "type": "object"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "verdicts": {
+            "$ref": "#/components/schemas/VerdictCounts"
+          }
+        },
+        "required": [
+          "read_at",
+          "hours",
+          "since",
+          "complete",
+          "gap",
+          "longest",
+          "counts",
+          "follow_ups",
+          "follow_ups_asking",
+          "lines",
+          "may_need_you",
+          "verdicts",
+          "checks",
+          "parts",
+          "could_not_start",
+          "runs",
+          "rules_used",
+          "comments_used",
+          "no_rule",
+          "overruled"
+        ],
+        "title": "OverlordActivity",
+        "type": "object"
+      },
       "OverlordLabelRequest": {
         "additionalProperties": false,
         "description": "``extra='forbid'``: a stray ``label_source`` is a 422, not ignored.",
@@ -40168,7 +41142,7 @@
           "note": {
             "anyOf": [
               {
-                "maxLength": 500,
+                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -40205,6 +41179,35 @@
           "label_kind"
         ],
         "title": "OverlordLabelRequest",
+        "type": "object"
+      },
+      "OverruledRule": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/DecisionRef"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "rule",
+          "comment",
+          "at"
+        ],
+        "title": "OverruledRule",
         "type": "object"
       },
       "OverviewSettingsRead": {
@@ -75934,6 +76937,25 @@
         "title": "VendorsList",
         "type": "object"
       },
+      "VerdictCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "integer"
+          },
+          "given": {
+            "title": "Given",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "given",
+          "agreed"
+        ],
+        "title": "VerdictCounts",
+        "type": "object"
+      },
       "VerificationPhaseResult": {
         "description": "Result of running all verification steps in a unified workflow iteration.",
         "properties": {
@@ -79788,6 +80810,98 @@
         "title": "WriteRecordsResponse",
         "type": "object"
       },
+      "WrongFinish": {
+        "additionalProperties": false,
+        "properties": {
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "found_at": {
+            "format": "date-time",
+            "title": "Found At",
+            "type": "string"
+          },
+          "found_by": {
+            "enum": [
+              "check",
+              "operator"
+            ],
+            "title": "Found By",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "looked_again_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Looked Again At"
+          },
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
+          "right_answer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Right Answer"
+          },
+          "said_right": {
+            "title": "Said Right",
+            "type": "boolean"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ActivitySession"
+          }
+        },
+        "required": [
+          "id",
+          "session",
+          "finished_at",
+          "found_at",
+          "found_by",
+          "missed",
+          "right_answer",
+          "said_right",
+          "looked_again_at"
+        ],
+        "title": "WrongFinish",
+        "type": "object"
+      },
       "_CreateGroupBody": {
         "description": "Body for ``POST /coord/cognito/groups``.",
         "properties": {
@@ -81694,9 +82808,95 @@
         ]
       }
     },
+    "/api/v1/admin/coord/overlord/activity": {
+      "get": {
+        "description": "What the overlord did in a window: a line for each session and each follow-up.",
+        "operationId": "api_v1_admin_coord_overlord_activity_get",
+        "parameters": [
+          {
+            "description": "How far the answer reaches back.",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ActivityHours",
+              "default": 24,
+              "description": "How far the answer reaches back."
+            }
+          },
+          {
+            "description": "False: the answer without its lines.",
+            "in": "query",
+            "name": "lines",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "False: the answer without its lines.",
+              "title": "Lines",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "True: the lines of the follow-ups too.",
+            "in": "query",
+            "name": "follow_ups",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "True: the lines of the follow-ups too.",
+              "title": "Follow Ups",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "True: read coord again, unless the kept answer is younger than ten seconds.",
+            "in": "query",
+            "name": "fresh",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "True: read coord again, unless the kept answer is younger than ten seconds.",
+              "title": "Fresh",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverlordActivity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Get Overlord Activity",
+        "tags": [
+          "overlord"
+        ]
+      }
+    },
     "/api/v1/admin/coord/overlord/interventions": {
       "get": {
-        "description": "Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.\n\nAnswers coord's page untouched: ``{ok, interventions, total_matching,\ntruncated, limit, offset}``, newest observation first, each entry one\nintervention's NEWEST row flattened beside its ``history`` (oldest first),\n``history_len`` and ``history_truncated``. Filters apply to each chain's\nnewest row (``unlabelled=true``: that row carries no label).",
+        "description": "Proxy coord's ``GET /coord/overlord/interventions``: the looks at a session.\n\nAnswers coord's page untouched: ``{ok, interventions, total_matching,\ntruncated, limit, offset}``, newest observation first, each entry one\nintervention's NEWEST row flattened beside its ``history`` (oldest first),\n``history_len`` and ``history_truncated``.",
         "operationId": "api_v1_admin_coord_overlord_interventions_get",
         "parameters": [
           {
@@ -81733,70 +82933,6 @@
           },
           {
             "in": "query",
-            "name": "stop_class",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Stop Class"
-            }
-          },
-          {
-            "in": "query",
-            "name": "verb",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Verb"
-            }
-          },
-          {
-            "in": "query",
-            "name": "mode",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Mode"
-            }
-          },
-          {
-            "in": "query",
-            "name": "unlabelled",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Unlabelled"
-            }
-          },
-          {
-            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -81809,22 +82945,6 @@
                 }
               ],
               "title": "Limit"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Offset"
             }
           }
         ],
@@ -114186,7 +115306,7 @@
     },
     "/api/v1/operations/coord/overlord/flow": {
       "get": {
-        "description": "Proxy coord's ``GET /coord/overlord/flow`` (tenant-scoped).\n\nResponse shape is coord-authored and passed through untouched \u2014\n``window``, ``truncated``, ``passes_considered``,\n``full_passes_considered``, ``time_to_close`` (``median_secs`` /\n``p90_secs`` are ``null`` when ``count == 0``), ``nudge`` (rates ``null``\nwhen ``nudged == 0``), ``unchanged``, ``unknown_share`` (``share`` ``null``\nover an empty pass), ``verdict_series`` and, with\n``group_by=overlord_version``, ``groups``. A ``null`` is coord saying\n\"not measurable\", and must reach the page as ``null`` \u2014 never a ``0``.\n\nEvery parameter is a STRING forwarded unchanged; coord's typed 422/503\nbodies pass through verbatim \u2014 see the section note.",
+        "description": "Proxy coord's ``GET /coord/overlord/flow`` (tenant-scoped).\n\nResponse shape is coord-authored and passed through untouched \u2014\n``window``, ``truncated``, ``passes_considered``,\n``full_passes_considered``, ``time_to_close`` (``median_secs`` /\n``p90_secs`` are ``null`` when ``count == 0``), ``nudge`` (rates ``null``\nwhen ``nudged == 0``), ``unchanged``, ``unknown_share`` (``share`` ``null``\nover an empty pass), ``verdict_series`` and, with\n``group_by=overlord_version``, ``groups``. A ``null`` is coord saying\n\"not measurable\", and must reach the page as ``null`` \u2014 never a ``0``.\n\nEvery parameter is a STRING forwarded unchanged; coord's typed 422/503\nbodies pass through verbatim \u2014 see the module note.",
         "operationId": "api_v1_operations_coord_overlord_flow_get",
         "parameters": [
           {
@@ -114306,6 +115426,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
         "summary": "Get Overlord Flow",
         "tags": [
           "operations"
@@ -114450,6 +115575,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
         "summary": "List Overlord Passes",
         "tags": [
           "operations"
@@ -114458,7 +115588,7 @@
     },
     "/api/v1/operations/coord/overlord/passes/{pass_id}": {
       "get": {
-        "description": "Proxy coord's ``GET /coord/overlord/passes/{pass_id}`` (tenant-scoped).\n\nAnswers ``{ok, pass: {<pass fields>, rows: [...]}}``; a pass absent in the\ncaller's tenant is coord's ``404 {\"error\": \"pass_not_found\"}``, passed\nthrough verbatim. ``pass_id`` is typed ``UUID`` because it is spliced into\nthe coord URL path \u2014 see the section note.",
+        "description": "Proxy coord's ``GET /coord/overlord/passes/{pass_id}`` (tenant-scoped).\n\nAnswers ``{ok, pass: {<pass fields>, rows: [...]}}``; a pass absent in the\ncaller's tenant is coord's ``404 {\"error\": \"pass_not_found\"}``, passed\nthrough verbatim. ``pass_id`` is typed ``UUID`` because it is spliced into\nthe coord URL path \u2014 see the module note.",
         "operationId": "api_v1_operations_coord_overlord_passes_pass_id_get",
         "parameters": [
           {
@@ -114492,6 +115622,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
         "summary": "Get Overlord Pass",
         "tags": [
           "operations"
@@ -116119,7 +117254,7 @@
     },
     "/api/v1/operations/coord/prompt-documents/{kind}/{name}/clauses/reorder": {
       "post": {
-        "description": "Set clause ``position`` from an ordered list of ``clause_id`` values.\nTenant-admin only. Body is ``{\"clause_ids\": [...]}`` (an ordered list),\nforwarded verbatim.",
+        "description": "Set clause ``position`` from an ordered list of ``clause_id`` values.\nTenant-admin only. Body is ``{\"order\": [...]}`` (the key coord reads),\nforwarded verbatim.",
         "operationId": "api_v1_operations_coord_prompt_documents_kind_name_clauses_reorder_post",
         "parameters": [
           {

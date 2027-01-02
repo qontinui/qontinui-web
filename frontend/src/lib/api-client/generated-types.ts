@@ -419,6 +419,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/coord/overlord/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Overlord Activity
+         * @description What the overlord did in a window: a line for each session and each follow-up.
+         */
+        get: operations["api_v1_admin_coord_overlord_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/coord/overlord/interventions": {
         parameters: {
             query?: never;
@@ -428,13 +448,12 @@ export interface paths {
         };
         /**
          * List Overlord Interventions
-         * @description Proxy coord's ``GET /coord/overlord/interventions`` for the ledger page.
+         * @description Proxy coord's ``GET /coord/overlord/interventions``: the looks at a session.
          *
          *     Answers coord's page untouched: ``{ok, interventions, total_matching,
          *     truncated, limit, offset}``, newest observation first, each entry one
          *     intervention's NEWEST row flattened beside its ``history`` (oldest first),
-         *     ``history_len`` and ``history_truncated``. Filters apply to each chain's
-         *     newest row (``unlabelled=true``: that row carries no label).
+         *     ``history_len`` and ``history_truncated``.
          */
         get: operations["api_v1_admin_coord_overlord_interventions_get"];
         put?: never;
@@ -11941,7 +11960,7 @@ export interface paths {
          *     "not measurable", and must reach the page as ``null`` — never a ``0``.
          *
          *     Every parameter is a STRING forwarded unchanged; coord's typed 422/503
-         *     bodies pass through verbatim — see the section note.
+         *     bodies pass through verbatim — see the module note.
          */
         get: operations["api_v1_operations_coord_overlord_flow_get"];
         put?: never;
@@ -11992,7 +12011,7 @@ export interface paths {
          *     Answers ``{ok, pass: {<pass fields>, rows: [...]}}``; a pass absent in the
          *     caller's tenant is coord's ``404 {"error": "pass_not_found"}``, passed
          *     through verbatim. ``pass_id`` is typed ``UUID`` because it is spliced into
-         *     the coord URL path — see the section note.
+         *     the coord URL path — see the module note.
          */
         get: operations["api_v1_operations_coord_overlord_passes_pass_id_get"];
         put?: never;
@@ -12842,7 +12861,7 @@ export interface paths {
         /**
          * Reorder Prompt Document Clauses
          * @description Set clause ``position`` from an ordered list of ``clause_id`` values.
-         *     Tenant-admin only. Body is ``{"clause_ids": [...]}`` (an ordered list),
+         *     Tenant-admin only. Body is ``{"order": [...]}`` (the key coord reads),
          *     forwarded verbatim.
          */
         post: operations["api_v1_operations_coord_prompt_documents_kind_name_clauses_reorder_post"];
@@ -28469,6 +28488,192 @@ export interface components {
             user_id: string;
         };
         /**
+         * ActivityAnswer
+         * @enum {string}
+         */
+        ActivityAnswer: "A" | "B" | "E" | "U";
+        /** ActivityCheck */
+        ActivityCheck: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Items */
+            items: number;
+            /** Missed */
+            missed: string | null;
+            /** Unverified */
+            unverified: number;
+            /** Wrong */
+            wrong: boolean;
+        };
+        /** ActivityChecks */
+        ActivityChecks: {
+            /** Checked */
+            checked: number;
+            /** Due After Hours */
+            due_after_hours: number;
+            /** Last At */
+            last_at: string | null;
+            /** Unchecked */
+            unchecked: number;
+            /** Wrong */
+            wrong: number;
+            /** Wrong Ones */
+            wrong_ones: components["schemas"]["WrongFinish"][] | null;
+        };
+        /**
+         * ActivityGroup
+         * @enum {string}
+         */
+        ActivityGroup: "needs_you" | "messages" | "went_on" | "work_left" | "unreadable" | "finished" | "follow_ups";
+        /**
+         * ActivityHours
+         * @description The windows the page offers.
+         * @enum {integer}
+         */
+        ActivityHours: 24 | 168 | 720;
+        /** ActivityLine */
+        ActivityLine: {
+            answer: components["schemas"]["ActivityAnswer"];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            check: components["schemas"]["ActivityCheck"] | null;
+            /** Computer */
+            computer: string | null;
+            /** Finish */
+            finish: ("done" | "held_back" | "unread" | "already" | "changed" | "not_marked") | null;
+            group: components["schemas"]["ActivityGroup"];
+            /** Id */
+            id: string;
+            message: components["schemas"]["ActivityMessage"] | null;
+            /** Moves */
+            moves: ("gate" | "note" | "answer" | "nobody") | null;
+            own_work: components["schemas"]["ActivityOwnWork"] | null;
+            /** Questions */
+            questions: components["schemas"]["ActivityQuestion"][];
+            result: components["schemas"]["FollowUpResult"] | null;
+            /** Sentence */
+            sentence: string;
+            session: components["schemas"]["ActivitySession"];
+            /** Tab */
+            tab: ("closed" | "open") | null;
+            verdict: components["schemas"]["ActivityVerdict"] | null;
+            work: components["schemas"]["ActivityWork"];
+        };
+        /** ActivityMessage */
+        ActivityMessage: {
+            /**
+             * Came Of It
+             * @enum {string}
+             */
+            came_of_it: "went_on" | "no_change" | "queued" | "waiting" | "not_recorded";
+            /** Text */
+            text: string | null;
+        };
+        /** ActivityOwnWork */
+        ActivityOwnWork: {
+            /** Done */
+            done: number;
+            /** Open */
+            open: number;
+            /** Watched */
+            watched: number;
+        };
+        /** ActivityPart */
+        ActivityPart: {
+            /** Last At */
+            last_at: string | null;
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "open_tabs" | "closed_sessions" | "follow_ups" | "daily_check" | "single_runs";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "fine" | "late" | "none" | "unknown";
+        };
+        /** ActivityQuestion */
+        ActivityQuestion: {
+            /** Id */
+            id: string;
+            /** Recommendation */
+            recommendation: string | null;
+            /** Since */
+            since: string | null;
+            /** Text */
+            text: string | null;
+        };
+        /** ActivityRun */
+        ActivityRun: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Comments */
+            comments: number | null;
+            /** Rules */
+            rules: number | null;
+        };
+        /** ActivitySession */
+        ActivitySession: {
+            /** Coord Id */
+            coord_id: string | null;
+            /** Id */
+            id: string | null;
+            /** Title */
+            title: string | null;
+        };
+        /** ActivityUse */
+        ActivityUse: {
+            /** Decided */
+            decided: number;
+            /** Finished */
+            finished: number;
+            /** Follow Ups */
+            follow_ups: number;
+            /** Kept Open */
+            kept_open: number;
+            last: components["schemas"]["DecisionRef"];
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /** Wrong */
+            wrong: number;
+            /** Wrong Ones */
+            wrong_ones: components["schemas"]["DecisionRef"][];
+        };
+        /** ActivityVerdict */
+        ActivityVerdict: {
+            /** Agreed */
+            agreed: boolean;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Comment */
+            comment: string | null;
+            /** False Finish */
+            false_finish: boolean;
+            /** Right Answer */
+            right_answer: ("A" | "B" | "E") | null;
+        };
+        /**
+         * ActivityWork
+         * @enum {string}
+         */
+        ActivityWork: "tab" | "closed" | "follow_up";
+        /**
          * AdminAgentRegistryResponse
          * @description Response envelope for ``GET /api/v1/agent-registry/admin/registry``.
          */
@@ -34785,6 +34990,16 @@ export interface components {
              */
             start_date: string;
         };
+        /** CouldNotStart */
+        CouldNotStart: {
+            /** Count */
+            count: number;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+        };
         /**
          * CoverageData
          * @description Coverage metrics for an execution run.
@@ -35545,6 +35760,16 @@ export interface components {
             prompt: string;
             /** Work Unit Slug */
             work_unit_slug: string;
+        };
+        /**
+         * DecisionRef
+         * @description A decision, and the session it judged: an older one is found by that.
+         */
+        DecisionRef: {
+            /** Id */
+            id: string;
+            /** Session */
+            session: string | null;
         };
         /**
          * DeferredQuestionBatch
@@ -41135,6 +41360,26 @@ export interface components {
              */
             success: boolean;
         };
+        /** FollowUpCounts */
+        FollowUpCounts: {
+            /** Already Done */
+            already_done: number;
+            /** Done */
+            done: number;
+            /** Handed On */
+            handed_on: number;
+            /** Not Recorded */
+            not_recorded: number;
+            /** Open */
+            open: number;
+            /** Unreadable */
+            unreadable: number;
+        };
+        /**
+         * FollowUpResult
+         * @enum {string}
+         */
+        FollowUpResult: "done" | "handed_on" | "open" | "already_done" | "unreadable" | "not_recorded";
         /**
          * FollowupAlreadyClaimedBody
          * @description The edge row already has an owner, and it is not the one asked for.
@@ -41848,6 +42093,23 @@ export interface components {
             authorize_url?: string | null;
             /** Authorized */
             authorized: boolean;
+        };
+        /** GroupCounts */
+        GroupCounts: {
+            /** Finished */
+            finished: number;
+            /** Follow Ups */
+            follow_ups: number;
+            /** Messages */
+            messages: number;
+            /** Needs You */
+            needs_you: number;
+            /** Unreadable */
+            unreadable: number;
+            /** Went On */
+            went_on: number;
+            /** Work Left */
+            work_left: number;
         };
         /**
          * GuiActionTypeConfigCreate
@@ -45668,6 +45930,19 @@ export interface components {
              */
             unprobed_online_devices: number;
         };
+        /** NoRuleCase */
+        NoRuleCase: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: string;
+            /** Missing */
+            missing: string;
+            session: components["schemas"]["ActivitySession"];
+        };
         /**
          * NodeMetadata
          * @description Metadata for a tree node.
@@ -46547,6 +46822,52 @@ export interface components {
             /** Success */
             success: boolean;
         };
+        /** OverlordActivity */
+        OverlordActivity: {
+            checks: components["schemas"]["ActivityChecks"] | null;
+            /** Comments Used */
+            comments_used: {
+                [key: string]: components["schemas"]["ActivityUse"];
+            };
+            /** Complete */
+            complete: boolean;
+            could_not_start: components["schemas"]["CouldNotStart"] | null;
+            counts: components["schemas"]["GroupCounts"];
+            follow_ups: components["schemas"]["FollowUpCounts"];
+            /** Follow Ups Asking */
+            follow_ups_asking: number;
+            /** Gap */
+            gap: string | null;
+            hours: components["schemas"]["ActivityHours"];
+            /** Lines */
+            lines: components["schemas"]["ActivityLine"][];
+            longest: components["schemas"]["ActivityHours"];
+            /** May Need You */
+            may_need_you: components["schemas"]["ActivityLine"][];
+            /** No Rule */
+            no_rule: components["schemas"]["NoRuleCase"][];
+            /** Overruled */
+            overruled: components["schemas"]["OverruledRule"][];
+            /** Parts */
+            parts: components["schemas"]["ActivityPart"][];
+            /**
+             * Read At
+             * Format: date-time
+             */
+            read_at: string;
+            /** Rules Used */
+            rules_used: {
+                [key: string]: components["schemas"]["ActivityUse"];
+            };
+            /** Runs */
+            runs: components["schemas"]["ActivityRun"][];
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            verdicts: components["schemas"]["VerdictCounts"];
+        };
         /**
          * OverlordLabelRequest
          * @description ``extra='forbid'``: a stray ``label_source`` is a 422, not ignored.
@@ -46565,6 +46886,19 @@ export interface components {
             operator_label?: components["schemas"]["OperatorLabel"] | null;
             /** Session Id */
             session_id?: string | null;
+        };
+        /** OverruledRule */
+        OverruledRule: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Comment */
+            comment: string;
+            decision: components["schemas"]["DecisionRef"];
+            /** Rule */
+            rule: string;
         };
         /**
          * OverviewSettingsRead
@@ -60800,6 +61134,13 @@ export interface components {
              */
             withheld: boolean;
         };
+        /** VerdictCounts */
+        VerdictCounts: {
+            /** Agreed */
+            agreed: number;
+            /** Given */
+            given: number;
+        };
         /**
          * VerificationPhaseResult
          * @description Result of running all verification steps in a unified workflow iteration.
@@ -62490,6 +62831,32 @@ export interface components {
             /** Records */
             records: components["schemas"]["WriteRecordResult"][];
         };
+        /** WrongFinish */
+        WrongFinish: {
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Found At
+             * Format: date-time
+             */
+            found_at: string;
+            /**
+             * Found By
+             * @enum {string}
+             */
+            found_by: "check" | "operator";
+            /** Id */
+            id: string;
+            /** Looked Again At */
+            looked_again_at: string | null;
+            /** Missed */
+            missed: string | null;
+            /** Right Answer */
+            right_answer: ("A" | "B") | null;
+            /** Said Right */
+            said_right: boolean;
+            session: components["schemas"]["ActivitySession"];
+        };
         /**
          * _CreateGroupBody
          * @description Body for ``POST /coord/cognito/groups``.
@@ -63423,17 +63790,50 @@ export interface operations {
             };
         };
     };
+    api_v1_admin_coord_overlord_activity_get: {
+        parameters: {
+            query?: {
+                /** @description How far the answer reaches back. */
+                hours?: components["schemas"]["ActivityHours"];
+                /** @description False: the answer without its lines. */
+                lines?: boolean;
+                /** @description True: the lines of the follow-ups too. */
+                follow_ups?: boolean;
+                /** @description True: read coord again, unless the kept answer is younger than ten seconds. */
+                fresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverlordActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     api_v1_admin_coord_overlord_interventions_get: {
         parameters: {
             query?: {
                 session_id?: string | null;
                 claude_code_session_id?: string | null;
-                stop_class?: string | null;
-                verb?: string | null;
-                mode?: string | null;
-                unlabelled?: string | null;
                 limit?: string | null;
-                offset?: string | null;
             };
             header?: never;
             path?: never;

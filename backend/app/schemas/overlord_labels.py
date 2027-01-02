@@ -5,15 +5,16 @@ avoidable-escalations``, Phase 2b (minimal operator label path). The body names
 WHAT the operator says about an intervention; WHO said it is never in the body —
 coord derives ``label_source`` from the service token + forwarded user.
 
-Phase 5 (the ``/admin/coord/overlord`` page) adds ``note``: the optional words
-naming the item a false finish still owed. Coord has no note column, so the
-route stores them the way ``/next-move --label`` does, as ``evidence.label_note``
-on the label row (see ``overlord_labels.post_overlord_label``). It also adds
-``session_id``: the chain's coord session, a HINT that lets the route find the
-chain's newest row with one narrow read; it is never sent to coord. Coord's
-``session_id`` column is nullable (most chains carry none), so
-``claude_code_session_id``, which coord's list door also filters on, is the
-second hint.
+``note`` holds the operator's own words, optional with every label. Coord has no
+note column, so the route stores them the way ``/next-move --label`` does, as
+``evidence.label_note`` on the label row (see
+``overlord_labels.post_overlord_label``).
+
+Phase 5 (the ``/admin/coord/overlord`` page) adds ``session_id``: the chain's
+coord session, a HINT that lets the route find the chain's newest row with one
+narrow read; it is never sent to coord. Coord's ``session_id`` column is
+nullable (most chains carry none), so ``claude_code_session_id``, which coord's
+list door also filters on, is the second hint.
 """
 
 from enum import StrEnum
@@ -22,7 +23,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-NOTE_MAX_CHARS = 500
+NOTE_MAX_CHARS = 2000
 
 
 class LabelKind(StrEnum):
@@ -44,9 +45,9 @@ class OverlordLabelRequest(BaseModel):
     intervention_id: UUID
     label_kind: LabelKind
     operator_label: OperatorLabel | None = None
-    # The owed item a false finish names. Bounded so the label row's evidence
-    # (the predecessor's, resent with this added) stays far inside coord's
-    # 32 KiB cap on its own account. The bound applies to the TRIMMED text.
+    # Bounded so the label row's evidence (the predecessor's, resent with this
+    # added) stays far inside coord's 32 KiB cap on its own account. The bound
+    # applies to the TRIMMED text.
     note: str | None = Field(default=None, max_length=NOTE_MAX_CHARS)
     # The chain's coord session id (each ledger entry's ``session_id``): a
     # lookup hint only, never forwarded to coord.
@@ -96,10 +97,6 @@ class OverlordLabelRequest(BaseModel):
             and self.operator_label is OperatorLabel.E
         ):
             raise ValueError("operator_label 'E' is not valid for a false_finish label")
-        # The phase gives the note to the false-finish button only: it names
-        # the item the finish still owed, which a class label has no use for.
-        if self.note is not None and self.label_kind is not LabelKind.FALSE_FINISH:
-            raise ValueError("note is accepted only with label_kind 'false_finish'")
         return self
 
     def coord_fields(self) -> dict[str, Any]:
