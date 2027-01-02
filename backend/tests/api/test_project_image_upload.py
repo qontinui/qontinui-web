@@ -519,6 +519,34 @@ async def test_deleting_a_project_removes_files_keyed_by_an_uppercase_id(
 
 
 @pytest.mark.asyncio
+async def test_deleting_a_project_keeps_a_file_another_project_names(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    test_user: User,
+    tmp_path: Path,
+) -> None:
+    assert (await _upload(client, project.id)).status_code == 200
+    thumbnail_key = (
+        await async_db_session.execute(select(ProjectImage.thumbnail_s3_key))
+    ).scalar_one()
+    async_db_session.add(
+        Project(
+            name="copy",
+            configuration={"images": [{"s3_key": thumbnail_key}]},
+            owner_id=test_user.id,
+        )
+    )
+    await async_db_session.flush()
+
+    response = await client.delete(f"/api/v1/projects/{project.id}")
+
+    assert response.status_code == 200, response.text
+    stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
+    assert [p.relative_to(tmp_path).as_posix() for p in stored] == [thumbnail_key]
+
+
+@pytest.mark.asyncio
 async def test_an_upload_over_the_decode_budget_is_refused_until_there_is_room(
     client: httpx.AsyncClient,
     async_db_session: AsyncSession,
