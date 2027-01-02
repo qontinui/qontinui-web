@@ -26,7 +26,8 @@ export type LatestReading =
   | { state: "failed" }
   /** The library answered: nothing has this name. */
   | { state: "none" }
-  /** `body` is null while it is read, and `undefined` when it was not read. */
+  /** `body` is null while it is read, and `undefined` when it was not read.
+   *  Without it the day the text was written is not known either. */
   | {
       state: "found";
       artifact: WorkArtifactSummary;
@@ -46,6 +47,20 @@ async function readList(
 
 function newestWritten(items: WorkArtifactSummary[]) {
   return [...items].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+}
+
+/**
+ * When the text was written. `updated_at` also moves when somebody confirms or
+ * corrects the type, which must not make a late report look new.
+ */
+function textWrittenAt(
+  detail: WorkArtifactDetail,
+  listed: WorkArtifactSummary
+): string {
+  return (
+    detail.versions?.find((v) => v.version_number === detail.current_version)
+      ?.created_at ?? listed.updated_at
+  );
 }
 
 export function useLatestReports() {
@@ -71,10 +86,18 @@ export function useLatestReports() {
               next.state !== "found" && r.state === "found"
               ? r
               : next.state === "found" &&
-                  next.body === null &&
+                  typeof next.body !== "string" &&
                   r.state === "found" &&
                   r.artifact.content_sha256 === next.artifact.content_sha256
-                ? { ...next, body: r.body }
+                ? // The same text: what is known of it still holds.
+                  {
+                    ...next,
+                    artifact: {
+                      ...next.artifact,
+                      updated_at: r.artifact.updated_at,
+                    },
+                    body: r.body,
+                  }
                 : next
         )
       );
@@ -96,7 +119,11 @@ export function useLatestReports() {
       const detail = await httpClient.get<WorkArtifactDetail>(
         `${API}/${encodeURIComponent(artifact.id)}`
       );
-      put({ state: "found", artifact, body: detail.body });
+      put({
+        state: "found",
+        artifact: { ...artifact, updated_at: textWrittenAt(detail, artifact) },
+        body: detail.body,
+      });
     } catch {
       put({ state: "found", artifact, body: undefined });
     }

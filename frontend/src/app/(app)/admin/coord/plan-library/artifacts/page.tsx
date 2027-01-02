@@ -18,45 +18,47 @@
  */
 
 import Link from "next/link";
-import { Files } from "lucide-react";
+import { HealthStrip } from "@/components/console";
 import { PlanLibraryList } from "../_components/PlanLibraryList";
 import { LatestReports } from "../_components/LatestReports";
+import { describeReports } from "../_components/latestReports";
+import { useLatestReports } from "../_hooks/useLatestReports";
 
 export default function PlanLibraryArtifactsPage() {
+  const reports = useLatestReports();
+  const health = describeReports(reports.readings, Date.now());
   return (
     <div
       className="p-3 sm:p-6 space-y-4"
       data-testid="plan-library-artifacts-page"
     >
-      <div className="flex flex-wrap items-baseline gap-2">
-        <Files
-          className="size-4 shrink-0 self-center text-muted-foreground"
-          aria-hidden
-        />
-        <h2 className="text-sm font-semibold">Artifact library</h2>
-        <p className="max-w-4xl text-xs text-muted-foreground">
-          What your agents wrote, to read or to search. Plans are on{" "}
-          <Link
-            href="/admin/coord/plans"
-            className="underline"
-            data-testid="plan-library-artifacts-plans-link"
-          >
-            Plans
-          </Link>
-          ; what is collected is set in{" "}
-          <Link
-            href="/admin/coord/plan-library/settings"
-            className="underline"
-            data-testid="plan-library-artifacts-settings-link"
-          >
-            Plan library settings
-          </Link>
-          .
-        </p>
-      </div>
-      <LatestReports />
-
-      <PlanLibraryList />
+      <HealthStrip
+        level={health.level}
+        headline={health.headline}
+        detail={
+          <>
+            Plans are on{" "}
+            <Link
+              href="/admin/coord/plans"
+              className="underline"
+              data-testid="plan-library-artifacts-plans-link"
+            >
+              Plans
+            </Link>
+            ; what is collected is set in{" "}
+            <Link
+              href="/admin/coord/plan-library/settings"
+              className="underline"
+              data-testid="plan-library-artifacts-settings-link"
+            >
+              Plan library settings
+            </Link>
+            .
+          </>
+        }
+        data-testid="plan-library-artifacts-health"
+      />
+      <PlanLibraryList between={<LatestReports reports={reports} />} />
     </div>
   );
 }

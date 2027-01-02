@@ -14,12 +14,11 @@ import { RecordList, RecordRow, RowTime } from "@/components/console";
 import { useArtifactDocument } from "../../plans/useArtifactDocument";
 import {
   useEarlierReports,
-  useLatestReports,
+  type useLatestReports,
   type LatestReading,
 } from "../_hooks/useLatestReports";
 import type { WorkArtifactSummary } from "../types";
 import { ArtifactDetailPanel } from "./ArtifactDetailPanel";
-import { localDay } from "./artifactRow";
 import {
   REGULAR_REPORTS,
   isLate,
@@ -128,15 +127,17 @@ function LatestRow({
       : body === undefined
         ? "Its summary could not be read."
         : (report.headline(body) ?? report.noHeadline);
-  return (
+  const row = (
     <RecordRow
       data-testid={`latest-report-${report.slug}`}
       rowKey={artifact.id}
-      identity={day ?? localDay(artifact.updated_at) ?? "no date"}
       label={
         <>
           <span className="font-medium">{report.name}</span>{" "}
-          <span className="text-muted-foreground">{report.answers}</span>
+          <span className="text-muted-foreground">
+            {report.answers}
+            {day && ` For ${day}.`}
+          </span>
           {/* Open, the text itself says it. */}
           {!expanded && (
             <span
@@ -165,7 +166,11 @@ function LatestRow({
           </span>
         ) : undefined
       }
-      time={<RowTime at={artifact.updated_at} verb="Written" />}
+      time={
+        typeof body === "string" && (
+          <RowTime at={artifact.updated_at} verb="Written" prefix="written " />
+        )
+      }
       expanded={expanded}
       onToggle={() => {
         if (!expanded) markRead(report.slug, artifact.content_sha256);
@@ -178,6 +183,21 @@ function LatestRow({
         onClose={onToggle}
       />
     </RecordRow>
+  );
+  if (body !== undefined) return row;
+  return (
+    <div className="space-y-1">
+      {row}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onRetry}
+        aria-label={`Read the summary again: ${report.name}`}
+      >
+        Try again
+      </Button>
+    </div>
   );
 }
 
@@ -223,13 +243,12 @@ function EarlierReports({
         }
         renderRow={(item, ctx) => (
           <RecordRow
-            identity={item.slug.slice(-10)}
             label={
-              <span title={item.title || item.slug}>
-                {item.title || item.slug}
-              </span>
+              <span title={item.title || item.slug}>{datedTitle(item)}</span>
             }
-            time={<RowTime at={item.updated_at} verb="Written" />}
+            time={
+              <RowTime at={item.updated_at} verb="Written" prefix="written " />
+            }
             expanded={ctx.expanded}
             onToggle={ctx.onToggle}
           >
@@ -253,15 +272,24 @@ function EarlierReports({
       )}
       {hidden === 0 && reading.state === "loaded" && reading.truncated && (
         <p className="text-xs text-muted-foreground">
-          Older ones may exist: search the library below.
+          Older ones may exist: search the library.
         </p>
       )}
     </div>
   );
 }
 
-export function LatestReports() {
-  const { readings, read, readAll } = useLatestReports();
+/** The day a dated copy is for ends its name; most titles say it too. */
+function datedTitle({ title, slug }: WorkArtifactSummary): string {
+  const day = slug.slice(-10);
+  return !title ? slug : title.includes(day) ? title : `${title} (${day})`;
+}
+
+export function LatestReports({
+  reports: { readings, read, readAll },
+}: {
+  reports: ReturnType<typeof useLatestReports>;
+}) {
   const actions = useArtifactDocument(readAll);
   const [open, setOpen] = useState<string | null>(null);
   const [earlier, setEarlier] = useState<string | null>(null);

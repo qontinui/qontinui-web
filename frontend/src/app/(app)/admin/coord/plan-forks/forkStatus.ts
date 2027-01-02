@@ -366,6 +366,13 @@ export function kindWords(group: KindForkGroup): string {
   return group.kinds.map((k) => kindLabel(k).toLowerCase()).join(" and ");
 }
 
+/** The library no longer knows which of the two its file is. */
+function updatesStuck(group: KindForkGroup): boolean {
+  return (
+    !group.resolvable && group.variants.some((v) => v.captured_by === SCANNED)
+  );
+}
+
 /**
  * `resolvable` is the route's own answer and is never worked out again here.
  * Only when NO copy has a fixed type can anybody change anything: fixing one
@@ -373,7 +380,6 @@ export function kindWords(group: KindForkGroup): string {
  */
 export function describeKindFork(group: KindForkGroup): RowStatus<ForkKind> {
   const { variants } = group;
-  const scanned = variants.some((v) => v.captured_by === SCANNED);
   const sourceMissing = variants.some((v) => typeof v.captured_by !== "string");
   const sameText =
     variants.length > 1 &&
@@ -381,7 +387,7 @@ export function describeKindFork(group: KindForkGroup): RowStatus<ForkKind> {
   const what = sameText
     ? `The same text is stored under two types: ${kindWords(group)}.`
     : `Separate documents share this file name: ${kindWords(group)}. All are kept.`;
-  if (scanned && !group.resolvable) {
+  if (updatesStuck(group)) {
     const stopped = `${what} If the file changes, the library does not pick it up, because it cannot tell which one to update.`;
     if (!variants.some((v) => v.kind_locked)) {
       return status("updates_stopped", "Updates have stopped", stopped);
@@ -423,8 +429,8 @@ export function describeTenantContest(
         `Two projects saved this document. The library keeps one record, so each save replaces the text and the project of the last. The file in its folder, ${row.source_repo}, is not touched. ${filed}`
       )
     : status(
-        "not_known",
-        "Saved by two projects",
+        "two_projects",
+        "Saved by two projects, no folder",
         `Two projects saved this document. The library keeps one record and no folder is recorded for it, so one project's text may have replaced the other's. ${filed}`
       );
 }
@@ -521,11 +527,23 @@ export function matchesSearch(
   return wanted === "" || texts.some((t) => plain(t ?? "").includes(wanted));
 }
 
-/** Rows whose copies need comparing, the shared plans included. */
-export function countLook(list: ForkList): number {
-  return (
-    list.look.length + list.projects.filter((row) => !row.source_repo).length
-  );
+/** Documents two projects saved with no folder recorded: there are no copies
+ *  to compare, and a text that was replaced cannot be seen here. */
+function overwrittenNote(list: ForkList): string | null {
+  const n = list.projects.filter((row) => !row.source_repo).length;
+  return n === 0
+    ? null
+    : `${n} saved by two projects with no folder recorded: one text may have replaced the other`;
+}
+
+/** Names whose file the library stopped reading, with every type fixed. */
+function stuckNote(list: ForkList): string | null {
+  const n = list.names.filter(
+    (row) => row.type === "name" && updatesStuck(row.group)
+  ).length;
+  return n === 0
+    ? null
+    : `${n} no longer updated from ${n === 1 ? "its file" : "their files"}`;
 }
 
 /** What cannot be seen about sharing, or `null` when everything can. */
@@ -537,7 +555,7 @@ export function noProjectNote(noProject: number | null): string | null {
 }
 
 export interface ForkHeadline {
-  level: "green" | "amber";
+  level: "green" | "amber" | "neutral";
   headline: string;
   detail?: string;
 }
@@ -553,25 +571,42 @@ export function describeForks(
           headline: "The copies could not be read",
           detail: "Whether any plan has more than one copy is not known.",
         }
-      : { level: "amber", headline: "Reading the copies…" };
+      : { level: "neutral", headline: "Reading the copies…" };
   }
   const stale = readFailed
     ? "The last refresh failed. This may be out of date."
     : undefined;
-  const look = countLook(list);
+  const stopped = list.look.filter(
+    (row) =>
+      row.type === "name" &&
+      describeKindFork(row.group).kind === "updates_stopped"
+  ).length;
+  const look = list.look.length;
+  const compare = look - stopped;
   const partial =
     list.unread.copies || list.unread.names || list.unread.projects;
   if (look > 0) {
     return {
       level: "amber",
-      headline: `${partial ? "At least " : ""}${
-        look === 1
-          ? "1 document needs its copies compared"
-          : `${look} documents need their copies compared`
-      }`,
+      headline: [
+        compare === 0
+          ? null
+          : `${partial ? "At least " : ""}${
+              compare === 1
+                ? "1 document needs its copies compared"
+                : `${compare} documents need their copies compared`
+            }`,
+        stopped === 0
+          ? null
+          : `${stopped} no longer updated until you confirm a type`,
+      ]
+        .filter((part) => part !== null)
+        .join(" · "),
       detail: [
         stale ??
-          "An agent can do that. Whether one has started is not known here.",
+          (compare === 0
+            ? "Open the row to confirm it."
+            : "An agent can compare them. Whether one has started is not known here."),
         partial ? "Part of the list was not read." : null,
       ]
         .filter((part) => part !== null)
@@ -582,26 +617,34 @@ export function describeForks(
     return {
       level: "amber",
       headline: "Part of the list was not read",
-      detail: stale ?? "Nothing in the part that was read needs you.",
+      detail: stale ?? "No duplicate copy in the part that was read needs you.",
     };
   }
   if (readFailed) {
     return {
       level: "amber",
-      headline: "Nothing here needed you at the last good read",
+      headline: "No duplicate copy needed you at the last good read",
       detail: "The refresh since then failed.",
     };
   }
   const listed =
     list.copies.length + list.names.length + (list.projectsTotal ?? 0);
+  const stuck = stuckNote(list);
+  const notes = [overwrittenNote(list), stuck, noProjectNote(list.noProject)];
   return {
-    level: "green",
-    headline: "Nothing here needs you",
+    // Green vouches for everything; the library never recorded some of it.
+    level:
+      stuck !== null
+        ? "amber"
+        : notes.every((note) => note === null)
+          ? "green"
+          : "neutral",
+    headline: "No duplicate copy needs you",
     detail: [
       listed === 0
         ? "No document is stored with different texts"
         : `${listed.toLocaleString("en-US")} listed`,
-      noProjectNote(list.noProject),
+      ...notes,
     ]
       .filter((part) => part !== null)
       .join(" · "),

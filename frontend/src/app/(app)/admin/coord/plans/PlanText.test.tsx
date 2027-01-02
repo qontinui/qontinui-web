@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { PlanText } from "./PlanText";
+import { recordLine, splitRecord } from "./planRecord";
+
+const RECORD = `> **Status: SHIPPED 2026-11-19.** Phases 0 to 4 landed.
+> Waiting on the operator: question c7141912, which name to use. It blocks Phase 5.
+> Vetted-by: subagent 2026-12-02, blob 4e018d39
+> Checks: routes, schema`;
+const REST = "> **Repos:** web\n\n## Why\n\nBecause.";
+const NOW = new Date("2026-12-20T00:00:00Z");
+
+describe("splitRecord", () => {
+  it("takes the leading record off, and only that", () => {
+    expect(splitRecord(`${RECORD}\n\n${REST}`)).toEqual({
+      record: { markdown: RECORD },
+      rest: REST,
+    });
+  });
+
+  it("goes on with a record that has more blocks", () => {
+    const more = "> Vetted-by: a second reader";
+    const found = splitRecord(`${RECORD}\n\n${more}\n\n${REST}`);
+    expect(found.record?.markdown).toContain("a second reader");
+    expect(found.rest).toBe(REST);
+  });
+
+  it.each([
+    ["a short status", `**Status:** draft\n\n${REST}`],
+    ["a text without one", REST],
+    ["a text that is nothing else", RECORD],
+  ])("leaves %s alone", (_, text) => {
+    expect(splitRecord(text)).toEqual({ record: null, rest: text });
+  });
+});
+
+describe("splitRecord on texts as they are", () => {
+  const long = "x".repeat(300);
+  it("ends at a heading, and reads every kind of line end", () => {
+    const found = splitRecord(
+      `**Status:** done ${long}\r\n**Checks:** ok\r\n## Goal\r\nShip it.`
+    );
+    expect(found.rest).toBe("## Goal\nShip it.");
+    expect(found.record?.markdown).not.toContain("Goal");
+  });
+
+  it("leaves the goal out of the record's own block", () => {
+    const found = splitRecord(
+      `> **Status: DRAFT.** ${long}\n> **Goal:** ship it.\n\nText.`
+    );
+    expect(found.rest).toMatch(/^> \*\*Goal:/);
+  });
+
+  it("does not end in the middle of a wrapped sentence", () => {
+    const found = splitRecord(
+      `> **Status: DONE.** ${long} Verified on\n> origin/main abc: it holds.\n\nText.`
+    );
+    expect(found.rest).toBe("Text.");
+  });
+
+  it("does not take a sentence about status for a record", () => {
+    const text = `Status quo is broken: the runner drops frames. ${long}\n\nMore.`;
+    expect(splitRecord(text).record).toBeNull();
+  });
+});
+
+describe("recordLine", () => {
+  const line = (text: string) => recordLine(text, NOW);
+
+  it("dates the check, and names the year of another one", () => {
+    expect(line(RECORD).said).toBe("Checked by agents 2 Dec.");
+    expect(recordLine(RECORD, new Date("2027-01-02T12:00:00Z")).said).toBe(
+      "Checked by agents 2 Dec 2026."
+    );
+    expect(
+      line("> Status: VETTED 2026-12-03 against x.\n> Vetted-by: subagent").said
+    ).toBe("Checked by agents 3 Dec.");
+  });
+
+  it.each(["the invoking session (no subagent)", "VETTED (self): ok"])(
+    "calls a check by its own writer that: %s",
+    (by) => {
+      expect(line(`> Status: X\n> Vetted-by: ${by}`).said).toBe(
+        "Checked by the agent that wrote it."
+      );
+    }
+  );
+
+  it.each([
+    "Waiting on operator_approval gate 25dd81e9.",
+    "It needs a human to run the check.",
+    "Waiting on you: pick a name.",
+    "Blocked: needs operator direction on the name.",
+  ])("says that it names the operator: %s", (text) => {
+    expect(line(`> Status: DRAFT.\n> ${text}`).namesOperator).toBe(true);
+  });
+
+  it("shows the part of a long sentence that is about the operator", () => {
+    const long = `Phase 3 is pending review of ${"many parts and ".repeat(30)}the cutover needs the operator to log in.`;
+    expect(line(`> Status: DRAFT.\n> ${long}`).waiting[0]).toContain(
+      "needs the operator to log in"
+    );
+  });
+
+  it("claims no check where none is recorded", () => {
+    for (const text of [
+      "> Status: shipped 2026-11-19",
+      "> Status: READY\n> Vetted-by: none yet, 2026-12-02",
+      "> Status: READY\n> Vetted-by: — none",
+      "> Status: READY\n> Checks: routes",
+    ]) {
+      expect(line(text).said).toBe("Status notes by agents.");
+    }
+    expect(line("> Status: X\n> Vetted-by: self, 2026-12-02").said).toBe(
+      "Checked by the agent that wrote it 2 Dec."
+    );
+  });
+
+  it.each([
+    "Phase 3 is BLOCKED on the operator.",
+    "Open: Phase 3, waiting on operator question 6ff7a518.",
+    "Phase 4 cutover needs the operator's root line.",
+    "Surfaced for user: 1 (who pays for it).",
+  ])("shows what waits for the operator: %s", (text) => {
+    expect(line(`> Status: DRAFT.\n> ${text}`).waiting).toEqual([text]);
+  });
+
+  it("joins a wrapped line, and shows more than one", () => {
+    expect(
+      line(
+        "> Status: DRAFT.\n> Waiting on the operator: question c71, which\n> name to use.\n> Phase 2 needs the operator to log in."
+      ).waiting
+    ).toEqual([
+      "Waiting on the operator: question c71, which name to use.",
+      "Phase 2 needs the operator to log in.",
+    ]);
+  });
+
+  it("announces no wait the record denies, but says it names the operator", () => {
+    const none = line(
+      "> Status: DRAFT.\n> Nothing is waiting on the operator."
+    );
+    expect(none.waiting).toEqual([]);
+    expect(none.namesOperator).toBe(true);
+    expect(line("> Status: DRAFT.\n> Surfaced for user: 0.")).toMatchObject({
+      waiting: [],
+      namesOperator: false,
+    });
+  });
+});
+
+it("folds the record, but not what it says waits for the operator", () => {
+  // The title as the library stores it, with its "Plan:".
+  render(
+    <PlanText
+      title="Plan: a plan"
+      body={`# Plan: a plan\n\n${RECORD}\n\n${REST}`}
+    />
+  );
+  const fold = screen.getByTestId("plan-text-record");
+  expect(fold).not.toHaveAttribute("open");
+  expect(fold).toHaveTextContent("blob 4e018d39");
+  expect(screen.getByTestId("plan-text-waiting")).toHaveTextContent(
+    "Waiting on the operator: question c7141912, which name to use."
+  );
+  expect(screen.getByText("Because.")).toBeInTheDocument();
+});

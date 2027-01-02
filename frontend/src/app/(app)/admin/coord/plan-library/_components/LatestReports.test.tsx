@@ -29,7 +29,13 @@ vi.mock("./ArtifactDetailPanel", () => ({
   },
 }));
 
-import { LatestReports } from "./LatestReports";
+import { useLatestReports } from "../_hooks/useLatestReports";
+import { LatestReports as Section } from "./LatestReports";
+import { describeReports } from "./latestReports";
+
+function LatestReports() {
+  return <Section reports={useLatestReports()} />;
+}
 
 const DIGEST = "operator-return-digest-latest";
 const DAILY = "outcome-review-today";
@@ -57,6 +63,7 @@ const WRITTEN: Record<string, string> = {
 };
 
 let BODIES: Record<string, string>;
+let DETAIL: Record<string, unknown>;
 
 type Answer = unknown | Error;
 let bySlug: Record<string, Answer>;
@@ -65,6 +72,7 @@ let byFolder: Record<string, Answer>;
 beforeEach(() => {
   localStorage.clear();
   BODIES = { ...WRITTEN };
+  DETAIL = {};
   bySlug = {
     [DIGEST]: { items: [row("digest", DIGEST)] },
     [DAILY]: { items: [row("daily", DAILY)] },
@@ -76,7 +84,7 @@ beforeEach(() => {
     const qs = new URLSearchParams(query);
     const answer =
       query === undefined
-        ? { body: BODIES[path!.split("/").pop()!] }
+        ? { body: BODIES[path!.split("/").pop()!], ...DETAIL }
         : qs.has("slug")
           ? bySlug[qs.get("slug")!]
           : byFolder[qs.get("repo")!];
@@ -139,6 +147,20 @@ describe("a report's row", () => {
     expect(await digestRow()).not.toHaveTextContent("Late");
   });
 
+  it("stays late when somebody only confirmed its type", async () => {
+    DETAIL = {
+      current_version: 2,
+      versions: [
+        { version_number: 1, created_at: hoursAgo(900) },
+        { version_number: 2, created_at: hoursAgo(400) },
+      ],
+    };
+    render(<LatestReports />);
+    await waitFor(async () =>
+      expect(await digestRow()).toHaveTextContent("Late")
+    );
+  });
+
   it("repeats the writer's own warning before the count", async () => {
     BODIES.digest = `INCOMPLETE: gates unread\n${BODIES.digest}`;
     render(<LatestReports />);
@@ -199,8 +221,8 @@ describe("earlier ones", () => {
     const list = await screen.findByTestId("earlier-reports");
     await waitFor(() => expect(list).toHaveTextContent("2026-12-23"));
     expect(
-      [...list.querySelectorAll("[data-console-row] > [data-slot=badge]")].map(
-        (b) => b.textContent
+      [...list.querySelectorAll("[data-console-row]")].map(
+        (r) => /\d{4}-\d{2}-\d{2}/.exec(r.textContent ?? "")?.[0]
       )
     ).toEqual(["2026-12-23", "2026-12-16"]);
   });
@@ -215,5 +237,44 @@ describe("earlier ones", () => {
     expect(
       await screen.findByText(/earlier ones could not be read/)
     ).toBeInTheDocument();
+  });
+});
+
+describe("the line on top", () => {
+  const found = (h: number, body: string | null | undefined = "text") =>
+    ({
+      state: "found",
+      artifact: { updated_at: hoursAgo(h) },
+      body,
+    }) as const;
+  const unread = { ...found(2), body: undefined };
+  const line = (...readings: Parameters<typeof describeReports>[0]) =>
+    describeReports(readings, Date.now());
+
+  it("is green only when both are there and on time", () => {
+    expect(line(found(2), found(2)).level).toBe("green");
+    expect(line(found(2), { state: "none" })).toEqual({
+      level: "neutral",
+      headline: expect.stringContaining("Not in the library: "),
+    });
+    expect(line(found(2), { state: "pending" }).level).toBe("neutral");
+  });
+
+  it("claims no day before the text that has it is read", () => {
+    expect(line(found(2), found(2, null)).level).toBe("neutral");
+    expect(line(found(2), unread)).toEqual({
+      level: "amber",
+      headline: expect.stringMatching(/^Not known whether it is on time: /),
+    });
+  });
+
+  it("names the one that is late or was not read", () => {
+    expect(line(found(2), found(40))).toEqual({
+      level: "amber",
+      headline: expect.stringMatching(/^Late: /),
+    });
+    expect(line({ state: "failed" }, found(2)).headline).toMatch(
+      /^Could not be read: /
+    );
   });
 });

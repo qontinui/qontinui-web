@@ -78,9 +78,8 @@ describe("a row says what its reader needs", () => {
     await renderList();
     const row = screen.getByTestId(`artifact-row-${ON_PAGE}`);
     expect(row).not.toHaveTextContent("Investigation report");
-    expect(row).toHaveTextContent("2026-08-10");
     expect(row).toHaveTextContent("in progress");
-    // Rewritten nine days after it was added: the row says both.
+    // Rewritten nine days after it was added: that is the news.
     expect(row).toHaveTextContent(/updated .* ago/);
     expect(
       within(row).queryByTestId("artifact-row-currency")

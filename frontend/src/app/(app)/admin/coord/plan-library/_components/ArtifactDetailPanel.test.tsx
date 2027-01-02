@@ -364,6 +364,7 @@ describe("ArtifactDetailPanel — the kind lock is visible", () => {
     await waitFor(() =>
       expect(screen.getByTestId("artifact-kind-locked")).toBeInTheDocument()
     );
+    expect(screen.queryByTestId("artifact-kind-confirm")).toBeNull();
   });
 });
 
@@ -596,6 +597,36 @@ async function correctKindTo(label: string) {
 }
 
 describe("ArtifactDetailPanel — the kind correction obeys the same guard", () => {
+  it("does not read the corrected document over one opened during the write", async () => {
+    let written: (ok: boolean) => void = () => {};
+    const correctKind = vi.fn(
+      () => new Promise<boolean>((resolve) => (written = resolve))
+    );
+    const fetchDetail = vi.fn(async (id: string) =>
+      detail({ id, title: id === "art-1" ? "Artifact A" : "Artifact B" })
+    );
+    const panel = (id: string) => (
+      <ArtifactDetailPanel
+        onClose={vi.fn()}
+        artifactId={id}
+        fetchDetail={fetchDetail}
+        correctKind={correctKind}
+        onOpenArtifact={vi.fn()}
+      />
+    );
+    const { rerender } = render(panel("art-1"));
+    await screen.findByText("Artifact A");
+    // The type it already has: choosing it in the list would send nothing.
+    fireEvent.click(screen.getByTestId("artifact-kind-confirm"));
+    expect(correctKind).toHaveBeenCalledWith("art-1", "plan");
+
+    rerender(panel("art-2"));
+    await screen.findByText("Artifact B");
+    await act(async () => written(true));
+    expect(screen.getByText("Artifact B")).toBeInTheDocument();
+    expect(fetchDetail).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let its refresh paint over an artifact opened since", async () => {
     // `handleKind` used to call `fetchDetail` RAW — no generation bump, no
     // generation check — so it drove straight past the guard `load` installs.

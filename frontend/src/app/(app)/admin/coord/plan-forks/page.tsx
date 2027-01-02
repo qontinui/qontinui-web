@@ -18,7 +18,6 @@ import {
   type ReactNode,
 } from "react";
 import { useSearchParams } from "next/navigation";
-import { Search, X } from "lucide-react";
 import {
   HealthStrip,
   NAVIGATION_ONLY_PROPS,
@@ -26,6 +25,7 @@ import {
   RecordList,
   RecordRow,
   RefreshButton,
+  SearchBox,
   StatusBadge,
   relativeTime,
 } from "@/components/console";
@@ -33,9 +33,8 @@ import {
   useGuardedPoll,
   type ReadGuard,
 } from "@/components/admin/coord/useGuardedPoll";
-import { planIdentity, planRest } from "@/components/admin/coord/planStatus";
+import { planRest } from "@/components/admin/coord/planStatus";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useOptionalTenant } from "@/contexts/tenant-context";
 import { httpClient } from "@/services/service-factory";
 import { planTitle } from "../plans/planList";
@@ -61,7 +60,7 @@ const POLL_INTERVAL_MS = 60_000;
 /** Rows a group shows before "Show N more". */
 const GROUP_SHOWN = 5;
 
-/** The title, with the date and the time under it on a narrow row. */
+/** The title, with the time under it on a narrow row. */
 function RowLabel({ title, under }: { title: string; under: string }) {
   return (
     <>
@@ -78,9 +77,6 @@ function RowLabel({ title, under }: { title: string; under: string }) {
   );
 }
 
-const ROW_CLASS =
-  "@max-[45rem]/record-row:[&>[data-console-row]>[data-slot=badge]:first-child]:hidden";
-
 function CopiesRow({
   row,
   now,
@@ -92,17 +88,14 @@ function CopiesRow({
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const { slug, variants } = row.group;
+  const { variants } = row.group;
   const status = rowStatus(row, now);
-  const date = planIdentity(slug);
   const saved = `saved ${relativeTime(extraCopySavedAt(variants), { absent: "at an unknown time" })}`;
   const live = row.type === "copies" ? scannedCopy(variants) : null;
   return (
     <RecordRow
       data-testid="coord-fork-row"
-      className={ROW_CLASS}
-      identity={date}
-      label={<RowLabel title={rowTitle(row)} under={`${date} · ${saved}`} />}
+      label={<RowLabel title={rowTitle(row)} under={saved} />}
       attention={status.attention}
       status={
         <>
@@ -139,14 +132,11 @@ function ProjectRow({
   onToggle: () => void;
 }) {
   const status = describeTenantContest(row, project);
-  const date = planIdentity(row.slug);
   const saved = `saved ${relativeTime(row.updated_at, { absent: "at an unknown time" })}`;
   return (
     <RecordRow
       data-testid="coord-fork-project-row"
-      className={ROW_CLASS}
-      identity={date}
-      label={<RowLabel title={nameOf(row)} under={`${date} · ${saved}`} />}
+      label={<RowLabel title={nameOf(row)} under={saved} />}
       attention={status.attention}
       status={
         <StatusBadge
@@ -301,44 +291,6 @@ function Group<T>({
   );
 }
 
-function SearchBox({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (q: string) => void;
-}) {
-  return (
-    <div className="relative min-w-0 flex-1">
-      <Search
-        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-        aria-hidden
-      />
-      <Input
-        className="pl-8 pr-8"
-        placeholder="Search title or file name"
-        aria-label="Search the copies"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        data-testid="coord-plan-forks-search"
-      />
-      {value !== "" && (
-        <Button
-          {...NAVIGATION_ONLY_PROPS}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="absolute right-0.5 top-1/2 h-7 -translate-y-1/2 px-2"
-          onClick={() => onChange("")}
-          aria-label="Clear search"
-        >
-          <X className="size-3.5" aria-hidden />
-        </Button>
-      )}
-    </div>
-  );
-}
-
 export default function CoordPlanForksPage() {
   const [data, setData] = useState<{
     body: DivergentResponse;
@@ -441,7 +393,13 @@ export default function CoordPlanForksPage() {
       />
 
       <div className="flex items-center gap-2">
-        <SearchBox value={q} onChange={setQ} />
+        <SearchBox
+          applied={q}
+          onSearch={setQ}
+          placeholder="Search title or file name"
+          label="Search the copies"
+          data-testid="coord-plan-forks-search"
+        />
         <RefreshButton
           onRefresh={refresh}
           label="Refresh the copies"

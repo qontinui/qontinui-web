@@ -91,3 +91,69 @@ export function isLate(
   const written = new Date(writtenAt).getTime();
   return !Number.isNaN(written) && now - written > report.lateAfterMs;
 }
+
+export type ReportsHeadline = {
+  level: "green" | "amber" | "neutral";
+  headline: string;
+};
+
+/** The line on top of the library: have the regular reports arrived? */
+export function describeReports(
+  readings: readonly (
+    | { state: "pending" | "failed" | "none" }
+    | {
+        state: "found";
+        artifact: { updated_at: string };
+        body: string | null | undefined;
+      }
+  )[],
+  now: number
+): ReportsHeadline {
+  const names = (wanted: (i: number) => boolean) =>
+    REGULAR_REPORTS.filter((_, i) => wanted(i)).map((r) => r.name);
+  const failed = names((i) => readings[i]?.state === "failed");
+  const late = names((i) => {
+    const r = readings[i];
+    const report = REGULAR_REPORTS[i];
+    return (
+      r?.state === "found" &&
+      report !== undefined &&
+      isLate(report, r.artifact.updated_at, now)
+    );
+  });
+  const undated = names((i) => {
+    const r = readings[i];
+    return (
+      r?.state === "found" &&
+      r.body === undefined &&
+      !late.includes(REGULAR_REPORTS[i]?.name ?? "")
+    );
+  });
+  const trouble = [
+    late.length > 0 ? `Late: ${late.join(", ")}` : null,
+    failed.length > 0 ? `Could not be read: ${failed.join(", ")}` : null,
+    undated.length > 0
+      ? `Not known whether it is on time: ${undated.join(", ")}`
+      : null,
+  ].filter((t) => t !== null);
+  if (trouble.length > 0) {
+    return { level: "amber", headline: trouble.join(" · ") };
+  }
+  if (
+    readings.some(
+      (r) => r.state === "pending" || (r.state === "found" && r.body === null)
+    )
+  ) {
+    return { level: "neutral", headline: "Reading your regular reports…" };
+  }
+  const missing = names((i) => readings[i]?.state === "none");
+  if (missing.length === REGULAR_REPORTS.length) {
+    return { level: "neutral", headline: "What your agents wrote" };
+  }
+  return missing.length > 0
+    ? {
+        level: "neutral",
+        headline: `Not in the library: ${missing.join(", ")}`,
+      }
+    : { level: "green", headline: "Your regular reports are on time" };
+}

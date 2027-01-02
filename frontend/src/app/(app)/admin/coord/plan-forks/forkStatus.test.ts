@@ -295,6 +295,39 @@ describe("different documents, one name", () => {
   });
 });
 
+describe("a name whose file is no longer read", () => {
+  const scans = (kind_locked: boolean) =>
+    fork({
+      resolvable: false,
+      variants: fork().variants.map((v) => ({
+        ...v,
+        kind_locked,
+        captured_by: "runner_scan",
+      })),
+    });
+
+  it("asks for the type while none is fixed", () => {
+    const h = headline({
+      ...CLEAN,
+      kind_forks: [scans(false)],
+      kind_fork_total: 1,
+    });
+    expect(h.level).toBe("amber");
+    expect(h.headline).toBe("1 no longer updated until you confirm a type");
+    expect(h.detail).not.toMatch(/An agent/);
+  });
+
+  it("is said, and never green, once both are fixed", () => {
+    const h = headline({
+      ...CLEAN,
+      kind_forks: [scans(true)],
+      kind_fork_total: 1,
+    });
+    expect(h.level).toBe("amber");
+    expect(h.detail).toContain("1 no longer updated from its file");
+  });
+});
+
 describe("saved by two projects", () => {
   it("says the record is overwritten, the file is not, and where it is filed", () => {
     const status = describeTenantContest(CONTEST, "Automation");
@@ -304,16 +337,18 @@ describe("saved by two projects", () => {
     expect(status.reason).toContain("under Automation now");
   });
 
-  it("is worth a look when no folder is recorded", () => {
+  it("has no copies to compare when no folder is recorded, and says so", () => {
     const row = { ...CONTEST, source_repo: null };
-    expect(describeTenantContest(row, null).attention).toBe("waiting");
-    expect(
-      headline({
-        ...CLEAN,
-        contested_tenants: [row],
-        contested_tenant_total: 1,
-      }).level
-    ).toBe("amber");
+    expect(describeTenantContest(row, null).label).toMatch(/no folder/);
+    expect(describeTenantContest(row, null).attention).toBe("none");
+    const h = headline({
+      ...CLEAN,
+      contested_tenants: [row],
+      contested_tenant_total: 1,
+    });
+    expect(h.level).toBe("neutral");
+    expect(h.headline).toBe("No duplicate copy needs you");
+    expect(h.detail).toContain("1 saved by two projects with no folder");
   });
 });
 
@@ -380,8 +415,9 @@ describe("the headline", () => {
 
   it("is calm over old records, and says what it cannot see", () => {
     const h = headline(LISTED);
-    expect(h.level).toBe("green");
-    expect(h.headline).toBe("Nothing here needs you");
+    // Green would vouch for what was never recorded.
+    expect(h.level).toBe("neutral");
+    expect(h.headline).toBe("No duplicate copy needs you");
     expect(h.detail).toBe(
       "3 listed · sharing between projects not known for 3,421"
     );
@@ -392,7 +428,7 @@ describe("the headline", () => {
     const h = headline({ ...LISTED, groups: [group([variant(), newer])] });
     expect(h.level).toBe("amber");
     expect(h.headline).toBe("1 document needs its copies compared");
-    expect(h.detail).toMatch(/An agent can do that/);
+    expect(h.detail).toMatch(/An agent can compare them/);
 
     const part = headline({
       ...LISTED,
@@ -404,6 +440,7 @@ describe("the headline", () => {
   });
 
   it("says so when nothing is stored twice", () => {
+    expect(headline(CLEAN).level).toBe("green");
     expect(headline(CLEAN).detail).toBe(
       "No document is stored with different texts"
     );
@@ -433,6 +470,7 @@ describe("the headline", () => {
     expect(headline(CLEAN, true).level).toBe("amber");
     expect(headline(CLEAN, true).headline).toMatch(/last good read/);
     expect(describeForks(null, true).headline).toMatch(/could not be read/);
-    expect(describeForks(null, false).level).toBe("amber");
+    // Loading is no fault.
+    expect(describeForks(null, false).level).toBe("neutral");
   });
 });

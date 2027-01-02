@@ -130,12 +130,38 @@ beforeEach(() => {
 });
 
 describe("/admin/coord/plan-forks", () => {
+  it("links a stopped name to the place where its type is confirmed", async () => {
+    const [stopped] = RESPONSE.kind_forks;
+    serve({
+      ...RESPONSE,
+      groups: [],
+      kind_forks: [
+        {
+          ...stopped!,
+          variants: stopped!.variants.map((v) => ({
+            ...v,
+            kind_locked: false,
+            captured_by: "runner_scan",
+          })),
+        },
+      ],
+    });
+    render(<CoordPlanForksPage />);
+    const row = (await screen.findAllByTestId("coord-fork-row"))[0]!;
+    await userEvent.setup().click(within(row).getAllByRole("button")[0]!);
+    expect(
+      screen
+        .getAllByTestId("coord-fork-confirm-link")
+        .map((a) => a.getAttribute("href"))
+    ).toContain("/admin/coord/plan-library/artifacts?open=scan-8&view=record");
+  });
+
   it("opens on the answer and shows all three lists", async () => {
     serve(RESPONSE);
     render(<CoordPlanForksPage />);
 
     await screen.findAllByTestId("coord-fork-row");
-    expect(health()).toHaveTextContent("Nothing here needs you");
+    expect(health()).toHaveTextContent("No duplicate copy needs you");
     expect(health()).toHaveTextContent("9 listed");
     expect(health()).toHaveAttribute("data-health-level", "green");
     expect(screen.queryByTestId("coord-fork-look")).toBeNull();
@@ -245,7 +271,7 @@ describe("/admin/coord/plan-forks", () => {
       "Number 3"
     );
     expect(health()).toHaveTextContent("1 document needs its copies compared");
-    expect(health()).toHaveTextContent("An agent can do that");
+    expect(health()).toHaveTextContent("An agent can compare them");
   });
 
   describe("search", () => {
@@ -270,12 +296,14 @@ describe("/admin/coord/plan-forks", () => {
 
       const box = screen.getByTestId("coord-plan-forks-search");
       await user.type(box, "number");
-      expect(screen.getAllByTestId("coord-fork-row")).toHaveLength(7);
+      await waitFor(() =>
+        expect(screen.getAllByTestId("coord-fork-row")).toHaveLength(7)
+      );
       await user.clear(box);
       await user.type(box, "absent");
-      expect(screen.getByTestId("coord-plan-forks-no-match")).toHaveTextContent(
-        "No document listed here matches “absent”"
-      );
+      expect(
+        await screen.findByTestId("coord-plan-forks-no-match")
+      ).toHaveTextContent("No document listed here matches “absent”");
     });
 
     it("does not say none when part of the list was not read", async () => {
@@ -317,7 +345,7 @@ describe("/admin/coord/plan-forks", () => {
         serve(RESPONSE);
         render(<CoordPlanForksPage />);
         await act(() => vi.advanceTimersByTimeAsync(10));
-        expect(health()).toHaveTextContent("Nothing here needs you");
+        expect(health()).toHaveTextContent("No duplicate copy needs you");
         serve(new Error("503"));
         await act(() => vi.advanceTimersByTimeAsync(60_000));
         expect(health()).toHaveTextContent("read 1m ago");

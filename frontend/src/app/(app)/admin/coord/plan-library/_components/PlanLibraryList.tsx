@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,12 +27,7 @@ import { cn } from "@/lib/utils";
 import { usePlanLibrary } from "../_hooks/usePlanLibrary";
 import { ArtifactDetailPanel } from "./ArtifactDetailPanel";
 import { StatusCurrencyBadge } from "./StatusCurrencyBadge";
-import {
-  KINDS_BY_USE,
-  localDay,
-  rewrittenAt,
-  statusWords,
-} from "./artifactRow";
+import { KINDS_BY_USE, rewrittenAt, statusWords } from "./artifactRow";
 import { DEFAULT_FILTERS } from "../_hooks/usePlanLibrary";
 import {
   KIND_LABELS,
@@ -67,12 +63,6 @@ function ArtifactRow({
       rowKey={item.id}
       expanded={expanded}
       onToggle={onToggle}
-      // The date the list is ordered by.
-      identity={
-        <span title="Added to the library">
-          {localDay(item.created_at) ?? "no date"}
-        </span>
-      }
       label={
         <span
           title={`${item.slug}${item.title ? ` — ${item.title}` : ""}`}
@@ -99,7 +89,18 @@ function ArtifactRow({
       time={
         rewritten ? (
           <RowTime at={rewritten} verb="Updated" prefix="updated " />
-        ) : undefined
+        ) : (
+          // The date the list is ordered by.
+          <RowTime
+            at={item.created_at}
+            verb="Added"
+            prefix="added "
+            absent={{
+              label: "no date",
+              title: "When it was added was not served.",
+            }}
+          />
+        )
       }
     >
       {children}
@@ -140,7 +141,12 @@ function ArtifactRow({
  * is not in the list below — one presentation, never a modal, with two
  * positions.
  */
-export function PlanLibraryList() {
+export function PlanLibraryList({
+  between,
+}: {
+  /** Shown under the search while nothing is searched or filtered. */
+  between?: ReactNode;
+}) {
   const {
     filters,
     updateFilter,
@@ -162,10 +168,25 @@ export function PlanLibraryList() {
   const [unfolded, setUnfolded] = useState<string | null>(null);
 
   /** The open artifact, or `null`. One at a time (R5). */
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const params = useSearchParams();
+  /** `?open=<id>` opens one document, whatever its kind or page. */
+  const linked = params?.get("open") ?? null;
+  const [detailId, setDetailId] = useState<string | null>(linked);
+  const [followed, setFollowed] = useState(linked);
+  /** Opened by the address: it stays on top, also when the list has its row. */
+  const [byLink, setByLink] = useState(linked !== null);
+  if (followed !== linked) {
+    setFollowed(linked);
+    setDetailId(linked);
+    setByLink(linked !== null);
+  }
 
-  const openArtifact = (id: string) => setDetailId(id);
-  const closeArtifact = () => setDetailId(null);
+  const show = (id: string | null) => {
+    setDetailId(id);
+    setByLink(false);
+  };
+  const openArtifact = (id: string) => show(id);
+  const closeArtifact = () => show(null);
 
   /**
    * Is the open artifact one of the rows we are showing? When it is not — a
@@ -174,9 +195,11 @@ export function PlanLibraryList() {
    * the module doc.
    */
   const openIsOnPage =
-    detailId !== null && items.some((i) => i.id === detailId);
+    !byLink && detailId !== null && items.some((i) => i.id === detailId);
   const detailPanel = (extra?: string) => (
     <ArtifactDetailPanel
+      // A link that arrives while another document is open starts anew.
+      key={linked ?? ""}
       artifactId={detailId}
       fetchDetail={fetchDetail}
       correctKind={correctKind}
@@ -184,6 +207,7 @@ export function PlanLibraryList() {
       onClose={closeArtifact}
       className={extra}
       textFirst
+      recordFirst={byLink && params?.get("view") === "record"}
       inRow={extra === undefined}
     />
   );
@@ -212,17 +236,6 @@ export function PlanLibraryList() {
 
   return (
     <section className="space-y-3" data-testid="plan-library-list">
-      <h3 className="text-sm font-semibold">
-        All documents{" "}
-        <span className="font-normal text-muted-foreground">
-          newest added first
-          {current &&
-            window?.populationTotal != null &&
-            ` · ${window.populationTotal.toLocaleString()} ${
-              filters.kind === "" ? "of every kind" : "of this kind"
-            }${filters.q.trim() !== "" || narrowed ? " match" : ""}`}
-        </span>
-      </h3>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -356,11 +369,27 @@ export function PlanLibraryList() {
       {detailId !== null && !openIsOnPage && (
         <div data-testid="plan-library-pinned-detail" className="space-y-1">
           <p className="text-[11px] text-muted-foreground">
-            Opened from elsewhere — this artifact is not on the page below.
+            {byLink
+              ? "Opened from a link."
+              : "Opened from elsewhere — this artifact is not on the page below."}
           </p>
           {detailPanel("rounded-md border-t")}
         </div>
       )}
+
+      {!hasFilters && between}
+
+      <h3 className="text-sm font-semibold">
+        All documents{" "}
+        <span className="font-normal text-muted-foreground">
+          newest added first
+          {current &&
+            window?.populationTotal != null &&
+            ` · ${window.populationTotal.toLocaleString()} ${
+              filters.kind === "" ? "of every kind" : "of this kind"
+            }${filters.q.trim() !== "" || narrowed ? " match" : ""}`}
+        </span>
+      </h3>
 
       {filters.q.trim() !== "" && filters.kind !== "" && (
         <p
@@ -419,12 +448,12 @@ export function PlanLibraryList() {
               showKind={item.kind !== filters.kind}
               key={item.id}
               item={item}
-              expanded={detailId === item.id}
+              expanded={openIsOnPage && detailId === item.id}
               onToggle={() =>
-                setDetailId(detailId === item.id ? null : item.id)
+                show(openIsOnPage && detailId === item.id ? null : item.id)
               }
             >
-              {detailId === item.id && detailPanel()}
+              {openIsOnPage && detailId === item.id && detailPanel()}
             </ArtifactRow>
           ))}
           {folded > 0 && (

@@ -1,7 +1,7 @@
 /** An opened document is its text; the record is one press away. */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ArtifactDetailPanel } from "./ArtifactDetailPanel";
 import { headingAnchor } from "./ArtifactReader";
 import type { WorkArtifactDetail } from "../types";
@@ -87,6 +87,42 @@ describe("the text comes first", () => {
     );
   });
 
+  it("starts at its top when another document follows", async () => {
+    const props = {
+      fetchDetail: vi.fn(async (id: string) => detail({ id })),
+      correctKind: vi.fn(),
+      onOpenArtifact: vi.fn(),
+      onClose,
+      textFirst: true,
+      inRow: true,
+    };
+    const { rerender } = render(
+      <ArtifactDetailPanel artifactId="r-1" {...props} />
+    );
+    (await screen.findByTestId("artifact-reader-text")).scrollTop = 500;
+    rerender(<ArtifactDetailPanel artifactId="r-2" {...props} />);
+    await waitFor(() => expect(props.fetchDetail).toHaveBeenCalledWith("r-2"));
+    await waitFor(() =>
+      expect(screen.getByTestId("artifact-reader-text").scrollTop).toBe(0)
+    );
+  });
+
+  it("opens on the record when asked to", async () => {
+    render(
+      <ArtifactDetailPanel
+        artifactId="r-1"
+        fetchDetail={vi.fn().mockResolvedValue(detail())}
+        correctKind={vi.fn()}
+        onOpenArtifact={vi.fn()}
+        onClose={onClose}
+        textFirst
+        recordFirst
+        inRow
+      />
+    );
+    expect(await screen.findByTestId("artifact-kind-select")).toBeVisible();
+  });
+
   it("moves to the heading a link inside the page names", async () => {
     const text = await open();
     const heading = screen.getByRole("heading", {
@@ -125,7 +161,7 @@ describe("the text comes first", () => {
       </div>
     );
     await screen.findByTestId("artifact-reader-text");
-    expect(moved).toHaveBeenCalledWith({ block });
+    await waitFor(() => expect(moved).toHaveBeenCalledWith({ block }));
     vi.restoreAllMocks();
   });
 

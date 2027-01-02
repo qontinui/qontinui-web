@@ -53,11 +53,17 @@ vi.mock("./ArtifactDetailPanel", () => ({
   ArtifactDetailPanel: ({
     artifactId,
     onOpenArtifact,
+    recordFirst,
   }: {
     artifactId: string | null;
     onOpenArtifact: (id: string) => void;
+    recordFirst?: boolean;
   }) => (
-    <div data-testid="stub-panel" data-artifact-id={artifactId ?? ""}>
+    <div
+      data-testid="stub-panel"
+      data-artifact-id={artifactId ?? ""}
+      data-record={recordFirst}
+    >
       <button
         type="button"
         data-testid="stub-follow-edge"
@@ -68,6 +74,9 @@ vi.mock("./ArtifactDetailPanel", () => ({
     </div>
   ),
 }));
+
+let params = new URLSearchParams();
+vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
 
 import { PlanLibraryList } from "./PlanLibraryList";
 
@@ -99,6 +108,7 @@ function artifact(id: string, overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  params = new URLSearchParams();
   get.mockReset();
   get.mockResolvedValue({ items: [artifact(ON_PAGE)], total: 1 });
 });
@@ -132,6 +142,56 @@ describe("the artifact detail is anchored in one of two places, never neither", 
     expect(row).toContainElement(panel);
     // ...and the pinned anchor must NOT also fire, or the panel renders twice.
     expect(screen.queryByTestId("plan-library-pinned-detail")).toBeNull();
+  });
+
+  it("opens the document a link names, whatever its kind", async () => {
+    params = new URLSearchParams({ open: OFF_PAGE });
+    await renderList();
+    expect(screen.getByTestId("plan-library-pinned-detail")).toContainElement(
+      screen.getByTestId("stub-panel")
+    );
+    expect(screen.getByTestId("stub-panel")).toHaveAttribute(
+      "data-artifact-id",
+      OFF_PAGE
+    );
+  });
+
+  it("opens it on its record when the link says so", async () => {
+    params = new URLSearchParams({ open: OFF_PAGE, view: "record" });
+    await renderList();
+    expect(screen.getByTestId("stub-panel")).toHaveAttribute(
+      "data-record",
+      "true"
+    );
+  });
+
+  it("keeps a linked document on top when the list has its row too", async () => {
+    params = new URLSearchParams({ open: ON_PAGE });
+    await renderList();
+    const row = screen.getByTestId(`artifact-row-${ON_PAGE}`);
+    expect(screen.getByTestId("plan-library-pinned-detail")).toContainElement(
+      screen.getByTestId("stub-panel")
+    );
+    // Pressing the row moves it there.
+    openOnPageRow();
+    expect(row).toContainElement(screen.getByTestId("stub-panel"));
+    expect(screen.queryByTestId("plan-library-pinned-detail")).toBeNull();
+  });
+
+  it("puts the regular reports after the search, and away while searching", async () => {
+    render(<PlanLibraryList between={<p>the reports</p>} />);
+    const reports = await screen.findByText("the reports");
+    const box = screen.getByTestId("plan-library-q");
+    expect(
+      box.compareDocumentPosition(reports) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      reports.compareDocumentPosition(
+        screen.getByTestId(`artifact-row-${ON_PAGE}`)
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    fireEvent.change(box, { target: { value: "train" } });
+    expect(screen.queryByText("the reports")).toBeNull();
   });
 
   it("pins the panel above the list when a provenance peer is NOT on this page", async () => {

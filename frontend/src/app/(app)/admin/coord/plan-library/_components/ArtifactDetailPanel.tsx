@@ -341,6 +341,8 @@ interface ArtifactDetailPanelProps {
    * record, is then one press away. For a page people come to in order to read.
    */
   textFirst?: boolean;
+  /** With `textFirst`: start on the full record all the same. */
+  recordFirst?: boolean;
   /** With `textFirst`: opened under its own row, which shows the title. */
   inRow?: boolean;
 }
@@ -364,10 +366,13 @@ export function ArtifactDetailPanel({
   onClose,
   className,
   textFirst = false,
+  recordFirst = false,
   inRow = false,
 }: ArtifactDetailPanelProps) {
   /** With `textFirst`: the artifact whose full record was asked for. */
-  const [recordOf, setRecordOf] = useState<string | null>(null);
+  const [recordOf, setRecordOf] = useState<string | null>(
+    recordFirst ? artifactId : null
+  );
   const [detail, setDetail] = useState<WorkArtifactDetail | null>(null);
   const [loading, setLoading] = useState(false);
   /** The fetch came back empty. Distinct from `loading` — see the render. */
@@ -456,8 +461,10 @@ export function ArtifactDetailPanel({
     if (!detail) return;
     const id = detail.id;
     setSavingKind(true);
+    const asked = requestIdRef.current;
     const ok = await correctKind(id, next as WorkArtifactKind);
-    if (ok) await load(id);
+    // Another document was opened meanwhile: this one must not be read over it.
+    if (ok && asked === requestIdRef.current) await load(id);
     setSavingKind(false);
   };
 
@@ -567,10 +574,21 @@ export function ArtifactDetailPanel({
                 </span>
               ) : (
                 <span
-                  className="text-[11px] text-muted-foreground"
+                  className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground"
                   data-testid="artifact-kind-unlocked"
                 >
-                  Guessed by a scan. Confirming it here locks it.
+                  {/* Choosing the type it already has sends nothing. */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={savingKind}
+                    onClick={() => void handleKind(detail.kind)}
+                    data-testid="artifact-kind-confirm"
+                  >
+                    Confirm this type
+                  </Button>
+                  Guessed by a scan. Confirming it locks it.
                 </span>
               )}
               {detail.status && (

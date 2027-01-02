@@ -14,7 +14,6 @@ import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadg
 import type { DifficultyCell } from "@/components/admin/coord/planDifficulty";
 import { describePlanStatus } from "@/components/admin/coord/planStatus";
 import type { SpawnModalProps } from "@/components/admin/coord/SpawnModal";
-import { MarkdownView } from "@/components/overview/MarkdownView";
 import { httpClient } from "@/services/service-factory";
 import { ArtifactDetailPanel } from "../plan-library/_components/ArtifactDetailPanel";
 import type {
@@ -22,7 +21,8 @@ import type {
   WorkArtifactListResponse,
 } from "../plan-library/types";
 import type { ArtifactDocumentActions } from "./PlanRowDetail";
-import { planText, type PlanListItem } from "./planList";
+import { PlanText } from "./PlanText";
+import type { PlanListItem } from "./planList";
 import { LIBRARY_API } from "./usePlanList";
 
 type DocumentReading =
@@ -313,13 +313,7 @@ export function PlanListDetail({
             aria-label={`Text of ${item.title}`}
             data-testid="coord-plan-text"
           >
-            <MarkdownView
-              className="prose-sm break-words"
-              headingOffset={2}
-              liveBlocks={false}
-            >
-              {planText(reading.detail.body, item.title)}
-            </MarkdownView>
+            <PlanText body={reading.detail.body} title={item.title} />
           </div>
         ) : (
           <p

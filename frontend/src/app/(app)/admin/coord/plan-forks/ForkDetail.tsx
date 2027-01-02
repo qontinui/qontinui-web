@@ -11,11 +11,11 @@ import {
   absoluteTime,
   relativeTime,
 } from "@/components/console";
-import { MarkdownView } from "@/components/overview/MarkdownView";
 import { Button } from "@/components/ui/button";
 import { httpClient } from "@/services/service-factory";
 import { kindLabel, type WorkArtifactDetail } from "../plan-library/types";
-import { planText, planTitle } from "../plans/planList";
+import { PlanText } from "../plans/PlanText";
+import { planTitle } from "../plans/planList";
 import {
   COPY_ROLE_LABEL,
   copyRole,
@@ -78,13 +78,7 @@ function CopyText({ copy }: { copy: DivergentVariant }) {
       aria-label={`Text of ${title || "this copy"}`}
       data-testid="coord-fork-text"
     >
-      <MarkdownView
-        className="prose-sm break-words"
-        headingOffset={2}
-        liveBlocks={false}
-      >
-        {planText(reading.body, title)}
-      </MarkdownView>
+      <PlanText body={reading.body} title={title} />
     </div>
   );
 }
@@ -115,14 +109,21 @@ export function ForkDetail({ row, now }: { row: ForkRow; now: number }) {
           <p data-testid="coord-fork-why">{status.reason}</p>
           {status.kind === "updates_stopped" && (
             <p>
-              Setting the type of one of them in the{" "}
-              <Link
-                href="/admin/coord/plan-library/artifacts"
-                className="underline underline-offset-2"
-              >
-                Artifact Library
-              </Link>{" "}
-              starts the updates again.
+              To start the updates again, press “Confirm this type” on the one
+              the file is:{" "}
+              {ordered.map((v, i) => (
+                <span key={v.id}>
+                  {i > 0 && " or "}
+                  <Link
+                    href={`/admin/coord/plan-library/artifacts?open=${encodeURIComponent(v.id)}&view=record`}
+                    className="underline underline-offset-2"
+                    data-testid="coord-fork-confirm-link"
+                  >
+                    {kindLabel(v.kind).toLowerCase()}
+                  </Link>
+                </span>
+              ))}
+              .
             </p>
           )}
         </div>

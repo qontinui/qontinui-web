@@ -18,8 +18,7 @@ import { Copy, History } from "lucide-react";
 import { toast } from "sonner";
 import { RecordDetail, absoluteTime, relativeTime } from "@/components/console";
 import { Button } from "@/components/ui/button";
-import { MarkdownView } from "@/components/overview/MarkdownView";
-import { planText } from "../../plans/planList";
+import { PlanText } from "../../plans/PlanText";
 import { kindLabel, type WorkArtifactDetail } from "../types";
 
 /** The anchor GitHub gives a heading, which is what report writers link to. */
@@ -84,6 +83,8 @@ export function ArtifactReader({
   // the press looks as if it did nothing. A row whose text already shows stays
   // put; on a phone the text would start under the fold, so its row moves up.
   useEffect(() => {
+    // Another document in the same box starts at its own top.
+    if (textRef.current) textRef.current.scrollTop = 0;
     if (!inRow) {
       rootRef.current?.scrollIntoView?.({ block: "start" });
       return;
@@ -207,13 +208,7 @@ export function ArtifactReader({
                 This document has no text.
               </p>
             ) : (
-              <MarkdownView
-                className="prose-sm break-words"
-                headingOffset={2}
-                liveBlocks={false}
-              >
-                {planText(body, detail.title)}
-              </MarkdownView>
+              <PlanText body={body} title={detail.title} />
             )}
           </div>
         }
