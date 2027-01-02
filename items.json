@@ -1,8 +1,8 @@
 {
  "schema": "lane-resolution-packet/1",
  "signed": [
-  "",
-  ""
+  "code-reviewer-d4f948e9-conflict-4-round-1",
+  "code-reviewer"
  ],
  "repo": "qontinui/qontinui-web",
  "onto": "51324ddbf844a2afdd7ff6616afc3ed06bb5d57e",
@@ -232,55 +232,9 @@
    "kind": "conflict",
    "stem": "2026-12-29-test-run-detail-page-pages-within-the-api-limits",
    "path": "backend/tests/test_refusal_ratchet.py",
-   "released_commit": "99d595eca9ca96e0eab8f6a34abd9218741d7f1b",
-   "resolved_commit": "7748aaee5de7eae0e2843db1f6a3429136f8ebf4",
-   "line": 113,
-   "above": "#: ``refusal_error``, which does not change it.\n#: Lowered for the unreadable Cognito key set on the identity-link route, which now\n#: answers a typed, retryable refusal.\n",
-   "below": "\nAPP_DIR = Path(__file__).resolve().parent.parent / \"app\"\n\n",
-   "before": "BASELINE = 723\n",
-   "landed": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\nBASELINE = 721\n",
-   "lane": "BASELINE = 713\n",
-   "resolved": "#: 721 (from 723), plan 2026-12-26-a-project-image-upload-is-answered-by-a-\n#: handler-that-never-records-the-image Phases 1-2: four left with\n#: ``endpoints/images.py``, and two came in for an image or screenshot that\n#: storage would not delete. A deletion, not a conversion.\nBASELINE = 711\n",
-   "other_side": [
-    {
-     "commit": "159927f3fc61e234f16dc8268b90b4ffb3b74fd1",
-     "subject": "fix: record an uploaded project image, and retire the routes that hid it",
-     "pull_request": null,
-     "plans": [
-      "2026-12-26-a-project-image-upload-is-answered-by-a-handler-that-never-records-the-image"
-     ],
-     "side": "landed"
-    }
-   ]
+   "commit": "7748aaee5de7eae0e2843db1f6a3429136f8ebf4",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
- ],
- "hints": {
-  "missing_lines": [
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "original",
-    "line": "BASELINE = 713",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "main",
-    "line": "BASELINE = 721",
-    "need": 1,
-    "have": 0
-   },
-   {
-    "file": "backend/tests/test_refusal_ratchet.py",
-    "side": "successor",
-    "line": "BASELINE = 711",
-    "why": "glue: a line neither side wrote"
-   }
-  ],
-  "test_guard": {
-   "state": "unknown",
-   "why": "guard_test_weakening.py is not there",
-   "hits": []
-  }
- }
+ ]
 }

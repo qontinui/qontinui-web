@@ -1,15 +1,15 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer-d4f948e9-conflict-4-round-1",
+ "arm": "code-reviewer",
  "answers": {
   "10d89336b0b069b8": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "159927f3f deletes endpoints/images.py with its four free-text refusals and adds one each in project_images.py and project_screenshots.py, so it lowers the exact count by two, from 723 to 721, and records why in a four-line history entry above the number.",
+   "lane_needs": "99d595eca lowers the number by the ten free-text refusals that left with endpoints/scheduler.py in the lane's own commit 78afa1541, which had not lowered it (count 713, number still 723), so that the ratchet test passes on the lane and holds the lower floor.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline"
   }
  }
 }
