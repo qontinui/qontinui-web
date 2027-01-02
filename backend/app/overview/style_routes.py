@@ -19,7 +19,6 @@ reads coord's twins with the device bearer.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -31,10 +30,13 @@ from app.overview.files import clean_filename, disposition, stored_chunks
 from app.overview.permissions import (
     OverviewAccess,
     OverviewPrincipal,
+    claimed_tenant,
     get_overview_access,
     get_overview_principal,
+    token_of_another_tenant,
 )
 from app.overview.style import (
+    CONTENT_TYPES,
     CoordStyleSource,
     DeviceStyleSource,
     OperatorStyleSource,
@@ -42,10 +44,8 @@ from app.overview.style import (
     StyleProduct,
     StyleRefusal,
     StyleService,
-    could_not_read,
     read_list,
 )
-from app.services.storage import object_storage
 
 logger = structlog.get_logger(__name__)
 
@@ -66,10 +66,20 @@ def style_source(
     access: OverviewAccess = Depends(get_overview_access),
     principal: OverviewPrincipal = Depends(get_overview_principal),
 ) -> CoordStyleSource:
-    """The coord door for this principal (see ``schedule_routes``)."""
+    """The coord door for this principal (see ``schedule_routes``).
+
+    coord takes a device's project from its token, and its "no such product" and
+    "still reading" do not say which project they are about. So a token that is
+    not this project's is refused here, as the build records refuse it."""
     if principal.kind == "device":
         if principal.token is None:
             raise RuntimeError("a device principal reached the style with no bearer")
+        if claimed_tenant(principal) != access.tenant_id:
+            logger.warning(
+                "overview_style_token_of_another_tenant",
+                tenant_id=str(access.tenant_id),
+            )
+            raise token_of_another_tenant()
         return DeviceStyleSource(principal.token)
     return OperatorStyleSource(access.tenant_id)
 
@@ -120,26 +130,21 @@ async def read_style_file(
     Always a download, so an address opened on its own never renders. The page
     shows a file from the bytes it fetched."""
     async with _answered():
-        stored = await service.file(source, access.tenant_id, app, sha256)
-        try:
-            stream = await asyncio.to_thread(object_storage.open_stream, stored.key)
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("overview_style_file_open_failed", app_id=app)
-            raise could_not_read("storage_unavailable") from exc
+        file = await service.file(source, access.tenant_id, app, sha256)
+    headers = {
+        "Content-Length": str(file.size),
+        # As on every overview download: the GZip middleware passes it by.
+        "Content-Encoding": "identity",
+        "Content-Disposition": disposition("attachment", clean_filename(file.path)),
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": FILE_CSP,
+        "Cache-Control": "private, no-store",
+    }
+    media_type = CONTENT_TYPES[file.kind]
+    if isinstance(file.body, bytes):
+        return Response(file.body, media_type=media_type, headers=headers)
     return StreamingResponse(
-        stored_chunks(stream),
-        media_type=stored.content_type,
-        headers={
-            "Content-Length": str(stored.size),
-            # As on every overview download: the GZip middleware passes it by.
-            "Content-Encoding": "identity",
-            "Content-Disposition": disposition(
-                "attachment", clean_filename(stored.path)
-            ),
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": FILE_CSP,
-            "Cache-Control": "private, no-store",
-        },
+        stored_chunks(file.body), media_type=media_type, headers=headers
     )
 
 

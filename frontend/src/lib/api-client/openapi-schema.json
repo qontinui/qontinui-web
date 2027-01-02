@@ -66870,6 +66870,7 @@
         "type": "object"
       },
       "StyleLeaf": {
+        "description": "One recorded value as ``css``. The raw ``value`` beside it may be any JSON,\nnested deeper than an answer can be written, and nothing shows it.",
         "properties": {
           "css": {
             "anyOf": [
@@ -66932,9 +66933,6 @@
               }
             ],
             "title": "Type"
-          },
-          "value": {
-            "title": "Value"
           }
         },
         "required": [
@@ -67006,6 +67004,17 @@
             ],
             "title": "Origin",
             "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
           },
           "used_for": {
             "anyOf": [
@@ -67654,7 +67663,8 @@
             "enum": [
               "reading",
               "unreadable",
-              "no_mirror"
+              "no_mirror",
+              "outdated"
             ],
             "title": "State",
             "type": "string"

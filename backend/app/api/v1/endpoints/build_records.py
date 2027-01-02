@@ -86,8 +86,10 @@ from app.models.build_record import (
 from app.overview.permissions import (
     OverviewPrincipal,
     PrincipalKind,
+    claimed_tenant,
     device_caller,
     get_overview_principal,
+    token_of_another_tenant,
 )
 from app.services import github_rate_budget
 from app.services.build_record_allowlist import (
@@ -217,18 +219,6 @@ class BuildRecordAdmin:
         }
 
 
-def _claimed_tenant(principal: OverviewPrincipal) -> UUID | None:
-    """The tenant a verified device token was minted for, or ``None`` when the
-    claim is absent or malformed."""
-    raw = (principal.claims or {}).get("tenant_id")
-    if not isinstance(raw, str):
-        return None
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
-
-
 async def require_build_record_admin_target(
     request: Request,
     principal: OverviewPrincipal = Depends(get_overview_principal),
@@ -264,18 +254,8 @@ async def require_build_record_admin_target(
         )
 
     caller = await device_caller(request, principal)
-    if _claimed_tenant(principal) != caller.tenant_id:
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "error": "device_token_tenant_mismatch",
-                "message": (
-                    "This device token was not minted for the project named in "
-                    "X-Qontinui-Active-Tenant. Ask coord for a device token for "
-                    "that project and send it instead."
-                ),
-            },
-        )
+    if claimed_tenant(principal) != caller.tenant_id:
+        raise token_of_another_tenant()
     if "admin" not in caller.roles:
         raise HTTPException(
             status_code=403,

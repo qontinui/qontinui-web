@@ -106,9 +106,10 @@ DEVICE_READ_DOORS: tuple[str, ...] = (
     "/coord/agent-project-style",
 )
 
-#: coord's word for "this replica has not read that repository yet" (503 with
-#: ``retry_after_seconds``; its ``project_style/doors.rs``).
-STILL_READING = "project_style_reading"
+#: coord's words for an answer that only has to be waited for (503 with
+#: ``retry_after_seconds``; its ``project_style/doors.rs``): this replica has not
+#: read that repository yet, or it is sending as many answers as it has memory for.
+STILL_READING = ("project_style_reading", "project_style_busy")
 
 
 # ---------------------------------------------------------------------------
@@ -139,8 +140,8 @@ class CoordNotFound(Exception):
 
 
 class CoordStillReading(Exception):
-    """coord has not read this yet and names a time to come back. Neither a
-    failure nor "nothing there"."""
+    """coord cannot say this yet and names a time to come back. Neither a failure
+    nor "nothing there"."""
 
     def __init__(self, what: str, retry_after_seconds: int) -> None:
         super().__init__(what)
@@ -220,7 +221,7 @@ async def _guarded_get(
         answer = raw if isinstance(raw, dict) else None
         if exc.status_code == 404:
             raise CoordNotFound(path, answer) from exc
-        if exc.status_code == 503 and answer and answer.get("error") == STILL_READING:
+        if exc.status_code == 503 and answer and answer.get("error") in STILL_READING:
             wait = answer.get("retry_after_seconds")
             raise CoordStillReading(
                 path, wait if isinstance(wait, int) and wait > 0 else 60

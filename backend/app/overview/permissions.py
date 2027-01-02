@@ -232,6 +232,34 @@ class OverviewPrincipal:
 _overview_bearer = HTTPBearer(auto_error=False)
 
 
+def claimed_tenant(principal: OverviewPrincipal) -> UUID | None:
+    """The tenant a verified device token was minted for, or ``None`` when the
+    claim is absent or malformed."""
+    raw = (principal.claims or {}).get("tenant_id")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return UUID(raw)
+    except ValueError:
+        return None
+
+
+def token_of_another_tenant() -> HTTPException:
+    """The answer to a device whose token is not :func:`claimed_tenant` of the
+    project it names: asking again with the same token never helps."""
+    return HTTPException(
+        status_code=403,
+        detail={
+            "error": "device_token_tenant_mismatch",
+            "message": (
+                "This device token was not minted for the project named in "
+                "X-Qontinui-Active-Tenant. Ask coord for a device token for "
+                "that project and send it instead."
+            ),
+        },
+    )
+
+
 async def get_overview_principal(
     user: UserModel | None = Depends(current_active_user_optional),
     credentials: HTTPAuthorizationCredentials | None = Depends(_overview_bearer),

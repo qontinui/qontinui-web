@@ -57225,7 +57225,11 @@ export interface components {
             /** Token Distance */
             token_distance: number;
         };
-        /** StyleLeaf */
+        /**
+         * StyleLeaf
+         * @description One recorded value as ``css``. The raw ``value`` beside it may be any JSON,
+         *     nested deeper than an answer can be written, and nothing shows it.
+         */
         StyleLeaf: {
             /** Css */
             css?: string | null;
@@ -57244,8 +57248,6 @@ export interface components {
             state: "decided" | "in_use" | "undecided" | "none";
             /** Type */
             type?: string | null;
-            /** Value */
-            value?: unknown;
         };
         /** StyleLibrary */
         StyleLibrary: {
@@ -57269,6 +57271,8 @@ export interface components {
              * @enum {string}
              */
             origin: "created" | "generated" | "licensed" | "vendored" | "unknown";
+            /** Provider */
+            provider?: string | null;
             /** Used For */
             used_for?: string | null;
         };
@@ -57473,7 +57477,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "reading" | "unreadable" | "no_mirror";
+            state: "reading" | "unreadable" | "no_mirror" | "outdated";
         };
         /**
          * SubscriptionResponse
