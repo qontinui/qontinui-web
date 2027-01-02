@@ -1,8 +1,9 @@
 /**
- * `/admin/coord/plans` — the three-way plan reconciliation, derived.
+ * `/admin/coord/plans?view=records` — the three-way plan reconciliation,
+ * derived.
  *
  * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store`, Phases 1
- * and 2. The page reads `GET /api/v1/plan-library/reconciliation`, which joins
+ * and 2. The view reads `GET /api/v1/plan-library/reconciliation`, which joins
  * three writers of one fact — *is this plan done?* — per plan stem:
  *
  * | axis | what it is |
@@ -596,9 +597,7 @@ export function describeWindow(
 // ---------------------------------------------------------------------------
 
 /**
- * The line shape now lives in `disclosureLines.ts`, shared with
- * `/admin/coord/plan-candidates` — which owes the operator the same three
- * disclosures over a different route (Phase 4c). Re-exported here so every
+ * The line shape lives in `disclosureLines.ts`. Re-exported here so every
  * existing importer keeps its spelling.
  */
 export type { DisclosureLevel, DisclosureLine };

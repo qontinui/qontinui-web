@@ -36,6 +36,10 @@
  * the tab itself would be announced again as its description.) A dash with a
  * note says WHY it is a dash the same way.
  *
+ * **The selected tab is announced** (`aria-pressed`), not only coloured. The
+ * strip is a row of toggle buttons rather than an ARIA `tablist`: it filters a
+ * list, and has no tab panels to name.
+ *
  * **Navigation-only by construction.** A filter tab narrows a VIEW (§3.3: a
  * control that changes a write target is deliberately a different control),
  * so the tabs and the query input carry `NAVIGATION_ONLY_PROPS` and stay live
@@ -132,6 +136,7 @@ export function FilterTabs<Id extends string>({
           {...NAVIGATION_ONLY_PROPS}
           size="sm"
           variant={active === tab.id ? "secondary" : "ghost"}
+          aria-pressed={active === tab.id}
           onClick={() => onChange(tab.id)}
           data-count-note={tab.countNote ? "" : undefined}
           title={tab.title}

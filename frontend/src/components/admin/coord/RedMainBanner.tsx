@@ -105,6 +105,10 @@
  * repositories, so a fault in many repositories at once does not take the whole
  * screen and is not hidden either.
  *
+ * On a phone, two rows or more start as one line ({@link phoneSummary}): how
+ * many, whether someone is on them, and how long the longest has lasted. It
+ * opens to every row. In presentation mode a single row does so too.
+ *
  * With no red known and the alerts unreadable, silence would read as "no main is
  * red", so after {@link FAILED_POLLS_BEFORE_UNKNOWN} failed reads in a row the
  * banner says it does not know.
@@ -172,6 +176,7 @@ import { fetchOpenAlertsOfKinds } from "@/lib/api/operations/alerts";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import {
   CaptionCopy,
+  NAVIGATION_ONLY_PROPS,
   Provenance,
   redactionVerdict,
   term,
@@ -826,6 +831,22 @@ export function ownerPhrase(
     : `${who}, the last fix attempt ${fixSession.kind}`;
 }
 
+/**
+ * {@link ownerPhrase} as a kind. A claim coord could not read is `unknown`,
+ * never `nobody`. A stuck fix is a fact of its own, beside any of the three.
+ */
+export type Ownership = "held" | "nobody" | "unknown";
+
+function ownershipOf(
+  claim: AlertClaimState,
+  fixSession: FixSessionState
+): Ownership {
+  if (fixSession.kind === "running" || fixSession.kind === "self_heal")
+    return "held";
+  if (claim.kind === "unclaimed") return "nobody";
+  return claim.kind === "unknown" ? "unknown" : "held";
+}
+
 /** A claimant by its kind; an agent's machine is a detail. */
 function claimantKind(label: string | undefined): string {
   if (!label) return "someone";
@@ -1323,6 +1344,10 @@ export interface RedMainRowView {
   readonly workflows: string | null;
   readonly remediation: RemediationText | null;
   readonly claim: ClaimChip;
+  /** Whether someone has it, for the phone's summary line. */
+  readonly ownership: Ownership;
+  /** Whether the last fix attempt stalled or failed, whoever has the alert. */
+  readonly fixStuck: boolean;
   /** Where the row's facts come from, for the presentation chip. */
   readonly provenanceSource: string;
 }
@@ -1483,6 +1508,8 @@ export function redMainRowView(
     kind: a.kind,
     blocksMerging: a.blocksMerging,
     baselineFreshness: a.baselineFreshness,
+    ownership: ownershipOf(a.claim, a.fixSession),
+    fixStuck: a.fixSession.kind === "stalled" || a.fixSession.kind === "failed",
     provenanceSource: deploy
       ? DEPLOY_RED_PROVENANCE_SOURCE
       : RED_MAIN_PROVENANCE_SOURCE,
@@ -1731,15 +1758,178 @@ function OperatorRow({
   );
 }
 
+/**
+ * The alerts in one line, for a phone: how many of what, then who is on them.
+ * Nobody, not known and stuck are each said whenever they occur, since none may
+ * hide another. It names no repository, so the presentation lens, which may
+ * withhold one, can show it too; that lens says "failing" where the operator
+ * reads "red". Pure — exported for the vitest suite.
+ */
+export function phoneSummary(
+  rows: readonly Pick<
+    RedMainRowView,
+    "kind" | "baselineFreshness" | "ownership" | "fixStuck"
+  >[],
+  presenting = false
+): { readonly headline: string; readonly owners: string } {
+  const total = rows.length;
+  const deploys = rows.filter((r) => r.kind === DEPLOY_RED_KIND).length;
+  const unknown = rows.filter(
+    (r) =>
+      r.kind === RED_MAIN_KIND && r.baselineFreshness === "all_contradicted"
+  ).length;
+  const mains = total - deploys - unknown;
+  const main = (n: number) =>
+    !presenting
+      ? plural(n, "main")
+      : n === 1
+        ? "1 main branch"
+        : `${n} main branches`;
+  const red = presenting ? "failing" : "red";
+  const headline = [
+    mains > 0 ? `${main(mains)} ${red}` : "",
+    // "1 main red, 1 unknown": the noun once, to stay on one line.
+    unknown > 0 ? `${mains > 0 ? unknown : main(unknown)} unknown` : "",
+    deploys > 0 ? `${plural(deploys, "deploy")} ${red}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const count = (o: Ownership) => rows.filter((r) => r.ownership === o).length;
+  /** `all` when it is true of every alert, else the number it is true of. */
+  const say = (n: number, one: string, all: string, some: string) =>
+    n === 0 ? "" : n < total ? some : total === 1 ? one : all;
+  const nobody = count("nobody");
+  const unread = count("unknown");
+  const stuck = rows.filter((r) => r.fixStuck).length;
+  const open = [
+    say(
+      nobody,
+      "no agent has it",
+      "none has an agent",
+      `${nobody} ${nobody === 1 ? "has" : "have"} no agent`
+    ),
+    say(
+      unread,
+      "not known if an agent has it",
+      "not known if any has an agent",
+      `not known if ${unread} ${unread === 1 ? "has" : "have"} an agent`
+    ),
+    stuck > 0 ? `${stuck} ${stuck === 1 ? "fix" : "fixes"} stuck` : "",
+  ].filter(Boolean);
+  return {
+    headline,
+    owners:
+      open.length > 0
+        ? open.join(", ")
+        : total === 1
+          ? "being handled"
+          : "each is being handled",
+  };
+}
+
+/**
+ * How long the longest-standing red has lasted, in its largest unit ("4h": the
+ * row has the minutes); `null` when none says. A main
+ * whose state is unknown has no such age, as its own row has none.
+ */
+export function longestSince(
+  alerts: readonly Pick<RedMainAlert, "since" | "baselineFreshness">[],
+  nowMs: number
+): string | null {
+  const starts = alerts
+    .filter((a) => a.baselineFreshness !== "all_contradicted")
+    .map((a) => (a.since ? Date.parse(a.since) : NaN))
+    .filter((ms) => !Number.isNaN(ms));
+  return starts.length > 0
+    ? (sinceLabel(new Date(Math.min(...starts)).toISOString(), nowMs).split(
+        " "
+      )[0] ?? null)
+    : null;
+}
+
+/**
+ * On a phone, two rows or more start as one line that opens to them: in full
+ * they took a quarter of the screen. A single operator's row is one line
+ * already; in presentation mode one alone is a third of the screen, so it folds
+ * too. From `sm` up the rows stand as they are.
+ */
+function PhoneFold({
+  rows,
+  presenting,
+  longest,
+  staleFor,
+  children,
+}: {
+  rows: readonly RedMainRowView[];
+  presenting: boolean;
+  /** {@link longestSince} */
+  longest: string | null;
+  /** How long ago coord last confirmed them, when that is too long ago. */
+  staleFor: string | null;
+  children: (
+    all: boolean,
+    setAll: (next: (was: boolean) => boolean) => void
+  ) => ReactNode;
+}) {
+  const [all, setAll] = useState(false);
+  const rowsId = useId();
+  const folds = presenting || rows.length > 1;
+  const { headline, owners } = phoneSummary(rows, presenting);
+  const Chevron = all ? ChevronUp : ChevronDown;
+  return (
+    <>
+      {folds && (
+        // An alert of its own: the rows under it are not announced while they
+        // are not displayed.
+        <div role="alert" className={`sm:hidden ${RED_BAR}`}>
+          <button
+            type="button"
+            {...NAVIGATION_ONLY_PROPS}
+            className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white"
+            aria-expanded={all}
+            aria-controls={rowsId}
+            onClick={() => setAll((v) => !v)}
+            data-testid="red-main-phone-summary"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-red-300"
+              aria-hidden
+            />
+            <span className="min-w-0 flex-1 break-words">
+              <span className="font-semibold">{headline}</span>
+              <span className="text-xs text-red-100">
+                {" · "}
+                {owners}
+                {longest !== null &&
+                  ` · ${rows.length > 1 ? "longest" : "for"} ${longest}`}
+                {staleFor !== null && ` · not confirmed for ${staleFor}`}
+              </span>
+            </span>
+            <Chevron className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          </button>
+        </div>
+      )}
+      <div id={rowsId} className={folds && !all ? "max-sm:hidden" : undefined}>
+        {children(all, setAll)}
+      </div>
+    </>
+  );
+}
+
 /** The operator's rows; past the second, a line that names the others. */
 function OperatorRows({
   rows,
   staleFor,
+  all,
+  setAll,
 }: {
   rows: readonly RedMainRowView[];
   staleFor: string | null;
+  /** Whether every row is shown; on a phone its summary line decides it. */
+  all: boolean;
+  setAll: (next: (was: boolean) => boolean) => void;
 }) {
-  const [all, setAll] = useState(false);
   // The ones that matter most stay open, in the rows' own stable order.
   const open = new Set(
     [...rows]
@@ -1765,7 +1955,10 @@ function OperatorRows({
           )
       )}
       {folded.length > 0 && (
-        <div role="status" className={`px-3 sm:px-6 py-1 ${RED_BAR}`}>
+        <div
+          role="status"
+          className={`px-3 sm:px-6 py-1 max-sm:hidden ${RED_BAR}`}
+        >
           <button
             type="button"
             className={`${BAR_BUTTON} max-w-full shrink text-left`}
@@ -1936,84 +2129,100 @@ export function RedMainBanner() {
       }
     : { presenting: false };
   const views = redMainRowViews(reds, nowMs, lens);
+  const staleFor =
+    stale && lastSuccessAt !== null
+      ? sinceLabel(new Date(lastSuccessAt).toISOString(), nowMs)
+      : null;
+  const longest = longestSince(reds, nowMs);
   if (!presenting) {
     return (
       <div data-testid="red-main-banner" className="shrink-0">
-        <OperatorRows
+        <PhoneFold
           rows={views}
-          staleFor={
-            stale && lastSuccessAt !== null
-              ? sinceLabel(new Date(lastSuccessAt).toISOString(), nowMs)
-              : null
-          }
-        />
+          presenting={false}
+          longest={longest}
+          staleFor={staleFor}
+        >
+          {(all, setAll) => (
+            <OperatorRows
+              rows={views}
+              staleFor={staleFor}
+              all={all}
+              setAll={setAll}
+            />
+          )}
+        </PhoneFold>
       </div>
     );
   }
   return (
     <div data-testid="red-main-banner" className="shrink-0">
-      {views.map((a) => {
-        return (
-          <div
-            key={a.alertKey}
-            role="alert"
-            {...rowAttributes(a)}
-            // Deep-red bar + white text (~10:1, passes WCAG AAA), NOT
-            // `bg-destructive text-destructive-foreground`: this app's theme
-            // has no `--destructive-foreground` token (see globals.css — the
-            // design system dropped it, which is why shadcn's own Badge
-            // destructive variant hardcodes `text-white`), so that class
-            // resolved to nothing and the headline fell back to whatever it
-            // inherited — unreadable against the red fill. White on the raw
-            // `--destructive` (#e5534b) is only 3.7:1 and fails AA for 14px
-            // text anyway, so the surface is darkened rather than just
-            // re-colouring the text. The bright border + icon keep it loud.
-            //
-            // A `deploy_red` row takes the red main's treatment whatever
-            // coord's `blocks_merging` says (R3: nothing clears it but a fix,
-            // and coord pages it like a red main). Only its words differ. No
-            // dashed edge for "does not block merges": §4.1 gives dashed to
-            // the calm `none` family and §3.12 to "provisional", and a red
-            // deploy is neither (style guide §3.18).
-            className={[
-              "flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-6 py-2",
-              RED_BAR,
-            ].join(" ")}
-          >
-            <AlertTriangle
-              className="h-4 w-4 shrink-0 text-red-300"
-              aria-hidden
-            />
-            <span className="text-sm font-semibold">
-              <CaptionCopy text={a.headline} />
-            </span>
-            {a.workflows !== null && (
-              <span
-                className="text-xs font-mono text-red-100"
-                data-testid="red-main-workflows"
+      <PhoneFold rows={views} presenting longest={longest} staleFor={staleFor}>
+        {() =>
+          views.map((a) => {
+            return (
+              <div
+                key={a.alertKey}
+                role="alert"
+                {...rowAttributes(a)}
+                // Deep-red bar + white text (~10:1, passes WCAG AAA), NOT
+                // `bg-destructive text-destructive-foreground`: this app's theme
+                // has no `--destructive-foreground` token (see globals.css — the
+                // design system dropped it, which is why shadcn's own Badge
+                // destructive variant hardcodes `text-white`), so that class
+                // resolved to nothing and the headline fell back to whatever it
+                // inherited — unreadable against the red fill. White on the raw
+                // `--destructive` (#e5534b) is only 3.7:1 and fails AA for 14px
+                // text anyway, so the surface is darkened rather than just
+                // re-colouring the text. The bright border + icon keep it loud.
+                //
+                // A `deploy_red` row takes the red main's treatment whatever
+                // coord's `blocks_merging` says (R3: nothing clears it but a fix,
+                // and coord pages it like a red main). Only its words differ. No
+                // dashed edge for "does not block merges": §4.1 gives dashed to
+                // the calm `none` family and §3.12 to "provisional", and a red
+                // deploy is neither (style guide §3.18).
+                className={[
+                  "flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-6 py-2",
+                  RED_BAR,
+                ].join(" ")}
               >
-                {a.workflows}
-              </span>
-            )}
-            {/* Presentation mode: where this came from, and when coord last
+                <AlertTriangle
+                  className="h-4 w-4 shrink-0 text-red-300"
+                  aria-hidden
+                />
+                <span className="text-sm font-semibold">
+                  <CaptionCopy text={a.headline} />
+                </span>
+                {a.workflows !== null && (
+                  <span
+                    className="text-xs font-mono text-red-100"
+                    data-testid="red-main-workflows"
+                  >
+                    {a.workflows}
+                  </span>
+                )}
+                {/* Presentation mode: where this came from, and when coord last
                 confirmed it — the age says how old the claim is, so the
                 operator's staleness note is not needed here. */}
-            <Provenance
-              source={a.provenanceSource}
-              asOf={lastSuccessAt}
-              // The row's own light-on-red text: the chip's muted grey is
-              // unreadable on this bar. Always the KNOWN style here — a row
-              // renders only after a read coord answered.
-              className="border-red-300/40 text-red-100"
-              data-testid="red-main-provenance"
-            />
-            <RemediationNote note={a.remediation} />
-            <span className="ml-auto">
-              <ClaimBadge chip={a.claim} />
-            </span>
-          </div>
-        );
-      })}
+                <Provenance
+                  source={a.provenanceSource}
+                  asOf={lastSuccessAt}
+                  // The row's own light-on-red text: the chip's muted grey is
+                  // unreadable on this bar. Always the KNOWN style here — a row
+                  // renders only after a read coord answered.
+                  className="border-red-300/40 text-red-100"
+                  data-testid="red-main-provenance"
+                />
+                <RemediationNote note={a.remediation} />
+                <span className="ml-auto">
+                  <ClaimBadge chip={a.claim} />
+                </span>
+              </div>
+            );
+          })
+        }
+      </PhoneFold>
     </div>
   );
 }

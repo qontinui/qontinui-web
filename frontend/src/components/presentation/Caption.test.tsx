@@ -118,14 +118,14 @@ describe("Caption", () => {
   it("renders an untitled caption's sentences without its title, whose words are already on screen", () => {
     render(
       <FixedPresentationMode presenting>
-        <Caption id="tour.start" untitled persistent />
+        <Caption id="tour.no-stops" untitled persistent />
       </FixedPresentationMode>
     );
     const caption = document.querySelector(
-      '[data-presentation-caption="tour.start"]'
+      '[data-presentation-caption="tour.no-stops"]'
     );
     expect(caption?.querySelector("h1, h2, h3")).toBeNull();
-    expect(caption).not.toHaveTextContent(CAPTIONS["tour.start"].title);
+    expect(caption).not.toHaveTextContent(CAPTIONS["tour.no-stops"].title);
     expect(
       caption?.querySelector('[data-caption-part="one-liner"]')
     ).not.toBeNull();

@@ -7,6 +7,11 @@ vi.mock("@/services/service-factory", () => ({
 
 import { createTenant, renameTenant } from "@/lib/api/operations/tenants";
 import { recordOperatorLabel } from "@/lib/api/operations/coordVerification";
+import {
+  closeMaintenanceWindow,
+  openMaintenanceWindow,
+  setMaintenanceLever,
+} from "@/components/operations/useMaintenanceWindow";
 import { listConsolidatedSessions } from "@/lib/api/operations/sessions";
 import { listSessionArtifacts } from "@/components/session-repository/api";
 import { WEB_PAGE_BODY, withoutWebPage } from "./web-page-body";
@@ -56,8 +61,33 @@ describe("readers that keep their own error shape", () => {
   });
 
   it("a verification label's result does not hand it on either", async () => {
-    const result = JSON.stringify(await recordOperatorLabel("v1", true));
+    const result = JSON.stringify(await recordOperatorLabel("v1", "holds"));
     expect(result).toContain(WEB_PAGE_BODY);
     expect(result).not.toContain("Gateway time-out");
+  });
+
+  it.each([
+    [
+      "opening",
+      () =>
+        openMaintenanceWindow({
+          machineDeviceId: "d1",
+          ciHost: null,
+          levers: [],
+          untilIso: "2027-01-02T00:00:00Z",
+          reason: "restart",
+          acceptCiQueueing: false,
+        }),
+    ],
+    [
+      "changing",
+      () => setMaintenanceLever({ windowId: "w1", lever: "ci", held: true }),
+    ],
+    ["closing", () => closeMaintenanceWindow({ windowId: "w1", reason: "" })],
+  ])("%s a maintenance window does not hand it on either", async (_n, call) => {
+    const result = await call();
+    expect(result).toMatchObject({ ok: false, status: 504 });
+    expect(JSON.stringify(result)).toContain(WEB_PAGE_BODY);
+    expect(JSON.stringify(result)).not.toContain("Gateway time-out");
   });
 });

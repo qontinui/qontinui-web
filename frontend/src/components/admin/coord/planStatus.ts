@@ -33,8 +33,8 @@
  * this one is now the reference shape):
  *
  *   - {@link PLAN_ATTENTION_BY_TONE} — the audited tone → attention table,
- *     TOTAL over {@link PlanStatusTone}: red iff a human must act on the plan
- *     now, amber iff we are waiting on something (or do not know), calm
+ *     TOTAL over {@link PlanStatusTone}: red iff the plan is blocked and
+ *     someone must clear it, amber iff we are waiting on something (or do not know), calm
  *     otherwise;
  *   - {@link derivePlanStatus} — the pure row-status derivation the row
  *     component renders, so the copy an operator reads is testable without a
@@ -299,8 +299,9 @@ export function describePlanStatus(raw?: string | null): PlanStatusTag {
  *
  * Only two tones are loud, and each earns it:
  *
- * - `blocked` is `author` — a blocked work unit is blocked ON A HUMAN. Nothing
- *   downstream clears it; that is what the status means.
+ * - `blocked` is `author` — the work unit says it cannot go on, and no timer
+ *   clears that. WHO must act (a person, an agent, another plan) is not in
+ *   coord's record, so no copy may name one.
  * - `unknown` is `waiting`, which is `attentionOf`'s floor rather than
  *   a claim. Work-unit status is opaque text in coord, so an unrecognised
  *   value is a statement of ignorance, and rendering ignorance as calm is the

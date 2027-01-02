@@ -19,6 +19,7 @@ vi.mock("@/services/service-factory", () => ({
 import { GLOSSARY } from "@qontinui/shared-types/glossary";
 import {
   FixedPresentationMode,
+  NAVIGATION_ONLY_ATTRIBUTE,
   PresentationScopeProvider,
   captionSegments,
   sessionMachineAliases,
@@ -52,7 +53,9 @@ import {
   failedRunsUrl,
   operatorDetails,
   operatorRowFacts,
+  longestSince,
   ownerPhrase,
+  phoneSummary,
   sinceLabel,
   truncateAgentId,
   type AlertClaimState,
@@ -1014,6 +1017,138 @@ describe("<RedMainBanner> claim and remediation", () => {
     fireEvent.click(more);
     expect(screen.getAllByTestId("red-main-banner-row")).toHaveLength(2);
   });
+
+  it("starts two rows or more as one phone line that opens to all of them", async () => {
+    getMock.mockResolvedValue(
+      ["a/one", "a/two", "b/three"].map((repo) => ({
+        ...alertRow({ claimed: repo !== "a/two" }, { repo }),
+        alert_key: `red_main:${repo}`,
+      }))
+    );
+    render(<RedMainBanner />);
+
+    const line = await screen.findByTestId("red-main-phone-summary");
+    expect(line).toHaveTextContent("3 mains red · 1 has no agent · longest ");
+    // Classes, because jsdom lays nothing out: the line is for a phone only,
+    // and the rows are off the phone until it is pressed.
+    expect(line.parentElement).toHaveClass("sm:hidden");
+    const rows = document.getElementById(
+      line.getAttribute("aria-controls") ?? ""
+    );
+    expect(rows).toHaveClass("max-sm:hidden");
+    expect(line).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(line);
+    expect(line).toHaveAttribute("aria-expanded", "true");
+    expect(rows).not.toHaveClass("max-sm:hidden");
+    expect(screen.getAllByTestId("red-main-banner-row")).toHaveLength(3);
+  });
+
+  it("reads a running fix as held, and an unread claim never as nobody", () => {
+    const pick = (v: RedMainRowView) => [v.ownership, v.fixStuck];
+    const view = (claim: AlertClaimState, kind: FixSessionState["kind"]) =>
+      pick(
+        redMainRowView(
+          {
+            ...(parseRedMainAlerts([alertRow()])[0] as RedMainAlert),
+            claim,
+            fixSession: { kind },
+          },
+          0,
+          { presenting: false }
+        )
+      );
+    expect(view({ kind: "unclaimed" }, "running")).toEqual(["held", false]);
+    expect(view({ kind: "unclaimed" }, "failed")).toEqual(["nobody", true]);
+    expect(view({ kind: "unknown", cause: "unreadable" }, "stalled")).toEqual([
+      "unknown",
+      true,
+    ]);
+    expect(view({ kind: "claimed" }, "stalled")).toEqual(["held", true]);
+  });
+
+  it("leaves a single row as it is, with no phone line", async () => {
+    getMock.mockResolvedValue([alertRow()]);
+    render(<RedMainBanner />);
+    const row = await screen.findByTestId("red-main-banner-row");
+    expect(screen.queryByTestId("red-main-phone-summary")).toBeNull();
+    expect(row.closest(".max-sm\\:hidden")).toBeNull();
+  });
+});
+
+describe("longestSince", () => {
+  const now = Date.parse("2026-07-06T04:00:00Z");
+  it("ages the oldest red, never one whose state is unknown", () => {
+    expect(
+      longestSince(
+        [
+          {
+            since: "2026-07-05T01:00:00Z",
+            baselineFreshness: "all_contradicted",
+          },
+          { since: "2026-07-06T01:00:00Z", baselineFreshness: "unread" },
+          { since: "2026-07-06T03:00:00Z", baselineFreshness: "unread" },
+          { since: "not a date", baselineFreshness: "unread" },
+        ],
+        now
+      )
+    ).toBe("3h");
+    expect(
+      longestSince([{ since: undefined, baselineFreshness: "unread" }], now)
+    ).toBeNull();
+  });
+});
+
+describe("phoneSummary", () => {
+  type Row = Parameters<typeof phoneSummary>[0][number];
+  const row = (over: Partial<Row> = {}): Row => ({
+    kind: "red_main",
+    baselineFreshness: "unread",
+    ownership: "held",
+    fixStuck: false,
+    ...over,
+  });
+
+  it("counts main branches, unknown ones and deploys apart", () => {
+    expect(phoneSummary([row(), row()]).headline).toBe("2 mains red");
+    expect(phoneSummary([row(), row()], true).headline).toBe(
+      "2 main branches failing"
+    );
+    const unknown = row({ baselineFreshness: "all_contradicted" });
+    expect(phoneSummary([unknown]).headline).toBe("1 main unknown");
+    const lost = row({ ownership: "nobody", fixStuck: true });
+    expect(phoneSummary([lost]).owners).toBe("no agent has it, 1 fix stuck");
+    expect(
+      phoneSummary([
+        row(),
+        row({ baselineFreshness: "all_contradicted" }),
+        row({ kind: "deploy_red" }),
+      ]).headline
+    ).toBe("1 main red, 1 unknown, 1 deploy red");
+  });
+
+  it.each<[(Row["ownership"] | "stuck")[], string]>([
+    [["held", "held"], "each is being handled"],
+    [["held", "stuck"], "1 fix stuck"],
+    [["nobody", "nobody"], "none has an agent"],
+    [["nobody", "stuck"], "1 has no agent, 1 fix stuck"],
+    [["held"], "being handled"],
+    [["nobody"], "no agent has it"],
+    [["unknown"], "not known if an agent has it"],
+    [["unknown", "unknown"], "not known if any has an agent"],
+    [
+      ["nobody", "unknown", "held"],
+      "1 has no agent, not known if 1 has an agent",
+    ],
+  ])("%j: %s", (owners, text) => {
+    expect(
+      phoneSummary(
+        owners.map((o) =>
+          o === "stuck" ? row({ fixStuck: true }) : row({ ownership: o })
+        )
+      ).owners
+    ).toBe(text);
+  });
 });
 
 // ----------------------------------------------------------------------------
@@ -1179,6 +1314,24 @@ describe("<RedMainBanner> in presentation mode (plan 2026-10-23-console-presenta
     );
     expect(screen.queryByTestId("red-main-workflows")).toBeNull();
     expect(container.innerHTML).not.toContain("qontinui-web");
+  });
+
+  it("starts several rows as one phone line that names no repository", async () => {
+    getMock.mockResolvedValue([row(FIRST_PARTY, ["CI"]), row(FOREIGN, ["CI"])]);
+    render(
+      <FixedPresentationMode presenting>
+        <RedMainBanner />
+      </FixedPresentationMode>
+    );
+    const line = await screen.findByTestId("red-main-phone-summary");
+    expect(line).toHaveTextContent(
+      "2 main branches failing · not known if any has an agent · longest "
+    );
+    // Presenting, a control without this mark counts as one that may write.
+    expect(line).toHaveAttribute(NAVIGATION_ONLY_ATTRIBUTE);
+    expect(line.textContent).not.toMatch(/qontinui|client-org/);
+    fireEvent.click(line);
+    expect(line).toHaveAttribute("aria-expanded", "true");
   });
 
   it("names a first-party repository the scope clears, and still withholds a foreign one", async () => {

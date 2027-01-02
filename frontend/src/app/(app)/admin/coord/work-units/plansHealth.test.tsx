@@ -49,12 +49,12 @@ describe("derivePlansHealth", () => {
     expect(strip).not.toHaveTextContent("blocked 0");
   });
 
-  it("goes red on a blocked plan, because nothing downstream clears one", () => {
+  it("goes red on a blocked plan, because someone must clear it", () => {
     const h = derivePlansHealth(rows, true);
     expect(h.level).toBe("red");
     // The verdict, not the measurement: the count lives in the `blocked N`
     // badge, the one place a number sits in EVERY arm of this strip.
-    expect(h.headline).toBe("A plan is blocked on a human");
+    expect(h.headline).toBe("A plan is blocked");
   });
 
   it("pluralises the blocked verdict without restating the count", () => {
@@ -65,7 +65,7 @@ describe("derivePlansHealth", () => {
       ],
       true
     );
-    expect(h.headline).toBe("Plans are blocked on a human");
+    expect(h.headline).toBe("Plans are blocked");
   });
 
   it("goes amber — not green — when a status has no label in this build", () => {
@@ -185,7 +185,7 @@ describe("derivePlansHealth", () => {
         true
       );
       expect(h.level).toBe("red");
-      expect(h.headline).toBe("A plan is blocked on a human");
+      expect(h.headline).toBe("A plan is blocked");
       // The blocked headline says nothing about the read, so the staleness
       // qualifier has to be in the detail line — the one arm where deleting
       // that line would render the counts unqualified.
@@ -200,7 +200,7 @@ describe("derivePlansHealth", () => {
         true
       );
       expect(h.level).toBe("red");
-      expect(h.headline).toBe("A plan is blocked on a human");
+      expect(h.headline).toBe("A plan is blocked");
     });
 
     it("keeps the unlabelled explanation under a failure headline, without its count", () => {
@@ -283,7 +283,7 @@ describe("derivePlansHealth", () => {
         false,
         { incomplete: true }
       );
-      expect(blockedTooDetail.headline).toBe("A plan is blocked on a human");
+      expect(blockedTooDetail.headline).toBe("A plan is blocked");
       expect(blockedTooDetail.level).toBe("red");
       expect(blockedTooDetail.detail).toBe(
         "These counts cover an incomplete list, not the whole corpus."
@@ -437,7 +437,7 @@ describe("derivePlansHealth noun", () => {
 
   it("defaults to plan/plans, so /spawn's wording is unchanged", () => {
     const h = derivePlansHealth([{ slug: "c", status: "blocked" }], true);
-    expect(h.headline).toBe("A plan is blocked on a human");
+    expect(h.headline).toBe("A plan is blocked");
   });
 
   it("labels the badge with the caller's plural", () => {
@@ -477,7 +477,7 @@ describe("derivePlansHealth noun", () => {
       derivePlansHealth([{ slug: "c", status: "blocked" }], true, false, {
         noun,
       }).headline
-    ).toBe("A work unit is blocked on a human");
+    ).toBe("A work unit is blocked");
     expect(
       derivePlansHealth(
         [
@@ -488,7 +488,7 @@ describe("derivePlansHealth noun", () => {
         false,
         { noun }
       ).headline
-    ).toBe("Work units are blocked on a human");
+    ).toBe("Work units are blocked");
     expect(
       derivePlansHealth([{ slug: "a", status: "shipped" }], true, false, {
         noun,

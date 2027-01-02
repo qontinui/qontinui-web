@@ -268,7 +268,7 @@ export function ReconciliationRow({
                   The newest is the one compared above; the others were
                   collapsed, not reconciled.{" "}
                   <Link
-                    href="/admin/coord/plan-forks"
+                    href={`/admin/coord/plan-forks?q=${encodeURIComponent(row.slug)}`}
                     className="underline"
                     data-testid="coord-plan-divergent-link"
                   >

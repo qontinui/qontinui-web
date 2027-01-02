@@ -333,7 +333,10 @@ describe("/admin/coord/plans reads the reconciliation route", () => {
     );
     expect(
       await screen.findByTestId("coord-plan-divergent-link")
-    ).toHaveAttribute("href", "/admin/coord/plan-forks");
+    ).toHaveAttribute(
+      "href",
+      "/admin/coord/plan-forks?q=2026-09-05-every-bounded-read-is-a-page"
+    );
   });
 });
 

@@ -133,7 +133,7 @@ describe("describePlanStatus", () => {
  * two literals in one file and nothing but a test stops them drifting.
  */
 describe("plans palette agrees with PLAN_ATTENTION_BY_TONE (R3)", () => {
-  it("is red iff a human must act, amber iff we are waiting/unknown", () => {
+  it("is red iff the plan is blocked, amber iff we are waiting/unknown", () => {
     expect(
       paletteDisagreements(PLAN_ATTENTION_BY_TONE, PLAN_STATUS_PALETTE)
     ).toEqual([]);

@@ -23,9 +23,8 @@ const CURRENCY_VARIANT: Record<
 
 /**
  * How far a row's `status` can be trusted now — the served `status_currency`,
- * with its own detail as the tooltip. Shared by the plan-library list, the
- * artifact detail panel and `/admin/coord/plan-candidates`, so the three read
- * one vocabulary.
+ * with its own detail as the tooltip. Shared by the plan-library list and the
+ * artifact detail panel, so the two read one vocabulary.
  */
 export function StatusCurrencyBadge({
   currency,

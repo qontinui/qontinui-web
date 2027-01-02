@@ -40,6 +40,22 @@ import { StatCluster } from "./StatCluster";
 // ----------------------------------------------------------------------------
 
 describe("FilterTabs (R6)", () => {
+  it("announces which tab is selected, and only that one", () => {
+    render(
+      <FilterTabs
+        tabs={[
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ]}
+        active="b"
+        onChange={() => {}}
+        testIdPrefix="t"
+      />
+    );
+    expect(screen.getByTestId("t-a")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("t-b")).toHaveAttribute("aria-pressed", "true");
+  });
+
   const tabs = [
     { id: "all", label: "All", count: 4 },
     { id: "none", label: "Nothing", count: 0 },

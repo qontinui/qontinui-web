@@ -265,8 +265,8 @@ export function derivePlansHealth(
   const headline =
     blocked > 0
       ? blocked === 1
-        ? `A ${noun.one} is blocked on a human`
-        : `${capitalize(noun.many)} are blocked on a human`
+        ? `A ${noun.one} is blocked`
+        : `${capitalize(noun.many)} are blocked`
       : readFailed
         ? // Names the read that has not come back, and stops there. "No plan
           // was blocked at the last good read" would be the tempting phrasing
@@ -328,7 +328,7 @@ export function derivePlansHealth(
         label: <>blocked {blocked}</>,
         tone: blocked > 0 ? "attention" : "muted",
         title:
-          "work units whose status is blocked — nothing downstream clears these",
+          "Work units whose status is blocked. coord does not record who must act.",
       },
       { key: "active", label: <>in progress {active}</>, tone: "default" },
       { key: "shipped", label: <>shipped {shipped}</>, tone: "muted" },

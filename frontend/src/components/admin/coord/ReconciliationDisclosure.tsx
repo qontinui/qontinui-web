@@ -15,10 +15,8 @@
  * (Phase 0, Finding 2: the degraded read is the MORE optimistic one) and the
  * deriver suppresses it.
  *
- * Phase 4c moved the rendering itself into `<DisclosureLinesPanel>`, shared with
- * `/admin/coord/plan-candidates`, which owes the operator the same three
- * disclosures over a different route. This file is now the reconciliation
- * page's testid prefix and nothing else — `coord-plans-disclosure-*`, which
+ * The rendering itself is `<DisclosureLinesPanel>`. This file is the record
+ * check's (`/admin/coord/plans?view=records`) testid prefix and nothing else — `coord-plans-disclosure-*`, which
  * the Phase 2 tests address by name.
  */
 

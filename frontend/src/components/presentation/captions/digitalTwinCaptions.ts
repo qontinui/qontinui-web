@@ -15,7 +15,7 @@ export const DIGITAL_TWIN_CAPTIONS = {
     // Spec CI asserts a heading reading exactly "Digital Twin".
     title: "Digital Twin",
     oneLiner:
-      "The environment your agents act in, the process they follow and the intent they serve: how much of each the twin observes, and how credibly.",
+      "A model of this software factory: the systems it runs, the steps its work goes through and the goals it serves, with how much of each it can see and how far to trust that.",
     // "The same model an agent can query" — the page reads the same
     // coord_query_* observers agents call. Not "an agent reads it before it
     // acts": nothing makes every agent do that.

@@ -1,6 +1,7 @@
 /**
  * A read's disclosure lines — what it did and did not measure.
  *
+ * Only the record check (`/admin/coord/plans?view=records`) renders them today.
  * Extracted from `planReconciliationStatus.ts` by Phase 4c of plan
  * `2026-09-20-the-operator-plans-page-reads-the-wrong-store`, when
  * `/plan-library/candidates` turned out to owe the operator the **same three

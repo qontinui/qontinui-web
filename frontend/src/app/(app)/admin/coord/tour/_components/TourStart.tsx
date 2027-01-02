@@ -4,15 +4,13 @@ import { Play } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Caption,
+  TOUR_LABELS,
   TOUR_SURFACE,
   TourLink,
-  captionEntry,
   isReachableStop,
   usePresentationMode,
   type TourStop,
 } from "@/components/presentation";
-
-const START = captionEntry("tour.start");
 
 /**
  * The top of the tour page: "Start the tour", a tour link to the first stop
@@ -39,7 +37,7 @@ export function TourStart({ stops }: { stops: readonly TourStop[] }) {
         data-testid="coord-tour-start-link"
       >
         <Play aria-hidden="true" />
-        {START.title}
+        {TOUR_LABELS.start}
       </TourLink>
     );
   return (
@@ -54,8 +52,8 @@ export function TourStart({ stops }: { stops: readonly TourStop[] }) {
             className="m-0 min-w-0 flex-1 basis-64 text-sm text-muted-foreground"
             data-testid="coord-tour-start-hint"
           >
-            Opens {first.surface.title} in presentation mode. Move with Next
-            and Previous, or the arrow keys.
+            Opens {first.surface.title} in presentation mode. Move with Next and
+            Previous, or the arrow keys.
           </p>
         )}
       </div>

@@ -3,11 +3,10 @@
 /**
  * What a read did and did not measure, rendered.
  *
- * The rendering half of `disclosureLines.ts`, extracted from
- * `ReconciliationDisclosure` by Phase 4c of plan
- * `2026-09-20-the-operator-plans-page-reads-the-wrong-store` so
- * `/admin/coord/plan-candidates` composes it rather than growing a second
- * spelling of the same block.
+ * The rendering half of `disclosureLines.ts`. `ReconciliationDisclosure` is its
+ * only user: `/admin/coord/plan-candidates`, which it was extracted for (plan
+ * `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4c), says in
+ * its own words what its read did not measure.
  *
  * It renders what it is handed, in the ORDER it is handed, and re-decides
  * nothing: which lines exist, in what order, and whether a flag may be

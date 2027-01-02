@@ -241,8 +241,8 @@ export const DIRECT_TABS: NavLeaf[] = [
     // the console, presenting or not: as a group leaf it would mean opening a
     // section on screen to find it. It is in the lens tree, so the sidebar
     // keeps it while presenting (`presentationNav.ts`), and it is
-    // member-visible: the page reads nothing, and the stops it leads to guard
-    // their own reads.
+    // member-visible: presenting, the page reads nothing; in operator mode it
+    // reads only whether titles will show. The stops guard their own reads.
     href: "/admin/coord/tour",
     label: "Tour",
     icon: Route,
@@ -264,11 +264,11 @@ export const GROUPS: NavGroup[] = [
       },
       {
         // Sits beside Plans deliberately, and the two are NOT two views of one
-        // thing. Plans is the plan CORPUS reconciled three ways
-        // (`/plan-library/reconciliation`, slug-ordered, paged, with a stated
-        // total); this is coord's OPERATIONAL work-unit store — a recency
-        // window over `coord.work_units`, including the `shepherd-*` merge
-        // escalations no other surface shows. It was `/admin/coord/plans`
+        // thing. Plans lists plan DOCUMENTS and who works on them (the check of
+        // their records is its `?view=records`); this is coord's OPERATIONAL
+        // work-unit store: what is blocked and why, work with no plan
+        // document, and the `shepherd-*` units, the pull requests handed to an
+        // agent, which no other surface shows. It was `/admin/coord/plans`
         // until Phase 3 of plan
         // `2026-09-20-the-operator-plans-page-reads-the-wrong-store`, which
         // moved it here rather than deleting it: it answers a real question
@@ -306,8 +306,9 @@ export const GROUPS: NavGroup[] = [
         testId: "coord-nav-topics",
       },
       {
-        // The plan library's two policy dials (`plan_capture`,
-        // `citation_scope_backfill_write`). Its browsing page folded into
+        // The plan library's model routing and its two policy dials
+        // (`plan_capture`, `citation_scope_backfill_write`). Its browsing page
+        // folded into
         // Plans (plan `2026-09-19-plan-library-cannot-answer-what-to-work-on-next`
         // Phase 1) and `/admin/coord/plan-library` now redirects there, so the
         // leaf names the one page the old route still owns. Distinct path (not
@@ -378,9 +379,9 @@ export const GROUPS: NavGroup[] = [
       },
       {
         // Beside Findings, because every dossier IS a finding: the durable
-        // head of a recurring defect. This page lists them all — filtered by
-        // readiness and by the LIVE state of their remediation plan, sorted by
-        // recurrences — which the findings feed's newest-first window cannot.
+        // head of a recurring defect. This page opens on those seen lately that
+        // have no fix planned, by recurrences, and can list them all — which
+        // the findings feed's newest-first window cannot.
         // Plan `2026-10-03-dossier-query-door-filters-sort-cursor`, Phase 5.
         href: "/admin/coord/dossiers",
         label: "Dossiers",

@@ -7,9 +7,7 @@
  * - the tour page does not count its stops: a stop whose page is not
  *   prepared is skipped, so "five pages" (the Phase 1 copy) promised a walk
  *   the tour does not take;
- * - "ready" says what the readiness proof checks (`expectPresentationSafe`:
- *   controls, cost, names) and that every full run checks it again (the
- *   armed readiness reporter) — no more;
+ * - the opening sentence is for a visitor, so it names no mode of the console;
  * - "not yet presentable" says the tour never opens such a stop, and
  *   describes the page it would open the way that page describes itself
  *   (`PresentationPage`'s placeholder, "Shown in the operator view only") —
@@ -32,11 +30,11 @@ function copyOf(key: TourKey): string {
 }
 
 describe("tour.page — a walk through real pages, uncounted", () => {
-  it("claims real working pages, live, in presentation mode", () => {
+  it("claims real pages, live, in a visitor's words", () => {
     const text = copyOf("tour.page");
-    expect(text).toMatch(/own working pages/);
-    expect(text).toMatch(/shown live in presentation mode/);
-    expect(text).toMatch(/not a separate demo/);
+    expect(text).toMatch(/the live pages used to follow and steer their work/);
+    expect(text).toMatch(/its real data, not a staged demo/);
+    expect(text).not.toMatch(/operator|presentation mode/i);
   });
 
   it("never states how many stops the tour walks", () => {
@@ -44,19 +42,7 @@ describe("tour.page — a walk through real pages, uncounted", () => {
   });
 });
 
-describe("tour.ready / tour.not-presentable — what being prepared means", () => {
-  it("says what the check covers, and that every full test run repeats it", () => {
-    const text = copyOf("tour.ready");
-    expect(text).toMatch(/no control that changes anything/);
-    expect(text).toMatch(/no cost/);
-    expect(text).toMatch(/names it must not show/);
-    expect(text).toMatch(/every full test run checks it again/);
-  });
-
-  it("does not claim the check proves the page correct or complete", () => {
-    expect(copyOf("tour.ready")).not.toMatch(/\b(correct|complete|guarantee|every page)\b/i);
-  });
-
+describe("tour.not-presentable — what being prepared means", () => {
   it("says a stop that is not prepared is listed and never opened", () => {
     const text = copyOf("tour.not-presentable");
     expect(text).toMatch(/lists it but never opens it/);
@@ -84,12 +70,6 @@ describe("the bar's words", () => {
     );
     expect(TOUR_LABELS.moreNotPresentable(2)).toBe(
       "2 more are not yet presentable"
-    );
-    expect(TOUR_LABELS.readyCount(1, 5)).toBe(
-      "1 of 5 stops is ready to present."
-    );
-    expect(TOUR_LABELS.readyCount(3, 5)).toBe(
-      "3 of 5 stops are ready to present."
     );
   });
 

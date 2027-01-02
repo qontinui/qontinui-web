@@ -8,11 +8,10 @@
  * stop's caption and its page's caption are one entry and cannot disagree —
  * the tour never repeats it. What lives here is only what is the tour's own:
  *
- * - **caption entries**, keyed `tour.<part>`, for the tour page and its
- *   sections and for each labelled state the tour shows (a stop that is or is
- *   not ready, no stop at all, a page off the route) — a title, one sentence,
- *   and why it matters;
- * - **{@link TOUR_LABELS}**, the bar's control and position words: text on a
+ * - **caption entries**, keyed `tour.<part>`, for the tour page and for each
+ *   labelled state the tour shows (a stop that is not ready, no stop at all, a
+ *   page off the route) — a title, one sentence, and why it matters;
+ * - **{@link TOUR_LABELS}**, the start link's and the bar's words: text on a
  *   control or a counter, too short to carry a sentence of its own.
  *
  * Every sentence is a claim about the product and is checked against the
@@ -29,31 +28,9 @@ export const TOUR_CAPTIONS = {
     title: "Tour",
     // No count of stops: a stop whose page is not prepared yet is skipped,
     // so "five pages" would claim a walk the tour does not take.
-    oneLiner: copy`A guided walk, one stop at a time, through the ${term("operator", "operator")}'s own working pages, each shown live in presentation mode.`,
+    oneLiner: copy`${term("agent_session", "AI agents")} build software here, and this tour takes you through the live pages used to follow and steer their work.`,
     whyItMatters:
-      "Every stop is a real working page with its live data, not a separate demo, so what you are shown is what actually runs.",
-  },
-  // Its title is the link's own text: the page renders it `untitled`.
-  "tour.start": {
-    title: "Start the tour",
-    oneLiner:
-      "Opens the first stop that can be presented, with a tour bar above it whose Previous and Next, or the left and right arrow keys, move between the stops.",
-    whyItMatters:
-      "Every step is an ordinary link to the real page in presentation mode, and End tour leaves the tour without leaving presentation mode.",
-  },
-  "tour.stops": {
-    title: "Stops",
-    oneLiner:
-      "The pages the tour visits, in order, and whether each one can be shown yet.",
-    whyItMatters:
-      "Every stop is listed, so a page that is not ready yet is visible as such rather than silently left out.",
-  },
-  "tour.ready": {
-    title: "Ready to present",
-    oneLiner:
-      "Its page is prepared for presentation, so the tour opens it.",
-    whyItMatters:
-      "A page counts as prepared only after a test has checked that its presentation view shows no control that changes anything, no cost and none of the names it must not show, and every full test run checks it again.",
+      "Every stop shows its real data, not a staged demo, so what you are shown is what actually runs.",
   },
   "tour.not-presentable": {
     title: "Not yet presentable",
@@ -89,11 +66,13 @@ const MISSING = {
 } as const;
 
 /**
- * The tour bar's control and position words, and the tour page's count.
+ * The start link's text, and the tour bar's control and position words.
  * An accessible name begins with the control's visible text ("Next" →
  * "Next stop: Dev Ops"), so a voice user can say what they see.
  */
 export const TOUR_LABELS = {
+  /** The tour page's one button. */
+  start: "Start the tour",
   /** The bar's accessible name. */
   bar: "Tour",
   /** The list of stops in the bar. */
@@ -123,7 +102,4 @@ export const TOUR_LABELS = {
   endTour: "End tour",
   endTourTitle:
     "Leave the tour in this tab. The page stays in presentation mode.",
-  /** The tour page's count of the stops that can be presented. */
-  readyCount: (ready: number, total: number) =>
-    `${ready} of ${total} stops ${ready === 1 ? "is" : "are"} ready to present.`,
 } as const;
