@@ -322,7 +322,9 @@ export function planWaitCondition(
 ): Condition {
   const wanted = (other?.wanted ?? wantedWord ?? "shipped").toLowerCase();
   const reaches = REACHES[wanted] ?? `reaches the status “${wanted}”`;
-  if (!other) return condition("plan", key, `Another plan ${reaches}`);
+  // Two gates may want different things of one plan: those are two waits.
+  const wait = (plan: string) => `${plan}:${wanted}`;
+  if (!other) return condition("plan", wait(key), `Another plan ${reaches}`);
   const title =
     withoutMarks((other.title ?? "").replace(/^\s*plan\s*[:—–]\s*/i, "")) ||
     other.slug;
@@ -330,7 +332,7 @@ export function planWaitCondition(
   const givenUp = GIVEN_UP[status];
   return condition(
     "plan",
-    other.slug ?? key,
+    wait(other.slug ?? key),
     `${title ? `“${title}”` : "Another plan"} ${reaches}`,
     {
       plan: other.status === null ? null : other.slug,

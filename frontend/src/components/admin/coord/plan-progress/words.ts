@@ -102,6 +102,16 @@ export function withoutMarks(text: string): string {
     .trim();
 }
 
+/** A first word that is a file, a folder, a piece of code or a repository. */
+const IS_A_NAME = /^(?:qontinui-|ui-bridge|\S*(?:[_/#{]|::|\.[a-z]|\S[A-Z]))/;
+
+/** With a capital letter first, unless the first word is such a name. */
+export function capitalised(text: string): string {
+  return IS_A_NAME.test(text)
+    ? text
+    : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** "a", "a and b", "a, b and c". */
 export function listWords(items: readonly string[]): string {
   return items.length < 2

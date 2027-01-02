@@ -138,6 +138,20 @@ it("drops the word Plan from a title, and falls back to the name", () => {
   expect(planTitle(" ", "s")).toBe("s");
 });
 
+it.each([
+  "finalize_signed_in rewrites the saved backend",
+  "qontinui-runner's merge-candidate CI is two hours",
+  "scripts/plumbing-push.sh gets a retry",
+])("keeps the letters of a title that begins with a name: %s", (title) => {
+  expect(planTitle(`Plan: ${title}`, "s")).toBe(title);
+});
+
+it("writes the product's own name with a capital letter", () => {
+  expect(planTitle("qontinui has one settings page", "s")).toBe(
+    "Qontinui has one settings page"
+  );
+});
+
 it("calls the library stale only from a readable, old time", () => {
   const now = Date.parse("2027-01-01T12:00:00Z");
   expect(libraryIsStale("2027-01-01T01:00:00Z", now)).toBe(true);

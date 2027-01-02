@@ -423,28 +423,68 @@ describe("a wait that can never end", () => {
 });
 
 describe("plans that come first", () => {
-  const first = (more: Partial<ServedPlanWait> = {}) =>
+  const planAnswer = (...waits: Partial<ServedPlanWait>[]) =>
     answer({
       waits_for_plans: {
         state: "read",
-        items: [
-          {
-            gate_id: null,
-            slug: "2026-11-01-another-plan",
-            title: "Plan: Another plan",
-            status: "in_progress",
-            class: "in_progress",
-            wanted: "shipped",
-            ...more,
-          },
-        ],
+        items: waits.map((more) => ({
+          gate_id: null,
+          slug: "2026-11-01-another-plan",
+          title: "Plan: Another plan",
+          status: "in_progress",
+          class: "in_progress",
+          wanted: "shipped",
+          ...more,
+        })),
       },
     });
+  const first = () => planAnswer({});
+  const unitStatus = (status: string) => ({
+    kind: "unit_status",
+    work_unit_id: "u-1",
+    status,
+  });
 
   it("are waits without a session behind them", () => {
     expect(says([], { answer: read(first()) })).toBe(
       "It waits until “Another plan” ships. After that, nothing is set to start."
     );
+  });
+
+  it("stay two waits when a gate and the plan want two things of one plan", () => {
+    const held = (id: string, wanted: string) => {
+      const both = { gate_id: id, wanted };
+      const served = planAnswer(both, { gate_id: null, wanted: "shipped" });
+      return {
+        served,
+        row: gate({ gate_id: id, predicate: unitStatus(wanted) }),
+      };
+    };
+    const checked = held("g-1", "vetted");
+    expect(
+      lines(waitsOf([checked.row], { answer: read(checked.served) })).sort()
+    ).toEqual([
+      "“Another plan” is checked and ready to build",
+      "“Another plan” ships",
+    ]);
+    const shipped = held("g-1", "shipped");
+    expect(
+      lines(waitsOf([shipped.row], { answer: read(shipped.served) }))
+    ).toEqual(["“Another plan” ships"]);
+  });
+
+  it("stay two waits when two gates want two things of a plan nobody names", () => {
+    const row = (id: string, wanted: string) =>
+      gate({ gate_id: id, predicate: unitStatus(wanted) });
+    expect(
+      lines(waitsOf([row("g-1", "vetted"), row("g-2", "shipped")])).sort()
+    ).toEqual([
+      "Another plan is checked and ready to build",
+      "Another plan ships",
+    ]);
+    expect(
+      lines(waitsOf([row("g-1", "shipped"), row("g-2", "shipped")]))
+    ).toEqual(["Another plan ships"]);
   });
 
   it("are counted as not read without coord's answer", () => {

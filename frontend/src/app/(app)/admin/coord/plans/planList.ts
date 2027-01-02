@@ -24,6 +24,7 @@ import {
   planAuthoredAt,
   type CoordPlanRow,
 } from "@/components/admin/coord/planStatus";
+import { capitalised } from "@/components/admin/coord/plan-progress/words";
 import type { WorkArtifactSummary } from "../plan-library/types";
 
 export type DocumentTab = "all" | "blocked" | "vetted" | "draft" | "shipped";
@@ -297,7 +298,7 @@ export function planTitle(
   slug: string
 ): string {
   const bare = (title ?? "").replace(/^\s*plan\s*[:—–]\s*/i, "").trim();
-  return bare === "" ? slug : bare.charAt(0).toUpperCase() + bare.slice(1);
+  return bare === "" ? slug : capitalised(bare);
 }
 
 /** The plan's text, without an opening heading that repeats the row's title. */
