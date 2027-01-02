@@ -481,12 +481,25 @@ class TestStatesStayApart:
             # A coord that does not have the route yet answers a bare 404. That
             # is not "no such product".
             (404, None, "coord_unreachable"),
+            # Two answers of coord's shared tenant check, for a token that does
+            # not say which project it is for.
+            (
+                400,
+                {
+                    "error": "cannot resolve the caller's tenant (no tenant_id "
+                    "claim and no coord.devices row)"
+                },
+                "coord_unreachable",
+            ),
+            (422, {"error": "tenant_ambiguous"}, "coord_unreachable"),
         ],
     )
+    @pytest.mark.parametrize("device", [False, True], ids=["person", "device"])
     async def test_a_failed_read_is_could_not_read_on_every_route(
         self,
         coord: FakeCoord,
         store: ObjectStorageService,
+        device: bool,
         status: int,
         body: dict[str, Any] | None,
         reason: str,
@@ -496,7 +509,7 @@ class TestStatesStayApart:
 
         _answering(coord, fail)
         for path in ("", "/web", f"/web/files/{_hash(PNG)}"):
-            response = await _get(path)
+            response = await _get(path, device=device)
             assert response.status_code == 503, path
             assert _error(response)["error"] == "style_could_not_read"
             assert _error(response)["reason"] == reason
