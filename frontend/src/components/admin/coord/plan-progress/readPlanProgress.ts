@@ -137,7 +137,6 @@ function landedWithoutPhase(
 export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const record = valueOf(input.record);
   const proof = valueOf(input.proof);
-  const gates = valueOf(input.gates);
   const inOrder = readWaits(input);
   const pullRequests = readPullRequests(input);
   const sessions = readSessions(input);
@@ -149,9 +148,9 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     ...inOrder,
     waits: [...yours, ...inOrder.waits.filter((w) => !yours.has(w))],
   };
-  const phases = readPhases(record?.unit.metadata, proof, {
+  const phases = readPhases(record && (record.unit.metadata ?? {}), proof, {
     waits,
-    gates: gates?.rows ?? null,
+    sessions,
     pullRequests,
     asksYou: (w) => yours.has(w),
   });

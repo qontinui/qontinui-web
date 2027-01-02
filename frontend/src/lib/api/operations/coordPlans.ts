@@ -444,6 +444,9 @@ export interface AttestationDetail {
 export interface DeliveryView {
   shipped?: boolean;
   evidence_complete?: boolean;
+  /** What coord could not read, each starting with a fixed word in capitals. */
+  evidence_gaps?: string[];
+  /** Null when the plan names no phases, and when they could not be read. */
   phases_declared_indices?: number[] | null;
   phases_delivered?: number[];
   phases_attested?: number[];
@@ -452,10 +455,12 @@ export interface DeliveryView {
   phases_attested_detail?: AttestationDetail[];
   /** One landed pull request says that it delivers the whole plan. */
   phases_complete_scope?: boolean;
-  /** The same lists for phases that have a letter and no number. */
-  phases_declared_labels?: string[];
-  phases_delivered_labels?: string[];
-  phases_attested_labels?: string[];
+  /** The same lists for phases that have a letter and no number. Proof is
+   *  recorded for numbers only. */
+  phases_declared_labels?: string[] | null;
+  phases_delivered_labels?: string[] | null;
+  /** Headings of phases with neither: the plan was read only in part. */
+  phases_undeclared?: string[] | null;
 }
 
 export interface CitationRow {

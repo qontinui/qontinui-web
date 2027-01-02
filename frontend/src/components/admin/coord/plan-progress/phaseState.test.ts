@@ -29,6 +29,13 @@ const states = (more: Partial<PlanProgressInput> = {}) =>
 const proof = (more: DeliveryView) =>
   read<DeliveryView>({ phases_declared_indices: [1, 2, 3, 4], ...more });
 
+/** The phases of a plan that names these, whatever their shape. */
+const named = (phases: unknown, view: DeliveryView = {}) =>
+  phasesOf({
+    record: read(record({ metadata: { phases } })),
+    proof: proof({ phases_declared_indices: [1, 2, 3], ...view }),
+  });
+
 const pullRequest = (
   more: Partial<ServedPullRequest> = {}
 ): ServedPullRequest => ({
@@ -71,7 +78,7 @@ describe("which phases are confirmed", () => {
     expect(found.confirmed?.confirmed).toBe(1);
     expect(found.lines[1]).toMatchObject({
       state: "worked_on",
-      reason: "a session reported it complete",
+      reason: "by a session: reported its work complete",
     });
   });
 
@@ -105,7 +112,7 @@ describe("which phases a plan names", () => {
       proof: proof({
         phases_declared_indices: [1],
         phases_declared_labels: ["C1"],
-        phases_attested_labels: ["C1"],
+        phases_delivered_labels: ["C1"],
       }),
     });
     expect(found.lines.map((l) => [l.number, l.name, l.state])).toEqual([
@@ -114,12 +121,129 @@ describe("which phases a plan names", () => {
     ]);
   });
 
+  it("puts them in the order of their numbers", () => {
+    const { lines } = named([
+      { index: 2, name: "Phase 2 — Second" },
+      { index: 1, name: "Phase 1 — First" },
+      { index: 3, name: "Phase 3 — Third" },
+    ]);
+    expect(lines.map((l) => l.name)).toEqual(["First", "Second", "Third"]);
+  });
+
+  it("keeps the names where none of them has a number", () => {
+    const names = ["The schema", "The reader"];
+    for (const phases of [names, names.map((name) => ({ name }))]) {
+      const found = named(phases, {
+        phases_declared_indices: [1, 2],
+        phases_delivered: [1],
+      });
+      expect(found.lines.map((l) => [l.number, l.name, l.state])).toEqual([
+        ["1", "The schema", "confirmed"],
+        ["2", "The reader", "nothing_recorded"],
+      ]);
+      expect(found.confirmed).toMatchObject({ declared: 2, confirmed: 1 });
+    }
+  });
+
   it("does not leave out one whose name coord never got", () => {
     const found = phasesOf({
       proof: proof({ phases_declared_indices: [1, 2, 3, 4, 5] }),
     });
     expect(found.confirmed?.declared).toBe(5);
     expect(found.lines[4]).toMatchObject({ number: "5", name: "" });
+  });
+});
+
+describe("a plan whose phases coord read only in part", () => {
+  const first = { index: 1, name: "Phase 1 — The first" };
+
+  it("has no count when some phases carry no number", () => {
+    const found = named([first, { name: "The reader" }, "The page"], {
+      phases_declared_indices: null,
+      phases_delivered: [1],
+    });
+    expect(found.confirmed).toBeNull();
+    expect(found.lines.map((l) => [l.number, l.name, l.state])).toEqual([
+      ["1", "The first", "confirmed"],
+      ["", "The reader", "not_read"],
+      ["", "The page", "not_read"],
+    ]);
+    expect(found.lines[1]?.explain).toEqual([
+      "Whether this phase is confirmed could not be read.",
+    ]);
+  });
+
+  it("has no count when it has headings that coord cannot number", () => {
+    const found = named([first, { index: 3, name: "Phase 3 — The last" }], {
+      phases_declared_indices: [1, 3],
+      phases_delivered: [1],
+      phases_undeclared: ["Two"],
+    });
+    expect(found.confirmed).toBeNull();
+    expect(found.lines.map((l) => `${l.number} ${l.state}`)).toEqual([
+      "1 confirmed",
+      "3 nothing_recorded",
+      "Two not_read",
+    ]);
+  });
+
+  it("has no count when coord says that it could not read them", () => {
+    for (const gap of [
+      "UNREADABLE PHASE DECLARATION: phases is not an array",
+      "MALFORMED PHASE KEY: phase_labels",
+    ])
+      expect(
+        named([first], {
+          phases_declared_indices: [1],
+          phases_delivered: [1],
+          evidence_gaps: [gap],
+        }).confirmed
+      ).toBeNull();
+    expect(
+      named("Schema, then reader", { phases_declared_indices: null }).confirmed
+    ).toBeNull();
+  });
+
+  it("has all of them confirmed when one pull request covers the plan", () => {
+    const found = named([first, { name: "The reader" }], {
+      phases_declared_indices: null,
+      phases_complete_scope: true,
+    });
+    expect(found.confirmed).toMatchObject({ declared: 2, confirmed: 2 });
+  });
+
+  it("does not take proof that could not be read for none", () => {
+    const gap = {
+      phases_declared_indices: [1, 2],
+      phases_attested: [],
+      evidence_gaps: ["UNESTABLISHED ATTESTATION: read failed: timeout"],
+    };
+    const phases = [first, { index: 2, name: "Phase 2 — The second" }];
+    const found = named(phases, { ...gap, phases_delivered: [1] });
+    expect(found.confirmed).toBeNull();
+    expect(found.lines.map((l) => l.state)).toEqual(["confirmed", "not_read"]);
+    // With a landed pull request for each of them no proof is missing.
+    expect(
+      named(phases, { ...gap, phases_delivered: [1, 2] }).confirmed
+    ).toMatchObject({ confirmed: 2 });
+  });
+
+  it("is not one that names no phases", () => {
+    expect(
+      phasesOf({
+        record: read(record({ metadata: {} })),
+        proof: read({
+          phases_declared_indices: null,
+          evidence_gaps: ["NO PHASE DECLARATION: the plan names none"],
+        }),
+      }).confirmed
+    ).toMatchObject({ declared: 0, confirmed: 0 });
+  });
+
+  it("is not taken for one without phases while its record is missing", () => {
+    expect(
+      phasesOf({ record: NOT_READ, proof: read({}) }).confirmed
+    ).toBeNull();
   });
 });
 
@@ -180,27 +304,136 @@ describe("what holds up a phase that is not confirmed", () => {
     ]);
   });
 
-  it("is not a pull request that has landed, or that only a gate names", () => {
+  it("is not a pull request that only a gate names", () => {
     expect(
-      states({
-        answer: withPullRequests(
-          pullRequest({ state: "landed", landed_at: daysAgo(3) }),
-          pullRequest({ number: 13, cited: false })
-        ),
-      })[1]
+      states({ answer: withPullRequests(pullRequest({ cited: false })) })[1]
     ).toBe("2 nothing_recorded");
   });
 
-  it("is not a wait that can never end", () => {
+  const second = (more: Partial<PlanProgressInput>) => phasesOf(more).lines[1];
+
+  it("can be a pull request that is no longer open", () => {
+    const of = (more: Partial<ServedPullRequest>) =>
+      second({ answer: withPullRequests(pullRequest(more)) });
+    expect(of({ state: null })).toMatchObject({
+      state: "landing_not_known",
+      reason: "whether #12 in qontinui-coord has landed is not known",
+    });
+    expect(of({ state: "landed", landed_at: daysAgo(3) })).toMatchObject({
+      state: "landed",
+      reason: "#12 in qontinui-coord has landed",
+      explain: ["Coord does not count that pull request as proof yet."],
+    });
+    expect(of({ state: "closed" })).toMatchObject({
+      state: "pull_request_closed",
+      reason: "#12 in qontinui-coord was closed without landing",
+    });
+    expect(
+      of({
+        state: "closed",
+        replaced_by: { repo: "qontinui/qontinui-web", number: 7 },
+      })?.reason
+    ).toBe(
+      "#12 in qontinui-coord was closed and replaced by #7 in qontinui-web"
+    );
+  });
+
+  it("can be a wait that can never end", () => {
     const dead = gate({
       ...STARTS,
       ...forTwo,
       verdict: "failed",
       verdict_reason: "PR closed without merging",
     });
-    expect(states({ gates: read(gatesOf([dead])) })[1]).toBe(
-      "2 nothing_recorded"
+    expect(second({ gates: read(gatesOf([dead])) })).toMatchObject({
+      state: "cannot_happen",
+      reason:
+        "#4760 lands in qontinui-coord, but it was closed without landing",
+    });
+  });
+
+  it("is a session that has just taken it, before its closed pull request", () => {
+    const taken = gate({
+      ...DID_START,
+      ...forTwo,
+      continuation_state: "claimed",
+    });
+    const closed = withPullRequests(pullRequest({ state: "closed" }));
+    expect(second({ gates: read(gatesOf([taken])) })).toMatchObject({
+      state: "worked_on",
+      reason: "by a session: no report yet",
+    });
+    const both = (end: "open" | "finished") =>
+      second({
+        answer: read(
+          answer({
+            pull_requests: {
+              state: "read",
+              items: [pullRequest({ state: "closed" })],
+            },
+            sessions: {
+              state: "read",
+              total: 1,
+              unresolved: 0,
+              items: [
+                {
+                  session_id: "s-1",
+                  name: "ivy",
+                  computer: null,
+                  via: "gate",
+                  gate_id: null,
+                  phase_name: "Phase 2",
+                  started_at: daysAgo(2),
+                  last_report_at: null,
+                  ended_at: null,
+                  end,
+                  closing_line: null,
+                },
+              ],
+            },
+          })
+        ),
+      });
+    expect(both("open")?.reason).toBe("by ivy: not finished yet");
+    expect(both("finished")?.state).toBe("pull_request_closed");
+    expect(second({ answer: closed })?.pullRequests).toHaveLength(1);
+  });
+
+  it("goes by coord's number too when its name has a letter", () => {
+    const phases = [
+      { index: 1, name: "Phase 1 — The first" },
+      { index: 4, name: "Phase 4a — The reader" },
+    ];
+    const fourth = (more: Partial<PlanProgressInput>, all: unknown = phases) =>
+      phasesOf({
+        record: read(record({ metadata: { phases: all } })),
+        proof: proof({ phases_declared_indices: [1, 4] }),
+        ...more,
+      }).lines[1];
+    const start = read(
+      gatesOf([gate({ ...STARTS, phase_name: "Phase 4 start" })])
     );
+    expect(fourth({ gates: start })).toMatchObject({
+      number: "4a",
+      state: "waiting",
+    });
+    expect(
+      fourth({ answer: withPullRequests(pullRequest({ phases: ["4"] })) })
+        ?.state
+    ).toBe("in_pull_request");
+    // "Phase 4" is another phase of this plan.
+    expect(
+      fourth({ gates: start }, [
+        { index: 1, name: "Phase 4 — The writer" },
+        phases[1],
+      ])?.state
+    ).toBe("nothing_recorded");
+  });
+
+  it("is on the line with everything that names the phase", () => {
+    const whole = pullRequest({ number: 20, whole_plan: true, phases: [] });
+    const line = second({ answer: withPullRequests(pullRequest(), whole) });
+    expect(line?.pullRequests.map((p) => p.number)).toEqual([12, 20]);
   });
 
   it("is not 'nothing recorded' while a part that would name it is missing", () => {
@@ -215,6 +448,19 @@ describe("what holds up a phase that is not confirmed", () => {
     }
     expect(phasesOf({ gates: NOT_READ }).lines[1]?.explain).toEqual([
       "Nothing confirms this phase. Not everything about it was read.",
+    ]);
+    expect(states({ gates: read(gatesOf([], false)) })[1]).toBe("2 not_read");
+  });
+
+  it("says so when nobody knows what its pull requests are for", () => {
+    const [, two] = phasesOf({
+      citations: read([
+        { repo: "qontinui/qontinui-coord", pr_number: 5, merged: true },
+      ]),
+    }).lines;
+    expect(two?.explain).toEqual([
+      "Nothing is recorded for this phase. It may still be done: a measurement or a decision leaves no pull request.",
+      "Which phases the plan's pull requests are for is not known.",
     ]);
   });
 

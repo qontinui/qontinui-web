@@ -35,6 +35,7 @@ function utcWords(ms: number): string {
 function foundWords({ state, reason }: PhaseLine): string {
   if (state === "needs_you") return "waits for the operator";
   if (state === "waiting") return `waits for this: ${reason}`;
+  if (state === "worked_on") return `worked on ${reason}`;
   return reason ?? "nothing is recorded for it";
 }
 
@@ -48,7 +49,7 @@ function phasesLeft({ lines, confirmed }: PlanProgress["phases"]): string[] {
     "Nothing confirms these phases. They may still be done:",
     ...left.slice(0, MOST_PHASES).map((l) => {
       const name = l.name ? `: ${shortened(l.name, LONGEST_NAME)}` : "";
-      return `- Phase ${l.number} (${foundWords(l)})${name}`;
+      return `- ${`Phase ${l.number}`.trim()} (${foundWords(l)})${name}`;
     }),
     ...(more > 0 ? [`- and ${more} more`] : []),
   ];

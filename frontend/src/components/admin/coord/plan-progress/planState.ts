@@ -12,7 +12,7 @@
 
 import { describePlanStatus } from "@/components/admin/coord/planStatus";
 import { didNotStartWords, dueWords, type Outlook } from "./outlook";
-import type { ConfirmedPhases } from "./phaseState";
+import type { ConfirmedPhases } from "./phaseProof";
 import type { FailedStart } from "./starts";
 import {
   ago,

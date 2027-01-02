@@ -315,12 +315,7 @@ export function PlanPage({ slug }: { slug: string }) {
                     ? "holds"
                     : null
               }
-              known={{
-                pullRequests: progress.pullRequests,
-                sessions: sessions?.lines ?? [],
-                starts: waits?.starts ?? [],
-                now,
-              }}
+              known={{ starts: waits?.starts ?? [], now }}
               wide={wide}
               action={
                 <TextButton

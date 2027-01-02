@@ -8,7 +8,7 @@
  */
 
 import type { Outlook } from "./outlook";
-import type { ConfirmedPhases } from "./phaseState";
+import type { ConfirmedPhases } from "./phaseProof";
 import type { FailedStart } from "./starts";
 import type { DocumentSays, StatusKind } from "./statusWords";
 import type { LastChange } from "./types";

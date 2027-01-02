@@ -51,10 +51,7 @@ export type {
   WorkingNow,
 } from "@/lib/api/operations/coordPlanProgress";
 
-type ServedKey = Exclude<
-  keyof PlanProgressAnswer,
-  "generated_at" | "slug" | "document_status" | "document_status_read"
->;
+type ServedKey = Exclude<keyof PlanProgressAnswer, "generated_at" | "slug">;
 type ReadPart<K extends ServedKey> = Extract<
   PlanProgressAnswer[K],
   { state: "read" }

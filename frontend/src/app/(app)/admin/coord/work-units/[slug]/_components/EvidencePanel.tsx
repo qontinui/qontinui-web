@@ -37,8 +37,9 @@ import {
 } from "@/lib/api/operations/coordPlans";
 import {
   phaseProofs,
+  recordedProofWasRead,
   type PhaseProof,
-} from "@/components/admin/coord/plan-progress/phaseState";
+} from "@/components/admin/coord/plan-progress/phaseProof";
 import {
   EMPTY_ATTEST,
   attestationViews,
@@ -67,7 +68,7 @@ function when(iso: string | null | undefined): string {
 }
 
 const phaseWords = ({ number, name }: PhaseProof) =>
-  name ? `${number} · ${name}` : number;
+  [number, name].filter(Boolean).join(" · ");
 
 export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
   const [data, setData] = useState<PlanDeliveryResponse | null>(null);
@@ -93,13 +94,14 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
   }, [load]);
 
   const delivery = data?.delivery ?? null;
-  const phases = phaseProofs(metadata, delivery);
+  const phases = phaseProofs(metadata ?? {}, delivery);
   // An attestation names its phase by coord's index.
   const numberOf = (index: number) =>
     phases.find((p) => p.index === index)?.number ?? index;
   const rows = useMemo(() => attestationViews(delivery), [delivery]);
   const citations = data?.citations ?? [];
   const live = rows.filter((r) => r.resolution === "resolved").length;
+  const attestationsRead = recordedProofWasRead(delivery);
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -131,7 +133,11 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
           className="font-mono text-[11px]"
           title="Phase attestations in effect"
         >
-          {readFailed ? "unknown" : `${live} attested`}
+          {!readFailed && data === null
+            ? "–"
+            : readFailed || !attestationsRead
+              ? "unknown"
+              : `${live} attested`}
         </Badge>
       }
       data-testid="coord-plan-evidence"
@@ -220,7 +226,9 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
                 className="text-xs italic text-muted-foreground"
                 data-testid="coord-plan-evidence-attestations-empty"
               >
-                No phase attestations.
+                {attestationsRead
+                  ? "No phase attestations."
+                  : "Phase attestations could not be read."}
               </p>
             ) : (
               <ul className="space-y-1" data-testid="coord-plan-evidence-attestations">

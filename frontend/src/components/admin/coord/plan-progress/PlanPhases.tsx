@@ -21,9 +21,8 @@ import {
   TextButton,
   useShown,
 } from "./planPageParts";
-import type { PlanPullRequest } from "./pullRequests";
-import type { SessionLine } from "./sessions";
 import type { Start } from "./starts";
+import type { PullRequestState } from "./types";
 import { followsSentence } from "./waitWords";
 import { dayWords } from "./words";
 
@@ -43,25 +42,20 @@ const SINCE: Partial<Record<PhaseLine["state"], string>> = {
   worked_on: "started ",
 };
 
-/** What else is known about one phase, for its opened line. */
-export interface PhaseSourcesShown {
-  pullRequests: readonly PlanPullRequest[] | null;
-  sessions: readonly SessionLine[];
+/** What the sentences of an opened line need beside the line. */
+export interface PhaseContext {
   starts: readonly Start[];
   now: number;
 }
 
-function PhaseFacts({
-  line,
-  known,
-}: {
-  line: PhaseLine;
-  known: PhaseSourcesShown;
-}) {
-  const pullRequests = known.pullRequests?.filter(
-    (p) => !p.planTextOnly && p.phases?.includes(line.number)
-  );
-  const sessions = known.sessions.filter((s) => s.phases.includes(line.number));
+const PULL_REQUEST_END: Record<PullRequestState, string> = {
+  landed: "landed",
+  open: "open",
+  closed: "closed without landing",
+};
+
+function PhaseFacts({ line, known }: { line: PhaseLine; known: PhaseContext }) {
+  const { pullRequests, sessions } = line;
   return (
     <div className="space-y-1.5">
       {line.explain.map((sentence) => (
@@ -69,20 +63,24 @@ function PhaseFacts({
       ))}
       {line.waits.map((w) => (
         <p key={w.key}>
-          It waits for this: {w.line}
+          {w.impossible ? "It waited for this" : "It waits for this"}: {w.line}
           {w.note && ` (${w.note})`}. {followsSentence(w, known.starts)}
         </p>
       ))}
-      {pullRequests && pullRequests.length > 0 && (
+      {pullRequests.length > 0 && (
         <p>
-          Pull requests that name it:{" "}
+          Pull requests for it:{" "}
           {pullRequests.map((p, i) => (
             <span key={`${p.repo}#${p.number ?? i}`}>
               {i > 0 && ", "}
-              <PullRequestLink repo={p.repo} number={p.number} />
-              {p.state === "landed" && " (landed)"}
-              {p.state === "open" && " (open)"}
-              {p.state === "closed" && " (closed without landing)"}
+              <PullRequestLink repo={p.repo} number={p.number} /> (
+              {[
+                p.state ? PULL_REQUEST_END[p.state] : "not known",
+                p.wholePlan && "for the whole plan",
+              ]
+                .filter(Boolean)
+                .join(", ")}
+              )
             </span>
           ))}
           .
@@ -114,7 +112,7 @@ function PhaseRow({
   line: PhaseLine;
   /** False when no phase of the plan has anything to show. */
   marked: boolean;
-  known: PhaseSourcesShown;
+  known: PhaseContext;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -128,7 +126,7 @@ function PhaseRow({
         : line.reason;
   return (
     <RecordRow
-      identity={`Phase ${line.number}`}
+      identity={`Phase ${line.number}`.trim()}
       label={line.name || "No name is recorded for it"}
       labelWrapsWhenOpen
       status={
@@ -169,14 +167,14 @@ function PhaseList({
   lines: readonly PhaseLine[];
   first: number;
   marked: boolean;
-  known: PhaseSourcesShown;
+  known: PhaseContext;
 }) {
   const { shown, more } = useShown(lines, first, "phases");
   return (
     <>
       <RecordList
         items={shown}
-        itemKey={(l, i) => `${l.number}-${i}`}
+        itemKey={(l) => l.key}
         renderRow={(line, { expanded, onToggle }) => (
           <PhaseRow
             line={line}
@@ -210,7 +208,9 @@ function unmarkedWords(
   reading: OnTheWay
 ): string | null {
   if (confirmed === null)
-    return "Whether they are confirmed could not be read.";
+    return lines.some((l) => l.state !== "not_read")
+      ? "Not all of its phases could be read, so how many are confirmed is not known."
+      : "Whether they are confirmed could not be read.";
   if (lines.some((l) => l.state === "not_read"))
     return reading
       ? "Reading what the others wait for…"
@@ -230,7 +230,7 @@ export function PlanPhases({
 }: {
   phases: PhaseReading;
   reading: OnTheWay;
-  known: PhaseSourcesShown;
+  known: PhaseContext;
   wide: boolean;
   /** Stands beside the count: "Read the plan". */
   action: ReactNode;
@@ -245,8 +245,9 @@ export function PlanPhases({
   const long = lines.length > (wide ? MOST_WHEN_WIDE : MOST_AT_ONCE);
   const parted = long && done.length > 0 && left.length > 0;
   const tab: Tab = parted ? (chosen ?? "left") : "all";
-  const marked =
-    confirmed !== null && lines.some((l) => l.state !== "nothing_recorded");
+  const marked = lines.some(
+    (l) => l.state !== "nothing_recorded" && l.state !== "not_read"
+  );
   const unmarked = unmarkedWords(phases, reading);
 
   return (

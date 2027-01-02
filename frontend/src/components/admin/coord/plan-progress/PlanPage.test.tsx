@@ -376,7 +376,7 @@ describe("its phases", () => {
         delivery: {
           phases_declared_indices: [],
           phases_declared_labels: ["A", "3b"],
-          phases_attested_labels: ["3b"],
+          phases_delivered_labels: ["3b"],
         },
       }
     );
@@ -413,6 +413,78 @@ describe("its phases", () => {
     expect(textOf(parts("phase")[2] as Element)).toContain(
       "It waits for this: #4760 lands in qontinui-coord."
     );
+  });
+
+  it("name the open pull request that is for the whole plan", async () => {
+    server.progress = answer({
+      pull_requests: {
+        state: "read",
+        items: [
+          {
+            repo: "qontinui-web",
+            number: 7,
+            title: "feat: all of it",
+            state: "open",
+            landed_at: null,
+            replaced_by: null,
+            phases: [],
+            whole_plan: true,
+            cited: true,
+          },
+        ],
+      },
+    });
+    await page();
+    const second = parts("phase")[1] as HTMLElement;
+    fireEvent.click(within(second).getByRole("button"));
+    expect(textOf(second)).toContain(
+      "Pull requests for it: #7 in qontinui-web (open, for the whole plan)."
+    );
+  });
+
+  it("stay open when an earlier one is confirmed meanwhile", async () => {
+    server.plan = manyPhases(9, 2);
+    await page();
+    const row = (name: string) =>
+      within(
+        parts("phase").find((r) => textOf(r).startsWith(name)) as HTMLElement
+      ).getByRole("button", { expanded: true });
+    fireEvent.click(
+      within(parts("phase")[1] as HTMLElement).getByRole("button")
+    );
+    expect(row("Phase 4")).toBeVisible();
+    server.plan = manyPhases(9, 3);
+    fireEvent.click(part("refresh"));
+    await waitFor(() =>
+      expect(textOf(part("confirmed"))).toBe("3 of 9 confirmed")
+    );
+    expect(row("Phase 4")).toBeVisible();
+  });
+
+  it("have no count when only a part of them could be read", async () => {
+    server.plan = planAnswer(
+      {
+        record: read(
+          record({
+            metadata: {
+              phases: [
+                { index: 1, name: "Phase 1 — The first" },
+                { name: "The reader" },
+              ],
+            },
+          })
+        ),
+      },
+      { delivery: { phases_declared_indices: null, phases_delivered: [1] } }
+    );
+    await page();
+    expect(textOf(part("confirmed"))).toBe("– of 2 confirmed");
+    expect(textOf(part("phases"))).toContain(
+      "Not all of its phases could be read, so how many are confirmed is not known."
+    );
+    const [first, second] = parts("phase").map(textOf);
+    expect(first).toMatch(/^Phase 1The first.*Confirmed/);
+    expect(second).toMatch(/^PhaseThe reader/);
   });
 });
 

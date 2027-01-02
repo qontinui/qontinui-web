@@ -48,7 +48,7 @@ describe("the text of the start form", () => {
       [
         "Nothing confirms these phases. They may still be done:",
         "- Phase 2 (nothing is recorded for it): The second part",
-        "- Phase 3 (a session gave up on it): The third part",
+        "- Phase 3 (worked on by a session: gave up): The third part",
         "- Phase 4 (nothing is recorded for it): The last part",
       ].join("\n")
     );

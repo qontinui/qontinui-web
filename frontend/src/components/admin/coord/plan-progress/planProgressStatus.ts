@@ -60,7 +60,12 @@ export const PLAN_PHASE_ATTENTION_BY_STATE: AttentionMap<PhaseStateKind> = {
   needs_you: "author",
   waiting: "waiting",
   in_pull_request: "waiting",
+  landing_not_known: "waiting",
+  landed: "none",
+  // The state of the plan says whether anybody has to act on it.
+  cannot_happen: "none",
   worked_on: "none",
+  pull_request_closed: "none",
   nothing_recorded: "none",
 };
 
@@ -70,7 +75,11 @@ export const PLAN_PHASE_CLASS: Record<PhaseStateKind, string> = {
   needs_you: AUTHOR_RED,
   waiting: WAITING_AMBER,
   in_pull_request: WAITING_AMBER,
+  landing_not_known: UNKNOWN_AMBER,
+  landed: INERT,
+  cannot_happen: INERT,
   worked_on: INERT,
+  pull_request_closed: INERT,
   nothing_recorded: INERT,
 };
 
@@ -89,7 +98,11 @@ const PHASE_LABEL: Record<PhaseStateKind, string> = {
   needs_you: "Needs you",
   waiting: "Waiting",
   in_pull_request: "In a pull request",
+  landing_not_known: "Landing not known",
+  landed: "Landed",
+  cannot_happen: "Cannot happen",
   worked_on: "Worked on",
+  pull_request_closed: "Pull request closed",
   nothing_recorded: "Nothing recorded",
 };
 

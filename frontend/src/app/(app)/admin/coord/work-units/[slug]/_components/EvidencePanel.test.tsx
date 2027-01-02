@@ -105,8 +105,8 @@ describe("EvidencePanel", () => {
     open();
     const rows = await screen.findAllByTestId("coord-plan-evidence-phase-row");
     expect(rows.map((r) => r.textContent)).toEqual([
-      "2 · BetaConfirmed: proof was recorded for it",
       "1Confirmed: a landed pull request names it",
+      "2 · BetaConfirmed: proof was recorded for it",
       "3Not confirmed",
     ]);
     const att = screen.getAllByTestId("coord-plan-evidence-attestation");
@@ -131,6 +131,39 @@ describe("EvidencePanel", () => {
       await screen.findByTestId("coord-plan-evidence-no-phases")
     ).toHaveTextContent(
       /^Which phases this work unit has could not be read\.$/
+    );
+  });
+
+  it("does not count proof that was not read as none", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    httpGet.mockReturnValue(new Promise((done) => (answer = done)));
+    render(<EvidencePanel slug={SLUG} metadata={{}} />);
+    const count = () => screen.getByTitle("Phase attestations in effect");
+    expect(count()).toHaveTextContent(/^–$/);
+    answer({ ...UNIT, delivery: undefined, delivery_error: "deadline" });
+    await waitFor(() => expect(count()).toHaveTextContent(/^unknown$/));
+    open();
+    expect(
+      await screen.findByTestId("coord-plan-evidence-attestations-empty")
+    ).toHaveTextContent(/^Phase attestations could not be read\.$/);
+  });
+
+  it("says the same when coord could not read what was recorded", async () => {
+    httpGet.mockResolvedValue({
+      ...UNIT,
+      delivery: {
+        phases_declared_indices: [1],
+        phases_attested: [],
+        evidence_gaps: ["UNESTABLISHED ATTESTATION: read failed: timeout"],
+      },
+    });
+    render(<EvidencePanel slug={SLUG} metadata={{}} />);
+    open();
+    expect(
+      await screen.findByTestId("coord-plan-evidence-phase-row")
+    ).toHaveTextContent(/^1Could not be read$/);
+    expect(screen.getByTitle("Phase attestations in effect").textContent).toBe(
+      "unknown"
     );
   });
 

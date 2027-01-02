@@ -6,8 +6,8 @@
  * (`backend/app/api/v1/endpoints/plan_progress.py`) of coord's
  * `GET /coord/work-units/progress` and `GET /coord/work-units/{slug}/progress`
  * (plan `2027-01-02-coord-lists-every-stopped-plan-with-its-progress`, section
- * "The two answers, field by field"). The proxy adds one word of its own: the
- * status that the plan library holds for a plan's text.
+ * "The two answers, field by field"). The proxy adds one word of its own to
+ * the lists: the status that the plan library holds for a plan's text.
  *
  * A coord that does not serve them yet answers 404. `null` in an answer means
  * "not known" wherever it can stand; it is never a zero or a "none".
@@ -32,13 +32,6 @@ export interface Ask {
   question_id: string | null;
   phase_name: string | null;
   since: string | null;
-}
-
-/** What the library holds for the plan's own text. `document_status` is null
- *  when it has no text of that name, and for every plan when it could not be
- *  read, which `document_status_read` says. It never means "not finished". */
-export interface DocumentStatus {
-  document_status?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -117,7 +110,7 @@ export interface WorkingNow {
   reported_at: string;
 }
 
-export interface PlanProgressAnswer extends DocumentStatus {
+export interface PlanProgressAnswer {
   generated_at: string;
   slug: string;
   class: ServedPart<{ class: string; rule: string }>;
@@ -133,7 +126,6 @@ export interface PlanProgressAnswer extends DocumentStatus {
     items: ServedSession[];
   }>;
   working_now: ServedPart<{ items: WorkingNow[] }>;
-  document_status_read?: boolean;
 }
 
 /** `GET /plans/{slug}/progress` — one plan. */
@@ -172,7 +164,11 @@ export interface PhaseLeft {
   name: string | null;
 }
 
-export interface PlanRow extends DocumentStatus {
+export interface PlanRow {
+  /** The status that the library holds for the plan's own text. Null when it
+   *  has no text of that name, and for every plan when it could not be read,
+   *  which `document_status_read` says. It never means "not finished". */
+  document_status?: string | null;
   slug: string;
   title: string | null;
   /** Empty when none was ever set. */

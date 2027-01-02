@@ -8,7 +8,7 @@ import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
 import { askWords } from "./asks";
 import type { Outlook } from "./outlook";
 import { numberInName, phaseName } from "./phaseLabels";
-import type { ConfirmedPhases, PhaseRef } from "./phaseState";
+import type { ConfirmedPhases, PhaseRef } from "./phaseProof";
 import { lastChangeWords, type PlanFacts } from "./planFacts";
 import { planStateOf, type PlanState } from "./planState";
 import { documentSays, statusKindOf } from "./statusWords";
