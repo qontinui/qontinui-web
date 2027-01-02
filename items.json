@@ -1,0 +1,200 @@
+{
+ "schema": "lane-resolution-packet/1",
+ "signed": [
+  "code-reviewer:a140bda9972a4d45d",
+  "code-reviewer"
+ ],
+ "repo": "qontinui/qontinui-web",
+ "onto": "51324ddbf844a2afdd7ff6616afc3ed06bb5d57e",
+ "head": "66be5ff4eb137cc398ebe9c65ea839d7a645c2ff",
+ "released_head": "af261a88bc4059e591c2d3565748f2d11ba4bf05",
+ "commits": [
+  {
+   "released": "ad7f8a565da4db51d4793d65ffbd4c4be857bc1a",
+   "stem": "2026-12-31-followup-qontinui-web-pr-2858",
+   "resolved": "457c6c67e62a836bee9fea22be5fd9c2c289c251"
+  },
+  {
+   "released": "20297bc6011a11b3c8cf6c8b6ca8fa1a6348361c",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "543a98ab922f0157b77acfc2fe817a5b62b74eaf"
+  },
+  {
+   "released": "8294f4ab4b0397963b809e4c53a252b7675d4643",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "d02ebb0f494f9f377c188f40683e087949a010e0"
+  },
+  {
+   "released": "7543cf10fdda6ba4fbd9505c1994f9bc79a6b5b6",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "154d2ccad3aef117408781606c31b876721b8d5a"
+  },
+  {
+   "released": "aa7f69a326ef3c6bcc166f879915621c569f5484",
+   "stem": "2026-12-31-marketplace-installed-tab-uninstall",
+   "resolved": "1938271f8cdfcb03b66c3e1a6d176b7c3e6b96f4"
+  },
+  {
+   "released": "a8e66376f702f70ad8fa3e434445cac989e78b02",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "31dbc3a9683f6a3c598c72e54878c0cf45a54341"
+  },
+  {
+   "released": "536fad12cfebd601d9a74df6f705f93afb3c83e6",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "a4e988187d660b60150a34c80875ce53b78a2302"
+  },
+  {
+   "released": "6796b9ca9ccd35e0167f5f0e99f6c1a64e76614b",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "64c837aa049c214d6a039b30132a087ec444e625"
+  },
+  {
+   "released": "af1d24c13578abacb96ed4ed59d32b5e4a046192",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "720724c325091d80eae5f8250b709ca2f65142f1"
+  },
+  {
+   "released": "0049e83dac595f09fcb3f901ea8f044987287aa5",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "1de007cda156a9bec1ad86bed3eff59cb7cd70da"
+  },
+  {
+   "released": "f57fdc7e1dbc75484b3a3838ec78f26c1eadaa2c",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "17757b4f2c4759e9ba4078379813843e9f358408"
+  },
+  {
+   "released": "b48f07eb8da44b0b7833688c8925c42ad89b5d2f",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "87f48b25a3429b3447cdadebfd3d7fa0ce76170e"
+  },
+  {
+   "released": "fcc2d3fe66a1ffafc00336a01d808381ed2d4ab5",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "41c5024ac7d0e25bc71f3414fb94d1b79c0f4b88"
+  },
+  {
+   "released": "72a9bec275cb0859bbe685efa6d78ae1b1e98d09",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "15c4e191c438660f43d495e4b87d31d4fe56e10b"
+  },
+  {
+   "released": "0c82260cf059d0ed1a3bde82ca17478c13499fd2",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "f8cce8240684753d41c19a982ecfb31e2f6fa4fc"
+  },
+  {
+   "released": "5bed3989732f00d6645eff597a9752567ed30bc8",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "e3db22c1df8480a340a88f6466b9e9fa2957506c"
+  },
+  {
+   "released": "194176c51c516e25729ec23694e94f2a08e8a30d",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2847",
+   "resolved": "e49cd6005d0454284db703cc940f05dbe9bceb27"
+  },
+  {
+   "released": "b8fd144cacca3421a4a3f694a75cbc578bde0644",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "resolved": "84ef9ff03e0ed767164cd3202fa7c993f4279db0"
+  },
+  {
+   "released": "83ab4c5416c21b7808733a7a47ce262361852341",
+   "stem": "2026-12-31-repair-qontinui-web-pr-2884",
+   "resolved": "4f8b88731a4ee4680b653330498f77e9bc638827"
+  },
+  {
+   "released": "33442b395c7c60fd9b2dbea35c2bada660826a3b",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "97509797a350efda109d45afdeb27e04e361dbb5"
+  },
+  {
+   "released": "de83a36099ee3cd07f09c02cc5f969a2e76c2fd9",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "adf79f2866b6e39bcec06be3823ff795b562c8c4"
+  },
+  {
+   "released": "0b32512533fa9bb39fd80fd30715ac9a7d6dc4a2",
+   "stem": "2026-12-31-followup-qontinui-web-contextual-tutorial-stale-step",
+   "resolved": "83e6545a6277e4faa29b76fdfeaacb795c52b426"
+  },
+  {
+   "released": "98af97d951cc5628fa1404b75a713c7776af5232",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "resolved": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59"
+  },
+  {
+   "released": "5ec68e7f84a607f8295ea04575e710dcac93dfd4",
+   "stem": "2026-10-11-local-cloud-as-twin-substrate",
+   "resolved": "759d1bc4f72540e8b94c21c25a97d36b3384a745"
+  },
+  {
+   "released": "af261a88bc4059e591c2d3565748f2d11ba4bf05",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "resolved": "66be5ff4eb137cc398ebe9c65ea839d7a645c2ff"
+  }
+ ],
+ "merges": [],
+ "tools_commit": "39ed1d8392fcb9c583a65844e6c751756a4a70ea",
+ "markers": [],
+ "generated": {},
+ "read_beside": {},
+ "not_regenerated": [],
+ "items": [
+  {
+   "id": "c6db24d69e3f94cb",
+   "kind": "outside",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "path": "backend/tests/services/test_metrics_batch_writer_removed.py",
+   "commit": "84ef9ff03e0ed767164cd3202fa7c993f4279db0",
+   "state": "accepted",
+   "test": "backend/tests/services/test_metrics_batch_writer_removed.py::test_the_metrics_service_module_is_gone"
+  },
+  {
+   "id": "270f29e7316b781f",
+   "kind": "conflict",
+   "stem": "2026-12-07-residual-defects-found-while-authoring-the-in-house-follow-ups",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "commit": "84ef9ff03e0ed767164cd3202fa7c993f4279db0",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline (in 84ef9ff03; at the head its successor is test_refusal_ratchet.py::test_every_file_matches_its_row)"
+  },
+  {
+   "id": "25985b8c1e541a11",
+   "kind": "outside",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/.bare-refusals-allowlist",
+   "commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
+  },
+  {
+   "id": "f06eca70137a4940",
+   "kind": "outside",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/.bare-refusals-allowlist",
+   "commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
+  },
+  {
+   "id": "0c1328c498009588",
+   "kind": "outside",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/.bare-refusals-allowlist",
+   "commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
+  },
+  {
+   "id": "3dac78dab8811ce2",
+   "kind": "conflict",
+   "stem": "2026-12-30-free-text-refusals-are-counted-per-file-so-two-changes-never-edit-one-number",
+   "path": "backend/tests/test_refusal_ratchet.py",
+   "commit": "bb2e524f84e22e3c3d7b3e702f62bf22802e3b59",
+   "state": "accepted",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
+  }
+ ]
+}

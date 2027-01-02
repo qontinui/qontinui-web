@@ -1,55 +1,55 @@
 {
  "schema": "lane-resolution-answers/1",
- "reviewer": "",
- "arm": "",
+ "reviewer": "code-reviewer:a140bda9972a4d45d",
+ "arm": "code-reviewer",
  "answers": {
   "c6db24d69e3f94cb": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "159927f3f deleted app/services/analytics_service.py, which this test used as its control, so it pointed the control at another module of app.services that existed then (auth_analytics_service), because without a live control the absence of metrics_service proves nothing.",
+   "lane_needs": "The device-session deletion removes app/services/auth_analytics_service.py itself, so no test may count on that module any more.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/services/test_metrics_batch_writer_removed.py::test_the_metrics_service_module_is_gone"
   },
   "270f29e7316b781f": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The exact total goes from 723 to 721 with its reason beside it: four bare refusals left with endpoints/images.py and two came in for an image or screenshot that storage will not delete.",
+   "lane_needs": "The exact total goes down by the two bare refusals that left with the deleted auth/devices.py, with that reason beside it.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_bare_refusal_count_matches_baseline (in 84ef9ff03; at the head its successor is test_refusal_ratchet.py::test_every_file_matches_its_row)"
   },
   "25985b8c1e541a11": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "159927f3f deleted endpoints/images.py with its four bare refusals, so that file has none left.",
+   "lane_needs": "Each row equals the count of its file in the tree, and the row of a deleted file stays at 0 so that neighbouring rows still merge.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
   },
   "f06eca70137a4940": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "159927f3f makes the delete of an image answer 502 when storage will not remove the file, which is one more bare refusal in endpoints/project_images.py.",
+   "lane_needs": "Each row equals the count of its file in the tree while the sum of the rows does not rise (721 as released, 719 now).",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
   },
   "0c1328c498009588": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "159927f3f makes the delete of a screenshot answer 502 when storage will not remove the file, which is one more bare refusal in endpoints/project_screenshots.py.",
+   "lane_needs": "Each row equals the count of its file in the tree while the sum of the rows does not rise (721 as released, 719 now).",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
   },
   "3dac78dab8811ce2": {
-   "verdict": "",
-   "landed_needs": "",
-   "lane_needs": "",
-   "landed_kept": "",
-   "lane_kept": "",
-   "test": ""
+   "verdict": "accept",
+   "landed_needs": "The count stays exact after four bare refusals left with endpoints/images.py and two came in for an image or screenshot that storage will not delete, and the reason for that stays on record.",
+   "lane_needs": "The one number and its history leave the test and the counts stand in one row per file, so that two changes never edit the same line.",
+   "landed_kept": "yes",
+   "lane_kept": "yes",
+   "test": "backend/tests/test_refusal_ratchet.py::test_every_file_matches_its_row"
   }
  }
 }
