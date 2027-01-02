@@ -170,7 +170,13 @@ describe("MergeDialog", () => {
         onMerged={onMerged}
       />
     );
-    expect(await screen.findByText(/could not be read/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "The open groups could not be read. Type the id of the group."
+      )
+    ).toBeInTheDocument();
+    // What went wrong stands apart, for whoever looks for the cause.
+    expect(screen.getByText("Details")).toBeInTheDocument();
     const submit = screen.getByTestId("subproject-merge-submit");
     expect(submit).toBeDisabled();
     fireEvent.change(screen.getByTestId("subproject-merge-target-input"), {

@@ -222,6 +222,17 @@ describe("a plan whose phases coord read only in part", () => {
     const found = named(phases, { ...gap, phases_delivered: [1] });
     expect(found.confirmed).toBeNull();
     expect(found.lines.map((l) => l.state)).toEqual(["confirmed", "not_read"]);
+    // Coord names the phase whose proof it could not look up.
+    const ofTwo = {
+      ...gap,
+      evidence_gaps: [
+        "UNESTABLISHED ATTESTATION: phase attestation for phase 2 could not be resolved: timeout",
+      ],
+    };
+    expect(named(phases, ofTwo).lines.map((l) => l.state)).toEqual([
+      "nothing_recorded",
+      "not_read",
+    ]);
     // With a landed pull request for each of them no proof is missing.
     expect(
       named(phases, { ...gap, phases_delivered: [1, 2] }).confirmed

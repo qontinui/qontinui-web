@@ -618,6 +618,13 @@ describe("what a group holds besides its plans", () => {
             joined_via: "anchor",
             via_ref: "claim:pr:qontinui/qontinui-coord#4071",
           }),
+          // It never reported, so there is no page for it.
+          member({
+            agent_session_id: null,
+            coord_session_id: "c",
+            joined_via: "gate_continuation",
+            via_ref: "g-2",
+          }),
         ],
       })
     );
@@ -639,6 +646,9 @@ describe("what a group holds besides its plans", () => {
         "Open #4071 in qontinui-coord",
         "https://github.com/qontinui/qontinui-coord/pull/4071",
       ],
+    ]);
+    expect(links(2)).toEqual([
+      ["Open its gate", "/admin/coord/gates?gate=g-2"],
     ]);
   });
 

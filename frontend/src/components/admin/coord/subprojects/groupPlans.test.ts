@@ -480,6 +480,17 @@ describe("plans that could not be read", () => {
   });
 });
 
+describe("plans that were read, and yet nobody knows how far they are", () => {
+  it("are not said to be unread, nor asked for again", () => {
+    const one = [row({ slug: "a", asks: null })];
+    expect(read(group({ work_units: units(one) }), named(one)).line).toEqual({
+      tone: "amber",
+      headline: "How far its plan got is not known.",
+      detail: expect.not.arrayContaining(["The page asks again every minute."]),
+    });
+  });
+});
+
 describe("where coord answers its list by name with a 404", () => {
   const notServed = named([], new Map(), { served: false });
 

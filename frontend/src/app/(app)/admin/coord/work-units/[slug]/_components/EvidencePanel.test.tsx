@@ -254,6 +254,21 @@ describe("EvidencePanel", () => {
     ]);
   });
 
+  it("names a commit that landed without a pull request", async () => {
+    const commit = { repo: "acme/widgets", pr_number: null, merged: true };
+    httpGet.mockResolvedValue({
+      ...UNIT,
+      citations: [
+        { ...commit, commit_sha: "0123456789abcdef", sources: ["webhook"] },
+      ],
+    });
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
+    open();
+    expect(
+      await screen.findByText(/commit 01234567 in acme\/widgets/)
+    ).toBeInTheDocument();
+  });
+
   it("does not show stale evidence as current when a re-read after a write fails", async () => {
     httpGet.mockResolvedValueOnce(UNIT);
     httpDelete.mockResolvedValue({ outcome: "retracted" });

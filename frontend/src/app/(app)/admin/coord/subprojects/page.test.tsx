@@ -878,6 +878,12 @@ describe("a part that could not be read", () => {
     expect(strip()).toHaveTextContent(
       "5 plans wait for you. How many plans have stopped is not known: the list could not be read."
     );
+    // What is known of the others stands there all the same.
+    await waitFor(() =>
+      expect(strip()).toHaveTextContent(
+        "1 plan is blocked, and nothing is set to start it."
+      )
+    );
     expect(tab("stopped")).toHaveTextContent("Stopped–");
     expect(await section("stopped")).toHaveTextContent(
       "This list could not be read."
@@ -1035,6 +1041,22 @@ describe("where coord answers its lists with a 404", () => {
     });
   });
 
+  it("leads to those that are known, and does not call them all", async () => {
+    const { groups } = (
+      server.projectState as {
+        on_track: { groups: { named: { stalled: { units: unknown[] } } }[] };
+      }
+    ).on_track;
+    groups[0]!.named.stalled.units = [61, 62, 63, 64, 65].map((days) =>
+      unit(`old-${days}`, days)
+    );
+    await open();
+    const stopped = await section("stopped");
+    expect(
+      within(stopped).getByRole("link", { name: /^See these 6: / })
+    ).toHaveTextContent("See these 6");
+  });
+
   it("shows the oldest of each repository and says what they are", async () => {
     await open();
     expect(strip()).toHaveTextContent(
@@ -1050,10 +1072,6 @@ describe("where coord answers its lists with a 404", () => {
     expect(stopped).toHaveTextContent(
       "Only 3 of 523 are known here: the 2 oldest of each repository. They are the oldest, not the most important."
     );
-    for (const link of within(stopped).queryAllByRole("link", {
-      name: /^See /,
-    }))
-      expect(link).toHaveTextContent("See these 3");
     expect(linesIn(stopped).map((l) => l.textContent)).toEqual([
       "Lonelychanged 80d ago",
       "Olderqontinui-webchanged 70d ago",

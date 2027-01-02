@@ -135,6 +135,14 @@ describe("the next steps of a group", () => {
   });
 });
 
+describe("a step that names one thing twice", () => {
+  it("has one link for it", () => {
+    const ref = { type: "gate", id: GATE, label: "raw" };
+    const text = "when its condition holds → nothing runs";
+    expect(one({ text, refs: [ref, ref] })?.links).toHaveLength(1);
+  });
+});
+
 describe("a step that only programs read", () => {
   it("keeps its text for a press", () => {
     const text = '{"error": "deadline"}';

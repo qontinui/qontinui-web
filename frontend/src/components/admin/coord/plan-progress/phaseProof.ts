@@ -88,7 +88,8 @@ const hasGap = (proof: DeliveryView, gap: RegExp) =>
   proof.evidence_gaps?.some((text) => gap.test(text)) ?? false;
 
 /** "… for phase 2 could not be resolved": this gap is about that one. */
-const OF_ONE_PHASE = /UNESTABLISHED ATTESTATION.*\bfor phase (\d+)\b/;
+const OF_ONE_PHASE =
+  /UNESTABLISHED ATTESTATION: phase attestation for phase (\d+) could/;
 
 const proofOfOneWasRead = (proof: DeliveryView, index: number | null) =>
   !proof.evidence_gaps?.some((text) => {
