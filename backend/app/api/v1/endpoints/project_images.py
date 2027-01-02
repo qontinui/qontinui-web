@@ -376,16 +376,24 @@ async def update_image(
 
     update_dict = update_data.model_dump(exclude_unset=True)
 
+    # Neither has an empty value, so a null leaves it as it is.
+    for field in ["name", "image_type"]:
+        if update_dict.get(field) is None:
+            update_dict.pop(field, None)
+
     if "name" in update_dict:
         image.name = update_dict["name"]
 
+    # The response reads these keys back as typed fields, so free-form metadata
+    # must not set them: a wrong type would make every later read fail.
+    fields = {"description", "image_type", "tags"}
+    metadata = update_dict.get("metadata") or {}
     # A new dict: the column does not see a change made inside the old one.
-    extra_metadata = dict(image.extra_metadata or {})
-    for field in ["description", "image_type", "tags"]:
-        if field in update_dict:
-            extra_metadata[field] = update_dict[field]
-    extra_metadata.update(update_dict.get("metadata") or {})
-    image.extra_metadata = extra_metadata
+    image.extra_metadata = {
+        **(image.extra_metadata or {}),
+        **{k: v for k, v in metadata.items() if k not in fields | {"mime_type"}},
+        **{k: v for k, v in update_dict.items() if k in fields},
+    }
 
     await db.commit()
     await db.refresh(image)

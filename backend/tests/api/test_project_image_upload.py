@@ -429,6 +429,47 @@ async def test_an_edit_of_an_images_metadata_is_saved(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"image_type": None},
+        {"name": None},
+        {"metadata": {"image_type": "x"}},
+        {"metadata": {"description": 5}},
+        {"metadata": {"tags": "x"}},
+        {"metadata": {"mime_type": None}},
+    ],
+    ids=lambda edit: "-".join([*edit, *(next(iter(edit.values())) or [])]),
+)
+@pytest.mark.parametrize("kind", ["image", "screenshot"])
+async def test_an_edit_cannot_make_the_list_unreadable(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    kind: str,
+    edit: dict[str, object],
+) -> None:
+    assets = f"/api/v1/projects/{project.id}/{kind}s"
+    upload = await client.post(
+        f"{assets}/upload",
+        files={"file": ("i.png", PNG, "image/png")},
+        params={"name": "a"},
+    )
+    assert upload.status_code == 200, upload.text
+    [before] = (await client.get(assets)).json()[f"{kind}s"]
+
+    response = await client.patch(f"{assets}/{before['id']}", json=edit)
+    assert response.status_code == 200, response.text
+    async_db_session.expunge_all()
+
+    listed = await client.get(assets)
+    assert listed.status_code == 200, listed.text
+    [after] = listed.json()[f"{kind}s"]
+    for field in ["name", "description", "image_type", "tags", "content_type"]:
+        assert after.get(field) == before.get(field)
+
+
+@pytest.mark.asyncio
 async def test_a_failed_upload_leaves_no_file(
     client: httpx.AsyncClient,
     async_db_session: AsyncSession,

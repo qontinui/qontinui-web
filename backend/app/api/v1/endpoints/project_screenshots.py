@@ -222,9 +222,10 @@ async def update_screenshot(
         screenshot.monitor_index = update_data.monitor_index
     if update_data.metadata is not None:
         # A new dict: the column does not see a change made inside the old one.
+        # The upload sets the type, and the response reads it back.
         screenshot.extra_metadata = {
             **(screenshot.extra_metadata or {}),
-            **update_data.metadata,
+            **{k: v for k, v in update_data.metadata.items() if k != "mime_type"},
         }
 
     await db.commit()
