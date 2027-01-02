@@ -11,17 +11,11 @@
  * literal substring of the slug — so a pasted filename such as
  * `devops-unfiltered-push-trigger` finds its plan.
  *
- * Typing is debounced ({@link SEARCH_DEBOUNCE_MS}): each keystroke would
- * otherwise re-run a three-way join over the whole corpus. Clearing is a
- * discrete action and applies at once.
+ * The shared `SearchBox` waits until typing settles: each keystroke would
+ * otherwise re-run a three-way join over the whole corpus.
  */
 
-import { useEffect, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-
-export const SEARCH_DEBOUNCE_MS = 300;
+import { SearchBox } from "@/components/console";
 
 export function PlanSearchBox({
   applied,
@@ -32,59 +26,15 @@ export function PlanSearchBox({
   /** Called with the trimmed text once typing settles. */
   onSearch: (q: string) => void;
 }) {
-  const [typed, setTyped] = useState(applied);
-  const lastApplied = useRef(applied);
-
-  // `applied` changed from OUTSIDE (not by this box's own debounce): follow it
-  // — but only when the box holds no edit of its own. An in-progress edit
-  // (text that differs from the search that was in force) wins, so this never
-  // fights the operator's typing; its debounce then applies it.
-  useEffect(() => {
-    const previous = lastApplied.current;
-    lastApplied.current = applied;
-    if (applied === previous) return;
-    setTyped((current) => (current.trim() === previous ? applied : current));
-  }, [applied]);
-
-  useEffect(() => {
-    const next = typed.trim();
-    if (next === applied) return;
-    const id = setTimeout(() => onSearch(next), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(id);
-  }, [typed, applied, onSearch]);
-
   return (
-    <div className="relative min-w-[220px] flex-1">
-      <Search
-        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-        aria-hidden
-      />
-      <Input
-        className="pl-8 pr-8"
-        placeholder="Search title, text or name"
-        aria-label="Search plans"
-        value={typed}
-        onChange={(e) => setTyped(e.target.value)}
-        data-testid="coord-plans-search"
-        title="Server-side: the route filters the whole corpus before paging, so the total below is the number of matches."
-      />
-      {typed !== "" && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="absolute right-0.5 top-1/2 h-7 -translate-y-1/2 px-2"
-          onClick={() => {
-            setTyped("");
-            onSearch("");
-          }}
-          aria-label="Clear search"
-          data-testid="coord-plans-search-clear"
-        >
-          <X className="size-3.5" aria-hidden />
-        </Button>
-      )}
-    </div>
+    <SearchBox
+      applied={applied}
+      onSearch={onSearch}
+      className="min-w-[220px]"
+      placeholder="Search title, text or name"
+      label="Search plans"
+      data-testid="coord-plans-search"
+    />
   );
 }
 

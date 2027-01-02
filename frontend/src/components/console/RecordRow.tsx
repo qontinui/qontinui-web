@@ -112,8 +112,12 @@ const NARROW_NAMED_CHEVRON =
   "@max-[36rem]/record-row:absolute @max-[36rem]/record-row:right-3 @max-[36rem]/record-row:top-3";
 
 export interface RecordRowProps {
-  /** Mono identity chip: `repo#123`, a worktree name, a drive letter. */
-  identity: ReactNode;
+  /**
+   * Mono identity chip: `repo#123`, a worktree name, a drive letter. It must
+   * say what it is ("blocked 34d"); a bare date or number does not. Left out,
+   * the row starts with its label.
+   */
+  identity?: ReactNode;
   /**
    * The identity is what tells this row from the next, and the label is a
    * constant, a count or figures: a repository beside "GitHub-hosted CI". On a
@@ -266,9 +270,11 @@ export function RecordRow({
           .join(" ")}
         aria-expanded={expanded}
       >
-        <Badge variant="outline" className="font-mono text-xs shrink-0">
-          {identity}
-        </Badge>
+        {identity !== undefined && identity !== null && (
+          <Badge variant="outline" className="font-mono text-xs shrink-0">
+            {identity}
+          </Badge>
+        )}
         <span
           className={`min-w-0 grow basis-48 truncate text-sm ${identityIsName ? NARROW_NAMED_LABEL : NARROW_LABEL}`}
         >

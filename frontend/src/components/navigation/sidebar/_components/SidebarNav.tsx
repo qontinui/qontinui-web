@@ -1,10 +1,11 @@
 import * as React from "react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { NavItem } from "../types";
 import { CollapsibleNavItem } from "../CollapsibleNavItem";
 import { NavItemButton } from "../NavItemButton";
+import { useCurrentInView } from "../_hooks/use-current-in-view";
 
 interface SidebarNavProps {
   isCollapsed: boolean;
@@ -33,9 +34,13 @@ export function SidebarNav({
     });
   }, [visibleNavItems]);
 
+  const navRef = useRef<HTMLElement>(null);
+  useCurrentInView(navRef, `${mounted}:${isCollapsed}`);
+
   return (
     <ScrollArea className="flex-1 px-2">
       <nav
+        ref={navRef}
         data-tutorial-id="sidebar-nav"
         className={cn(
           "flex flex-col gap-0.5 py-2",

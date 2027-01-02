@@ -38,6 +38,7 @@ export function NavItemButton({
     <button
       {...NAVIGATION_ONLY_PROPS}
       onClick={onClick}
+      aria-current={isActive ? "page" : undefined}
       data-nav-id={item.id}
       data-tutorial-id={`nav-${item.id}`}
       data-route={item.route}

@@ -95,6 +95,12 @@ export function CollapsibleNavItem({
                 data-nav-id={item.id}
                 data-tutorial-id={`nav-${item.id}`}
                 data-route={item.route}
+                // The page is in here; its own entry is in the closed menu.
+                aria-current={
+                  isParentActive || isAnyDescendantActive(item.children)
+                    ? "true"
+                    : undefined
+                }
                 className={cn(
                   "flex size-10 items-center justify-center rounded-md transition-colors",
                   isParentActive
@@ -241,6 +247,7 @@ export function CollapsibleNavItem({
                 <button
                   {...NAVIGATION_ONLY_PROPS}
                   data-nav-id={child.id}
+                  aria-current={isChildActive ? "page" : undefined}
                   data-route={child.route}
                   onClick={() => onNavigate(child.route)}
                   className={cn(

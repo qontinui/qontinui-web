@@ -26,8 +26,9 @@
  * So there are TWO generations, the same pair `/admin/coord/work-units`
  * documented at length before it migrated onto this hook:
  *
- *   - `questionGen` — bumped once per QUESTION (a window or filter change,
- *     i.e. whenever `read`'s identity changes). It gates the ERROR: "this read
+ *   - `questionGen` — moves on with each new QUESTION (a window or filter
+ *     change, i.e. whenever `read`'s identity changes) and when the page is
+ *     left. It gates the ERROR: "this read
  *     failed" is true of the question currently on screen whether or not a
  *     newer request has overtaken it, so an overtaken failure still speaks.
  *     A single per-request counter silences the failure in every arm, and
@@ -77,7 +78,8 @@
  *
  * Both callbacks must be `useCallback`-stable: `read`'s dependencies ARE the
  * question, and an unstable `onQuestionChange` would blank the page on every
- * render. *
+ * render.
+ *
  * ## Why this is not `useSingleFlight`
  *
  * `components/operations/useSingleFlightPoll.ts` is the other polling
@@ -166,7 +168,8 @@ export function useGuardedPoll({
 
   useEffect(() => {
     // `read`'s identity IS the question, so this effect re-runs exactly when
-    // the question changes — and that is the one place the generation moves.
+    // the question changes — and that, with its cleanup, is the one place the
+    // generation moves.
     questionGen.current += 1;
     const question = questionGen.current;
     const release = () => {
@@ -184,6 +187,9 @@ export function useGuardedPoll({
     }, intervalMs);
     return () => {
       clearInterval(id);
+      // Nobody is there to read the answer: a read of many pages stops at its
+      // next page instead of going on after the operator has left.
+      questionGen.current += 1;
       pollInFlight.current = false;
     };
   }, [issue, intervalMs, onQuestionChange]);

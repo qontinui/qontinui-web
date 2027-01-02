@@ -77,6 +77,7 @@ export function NestedSubGroup({
                 <button
                   {...NAVIGATION_ONLY_PROPS}
                   data-route={grandchild.route}
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => onNavigate(grandchild.route)}
                   className={cn(
                     "flex items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors",

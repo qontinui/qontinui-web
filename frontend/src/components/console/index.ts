@@ -22,6 +22,7 @@
  * | `FilterTabs` | R6 — live counts, and `–`-not-`0` for an unfetched one |
  * | `FilterChips` | R6 — the same strip where the filter is MULTI-select |
  * | `CollapsiblePanel` | R7 — collapses, keeps its signal, unmounts children |
+ * | `SearchBox` | §6.4 — one search box: applies once typing settles, follows the address |
  * | `RefreshButton` | §6.4 — a named refresh control that acknowledges only its own click |
  * | `statusRow` atoms | R2, R3, R4 — the badge, the accent, the timestamp |
  * | `attention` | R3 — the severity vocabulary and its palette invariant |
@@ -91,6 +92,9 @@ export { FilterChips } from "./FilterChips";
 export type { FilterChipOption, FilterChipsProps } from "./FilterChips";
 
 export { CollapsiblePanel } from "./CollapsiblePanel";
+
+export { SearchBox } from "./SearchBox";
+export type { SearchBoxProps } from "./SearchBox";
 
 export { RefreshButton } from "./RefreshButton";
 export type { RefreshButtonProps } from "./RefreshButton";

@@ -33,6 +33,7 @@ import {
   RecordList,
   RecordRow,
   RefreshButton,
+  SearchBox,
   RowTime,
   StatusBadge,
   relativeTime,
@@ -55,7 +56,6 @@ import {
 } from "@/components/admin/coord/topics/topicStatus";
 import type { TopicSummary } from "@/lib/api/operations/coordTopics";
 import { TopicRowDetail } from "./TopicRowDetail";
-import { TopicSearchBox } from "./TopicSearchBox";
 import {
   blockerKey,
   blockerReach,
@@ -199,7 +199,13 @@ export default function CoordTopicsPage() {
       />
 
       <div className="flex items-center gap-2">
-        <TopicSearchBox applied={q} onSearch={onSearch} />
+        <SearchBox
+          applied={q}
+          onSearch={onSearch}
+          placeholder="Find a topic"
+          label="Find a topic"
+          data-testid="coord-topics-search"
+        />
         <RefreshButton
           onRefresh={state.refresh}
           label="Refresh topics"

@@ -28,23 +28,32 @@ import { NAVIGATION_ONLY_PROPS } from "./navigationOnly";
 /** Traffic-light level. Same vocabulary as `prPipeline`'s `HealthLevel`. */
 export type HealthStripLevel = "green" | "amber" | "red";
 
+/**
+ * The strip's own level beside the traffic light: `neutral` is information
+ * only. A page that merely loaded has nothing to call green.
+ */
+type StripLevel = HealthStripLevel | "neutral";
+
 /** Dot treatment per level. Green pulses; a steady dot reads as stale. */
-const LIGHT_CLASS: Record<HealthStripLevel, string> = {
+const LIGHT_CLASS: Record<StripLevel, string> = {
   green: "bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.8)] animate-pulse",
   amber: "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.8)]",
   red: "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.9)]",
+  neutral: "bg-muted-foreground",
 };
 
-const HEADLINE_CLASS: Record<HealthStripLevel, string> = {
+const HEADLINE_CLASS: Record<StripLevel, string> = {
   green: "text-foreground",
   amber: "text-amber-200",
   red: "text-red-200",
+  neutral: "text-foreground",
 };
 
-const BORDER_CLASS: Record<HealthStripLevel, string> = {
+const BORDER_CLASS: Record<StripLevel, string> = {
   green: "border-border",
   amber: "border-amber-500/35",
   red: "border-red-500/40",
+  neutral: "border-border",
 };
 
 /**
@@ -85,7 +94,8 @@ export interface HealthBadge {
 }
 
 export interface HealthStripProps {
-  level: HealthStripLevel;
+  /** `neutral` = information only: nothing is owed, nothing is vouched for. */
+  level: StripLevel;
   /** One sentence: "is this healthy?", answerable without reading a row. */
   headline: ReactNode;
   /** The signals behind the verdict, plain language. Optional. */
