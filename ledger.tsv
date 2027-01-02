@@ -1,3 +1,4 @@
 # lane ledger v1 lane=qontinui/qontinui-web/auto-20
 # time	event	batch	stem	from	to	review_id	banner	tip	extra
 2027-01-02T04:31:38Z	open	1						6fac1b26137eb15acaaf59b81c62f57661d110fa	base=main
+2027-01-02T04:31:44Z	acquire	1	2027-01-02-coord-tenant-fk-02-untested-paths					6fac1b26137eb15acaaf59b81c62f57661d110fa	session=5c30d6f4-bb9f-4d95-b3cc-2692c075d888 device=bcf4751a worktree=/data/qontinui/agent-worktrees/01a2d4aa-4af3-79c3-a7d7-f3429ff3daeb/qontinui-web
