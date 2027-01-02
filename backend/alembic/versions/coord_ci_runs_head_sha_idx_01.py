@@ -31,8 +31,14 @@ coord read is correct, only slower, without it, so deploy order is not
 load-bearing for correctness.
 
 A killed build leaves an INVALID index of the same name. ``IF NOT EXISTS`` then
-skips it and reports success, so re-running alembic does NOT repair it. Check
-``indisvalid`` after the deploy instead::
+skips it and reports success, so re-running this revision does NOT repair it.
+``coord_ci_runs_head_sha_idx_02`` does: its ``upgrade()`` drops an INVALID index
+``CONCURRENTLY`` and rebuilds it, and leaves a VALID one untouched. A database
+that has not applied ``_02`` yet is repaired by upgrading to it, not by hand.
+
+The manual steps below are only for an index that is still INVALID once ``_02``
+is applied. Never run them during a deploy: a hand build does not take alembic's
+migration lock. Check ``indisvalid`` first::
 
     SELECT c.relname, i.indisvalid
       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
