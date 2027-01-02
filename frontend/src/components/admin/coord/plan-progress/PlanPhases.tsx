@@ -215,7 +215,7 @@ function unmarkedWords(
     return reading
       ? "Reading what the others wait for…"
       : "Only whether they are confirmed could be read, not what holds the others.";
-  return lines.every((l) => l.state === "nothing_found")
+  return lines.every((l) => l.state === "nothing_recorded")
     ? "No phase is confirmed yet."
     : null;
 }
@@ -246,7 +246,7 @@ export function PlanPhases({
   const parted = long && done.length > 0 && left.length > 0;
   const tab: Tab = parted ? (chosen ?? "left") : "all";
   const marked =
-    confirmed !== null && lines.some((l) => l.state !== "nothing_found");
+    confirmed !== null && lines.some((l) => l.state !== "nothing_recorded");
   const unmarked = unmarkedWords(phases, reading);
 
   return (

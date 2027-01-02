@@ -118,6 +118,47 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("ArtifactDetailPanel — the way to how far a plan got", () => {
+  const link = () => screen.queryByRole("link", { name: "How far it got" });
+  const withPlan = (
+    work_unit_state: CandidateCoordLink["work_unit_state"],
+    slug = "u1"
+  ) =>
+    detail({
+      work_unit_slug: slug,
+      coord: {
+        ...UNLINKED,
+        work_unit_slug: slug,
+        work_unit_state,
+        linked_prs_state: "unlinked",
+      },
+    });
+
+  it("stands beside the name, also for a name with special letters", async () => {
+    renderDialog(withPlan("linked", "2026-11-03-a/b?c#d é"));
+    await screen.findByTestId("coord-link");
+    expect(link()).toHaveAttribute(
+      "href",
+      "/admin/coord/subprojects/2026-11-03-a%2Fb%3Fc%23d%20%C3%A9"
+    );
+  });
+
+  it("stays when coord could not be read: the page asks again", async () => {
+    renderDialog(withPlan("unavailable"));
+    await screen.findByTestId("coord-unavailable");
+    expect(link()).toHaveAttribute("href", "/admin/coord/subprojects/u1");
+  });
+
+  it.each(["unlinked", "dangling"] as const)(
+    "is absent when the document is %s: it has no plan",
+    async (state) => {
+      renderDialog(state === "unlinked" ? detail() : withPlan(state));
+      await screen.findByTestId(`coord-${state}`);
+      expect(link()).toBeNull();
+    }
+  );
+});
+
 describe("ArtifactDetailPanel — the coord link is four states, not two", () => {
   it("renders 'no linked work unit' as a normal state, not an error", async () => {
     renderDialog(detail());

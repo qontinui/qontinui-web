@@ -109,6 +109,14 @@ export function lookOf(kind: PlanStateKind): Pick<PlanState, "tone" | "badge"> {
   return { tone, badge };
 }
 
+/** The word of a state and its sentence; a word that the sentence holds is
+ *  not said twice. */
+export function stateWords({ badge, sentence }: PlanState): string {
+  return sentence.toLowerCase().includes(badge.toLowerCase())
+    ? sentence
+    : `${badge}. ${sentence}`;
+}
+
 const MOST_DETAIL = 4;
 
 interface Draft {

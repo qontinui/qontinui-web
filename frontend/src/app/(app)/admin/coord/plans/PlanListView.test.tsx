@@ -619,15 +619,19 @@ describe("an opened row", () => {
     expect(
       within(stopped).getByRole("link", { name: "Full page" })
     ).toHaveAttribute("href", "/admin/coord/work-units/2026-12-30-stopped");
+    expect(
+      within(stopped).getByRole("link", { name: "How far it got" })
+    ).toHaveAttribute("href", "/admin/coord/subprojects/2026-12-30-stopped");
     expect(stopped).toHaveTextContent("pull requests were not looked up");
 
     await user.click(screen.getByTestId("coord-plans-tab-all"));
     await user.click(await screen.findByText("2027-01-01-new"));
     const opened = (await screen.findAllByTestId("coord-plan-detail")).at(-1);
     await within(opened as HTMLElement).findByText("Readable text.");
-    expect(
-      within(opened as HTMLElement).queryByRole("link", { name: "Full page" })
-    ).toBeNull();
+    for (const name of ["Full page", "How far it got"])
+      expect(
+        within(opened as HTMLElement).queryByRole("link", { name })
+      ).toBeNull();
   });
 
   it("keeps the start form open when a refresh drops the row", async () => {

@@ -133,6 +133,21 @@ function storedName(detail: SubprojectDetailResponse): string {
   return cut && full?.startsWith(cut) ? full : title || slug;
 }
 
+/** A name without what two writers of the same name add differently. */
+function bareName(name: string): string {
+  return withoutMarks(name)
+    .replace(/^plan:/i, "")
+    .replace(/…$|\(\d{4}-\d\d-\d\d\)\s*$/, "")
+    .trim()
+    .toLowerCase();
+}
+
+/** Whether one name only begins the other: then it says nothing new. */
+function sayTheSame(one: string, other: string): boolean {
+  const [a, b] = [bareName(one), bareName(other)];
+  return a.startsWith(b) || b.startsWith(a);
+}
+
 function nameOf(
   detail: SubprojectDetailResponse
 ): Pick<GroupReading, "title" | "alsoCalled"> {
@@ -142,11 +157,9 @@ function nameOf(
     return { title: storedName(detail), alsoCalled: null };
   const others = detail.work_units.length - 1;
   const plan = titleOf(main);
-  const begun = withoutMarks(title).replace(/…$/, "").trim().toLowerCase();
   return {
     title: `“${plan}”${others > 0 ? ` and ${counted(others, "more plan")}` : ""}`,
-    // Where the old name only begins the same words, it says nothing more.
-    alsoCalled: plan.toLowerCase().startsWith(begun) ? null : title,
+    alsoCalled: sayTheSame(plan, title) ? null : title,
   };
 }
 

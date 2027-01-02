@@ -23,20 +23,37 @@ export function planInstructions(plan: {
   slug: string;
   title?: string | null;
   status?: string | null;
+  /** What to do with it, where the page knows more than its status. */
+  opening?: string;
 }): string {
   const title = (plan.title ?? "").trim();
   const names = [`Plan: ${plan.slug}`, ...(title ? [`Title: ${title}`] : [])];
   return [
-    ...(isTerminalPlanStatus(plan.status)
-      ? [
-          `This plan is marked “${describePlanStatus(plan.status).label}”. Check on the current main branch what it delivered, and say what is missing. Finish only that.`,
-        ]
-      : [
-          "Implement this plan. Read it in the plan library first, and check that it still fits the current main branch.",
-        ]),
+    plan.opening ??
+      (isTerminalPlanStatus(plan.status)
+        ? `This plan is marked “${describePlanStatus(plan.status).label}”. Check on the current main branch what it delivered, and say what is missing. Finish only that.`
+        : "Implement this plan. Read it in the plan library first, and check that it still fits the current main branch."),
     "",
     ...names,
   ].join("\n");
+}
+
+/** What the status of a plan says to look at first. */
+const LOOK_FIRST: Readonly<Record<string, string>> = {
+  in_progress:
+    "This plan is marked in progress. Find out first what is already built, and whether another session works on it.",
+  blocked:
+    "This plan is marked blocked. Read why first, and check whether that still holds.",
+  draft:
+    "This plan is a draft that nobody is recorded to have checked. Check it against the current code before you build.",
+};
+
+/** {@link planInstructions}, and what its status says to look at first. */
+export function startInstructions(
+  plan: Parameters<typeof planInstructions>[0]
+): string {
+  const first = LOOK_FIRST[plan.status ?? ""];
+  return [planInstructions(plan), ...(first ? ["", first] : [])].join("\n");
 }
 
 /**

@@ -109,6 +109,7 @@ import {
   type CoordWorkUnit,
   type PlanHistoryEntry,
 } from "@/lib/api/operations/coordPlans";
+import { HowFarLink } from "@/components/admin/coord/plan-progress/HowFarLink";
 import {
   CoordAdminOnly,
   ReadOnlyNotice,
@@ -129,20 +130,6 @@ const TRANSITION_TARGETS = [
   "superseded",
   "obsolete",
 ];
-
-/** Declared phase names by index, for display beside an evidence row. */
-function phaseNamesOf(plan: CoordWorkUnit): Record<number, string> {
-  const out: Record<number, string> = {};
-  const phases = plan.metadata?.phases;
-  if (Array.isArray(phases)) {
-    for (const p of phases) {
-      const i = (p as { index?: unknown })?.index;
-      const n = (p as { name?: unknown })?.name;
-      if (typeof i === "number" && typeof n === "string") out[i] = n;
-    }
-  }
-  return out;
-}
 
 export default function CoordPlanDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -330,6 +317,10 @@ export default function CoordPlanDetailPage() {
                 status={derivePlanStatus(plan)}
                 palette={PLAN_STATUS_PALETTE}
               />
+              <HowFarLink
+                slug={plan.slug}
+                className="text-xs underline underline-offset-2"
+              />
               {/* Each time is prefixed with its own word because three sit on
                   one line and a bare "3d ago" would not say which. An absent
                   authoring date is stated, not filled from `created_at`.
@@ -465,7 +456,7 @@ export default function CoordPlanDetailPage() {
 
           {/* Phase 6: the delivery evidence (phase attestations, cited PRs)
               the Overview calls a phase done on. */}
-          <EvidencePanel slug={slug} phaseNames={phaseNamesOf(plan)} />
+          <EvidencePanel slug={slug} metadata={plan.metadata} />
 
           {/* R7 — the transition log is supporting material, so it folds; its
               count stays visible in the collapsed header so an empty history

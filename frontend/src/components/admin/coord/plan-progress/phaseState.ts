@@ -21,7 +21,7 @@ export interface PhaseRef {
 }
 
 interface DeclaredPhase extends PhaseRef {
-  /** Coord's index, for a numbered phase. */
+  /** Coord's index; null for a phase with a letter. */
   index: number | null;
 }
 
@@ -83,6 +83,36 @@ function proofOf(p: DeclaredPhase, proof: DeliveryView): Proof | null {
   return proof.phases_complete_scope === true ? "whole_plan" : null;
 }
 
+const CONFIRMED_BY: Record<Proof, string> = {
+  pull_request: "a landed pull request names it",
+  recorded: "proof was recorded for it",
+  whole_plan: "one landed pull request covers the whole plan",
+};
+
+export interface PhaseProof extends DeclaredPhase {
+  /** Whether it is confirmed, and by what. */
+  words: string;
+}
+
+/** What confirms each phase, where nothing but the proof is shown. */
+export function phaseProofs(
+  metadata: unknown,
+  proof: DeliveryView | null
+): PhaseProof[] {
+  return declaredPhases(metadata, proof).map((p) => {
+    const by = proof && proofOf(p, proof);
+    return {
+      ...p,
+      words:
+        proof === null
+          ? "Could not be read"
+          : by === null
+            ? "Not confirmed"
+            : `Confirmed: ${CONFIRMED_BY[by]}`,
+    };
+  });
+}
+
 export interface ConfirmedPhases {
   /** How many phases the plan names. */
   declared: number;
@@ -101,7 +131,7 @@ export type PhaseStateKind =
   | "waiting"
   | "in_pull_request"
   | "worked_on"
-  | "nothing_found";
+  | "nothing_recorded";
 
 export interface PhaseLine extends PhaseRef {
   state: PhaseStateKind;
@@ -138,12 +168,6 @@ function startedFor(rows: readonly GateRow[]): GateRow[] {
     )
     .sort((a, b) => at(b) - at(a));
 }
-
-const CONFIRMED_BY: Record<Proof, string> = {
-  pull_request: "a landed pull request names it",
-  recorded: "proof was recorded for it",
-  whole_plan: "one landed pull request covers the whole plan",
-};
 
 const SESSION_WORDS: Readonly<Record<string, string>> = {
   work_completed: "a session reported it complete",
@@ -230,7 +254,7 @@ function lineOf(
         "Nothing confirms this phase. Not everything about it was read.",
       ],
     });
-  return line("nothing_found", null, {
+  return line("nothing_recorded", null, {
     explain: [
       "Nothing is recorded for this phase. It may still be done: a measurement or a decision leaves no pull request.",
     ],

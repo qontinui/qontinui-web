@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { HowFarLink } from "@/components/admin/coord/plan-progress/HowFarLink";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -148,6 +149,12 @@ function CoordLinkBlock({ coord }: { coord: CandidateCoordLink }) {
               </span>
             )}
           </>
+        )}
+        {coord.work_unit_slug && coord.work_unit_state !== "dangling" && (
+          <HowFarLink
+            slug={coord.work_unit_slug}
+            className="shrink-0 text-xs underline underline-offset-2"
+          />
         )}
       </div>
 

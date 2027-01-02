@@ -4,10 +4,8 @@ import {
   attestationViews,
   buildAttestRequest,
   describeCitation,
-  describePhaseEvidence,
   describeResolution,
   isManualCitation,
-  phaseEvidenceState,
   validateAttest,
   validateCitation,
 } from "./evidence";
@@ -67,16 +65,7 @@ describe("attestationViews", () => {
   });
 });
 
-describe("phase evidence wording", () => {
-  const d = { phases_delivered: [1], phases_attested: [2] };
-  it("delivered beats attested; absence is not confirmed, never planned", () => {
-    expect(phaseEvidenceState(d, 1)).toBe("delivered");
-    expect(phaseEvidenceState(d, 2)).toBe("attested");
-    expect(phaseEvidenceState(d, 3)).toBe("not_confirmed");
-    expect(phaseEvidenceState(null, 1)).toBe("not_confirmed");
-    expect(describePhaseEvidence("not_confirmed")).toBe("Not confirmed");
-  });
-
+describe("attestations", () => {
   it("names every resolution a person can meet", () => {
     expect(describeResolution("resolved")).toBe("In effect");
     expect(describeResolution("retracted")).toBe("Retracted");

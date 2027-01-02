@@ -22,7 +22,7 @@ import {
 const phasesOf = (more: Partial<PlanProgressInput> = {}) =>
   readPlanProgress(input(more)).phases;
 
-/** "1 confirmed", "2 nothing_found", … */
+/** "1 confirmed", "2 nothing_recorded", … */
 const states = (more: Partial<PlanProgressInput> = {}) =>
   phasesOf(more).lines.map((l) => `${l.number} ${l.state}`);
 
@@ -109,7 +109,7 @@ describe("which phases a plan names", () => {
       }),
     });
     expect(found.lines.map((l) => [l.number, l.name, l.state])).toEqual([
-      ["1", "The first", "nothing_found"],
+      ["1", "The first", "nothing_recorded"],
       ["C1", "The cutover", "confirmed"],
     ]);
   });
@@ -143,7 +143,7 @@ describe("what holds up a phase that is not confirmed", () => {
       reason: "#4760 lands in qontinui-coord",
       more: 1,
     });
-    expect(found.lines[2]?.state).toBe("nothing_found");
+    expect(found.lines[2]?.state).toBe("nothing_recorded");
   });
 
   it("is the operator when it waits for his answer as well", () => {
@@ -165,8 +165,8 @@ describe("what holds up a phase that is not confirmed", () => {
     expect(states({ answer: withPullRequests(pullRequest()) })).toEqual([
       "1 confirmed",
       "2 in_pull_request",
-      "3 nothing_found",
-      "4 nothing_found",
+      "3 nothing_recorded",
+      "4 nothing_recorded",
     ]);
     expect(
       states({
@@ -188,7 +188,7 @@ describe("what holds up a phase that is not confirmed", () => {
           pullRequest({ number: 13, cited: false })
         ),
       })[1]
-    ).toBe("2 nothing_found");
+    ).toBe("2 nothing_recorded");
   });
 
   it("is not a wait that can never end", () => {
@@ -198,10 +198,12 @@ describe("what holds up a phase that is not confirmed", () => {
       verdict: "failed",
       verdict_reason: "PR closed without merging",
     });
-    expect(states({ gates: read(gatesOf([dead])) })[1]).toBe("2 nothing_found");
+    expect(states({ gates: read(gatesOf([dead])) })[1]).toBe(
+      "2 nothing_recorded"
+    );
   });
 
-  it("is not 'nothing found' while a part that would name it is missing", () => {
+  it("is not 'nothing recorded' while a part that would name it is missing", () => {
     for (const part of [NOT_READ, READING]) {
       expect(states({ gates: part })).toEqual([
         "1 confirmed",

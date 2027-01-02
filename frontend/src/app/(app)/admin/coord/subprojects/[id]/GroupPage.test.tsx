@@ -250,6 +250,31 @@ describe("a group with plans", () => {
     );
   });
 
+  it("asks him three things at first, and says how many more there are", async () => {
+    const rows = Array.from({ length: 6 }, (_, i) =>
+      row({
+        slug: `asks-${i}`,
+        title: `Plan: Asks ${i}`,
+        asks: Array.from({ length: i === 0 ? 3 : 1 }, (_, n) =>
+          ask({
+            kind: "question",
+            text: `Question ${n}?`,
+            question_id: `q-${i}-${n}`,
+            since: daysAgo(20 - i),
+          })
+        ),
+      })
+    );
+    serve(rows);
+    await page(group({ work_units: unitsOf(rows) }));
+    const asks = within(part("asks"));
+    expect(asks.getAllByRole("link", { name: "Answer" })).toHaveLength(3);
+    expect(asks.getByText("waiting for 20 days · 2 more")).toBeInTheDocument();
+    expect(asks.getByText("3 of 6 waiting for you shown")).toBeInTheDocument();
+    fireEvent.click(asks.getByRole("button", { name: "Show 3 more" }));
+    expect(asks.getAllByRole("link", { name: "Answer" })).toHaveLength(6);
+  });
+
   it("gives the plan that it is named after its own line", async () => {
     await page(example());
     const outside = part("outside-plan");
@@ -487,6 +512,28 @@ describe("a group without a plan", () => {
     );
   });
 
+  it("says who set a gate and who wrote the note, and not a date that is not known", async () => {
+    await page(
+      alone({
+        gates: [gateOfGroup({ registered_by_session: "somebody-else" })],
+        subproject: {
+          next_steps_note: "Repair #4099.",
+          next_steps_note_by: "session:somebody-else",
+          next_steps_note_at: null,
+        },
+      })
+    );
+    const other = { name: "another session" };
+    expect(part("note")).toHaveTextContent("When it was written is not known.");
+    expect(within(part("note")).getByRole("link", other)).toHaveAttribute(
+      "href",
+      "/sessions/somebody-else"
+    );
+    const gate = within(part("gate-row"));
+    fireEvent.click(gate.getByRole("button"));
+    expect(part("gate-row")).toHaveTextContent("Set by another session.");
+  });
+
   it("says only that it is not known when nothing but checks failed", async () => {
     await page(
       alone({
@@ -594,6 +641,40 @@ describe("what a group holds besides its plans", () => {
     expect(part("prs")).toHaveTextContent(
       "“Closed” does not say whether the change landed."
     );
+  });
+
+  it("says nothing about “closed” when none of them is", async () => {
+    await page(example({ prs: [pullRequest(1), pullRequest(2)] }));
+    openPart("prs");
+    expect(parts("pr-row")).toHaveLength(2);
+    expect(part("prs")).not.toHaveTextContent("“Closed” does not say");
+  });
+
+  it("never ends a long list without a word", async () => {
+    const reason = because("gate_unsatisfiable", "waits on o/r#7, closed", {
+      refs: [1, 2, 3, 4, 5].map((n) => ({
+        type: "pr",
+        id: `qontinui/qontinui-coord#${n}`,
+        label: "raw",
+      })),
+    });
+    await page(
+      example({
+        prs: Array.from({ length: 11 }, (_, i) => pullRequest(i + 1)),
+        gates: Array.from({ length: 12 }, (_, i) =>
+          gateOfGroup({ gate_id: `g-${i}` })
+        ),
+        verdict: { headline: "stalled", reasons: [reason] },
+      })
+    );
+    for (const name of ["prs", "gates", "actions"]) openPart(name);
+    expect(part("prs")).toHaveTextContent("8 of 11 pull requests shown");
+    expect(part("gates")).toHaveTextContent("8 of 12 gates shown");
+    expect(part("actions")).toHaveTextContent("3 of 5 links shown");
+    fireEvent.click(
+      within(part("prs")).getByRole("button", { name: "Show 3 more" })
+    );
+    expect(parts("pr-row")).toHaveLength(11);
   });
 
   it("is why the automatic check says what it says", async () => {
@@ -873,6 +954,9 @@ describe("what an administrator can change", () => {
     expect(part("header")).toContainElement(part("continue"));
     openPart("actions");
     expect(parts("continue")).toHaveLength(1);
+    expect(part("actions")).toHaveTextContent(
+      "“Continue…” at the top starts a session"
+    );
   });
 
   it("makes “Continue…” the main button only where that is the next step", async () => {
@@ -903,7 +987,7 @@ describe("what an administrator can change", () => {
     const { unmount } = await page(example({ next_steps: [step, step] }));
     openPart("actions");
     expect(part("next-steps")).toHaveTextContent(
-      "“Continue…” starts a session with 2 next steps that coord takes from the note, the gates and the plans. Its form shows them before anything starts."
+      /^“Continue…” starts a session with 2 next steps that coord takes from the note, the gates and the plans\. Its form shows them before anything starts\.$/
     );
     unmount();
     await page(example());
@@ -967,6 +1051,20 @@ describe("what an administrator can change", () => {
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
   });
 
+  it("takes one press at a time, and forgets a refusal at the next one", async () => {
+    mockAdmin = true;
+    saved.mockRejectedValueOnce(new Error("PATCH failed: 503 - later"));
+    await page(example());
+    openPart("actions");
+    fireEvent.click(part("done-toggle"));
+    await waitFor(() => expect(part("done-error")).toBeInTheDocument());
+    saved.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(part("done-toggle"));
+    expect(maybe("done-error")).toBeNull();
+    expect(part("done-toggle")).toBeDisabled();
+    expect(part("done-toggle")).toHaveTextContent("Saving…");
+  });
+
   it("opens an archived group again, and never marks it as done", async () => {
     mockAdmin = true;
     saved.mockResolvedValue({ id: ID, status: "open" } as never);
@@ -993,6 +1091,30 @@ describe("what an administrator can change", () => {
     openPart("actions");
     fireEvent.click(part("done-toggle"));
     await waitFor(() => expect(part("done-error")).toBeInTheDocument());
+  });
+
+  it("offers nobody else to move a plan or a session, or to go on", async () => {
+    const { unmount } = await page(example());
+    fireEvent.click(within(parts("unit-row")[0]!).getByRole("button"));
+    openPart("sessions");
+    fireEvent.click(within(parts("session-row")[0]!).getByRole("button"));
+    expect(
+      screen.getByRole("link", { name: "Open the session" })
+    ).toBeInTheDocument();
+    expect(maybe("unit-move")).toBeNull();
+    expect(maybe("session-move")).toBeNull();
+    unmount();
+    await page(group());
+    expect(maybe("continue")).toBeNull();
+  });
+
+  it("names a session that it moves, also one without a name", async () => {
+    mockAdmin = true;
+    await page(example({ sessions: [member({ name: null })] }));
+    openPart("sessions");
+    fireEvent.click(within(part("session-row")).getByRole("button"));
+    fireEvent.click(part("session-move"));
+    expect(screen.getByRole("dialog")).toHaveTextContent(/started this group/i);
   });
 
   it("includes where a plan and a session belong", async () => {

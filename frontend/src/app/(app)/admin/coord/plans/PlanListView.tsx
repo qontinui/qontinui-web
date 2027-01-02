@@ -39,7 +39,7 @@ import {
   planIdentity,
 } from "@/components/admin/coord/planStatus";
 import { SpawnModal } from "@/components/admin/coord/SpawnModal";
-import { planInstructions } from "@/components/admin/coord/spawnModel";
+import { startInstructions } from "@/components/admin/coord/spawnModel";
 import { usePlanDifficulty } from "../work-units/usePlanDifficulty";
 import { PlanListDetail, type SpawnTarget } from "./PlanListDetail";
 import type { ArtifactDocumentActions } from "./PlanRowDetail";
@@ -64,23 +64,6 @@ import { useLibraryPage, useLiveWork, useTabTotals } from "./usePlanList";
 import { useThroughput } from "./useThroughput";
 
 const PAGE_SIZE = 50;
-
-/** Starting instructions: the plan, and what its status says to look at first. */
-function startInstructions({ planSlug, workUnit }: SpawnTarget): string {
-  const { title, status } = workUnit;
-  const first =
-    status === "in_progress"
-      ? "This plan is marked in progress. Find out first what is already built, and whether another session works on it."
-      : status === "blocked"
-        ? "This plan is marked blocked. Read why first, and check whether that still holds."
-        : status === "draft"
-          ? "This plan is a draft that nobody is recorded to have checked. Check it against the current code before you build."
-          : null;
-  return [
-    planInstructions({ slug: planSlug, title, status }),
-    ...(first === null ? [] : ["", first]),
-  ].join("\n");
-}
 
 /** How many plans each group on the first screen names before "See all". */
 const GROUP_SHOWN = 3;
@@ -608,7 +591,11 @@ export function PlanListView({
           onClose={() => setSpawning(null)}
           planSlug={spawning.planSlug}
           workUnit={spawning.workUnit}
-          instructions={startInstructions(spawning)}
+          instructions={startInstructions({
+            slug: spawning.planSlug,
+            title: spawning.workUnit.title,
+            status: spawning.workUnit.status,
+          })}
         />
       )}
     </div>

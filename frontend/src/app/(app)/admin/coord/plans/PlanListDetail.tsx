@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { RecordDetail, relativeTime } from "@/components/console";
 import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadge";
 import type { DifficultyCell } from "@/components/admin/coord/planDifficulty";
+import { HowFarLink } from "@/components/admin/coord/plan-progress/HowFarLink";
 import { describePlanStatus } from "@/components/admin/coord/planStatus";
 import type { SpawnModalProps } from "@/components/admin/coord/SpawnModal";
 import { ArtifactDetailPanel } from "../plan-library/_components/ArtifactDetailPanel";
@@ -215,14 +216,19 @@ export function PlanListDetail({
               : "Start a session…"}
           </Button>
           {hasUnitPage && (
-            <Button asChild size="sm" variant="outline">
-              <Link
-                href={`/admin/coord/work-units/${encodeURIComponent(item.slug)}`}
-              >
-                <ExternalLink className="size-3.5" aria-hidden />
-                Full page
-              </Link>
-            </Button>
+            <>
+              <Button asChild size="sm" variant="outline">
+                <Link
+                  href={`/admin/coord/work-units/${encodeURIComponent(item.slug)}`}
+                >
+                  <ExternalLink className="size-3.5" aria-hidden />
+                  Full page
+                </Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <HowFarLink slug={item.slug} />
+              </Button>
+            </>
           )}
           {artifactId !== null && (
             <Button

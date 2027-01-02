@@ -386,11 +386,11 @@ describe("its phases", () => {
     expect(second).toMatch(/^Phase 3bNo name is recorded for it/);
   });
 
-  it("carry no marks when nothing was found for any", async () => {
+  it("carry no marks when nothing is recorded for any", async () => {
     server.plan = manyPhases(3, 0);
     await page();
     expect(textOf(part("phases"))).toContain("No phase is confirmed yet.");
-    expect(textOf(part("phases"))).not.toContain("Nothing found");
+    expect(textOf(part("phases"))).not.toContain("Nothing recorded");
   });
 
   it("say what 'confirmed' means at a press", async () => {

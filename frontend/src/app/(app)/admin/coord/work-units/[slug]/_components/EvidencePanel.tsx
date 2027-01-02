@@ -32,17 +32,20 @@ import {
   fetchPlanDelivery,
   removePlanCitation,
   retractPlanPhaseAttestation,
+  type CoordWorkUnit,
   type PlanDeliveryResponse,
 } from "@/lib/api/operations/coordPlans";
+import {
+  phaseProofs,
+  type PhaseProof,
+} from "@/components/admin/coord/plan-progress/phaseState";
 import {
   EMPTY_ATTEST,
   attestationViews,
   buildAttestRequest,
   describeCitation,
-  describePhaseEvidence,
   describeResolution,
   isManualCitation,
-  phaseEvidenceState,
   validateAttest,
   validateCitation,
   type AttestDraft,
@@ -50,8 +53,8 @@ import {
 
 interface EvidencePanelProps {
   slug: string;
-  /** Phase names from the unit's declared phases, by index (display only). */
-  phaseNames: Record<number, string>;
+  /** The unit's own metadata, for the names of its phases. */
+  metadata: CoordWorkUnit["metadata"];
 }
 
 const SELECT_CLASS =
@@ -63,7 +66,10 @@ function when(iso: string | null | undefined): string {
   return Number.isNaN(t) ? iso : new Date(t).toISOString().slice(0, 10);
 }
 
-export function EvidencePanel({ slug, phaseNames }: EvidencePanelProps) {
+const phaseWords = ({ number, name }: PhaseProof) =>
+  name ? `${number} · ${name}` : number;
+
+export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
   const [data, setData] = useState<PlanDeliveryResponse | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -87,7 +93,10 @@ export function EvidencePanel({ slug, phaseNames }: EvidencePanelProps) {
   }, [load]);
 
   const delivery = data?.delivery ?? null;
-  const declared = delivery?.phases_declared_indices ?? null;
+  const phases = phaseProofs(metadata, delivery);
+  // An attestation names its phase by coord's index.
+  const numberOf = (index: number) =>
+    phases.find((p) => p.index === index)?.number ?? index;
   const rows = useMemo(() => attestationViews(delivery), [delivery]);
   const citations = data?.citations ?? [];
   const live = rows.filter((r) => r.resolution === "resolved").length;
@@ -177,27 +186,26 @@ export function EvidencePanel({ slug, phaseNames }: EvidencePanelProps) {
               </tr>
             </thead>
             <tbody>
-              {declared === null && (
+              {phases.length === 0 && (
                 <tr>
                   <td
                     colSpan={2}
                     className="py-1 italic text-muted-foreground"
-                    data-testid="coord-plan-evidence-undeclared"
+                    data-testid="coord-plan-evidence-no-phases"
                   >
-                    This unit declares no phases, so there is nothing to attest.
-                    Enter them in the Schedule panel first.
+                    {delivery === null
+                      ? "Which phases this work unit has could not be read."
+                      : "This work unit names no phases, so there is nothing to attest. Enter them in the Schedule panel first."}
                   </td>
                 </tr>
               )}
-              {(declared ?? []).map((i) => (
-                <tr key={i} data-testid="coord-plan-evidence-phase-row">
-                  <td className="pr-2 py-0.5">
-                    {i}
-                    {phaseNames[i] ? ` · ${phaseNames[i]}` : ""}
-                  </td>
-                  <td className="py-0.5">
-                    {describePhaseEvidence(phaseEvidenceState(delivery, i))}
-                  </td>
+              {phases.map((p) => (
+                <tr
+                  key={`${p.index}-${p.number}`}
+                  data-testid="coord-plan-evidence-phase-row"
+                >
+                  <td className="pr-2 py-0.5">{phaseWords(p)}</td>
+                  <td className="py-0.5">{p.words}</td>
                 </tr>
               ))}
             </tbody>
@@ -222,7 +230,7 @@ export function EvidencePanel({ slug, phaseNames }: EvidencePanelProps) {
                     className="flex flex-wrap items-center gap-2 text-xs"
                     data-testid="coord-plan-evidence-attestation"
                   >
-                    <span>Phase {r.phase_index}</span>
+                    <span>Phase {numberOf(r.phase_index)}</span>
                     <Badge variant="outline">{describeResolution(r.resolution)}</Badge>
                     <span className="font-mono text-muted-foreground">
                       {r.evidence_kind} {r.evidence_ref.slice(0, 8)}
@@ -334,12 +342,14 @@ export function EvidencePanel({ slug, phaseNames }: EvidencePanelProps) {
                   data-ui-bridge-id="coord-plan-evidence-attest-phase"
                 >
                   <option value="">phase…</option>
-                  {(declared ?? []).map((i) => (
-                    <option key={i} value={String(i)}>
-                      {i}
-                      {phaseNames[i] ? ` · ${phaseNames[i]}` : ""}
-                    </option>
-                  ))}
+                  {phases.map(
+                    (p) =>
+                      p.index !== null && (
+                        <option key={p.index} value={String(p.index)}>
+                          {phaseWords(p)}
+                        </option>
+                      )
+                  )}
                 </select>
                 <select
                   className={SELECT_CLASS}

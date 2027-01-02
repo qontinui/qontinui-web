@@ -61,7 +61,7 @@ export const PLAN_PHASE_ATTENTION_BY_STATE: AttentionMap<PhaseStateKind> = {
   waiting: "waiting",
   in_pull_request: "waiting",
   worked_on: "none",
-  nothing_found: "none",
+  nothing_recorded: "none",
 };
 
 export const PLAN_PHASE_CLASS: Record<PhaseStateKind, string> = {
@@ -71,7 +71,7 @@ export const PLAN_PHASE_CLASS: Record<PhaseStateKind, string> = {
   waiting: WAITING_AMBER,
   in_pull_request: WAITING_AMBER,
   worked_on: INERT,
-  nothing_found: INERT,
+  nothing_recorded: INERT,
 };
 
 export const PLAN_PHASE_AUTHOR_GLYPH_STATES: ReadonlySet<PhaseStateKind> =
@@ -90,7 +90,7 @@ const PHASE_LABEL: Record<PhaseStateKind, string> = {
   waiting: "Waiting",
   in_pull_request: "In a pull request",
   worked_on: "Worked on",
-  nothing_found: "Nothing found",
+  nothing_recorded: "Nothing recorded",
 };
 
 export function phaseStatus(line: PhaseLine): RowStatus<PhaseStateKind> {

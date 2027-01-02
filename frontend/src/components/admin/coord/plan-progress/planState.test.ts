@@ -1,6 +1,7 @@
 /** One test for each row of the plan's table of states, and for their order. */
 import { describe, expect, it } from "vitest";
 import type { DeliveryView } from "@/lib/api/operations/coordPlans";
+import { stateWords } from "./planState";
 import { readPlanProgress } from "./readPlanProgress";
 import {
   answer,
@@ -535,6 +536,23 @@ describe("what a red or a green mark needs", () => {
       expect(
         stateOf({ record: shipped, proof: allConfirmed, ...more }).kind
       ).toBe("not_known");
+  });
+});
+
+describe("the word and the sentence of a state", () => {
+  const words = (more: Partial<PlanProgressInput>) => stateWords(stateOf(more));
+
+  it("stand one after the other", () => {
+    expect(words({})).toBe(
+      "Stopped. Nothing has changed for 50 days, and nothing is set to start it."
+    );
+  });
+
+  it("are one where the sentence holds the word", () => {
+    expect(words({ record: saysShipped })).toMatch(
+      /^Its own text says it is finished, but /
+    );
+    expect(words({ record: READING })).toBe("Reading the plan…");
   });
 });
 

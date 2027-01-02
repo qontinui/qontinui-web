@@ -86,7 +86,7 @@ describe("EvidencePanel", () => {
 
   it("says unknown, not none, when the read fails", async () => {
     httpGet.mockRejectedValue(new Error("Failed to fetch"));
-    render(<EvidencePanel slug={SLUG} phaseNames={{}} />);
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
     open();
     expect(await screen.findByTestId("coord-plan-evidence-unknown")).toHaveTextContent(
       /unknown, not none/
@@ -96,12 +96,17 @@ describe("EvidencePanel", () => {
 
   it("renders each declared phase's evidence, who and when, and manual citations", async () => {
     httpGet.mockResolvedValue(UNIT);
-    render(<EvidencePanel slug={SLUG} phaseNames={{ 2: "Beta" }} />);
+    render(
+      <EvidencePanel
+        slug={SLUG}
+        metadata={{ phases: [{ index: 2, name: "Phase 2: Beta" }] }}
+      />
+    );
     open();
     const rows = await screen.findAllByTestId("coord-plan-evidence-phase-row");
     expect(rows.map((r) => r.textContent)).toEqual([
-      "1Delivered by a landed PR",
-      "2 · BetaAttested done",
+      "2 · BetaConfirmed: proof was recorded for it",
+      "1Confirmed: a landed pull request names it",
       "3Not confirmed",
     ]);
     const att = screen.getAllByTestId("coord-plan-evidence-attestation");
@@ -114,10 +119,87 @@ describe("EvidencePanel", () => {
     expect(httpGet.mock.calls[0][0]).toContain("with_citations=1");
   });
 
+  it("does not say that there are no phases when they could not be read", async () => {
+    httpGet.mockResolvedValue({
+      ...UNIT,
+      delivery: null,
+      delivery_error: "deadline",
+    });
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
+    open();
+    expect(
+      await screen.findByTestId("coord-plan-evidence-no-phases")
+    ).toHaveTextContent(
+      /^Which phases this work unit has could not be read\.$/
+    );
+  });
+
+  it("names the phases that coord did not answer for, as not read", async () => {
+    httpGet.mockResolvedValue({ ...UNIT, delivery: null, delivery_error: "x" });
+    const phases = [{ index: 1, name: "Phase 1: Alpha" }];
+    render(<EvidencePanel slug={SLUG} metadata={{ phases }} />);
+    open();
+    expect(
+      await screen.findByTestId("coord-plan-evidence-phase-row")
+    ).toHaveTextContent("1 · AlphaCould not be read");
+  });
+
+  it("says that there are none when coord answers so", async () => {
+    httpGet.mockResolvedValue({ ...UNIT, delivery: { phases_delivered: [] } });
+    render(<EvidencePanel slug={SLUG} metadata={{}} />);
+    open();
+    expect(
+      await screen.findByTestId("coord-plan-evidence-no-phases")
+    ).toHaveTextContent(
+      /^This work unit names no phases, so there is nothing to attest\. Enter them in the Schedule panel first\.$/
+    );
+  });
+
+  it("calls a phase what the plan calls it, and confirms what the plan's page confirms", async () => {
+    httpGet.mockResolvedValue({
+      ...UNIT,
+      delivery: {
+        ...UNIT.delivery,
+        phases_declared_indices: [1, 2, 3],
+        phases_declared_labels: ["B"],
+        phases_complete_scope: true,
+      },
+    });
+    const phases = [
+      { index: 1, name: "Phase 1: Alpha" },
+      { index: 2, name: "Phase 1b: Beta" },
+      { index: 3, name: "Phase 2: Gamma" },
+    ];
+    render(<EvidencePanel slug={SLUG} metadata={{ phases }} />);
+    open();
+    const rows = await screen.findAllByTestId("coord-plan-evidence-phase-row");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "1 · AlphaConfirmed: a landed pull request names it",
+      "1b · BetaConfirmed: proof was recorded for it",
+      "2 · GammaConfirmed: one landed pull request covers the whole plan",
+      "BConfirmed: one landed pull request covers the whole plan",
+    ]);
+    const [attested] = screen.getAllByTestId("coord-plan-evidence-attestation");
+    expect(attested).toHaveTextContent(/^Phase 1b/);
+    // coord takes an attestation by index; a phase with a letter has none.
+    const choices = screen.getByTestId("coord-plan-evidence-attest-phase");
+    expect(
+      [...choices.querySelectorAll("option")].map((o) => [
+        o.value,
+        o.textContent,
+      ])
+    ).toEqual([
+      ["", "phase…"],
+      ["1", "1 · Alpha"],
+      ["2", "1b · Beta"],
+      ["3", "2 · Gamma"],
+    ]);
+  });
+
   it("does not show stale evidence as current when a re-read after a write fails", async () => {
     httpGet.mockResolvedValueOnce(UNIT);
     httpDelete.mockResolvedValue({ outcome: "retracted" });
-    render(<EvidencePanel slug={SLUG} phaseNames={{}} />);
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
     open();
     const retract = await screen.findByTestId("coord-plan-evidence-retract");
     httpGet.mockRejectedValue(new Error("Failed to fetch"));
@@ -130,7 +212,7 @@ describe("EvidencePanel", () => {
   it("says when coord serves no who/when", async () => {
     const { phases_attested_detail: _drop, ...delivery } = UNIT.delivery;
     httpGet.mockResolvedValue({ ...UNIT, delivery });
-    render(<EvidencePanel slug={SLUG} phaseNames={{}} />);
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
     open();
     const att = await screen.findAllByTestId("coord-plan-evidence-attestation");
     expect(att[0]).toHaveTextContent(/does not serve it/);
@@ -139,7 +221,7 @@ describe("EvidencePanel", () => {
   it("attests with a closed request and re-reads", async () => {
     httpGet.mockResolvedValue(UNIT);
     httpPost.mockResolvedValue({ created: true });
-    render(<EvidencePanel slug={SLUG} phaseNames={{}} />);
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
     open();
     fireEvent.change(await screen.findByTestId("coord-plan-evidence-attest-phase"), {
       target: { value: "3" },
@@ -165,7 +247,7 @@ describe("EvidencePanel", () => {
   it("retracts a live attestation", async () => {
     httpGet.mockResolvedValue(UNIT);
     httpDelete.mockResolvedValue({ outcome: "retracted" });
-    render(<EvidencePanel slug={SLUG} phaseNames={{}} />);
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
     open();
     fireEvent.click(await screen.findByTestId("coord-plan-evidence-retract"));
     await waitFor(() => expect(httpDelete).toHaveBeenCalled());
@@ -175,7 +257,7 @@ describe("EvidencePanel", () => {
   it("gives a non-administrator no controls", async () => {
     mockIsAdmin = false;
     httpGet.mockResolvedValue(UNIT);
-    render(<EvidencePanel slug={SLUG} phaseNames={{}} />);
+    render(<EvidencePanel slug={SLUG} metadata={null} />);
     open();
     expect(await screen.findByTestId("coord-admin-only-notice")).toBeTruthy();
     expect(screen.queryByTestId("coord-plan-evidence-retract")).toBeNull();

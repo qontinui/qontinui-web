@@ -75,29 +75,6 @@ export function describeResolution(resolution: string): string {
   }
 }
 
-export type PhaseEvidenceState = "delivered" | "attested" | "not_confirmed";
-
-/** How coord's delivery evidence reads for one declared phase. */
-export function phaseEvidenceState(
-  delivery: DeliveryView | null | undefined,
-  index: number
-): PhaseEvidenceState {
-  if (delivery?.phases_delivered?.includes(index)) return "delivered";
-  if (delivery?.phases_attested?.includes(index)) return "attested";
-  return "not_confirmed";
-}
-
-export function describePhaseEvidence(state: PhaseEvidenceState): string {
-  switch (state) {
-    case "delivered":
-      return "Delivered by a landed PR";
-    case "attested":
-      return "Attested done";
-    case "not_confirmed":
-      return "Not confirmed";
-  }
-}
-
 /** Only citations recorded by hand can be retracted here. */
 export function isManualCitation(c: CitationRow): boolean {
   const s = c.sources;

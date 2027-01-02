@@ -127,9 +127,11 @@ describe("the name of a group", () => {
     });
   });
 
-  it("does not say an old name that only begins the plan's title", () => {
-    const title = "The runner embeds `memories` for one tenant";
-    const called = (stored: string) =>
+  it("does not say an old name that is the plan's own", () => {
+    const called = (
+      stored: string,
+      title = "The runner embeds `memories` for one tenant"
+    ) =>
       read(
         group({
           subproject: { title: stored },
@@ -139,6 +141,11 @@ describe("the name of a group", () => {
     expect(called("The runner embeds memories for…")).toBeNull();
     expect(called("the runner embeds memories for one tenant")).toBeNull();
     expect(called("The runner embeds more")).toBe("The runner embeds more");
+    const dated = "Plan: One lane for all (2026-12-12)";
+    expect(called("One lane for all", dated)).toBeNull();
+    expect(called("One lane for all (2026-12…", dated)).toBeNull();
+    expect(called("Plan: one lane for all plans", dated)).toBeNull();
+    expect(called("One lane for some", dated)).toBe("One lane for some");
   });
 
   it("is the stored one without a plan, and never cut", () => {

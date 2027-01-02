@@ -181,6 +181,7 @@ describe("the phases a label is for", () => {
     ["after Phase 5: start Phase 6", ["6"]],
     ["Phase 1 schema live -> start Phase 2", ["2"]],
     ["phase 3: phases 1 and 2 on main", ["3"]],
+    ["Phase 6, part 1: compare the numbers", ["6"]],
     ["when Phase 2 has landed, Phase 3", ["3"]],
     ["waits for phase 2", ["2"]],
     ["vet→implement safety net", []],
@@ -195,7 +196,22 @@ describe("the phases a label is for", () => {
       "The spec-ci ingester"
     );
     expect(phaseName("Phase 4b: `cutover`")).toBe("Cutover");
-    expect(phaseName("Phase 7")).toBe("Phase 7");
+    expect(phaseName("Phase 7 — ")).toBe("");
+    expect(phaseName("**Phase B**")).toBe("");
+    expect(phaseName("Phase Cleanup")).toBe("Phase Cleanup");
+    expect(phaseName("Phase 2: read-only first")).toBe("Read-only first");
+  });
+
+  it.each([
+    "scripts/docker-container-reap.sh",
+    "plumbing-push.sh: new .md puts",
+    "time_elapsed{since_gate} on both",
+    "captureTimeline {from, to}",
+    "gates::evaluate",
+    "qontinui-coord: one column",
+    "ui-bridge: the client",
+  ])("leaves %s as it is: its first word is a name", (name) => {
+    expect(phaseName(`Phase 3 — \`${name}\``)).toBe(name);
     expect(numberInName("Phase 4b: cutover")).toBe("4b");
     expect(numberInName("The cutover")).toBeNull();
   });

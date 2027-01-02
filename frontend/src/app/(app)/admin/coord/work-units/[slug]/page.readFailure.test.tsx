@@ -18,7 +18,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 
 const httpGet = vi.fn();
 const httpPost = vi.fn();
@@ -116,6 +116,22 @@ describe("CoordPlanDetailPage — a failed read is not an absence", () => {
     expect(
       screen.queryByTestId("coord-plan-detail-unknown")
     ).not.toBeInTheDocument();
+  });
+
+  it("leads to the page that says how far it got, whatever letters its name has", async () => {
+    const slug = "2026-11-03-a/b?c#d é";
+    routeGets({
+      detail: { work_unit: { slug, status: "in_progress" } },
+      history: { history: [] },
+    });
+    render(<CoordPlanDetailPage />);
+    const meta = await screen.findByTestId("coord-plan-meta");
+    expect(
+      within(meta).getByRole("link", { name: "How far it got" })
+    ).toHaveAttribute(
+      "href",
+      "/admin/coord/subprojects/2026-11-03-a%2Fb%3Fc%23d%20%C3%A9"
+    );
   });
 
   it("dashes the history count instead of printing 0 when that read fails", async () => {

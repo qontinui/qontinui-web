@@ -73,13 +73,22 @@ export function phasesNamedBy(label: string | null | undefined): string[] {
   return meant?.phases ?? [];
 }
 
-/** "Phase 10 — The spec-ci ingester" reads "The spec-ci ingester". */
+/** All of a name that says only which phase it is: "Phase 2". */
+const ONLY_A_NUMBER = /^\W*phases?\W*(?:\d+(?:\.\d+)?[a-z]?|[a-z]\d?)\W*$/i;
+
+/** A first word that is a file, a folder, a piece of code or a repository. */
+const IS_A_NAME = /^(?:qontinui|ui-bridge|\S*(?:[_/#{]|::|\.[a-z]|\S[A-Z]))/;
+
+/** "Phase 10 — the spec-ci ingester" reads "The spec-ci ingester". */
 export function phaseName(raw: string): string {
+  if (ONLY_A_NUMBER.test(raw)) return "";
   const name = withoutMarks(raw)
     .replace(/^phases?\s*[-\s]?\s*[\w.]+\s*(?:[—–:.)-]+\s*)*/i, "")
     .trim();
   const bare = name === "" ? withoutMarks(raw) : name;
-  return bare.charAt(0).toUpperCase() + bare.slice(1);
+  return IS_A_NAME.test(bare)
+    ? bare
+    : bare.charAt(0).toUpperCase() + bare.slice(1);
 }
 
 /** The number or letter a phase's own name carries: "4b" of "Phase 4b: …". */

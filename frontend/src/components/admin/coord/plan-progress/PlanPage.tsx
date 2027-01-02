@@ -25,9 +25,10 @@ import { askHref, planSearchHref, unitHref } from "./links";
 import { PlanChanges, PlanPullRequests, PlanSessions } from "./PlanClosedParts";
 import { PlanPhases } from "./PlanPhases";
 import { Clamped, SessionLink, TextButton } from "./planPageParts";
-import type { PlanAction, PlanState } from "./planState";
+import { stateWords, type PlanAction, type PlanState } from "./planState";
 import { PlanWaits } from "./PlanWaits";
 import { lastSessionWords, type SessionReading } from "./sessions";
+import { reposNamedBy, startText } from "./startForm";
 import { summaryOf } from "./summaryLine";
 import { ToneStrip } from "./ToneStrip";
 import {
@@ -56,11 +57,7 @@ function StateLine({ reading }: { reading: PlanReading }) {
   return (
     <ToneStrip
       tone={state.tone}
-      headline={
-        state.kind === "reading" || state.sentence.startsWith(state.badge)
-          ? state.sentence
-          : `${state.badge}. ${state.sentence}`
-      }
+      headline={stateWords(state)}
       detail={detail}
       data-testid="coord-plan-state"
     />
@@ -398,6 +395,11 @@ export function PlanPage({ slug }: { slug: string }) {
             title: progress.title,
             status: record?.unit.status,
           }}
+          instructions={startText(
+            { slug, status: record?.unit.status, now },
+            progress
+          )}
+          namedRepos={reposNamedBy(record?.unit.metadata)}
           onSuccess={() => setStartedAt(Date.now())}
         />
       )}

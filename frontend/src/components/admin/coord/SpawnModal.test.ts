@@ -27,6 +27,7 @@ import {
   formatUtilization,
   parsePlanPhase,
   planInstructions,
+  startInstructions,
 } from "./spawnModel";
 import type { ClaudeAccountRow } from "@/lib/api/operations/agents";
 
@@ -618,5 +619,34 @@ describe("planInstructions", () => {
     expect(text).not.toMatch(/Implement this plan/);
     expect(text).toMatch(/marked “Shipped”.*Finish only that/i);
     expect(text).not.toContain("Title:");
+  });
+
+  it("begins with the task it is given", () => {
+    const text = planInstructions({
+      slug: "2026-12-01-x",
+      status: "in_progress",
+      opening: "Check whether it is finished.",
+    });
+    expect(text).toBe("Check whether it is finished.\n\nPlan: 2026-12-01-x");
+  });
+});
+
+describe("startInstructions", () => {
+  const said = (status: string | null) =>
+    startInstructions({ slug: "2026-12-01-x", status });
+
+  it("adds what the plan's status says to look at first", () => {
+    expect(said("in_progress")).toMatch(
+      /\n\nPlan: 2026-12-01-x\n\nThis plan is marked in progress\. Find out first/
+    );
+    expect(said("blocked")).toMatch(/marked blocked\. Read why first/);
+    expect(said("draft")).toMatch(/a draft that nobody is recorded to have/);
+  });
+
+  it("adds nothing for any other status, or none", () => {
+    for (const status of ["vetted", "something_new", null])
+      expect(said(status)).toBe(
+        planInstructions({ slug: "2026-12-01-x", status })
+      );
   });
 });
