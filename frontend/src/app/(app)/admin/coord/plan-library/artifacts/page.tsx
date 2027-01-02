@@ -20,6 +20,7 @@
 import Link from "next/link";
 import { Files } from "lucide-react";
 import { PlanLibraryList } from "../_components/PlanLibraryList";
+import { LatestReports } from "../_components/LatestReports";
 
 export default function PlanLibraryArtifactsPage() {
   return (
@@ -34,8 +35,7 @@ export default function PlanLibraryArtifactsPage() {
         />
         <h2 className="text-sm font-semibold">Artifact library</h2>
         <p className="max-w-4xl text-xs text-muted-foreground">
-          Every artifact kind the fleet captures — a searchable <em>index</em>,{" "}
-          <strong>not a backup</strong>. Plans, reconciled against coord, are on{" "}
+          What your agents wrote, to read or to search. Plans are on{" "}
           <Link
             href="/admin/coord/plans"
             className="underline"
@@ -43,7 +43,7 @@ export default function PlanLibraryArtifactsPage() {
           >
             Plans
           </Link>
-          ; the capture dials are on{" "}
+          ; what is collected is set in{" "}
           <Link
             href="/admin/coord/plan-library/settings"
             className="underline"
@@ -54,6 +54,7 @@ export default function PlanLibraryArtifactsPage() {
           .
         </p>
       </div>
+      <LatestReports />
 
       <PlanLibraryList />
     </div>

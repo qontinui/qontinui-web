@@ -31,6 +31,7 @@ import {
 } from "../types";
 import { resolveStatusCurrency } from "../statusCurrency";
 import { StatusCurrencyBadge } from "./StatusCurrencyBadge";
+import { ArtifactReader } from "./ArtifactReader";
 
 function formatWhen(iso: string | null): string {
   if (!iso) return "unknown";
@@ -335,6 +336,13 @@ interface ArtifactDetailPanelProps {
   onClose: () => void;
   /** Extra classes for the panel container (e.g. re-rounding when pinned). */
   className?: string;
+  /**
+   * Open on the document's text ({@link ArtifactReader}); this panel, the full
+   * record, is then one press away. For a page people come to in order to read.
+   */
+  textFirst?: boolean;
+  /** With `textFirst`: opened under its own row, which shows the title. */
+  inRow?: boolean;
 }
 
 /**
@@ -355,7 +363,11 @@ export function ArtifactDetailPanel({
   onOpenArtifact,
   onClose,
   className,
+  textFirst = false,
+  inRow = false,
 }: ArtifactDetailPanelProps) {
+  /** With `textFirst`: the artifact whose full record was asked for. */
+  const [recordOf, setRecordOf] = useState<string | null>(null);
   const [detail, setDetail] = useState<WorkArtifactDetail | null>(null);
   const [loading, setLoading] = useState(false);
   /** The fetch came back empty. Distinct from `loading` — see the render. */
@@ -448,6 +460,18 @@ export function ArtifactDetailPanel({
     if (ok) await load(id);
     setSavingKind(false);
   };
+
+  if (textFirst && detail && !failed && !loading && recordOf !== detail.id) {
+    return (
+      <ArtifactReader
+        detail={detail}
+        inRow={inRow}
+        onShowRecord={() => setRecordOf(detail.id)}
+        onClose={onClose}
+        className={className}
+      />
+    );
+  }
 
   const header = (
     <div className="space-y-0.5">
@@ -636,7 +660,17 @@ export function ArtifactDetailPanel({
          * does not depend on whether the fetch worked.
          */
         artifactId !== null ? (
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {textFirst && detail && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setRecordOf(null)}
+                data-testid="artifact-detail-back-to-text"
+              >
+                Back to the text
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={onClose}>
               Close
             </Button>

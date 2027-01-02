@@ -11,12 +11,17 @@ vi.mock("../_components/PlanLibraryList", () => ({
   PlanLibraryList: () => <div data-testid="stub-artifact-list" />,
 }));
 
+vi.mock("../_components/LatestReports", () => ({
+  LatestReports: () => <div data-testid="stub-latest-reports" />,
+}));
+
 import PlanLibraryArtifactsPage from "./page";
 
 describe("/admin/coord/plan-library/artifacts", () => {
   it("renders the all-kinds list and links to plans and settings", () => {
     render(<PlanLibraryArtifactsPage />);
     expect(screen.getByTestId("stub-artifact-list")).toBeInTheDocument();
+    expect(screen.getByTestId("stub-latest-reports")).toBeInTheDocument();
     expect(
       screen.getByTestId("plan-library-artifacts-plans-link")
     ).toHaveAttribute("href", "/admin/coord/plans");

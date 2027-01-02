@@ -153,14 +153,36 @@ describe("the artifact detail is anchored in one of two places, never neither", 
 });
 
 describe("every kind is browsable", () => {
-  it("asks for no kind by default and renders a non-plan artifact", async () => {
+  it("opens on reports, and reads every kind when asked to", async () => {
+    await renderList();
+    expect(String(get.mock.calls[0]?.[0])).toContain(
+      "kind=investigation_report"
+    );
+    // A search that looks at one kind says so, with the way out beside it.
+    fireEvent.change(screen.getByTestId("plan-library-q"), {
+      target: { value: "merge train" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search every kind" }));
+    await waitFor(() => {
+      const last = String(get.mock.calls.at(-1)?.[0]);
+      expect(last).toContain("q=merge+train");
+      expect(last).not.toContain("kind=");
+    });
+    expect(screen.queryByTestId("plan-library-one-kind")).toBeNull();
+    fireEvent.click(screen.getByTestId("plan-library-clear"));
+    await waitFor(() =>
+      expect(String(get.mock.calls.at(-1)?.[0])).toContain(
+        "kind=investigation_report"
+      )
+    );
+  });
+
+  it("renders a non-plan artifact with its kind", async () => {
     get.mockResolvedValue({
       items: [artifact(ON_PAGE, { kind: "handoff" })],
       total: 1,
     });
     await renderList();
-    // `/admin/coord/plans` reads kind=plan only; this list must not.
-    expect(String(get.mock.calls[0]?.[0])).not.toContain("kind=");
     expect(screen.getByTestId(`artifact-row-${ON_PAGE}`)).toHaveTextContent(
       /handoff/i
     );

@@ -14,10 +14,11 @@ import {
 } from "@/components/ui/select";
 import {
   AlertTriangle,
-  FileText,
-  Lock,
+  ChevronLeft,
+  ChevronRight,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { RecordRow, RowTime } from "@/components/console";
@@ -26,8 +27,14 @@ import { usePlanLibrary } from "../_hooks/usePlanLibrary";
 import { ArtifactDetailPanel } from "./ArtifactDetailPanel";
 import { StatusCurrencyBadge } from "./StatusCurrencyBadge";
 import {
+  KINDS_BY_USE,
+  localDay,
+  rewrittenAt,
+  statusWords,
+} from "./artifactRow";
+import { DEFAULT_FILTERS } from "../_hooks/usePlanLibrary";
+import {
   KIND_LABELS,
-  WORK_ARTIFACT_KINDS,
   kindLabel,
   type WorkArtifactKind,
   type WorkArtifactSummary,
@@ -36,55 +43,64 @@ import {
 /** The `kind` Select uses a sentinel because Radix reserves the empty value. */
 const ANY_KIND = "__any__";
 
+/** Rows shown of a page before "Show N more". */
+const ROWS_SHOWN = 10;
+
 function ArtifactRow({
   item,
+  showKind,
   expanded,
   onToggle,
   children,
 }: {
   item: WorkArtifactSummary;
+  /** Off while the list holds one kind: every row would say the same. */
+  showKind: boolean;
   expanded: boolean;
   onToggle: () => void;
   children?: ReactNode;
 }) {
+  const rewritten = rewrittenAt(item);
   return (
     <RecordRow
       data-testid={`artifact-row-${item.id}`}
       rowKey={item.id}
       expanded={expanded}
       onToggle={onToggle}
-      identity={kindLabel(item.kind)}
+      // The date the list is ordered by.
+      identity={
+        <span title="Added to the library">
+          {localDay(item.created_at) ?? "no date"}
+        </span>
+      }
       label={
         <span
           title={`${item.slug}${item.title ? ` — ${item.title}` : ""}`}
-          className="inline-flex items-center gap-1.5"
+          className="font-medium"
         >
-          <FileText
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span className="font-medium">{item.title || item.slug}</span>
-          {item.kind_locked && (
-            <Lock
-              className="size-3 shrink-0 text-muted-foreground"
-              aria-label="kind locked"
-            />
-          )}
-          {item.status && (
-            <Badge variant="outline" className="shrink-0 text-[11px]">
-              {item.status}
-            </Badge>
-          )}
-          <StatusCurrencyBadge currency={item.status_currency} />
+          {item.title || item.slug}
         </span>
       }
-      // The card's second muted line — `slug · repo · vN · captured_by · date`
-      // — does not survive R2's one-line contract intact. The two fields that
-      // identify the row for a human ride here; `slug`, `captured_by` and the
-      // exact version are in the expanded panel's header, one click away.
-      reason={`${item.source_repo ?? "no source repo"} · v${item.current_version}`}
-      reasonTestId="artifact-row-reason"
-      time={<RowTime at={item.updated_at} verb="Updated" />}
+      status={
+        <span className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          {showKind && (
+            <Badge variant="outline" className="text-[11px]">
+              {kindLabel(item.kind)}
+            </Badge>
+          )}
+          {item.status && <span>{statusWords(item.status)}</span>}
+          {/* A plan's status is copied from a file, so it can be out of date.
+              Every other kind's is what its writer said once. */}
+          {item.kind === "plan" && (
+            <StatusCurrencyBadge currency={item.status_currency} />
+          )}
+        </span>
+      }
+      time={
+        rewritten ? (
+          <RowTime at={rewritten} verb="Updated" prefix="updated " />
+        ) : undefined
+      }
     >
       {children}
     </RecordRow>
@@ -106,7 +122,7 @@ function ArtifactRow({
  * returns an empty page, never a 422). The values present on the loaded page
  * are offered as chips, clearly labelled as coming from this page — a
  * dropdown built from them would cap the operator at what page 1 happens to
- * hold, without saying so.
+ * hold, without saying so. Both, and the chips, sit behind "More filters".
  *
  * ## Two anchors for one detail panel
  *
@@ -132,6 +148,7 @@ export function PlanLibraryList() {
     seen,
     items,
     window,
+    answered,
     pager,
     loading,
     error,
@@ -139,6 +156,10 @@ export function PlanLibraryList() {
     fetchDetail,
     correctKind,
   } = usePlanLibrary();
+
+  const [moreFilters, setMoreFilters] = useState(false);
+  /** The page that was unfolded. Another page or filter starts folded. */
+  const [unfolded, setUnfolded] = useState<string | null>(null);
 
   /** The open artifact, or `null`. One at a time (R5). */
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -162,23 +183,53 @@ export function PlanLibraryList() {
       onOpenArtifact={openArtifact}
       onClose={closeArtifact}
       className={extra}
+      textFirst
+      inRow={extra === undefined}
     />
   );
 
+  const narrowed = filters.status !== "" || filters.repo !== "";
+  // An open row is never folded away from under its reader.
+  const openAt = items.findIndex((i) => i.id === detailId);
+  const pageKey = JSON.stringify([answered, window?.start]);
+  /** The rows answer what the controls say now, not the question before. */
+  const current =
+    answered !== null &&
+    (Object.keys(filters) as (keyof typeof filters)[]).every(
+      (key) => answered[key] === filters[key]
+    );
+  const rows =
+    unfolded === pageKey
+      ? items
+      : items.slice(0, Math.max(ROWS_SHOWN, openAt + 1));
+  const folded = items.length - rows.length;
+
   const hasFilters =
-    filters.kind !== "" ||
+    filters.kind !== DEFAULT_FILTERS.kind ||
     filters.status !== "" ||
     filters.repo !== "" ||
     filters.q !== "";
 
   return (
     <section className="space-y-3" data-testid="plan-library-list">
+      <h3 className="text-sm font-semibold">
+        All documents{" "}
+        <span className="font-normal text-muted-foreground">
+          newest added first
+          {current &&
+            window?.populationTotal != null &&
+            ` · ${window.populationTotal.toLocaleString()} ${
+              filters.kind === "" ? "of every kind" : "of this kind"
+            }${filters.q.trim() !== "" || narrowed ? " match" : ""}`}
+        </span>
+      </h3>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="pl-8"
-            placeholder="Search title and body…"
+            placeholder="Search title and text"
+            aria-label="Search documents"
             value={filters.q}
             onChange={(e) => updateFilter("q", e.target.value)}
             data-testid="plan-library-q"
@@ -191,12 +242,16 @@ export function PlanLibraryList() {
             updateFilter("kind", v === ANY_KIND ? "" : (v as WorkArtifactKind))
           }
         >
-          <SelectTrigger className="w-[200px]" data-testid="plan-library-kind">
+          <SelectTrigger
+            className="w-[200px]"
+            aria-label="Kind of document"
+            data-testid="plan-library-kind"
+          >
             <SelectValue placeholder="All kinds" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={ANY_KIND}>All kinds</SelectItem>
-            {WORK_ARTIFACT_KINDS.map((k) => (
+            {KINDS_BY_USE.map((k) => (
               <SelectItem key={k} value={k}>
                 {KIND_LABELS[k]}
               </SelectItem>
@@ -204,21 +259,17 @@ export function PlanLibraryList() {
           </SelectContent>
         </Select>
 
-        <Input
-          className="w-[160px]"
-          placeholder="Status"
-          value={filters.status}
-          onChange={(e) => updateFilter("status", e.target.value)}
-          data-testid="plan-library-status"
-        />
-
-        <Input
-          className="w-[160px]"
-          placeholder="Repo"
-          value={filters.repo}
-          onChange={(e) => updateFilter("repo", e.target.value)}
-          data-testid="plan-library-repo"
-        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={moreFilters}
+          onClick={() => setMoreFilters((open) => !open)}
+          data-testid="plan-library-more-filters"
+        >
+          <SlidersHorizontal className="size-3.5" aria-hidden />
+          More filters{narrowed && !moreFilters ? " (on)" : ""}
+        </Button>
 
         {hasFilters && (
           <Button
@@ -237,10 +288,65 @@ export function PlanLibraryList() {
           size="sm"
           onClick={reload}
           disabled={loading}
+          aria-label="Refresh the list"
           data-testid="plan-library-refresh"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
         </Button>
+
+        {moreFilters && (
+          <div
+            className="basis-full space-y-2 rounded-md border border-border p-3"
+            data-testid="plan-library-more-filters-panel"
+          >
+            <div className="flex flex-wrap gap-2">
+              <Input
+                className="w-full sm:w-[220px]"
+                placeholder="Status, exactly as written"
+                aria-label="Status"
+                value={filters.status}
+                onChange={(e) => updateFilter("status", e.target.value)}
+                data-testid="plan-library-status"
+              />
+              <Input
+                className="w-full sm:w-[320px]"
+                placeholder="Repository or folder"
+                aria-label="Repository or folder"
+                value={filters.repo}
+                onChange={(e) => updateFilter("repo", e.target.value)}
+                data-testid="plan-library-repo"
+              />
+            </div>
+            {/* Suggestions from the LOADED page — not the whole corpus. */}
+            {(seen.statuses.length > 0 || seen.repos.length > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span>On this page:</span>
+                {seen.statuses.map((s) => (
+                  <button
+                    key={`status-${s}`}
+                    type="button"
+                    className="rounded bg-muted px-1.5 py-0.5 hover:bg-muted/70"
+                    onClick={() => updateFilter("status", s)}
+                    data-testid={`facet-status-${s}`}
+                  >
+                    {s}
+                  </button>
+                ))}
+                {seen.repos.map((r) => (
+                  <button
+                    key={`repo-${r}`}
+                    type="button"
+                    className="rounded bg-muted px-1.5 py-0.5 hover:bg-muted/70"
+                    onClick={() => updateFilter("repo", r)}
+                    data-testid={`facet-repo-${r}`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* The pinned anchor: an artifact opened from somewhere other than this
@@ -256,33 +362,22 @@ export function PlanLibraryList() {
         </div>
       )}
 
-      {/* Suggestions from the LOADED page — explicitly not the whole corpus. */}
-      {(seen.statuses.length > 0 || seen.repos.length > 0) && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span>On this page:</span>
-          {seen.statuses.map((s) => (
-            <button
-              key={`status-${s}`}
-              type="button"
-              className="rounded bg-muted px-1.5 py-0.5 hover:bg-muted/70"
-              onClick={() => updateFilter("status", s)}
-              data-testid={`facet-status-${s}`}
-            >
-              {s}
-            </button>
-          ))}
-          {seen.repos.map((r) => (
-            <button
-              key={`repo-${r}`}
-              type="button"
-              className="rounded bg-muted px-1.5 py-0.5 hover:bg-muted/70"
-              onClick={() => updateFilter("repo", r)}
-              data-testid={`facet-repo-${r}`}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
+      {filters.q.trim() !== "" && filters.kind !== "" && (
+        <p
+          className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground"
+          data-testid="plan-library-one-kind"
+        >
+          Searching one kind only: {kindLabel(filters.kind).toLowerCase()}.
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto p-0"
+            onClick={() => updateFilter("kind", "")}
+          >
+            Search every kind
+          </Button>
+        </p>
       )}
 
       {error && (
@@ -314,13 +409,14 @@ export function PlanLibraryList() {
           data-testid="plan-library-empty"
         >
           {hasFilters
-            ? "No artifacts match these filters."
-            : "The library is empty. Nothing has been captured yet."}
+            ? "No documents match these filters."
+            : "No reports here yet. Other kinds may hold documents: choose “All kinds”."}
         </p>
       ) : (
         <div className="space-y-1.5">
-          {items.map((item) => (
+          {rows.map((item) => (
             <ArtifactRow
+              showKind={item.kind !== filters.kind}
               key={item.id}
               item={item}
               expanded={detailId === item.id}
@@ -331,10 +427,21 @@ export function PlanLibraryList() {
               {detailId === item.id && detailPanel()}
             </ArtifactRow>
           ))}
+          {folded > 0 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setUnfolded(pageKey)}
+              data-testid="plan-library-show-more"
+            >
+              Show {folded} more
+            </Button>
+          )}
         </div>
       )}
 
-      {window && (window.hasMore || pager.canPrev) && (
+      {window && folded === 0 && (window.hasMore || pager.canPrev) && (
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span data-testid="plan-library-range">
             {window.shown === 0
@@ -353,7 +460,8 @@ export function PlanLibraryList() {
               onClick={pager.prev}
               data-testid="plan-library-prev"
             >
-              Previous
+              <ChevronLeft className="size-3.5" aria-hidden />
+              Newer
             </Button>
             <Button
               variant="outline"
@@ -366,7 +474,8 @@ export function PlanLibraryList() {
               }}
               data-testid="plan-library-next"
             >
-              Next
+              Older
+              <ChevronRight className="size-3.5" aria-hidden />
             </Button>
           </div>
         </div>

@@ -36,8 +36,13 @@ export interface PlanLibraryFilters {
   q: string;
 }
 
-export const EMPTY_FILTERS: PlanLibraryFilters = {
-  kind: "",
+/**
+ * What the list opens on and "Clear" returns to. Reports, because those are
+ * written to be read; plans are more than half of all documents and have a
+ * page of their own. Every kind (`""`) is one choice away.
+ */
+export const DEFAULT_FILTERS: PlanLibraryFilters = {
+  kind: "investigation_report",
   status: "",
   repo: "",
   q: "",
@@ -67,6 +72,8 @@ function toQuery(filters: PlanLibraryFilters, cursor: string | null): string {
  */
 const TEXT_FILTER_DEBOUNCE_MS = 300;
 
+const noRead = () => undefined;
+
 /**
  * The ALL-KINDS artifact list (`/admin/coord/plan-library/artifacts`), plus
  * the single-artifact read and the inline kind correction.
@@ -87,13 +94,15 @@ const TEXT_FILTER_DEBOUNCE_MS = 300;
  */
 export function usePlanLibrary() {
   //: What the inputs show — updates on every keystroke.
-  const [filters, setFilters] = useState<PlanLibraryFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<PlanLibraryFilters>(DEFAULT_FILTERS);
   //: What has actually been sent — trails `filters` by the debounce.
-  const [applied, setApplied] = useState<PlanLibraryFilters>(EMPTY_FILTERS);
+  const [applied, setApplied] = useState<PlanLibraryFilters>(DEFAULT_FILTERS);
   const pager = useCursorPager();
   const { cursor, start, reset: resetPager } = pager;
   const [items, setItems] = useState<WorkArtifactSummary[]>([]);
   const [window, setWindow] = useState<BoundedWindow | null>(null);
+  //: The filters `items` and `window` answer; they trail `applied` by a read.
+  const [answered, setAnswered] = useState<PlanLibraryFilters | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -128,6 +137,11 @@ export function usePlanLibrary() {
    * the live request is still out.
    */
   const requestIdRef = useRef(0);
+  //: The query and page the rows on screen answer.
+  const shown = useRef<{
+    applied: PlanLibraryFilters;
+    cursor: string | null;
+  } | null>(null);
 
   const load = useCallback(async () => {
     const reqId = ++requestIdRef.current;
@@ -141,6 +155,8 @@ export function usePlanLibrary() {
       if (reqId !== requestIdRef.current) return;
       setItems(data.items ?? []);
       setWindow(describeBoundedWindow(data, start));
+      setAnswered(applied);
+      shown.current = { applied, cursor };
       setError(null);
     } catch (err) {
       if (reqId !== requestIdRef.current) return;
@@ -169,9 +185,9 @@ export function usePlanLibrary() {
 
   const resetFilters = useCallback(() => {
     resetPager();
-    setFilters(EMPTY_FILTERS);
+    setFilters(DEFAULT_FILTERS);
     // Clearing is a discrete action, so it skips the debounce entirely.
-    setApplied(EMPTY_FILTERS);
+    setApplied(DEFAULT_FILTERS);
   }, [resetPager]);
 
   /** Distinct statuses/repos on the LOADED page — suggestions, not a ceiling. */
@@ -189,9 +205,40 @@ export function usePlanLibrary() {
     };
   }, [items]);
 
-  // A kind is part of the artifact's identity: a correction must re-read
-  // THIS list, or the row would show the correction as not having happened.
-  const { fetchDetail, correctKind } = useArtifactDocument(load);
+  // A kind is part of the artifact's identity: a correction must reach THIS
+  // list, or the row would show the correction as not having happened. A row
+  // listed under one kind is relabelled where it is: reading again would drop
+  // it, and close the document its reader has open. The next read drops it.
+  const { fetchDetail, correctKind: writeKind } = useArtifactDocument(noRead);
+  // What the page asks for when the write returns, not when it was sent.
+  const now = useRef({ applied, cursor, items, load });
+  useEffect(() => {
+    now.current = { applied, cursor, items, load };
+  }, [applied, cursor, items, load]);
+  const correctKind = useCallback(
+    async (id: string, kind: WorkArtifactKind): Promise<boolean> => {
+      if (!(await writeKind(id, kind))) return false;
+      const { applied, cursor, items, load } = now.current;
+      if (applied.kind !== "" && items.some((item) => item.id === id)) {
+        // A refresh still out may have been answered before the write. A read
+        // for another query or page is let land.
+        if (
+          shown.current?.applied === applied &&
+          shown.current.cursor === cursor
+        ) {
+          requestIdRef.current += 1;
+          setLoading(false);
+        }
+        setItems((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, kind } : item))
+        );
+      } else {
+        await load();
+      }
+      return true;
+    },
+    [writeKind]
+  );
 
   return {
     filters,
@@ -201,6 +248,7 @@ export function usePlanLibrary() {
     items,
     /** The page's bound: rows before it, the population total, more-or-not. */
     window,
+    answered,
     pager,
     loading,
     error,
