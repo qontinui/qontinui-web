@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from tests._alembic_harness import (
+    ConstraintState,
     admin_url_or_skip,
     backend_root,
     constraint_state,
@@ -27,7 +28,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "overview_11_no_anthropic_connector"
-_PARENT_REVISION_ID = "project_proposals_01"
+_PARENT_REVISION_ID = "coord_hooks_04_drop_attempt_audits"
 _REVISION_FILENAME = "overview_11_no_anthropic_connector.py"
 
 
@@ -56,17 +57,19 @@ def _vendor(conn, tenant, name: str, connector: str, config: str = "{}") -> str:
     )
 
 
-def _validated(engine) -> bool:
+def _check(engine) -> ConstraintState:
     state = constraint_state(
         engine, "vendors", "ck_overview_vendors_connector", "overview"
     )
-    return state is not None and state.validated
+    assert state is not None
+    return state
 
 
 def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
     tenant = uuid4()
     with ephemeral_database(_admin_url, "overview_11_rtp") as (engine, db_url):
         run_alembic(backend_root(), db_url, "upgrade", _PARENT_REVISION_ID)
+        before = _check(engine)
         with engine.begin() as conn:
             held = _vendor(
                 conn, tenant, "Anthropic", "anthropic_cost_report", '{"a": 1}'
@@ -90,7 +93,7 @@ def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
             )
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _validated(engine)
+        assert _check(engine).validated
         with engine.begin() as conn:
             rows = conn.execute(
                 text(
@@ -114,9 +117,10 @@ def test_upgrade_downgrade_upgrade(_admin_url: str) -> None:
                 _vendor(conn, tenant, "Claude", "anthropic_cost_report")
 
         run_alembic(backend_root(), db_url, "downgrade", _PARENT_REVISION_ID)
-        assert _validated(engine)
+        # The whole definition: the list's order is part of the stored schema.
+        assert _check(engine) == before
         with engine.begin() as conn:
             _vendor(conn, tenant, "Claude", "anthropic_cost_report")
 
         run_alembic(backend_root(), db_url, "upgrade", _REVISION_ID)
-        assert _validated(engine)
+        assert _check(engine).validated
