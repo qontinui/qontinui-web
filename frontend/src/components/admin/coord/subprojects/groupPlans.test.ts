@@ -981,6 +981,7 @@ describe("a group whose plans are all shipped", () => {
 
   it("is green only while coord finds nothing that stands still", () => {
     expect(state({ headline: "done" }).tone).toBe("green");
+    expect(state({ headline: "done" }).detail).not.toContain("Shipped.");
     const still = state({
       headline: "stalled",
       reasons: [

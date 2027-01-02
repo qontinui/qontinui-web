@@ -603,6 +603,41 @@ describe("what only part of the answers tell", () => {
     expect(progress({ citations: cited }).changes.unread).toContain(days);
   });
 
+  it("is not whole while a part of the proof or of the commits is missing", () => {
+    const unread = (more: Partial<PlanProgressInput>) =>
+      progress(more).changes.unread;
+    const proof = { phases_declared_indices: [1], phases_attested: [1] };
+    expect(unread({ proof: read(proof) })).toContain("proof of its phases");
+    expect(
+      unread({ proof: read({ ...proof, phases_attested_detail: [] }) })
+    ).not.toContain("proof of its phases");
+    const commits = "commits that landed without a pull request";
+    const served = { answer: read(answer()) };
+    expect(unread({ ...served, citations: NOT_READ })).toContain(commits);
+    expect(unread({ ...served, citations: read([]) })).not.toContain(commits);
+  });
+
+  it("dates a reason that may be over by now", () => {
+    const [change] = progress({
+      record: read(
+        record(
+          {},
+          {
+            history: [
+              {
+                from_status: "in_progress",
+                to_status: "blocked",
+                transitioned_at: daysAgo(3),
+                reason: "HELD behind qontinui/qontinui-coord#4760",
+              },
+            ],
+          }
+        )
+      ),
+    }).changes.items;
+    expect(change?.reason ?? "").toMatch(/^The reason then: /);
+  });
+
   it("is the number that the list of phases shows", () => {
     const { changes, phases } = progress({
       record: read(
@@ -773,7 +808,11 @@ describe("one session with two lines", () => {
   it("is told of each phase by its own line", () => {
     const of = (number: string) =>
       both.phases.lines.find((l) => l.number === number)?.sessions;
-    expect(of("2")).toHaveLength(1);
-    expect(of("3")).toHaveLength(1);
+    expect(of("2")).toMatchObject([
+      { closingLine: "The second part is done." },
+    ]);
+    expect(of("3")).toMatchObject([
+      { closingLine: "No access", end: "gave up" },
+    ]);
   });
 });

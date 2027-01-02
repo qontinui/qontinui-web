@@ -220,6 +220,13 @@ describe("a pull request that was closed", () => {
     expect(wait.impossible).toBeNull();
   });
 
+  it("waits once for one that the text names twice", () => {
+    const wait = closed(
+      "PR closed without merging; declared successor qontinui/qontinui-coord#4790 (open); declared successor qontinui/qontinui-coord#4790 (open)"
+    );
+    expect(wait.line).toBe("#4790 lands in qontinui-coord");
+  });
+
   it("is known by every wording that coord has for it", () => {
     for (const reason of [
       "pr x closed unmerged",

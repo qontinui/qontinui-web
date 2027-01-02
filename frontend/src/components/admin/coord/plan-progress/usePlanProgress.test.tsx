@@ -320,6 +320,18 @@ describe("reading it again", () => {
     expect(now).toBeGreaterThan(first ?? Infinity);
   });
 
+  it("is as old as the question that could not be read again", async () => {
+    server.gates = { gates: [question] };
+    server.questions = { "q-1": openQuestion };
+    const { result } = await settled();
+    const first = result.current.readAt;
+    server.questions = { "q-1": new Fails(502) };
+    vi.setSystemTime(NOW + 60_000);
+    await act(() => result.current.refresh());
+    expect(result.current.late).toBe(true);
+    expect(result.current.readAt).toBe(first);
+  });
+
   it("is not called late when only an older read failed after it", async () => {
     const { result } = await settled();
     const quick = server.plan;

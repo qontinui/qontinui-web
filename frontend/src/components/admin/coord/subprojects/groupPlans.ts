@@ -584,7 +584,8 @@ function lineOfPlans(
       detail: [
         ...(all === 1
           ? plans[0]?.row
-            ? plans[0].line.says
+            ? // The first line said this word already.
+              plans[0].line.says.filter((s) => s !== "Shipped.")
             : []
           : [countsWords(others)]),
         ...rest,

@@ -21,6 +21,7 @@ import {
   read,
   READING,
   type GateRow,
+  type PlanProgressAnswer,
   type PlanProgressInput,
   type PlanRecord,
   type ServedSession,
@@ -301,6 +302,15 @@ describe("the state of a plan", () => {
       },
     });
     expect(stateOf({ answer: read(stalled) }).kind).toBe("stopped");
+    // Nobody closes a plan over an open pull request without being told.
+    expect(
+      stateOf({ answer: read(stalled), proof: allConfirmed })
+    ).toMatchObject({
+      kind: "needs_closing",
+      detail: expect.arrayContaining([
+        "#4784 in qontinui-coord has not landed.",
+      ]),
+    });
   });
 
   it("12: cannot go on, when its wait can never end", () => {
@@ -510,6 +520,23 @@ describe("the state of a plan", () => {
       stateOf({
         record: moved("draft", "vetted", 27, { first_in_progress_at: null }),
         proof: read({ phases_declared_indices: [1, 2, 3, 4] }),
+      }).detail
+    ).toContain("Whether anybody worked on it is not known.");
+    // It is offered to start, so what should come first is said here.
+    const named = moved("draft", "vetted", 27, {
+      first_in_progress_at: null,
+      metadata: { depends_on: ["a"] },
+    });
+    expect(stateOf({ record: named }).detail).toContain(
+      "It names 1 plan that comes first. Whether it has shipped is not known."
+    );
+    // Nor is it known while coord cannot place the traces of some.
+    const sessions = { state: "read", total: 0, unresolved: 1, items: [] };
+    expect(
+      stateOf({
+        record: moved("draft", "vetted", 27, { first_in_progress_at: null }),
+        proof: read({ phases_declared_indices: [1, 2, 3, 4] }),
+        answer: read(answer({ sessions } as Partial<PlanProgressAnswer>)),
       }).detail
     ).toContain("Whether anybody worked on it is not known.");
   });
