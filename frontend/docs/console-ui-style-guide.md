@@ -2267,9 +2267,14 @@ Its second source is `frontend/design/assets.json`, where each media file has an
 entry: what it is, what it is used for, where it comes from and by what right it
 is used. To add, change or remove a media file, put it in its folder below
 `frontend/public/media/` (`brand/`, `icons/`, `images/`, `video/` or `fonts/`),
-write its entry, run `design-kit assets sync` and then
-`design-kit compile --root . --out src/config`, both in `frontend/`. A new file
-must state its origin, its licence and whether AI made it.
+write its entry and `git add` it. A new file must state its origin, its licence
+and whether AI made it. Then, in `frontend/`:
+
+```bash
+npm ci --prefix design/kit
+design/kit/node_modules/.bin/design-kit assets sync
+design/kit/node_modules/.bin/design-kit compile --root . --out src/config
+```
 
 Three of those siblings are not for this app to consume: `tokens.ts` and
 `tokens.css` are inert unless imported, and **`theme.css` must not be imported

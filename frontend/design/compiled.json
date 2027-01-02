@@ -3002,7 +3002,7 @@
     {
       "kind": "font",
       "name": "Geist",
-      "used_for": "The text of the home page, the Work page and the sign-up page, and of the picture shown when a link is shared.",
+      "used_for": "The text of the home page, the Work page, the sign-up page and the legal notice, and of the picture shown when a link is shared. Most other pages show the typeface of the reader's own device.",
       "origin": "vendored",
       "licence": "OFL-1.1",
       "licence_note": null,
@@ -3026,7 +3026,7 @@
       "origin": "vendored",
       "licence": "ISC",
       "licence_note": null,
-      "ai_generated": false,
+      "ai_generated": null,
       "family": null
     },
     {

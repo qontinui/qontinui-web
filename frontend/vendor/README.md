@@ -37,7 +37,9 @@ cp -r node_modules/@qontinui/studio-scenes/posters public/media/images/studio
 # updated package.json and package-lock.json. A scene that is new, renamed or
 # gone also changes its entry in design/assets.json, and so does the commit its
 # entries name as `source`. Then, with the kit design/kit/package-lock.json pins:
-design-kit assets sync && design-kit compile --root . --out src/config
+npm ci --prefix design/kit
+design/kit/node_modules/.bin/design-kit assets sync
+design/kit/node_modules/.bin/design-kit compile --root . --out src/config
 ```
 
 Remotion (`remotion`, `@remotion/player`) is a peer dependency of the player

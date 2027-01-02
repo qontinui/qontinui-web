@@ -345,7 +345,7 @@
       "used_for": "The small line icons in menus, buttons and lists.",
       "origin": "vendored",
       "licence": "ISC",
-      "ai_generated": false
+      "ai_generated": null
     },
     {
       "kind": "font",
@@ -353,7 +353,7 @@
       "licence": "OFL-1.1",
       "ai_generated": false,
       "name": "Geist",
-      "used_for": "The text of the home page, the Work page and the sign-up page, and of the picture shown when a link is shared.",
+      "used_for": "The text of the home page, the Work page, the sign-up page and the legal notice, and of the picture shown when a link is shared. Most other pages show the typeface of the reader's own device.",
       "family": "Geist"
     },
     {
