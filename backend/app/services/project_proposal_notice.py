@@ -7,6 +7,10 @@ the send failed, the hourly bound was reached, or the process ended first.
 :func:`notify_team_of_waiting_proposals`, which the scheduler runs every hour,
 sends those together in one email, so none is stored without the team hearing
 of it.
+
+A superuser can delete a proposal at any moment. One that is gone before its
+email starts is not mailed. One that is deleted during the send may still
+reach the team, once, and there is no row left to mark.
 """
 
 from __future__ import annotations
@@ -72,14 +76,17 @@ async def notify_team_of_proposal(reference: str) -> None:
             logger.warning("project_proposal_email_over_bound", reference=reference)
             return
         async with AsyncSessionLocal() as db:
-            proposal = await db.get_one(ProjectProposal, reference)
+            proposal = await db.get(ProjectProposal, reference)
             # Ends the read, so that no pooled connection waits for the mail
             # server.
             await db.commit()
+            if proposal is None:
+                logger.info("project_proposal_gone_before_email", reference=reference)
+                return
             if not await _composer().send(proposal):
                 logger.error("project_proposal_email_not_sent", reference=reference)
                 return
-            proposal.notified_at = datetime.now(UTC)
+            await crud.mark_mailed(db, [reference], datetime.now(UTC))
             await db.commit()
     except Exception as exc:
         logger.error(
@@ -111,9 +118,9 @@ async def notify_team_of_waiting_proposals() -> dict[str, int]:
             logger.error("project_proposal_waiting_email_not_sent", waiting=waiting)
             # Raised so that the scheduler records this run as failed.
             raise RuntimeError(f"{waiting} project proposals are still not mailed")
-        mailed_at = datetime.now(UTC)
-        for proposal in proposals:
-            proposal.notified_at = mailed_at
+        await crud.mark_mailed(
+            db, [proposal.reference for proposal in proposals], datetime.now(UTC)
+        )
         await db.commit()
     logger.info(
         "project_proposal_waiting_email_sent", waiting=waiting, mailed=len(proposals)

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Final
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import delete, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -105,3 +105,30 @@ async def unmailed_proposals(
         .limit(limit)
     )
     return oldest.all(), total or 0
+
+
+async def mark_mailed(
+    db: AsyncSession, references: Sequence[str], mailed_at: datetime
+) -> None:
+    """Note that the team was mailed these proposals.
+
+    One statement over the rows that still exist: a proposal can be deleted
+    while its email is under way, and that must not fail the others.
+    """
+    await db.execute(
+        update(ProjectProposal)
+        .where(ProjectProposal.reference.in_(references))
+        .values(notified_at=mailed_at)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def delete_proposal(db: AsyncSession, reference: str) -> bool:
+    """Delete one proposal. False when no stored proposal has this reference."""
+    deleted = await db.scalar(
+        delete(ProjectProposal)
+        .where(ProjectProposal.reference == reference)
+        .returning(ProjectProposal.reference)
+        .execution_options(synchronize_session=False)
+    )
+    return deleted is not None

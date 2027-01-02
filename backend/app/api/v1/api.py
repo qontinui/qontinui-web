@@ -565,7 +565,7 @@ api_router.include_router(
 # Clipboard sync relay (cross-device clipboard sharing)
 api_router.include_router(clipboard.router, prefix="/clipboard", tags=["clipboard"])
 # Project proposals: what visitors send in from the public sign-up page. POST
-# needs no account; GET is the superusers' list.
+# needs no account; GET (the list) and DELETE (one proposal) are for superusers.
 api_router.include_router(
     project_proposals.router,
     prefix="/project-proposals",

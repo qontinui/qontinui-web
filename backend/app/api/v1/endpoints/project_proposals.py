@@ -7,6 +7,8 @@ Mounted at ``/api/v1/project-proposals``.
   emailed afterwards (``app/services/project_proposal_notice.py``), and once an
   hour about every proposal whose own email did not go out.
 * ``GET``: the stored proposals, newest first, for superusers.
+* ``DELETE /{reference}``: a superuser deletes one proposal, because the person
+  who sent it asked for that.
 
 This creates no account. Self-service registration is switched off, and a
 platform admin creates accounts (see "Why creating an account is
@@ -16,7 +18,7 @@ superuser-only" in ``operations/__init__.py``).
 to be theirs, so a "thank you" email would let anyone use the product to mail
 strangers.
 
-Every answer on this path carries ``Cache-Control: no-store``, refusals
+Every answer on these paths carries ``Cache-Control: no-store``, refusals
 included: ``SecurityHeadersMiddleware`` sets it, because a 413 or a 422 is
 answered before any handler here runs. Only an unhandled 500 goes without (see
 ``NO_STORE_PATHS`` there). ``app.main`` caps the request body.
@@ -28,11 +30,20 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Path,
+    Query,
+    Request,
+    status,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_async_db, get_current_superuser_async
 from app.api.strict_query import StrictQueryRoute
+from app.core.audit import audit_logger
 from app.core.config import settings
 from app.core.refusal import NextActionKind, RefusalCode, refusal_error
 from app.crud import project_proposal as crud
@@ -160,3 +171,56 @@ async def list_project_proposals(
         items=[ProjectProposalRow.model_validate(row) for row in page],
         next_before=page[-1].reference if len(rows) > limit else None,
     )
+
+
+@router.delete(
+    "/{reference}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"description": "No stored proposal has this reference."},
+    },
+)
+async def delete_project_proposal(
+    request: Request,
+    reference: Annotated[str, Path(pattern=crud.REFERENCE_PATTERN)],
+    db: AsyncSession = Depends(get_async_db),
+    superuser: User = Depends(get_current_superuser_async),
+) -> None:
+    """
+    Delete one proposal for good (superusers only).
+
+    The privacy page promises to delete a proposal when its sender asks.
+
+    **Without the reference**, find it in the list: each row has the name, the
+    address and when it came in. The notice email holds the reference as well.
+
+    **To correct a proposal**, send the corrected one through the sign-up page
+    and delete the old one. There is no editing in place: the record is what
+    the sender wrote, in their own words.
+
+    **The notice email is not deleted.** The team's mailbox still holds a copy,
+    to be deleted there. Search for the reference: an email about one proposal
+    has it in the subject, an hourly one only in the body.
+    """
+    if not await crud.delete_proposal(db, reference):
+        raise refusal_error(
+            status.HTTP_404_NOT_FOUND,
+            RefusalCode.not_found,
+            NextActionKind.fix_request,
+            "No stored proposal has this reference, so nothing was deleted.",
+            discriminator="unknown_reference",
+        )
+    # In the deletion's own transaction, so that neither is stored without the
+    # other. Nothing that the visitor typed is copied.
+    await audit_logger.log_audit_event(
+        db=db,
+        user_id=superuser.id,
+        action="delete_project_proposal",
+        resource_type="project_proposal",
+        resource_id=reference,
+        request=request,
+    )
+    await db.commit()
+    # As in the POST: this line names no caller. The audit row says who it was.
+    structlog.contextvars.unbind_contextvars("client_host")
+    logger.info("project_proposal_deleted", reference=reference)

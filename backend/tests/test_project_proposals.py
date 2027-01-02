@@ -42,11 +42,14 @@ from structlog.testing import capture_logs
 
 from app.api.deps import get_async_db
 from app.auth import cognito_user
+from app.core.audit import audit_logger
 from app.core.config import Settings, settings
 from app.crud import project_proposal as crud
 from app.db.session import AsyncSessionLocal
 from app.middleware.rate_limit import user_limiter
+from app.models.audit_log import AuditLog
 from app.models.project_proposal import ProjectProposal
+from app.models.user import User
 from app.schemas.project_proposal import ProjectProposalCreate
 from app.services import project_proposal_notice as notice
 from app.services.email import (
@@ -707,6 +710,69 @@ async def test_what_was_not_mailed_goes_out_together_once_an_hour(
     assert unmailed == [fresh]
 
 
+async def _delete_stored(sessions: Sessions, reference: str) -> None:
+    """Deletes one proposal on a connection of its own."""
+    async with sessions() as db:
+        await db.execute(
+            delete(ProjectProposal).where(ProjectProposal.reference == reference)
+        )
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_a_proposal_deleted_while_its_email_goes_out_is_no_failure(
+    real_app: FastAPI,
+    sessions: Sessions,
+    mailbox: _Mailbox,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    [reference] = await _unmailed(sessions, timedelta(0))
+    mailbox.while_sending = lambda: _delete_stored(sessions, reference)
+
+    with _every_line_logged(caplog, capsys) as lines:
+        await notice.notify_team_of_proposal(reference)
+
+    assert len(mailbox.mails) == 1
+    written = "\n".join(lines)
+    assert "project_proposal_email_sent" in written
+    assert "project_proposal_notice_failed" not in written
+    assert await _stored(sessions) == []
+
+
+@pytest.mark.asyncio
+async def test_the_only_waiting_proposal_deleted_during_the_send_fails_no_run(
+    real_app: FastAPI, sessions: Sessions, mailbox: _Mailbox
+) -> None:
+    [reference] = await _unmailed(sessions, timedelta(hours=1))
+    mailbox.while_sending = lambda: _delete_stored(sessions, reference)
+
+    assert await notice.notify_team_of_waiting_proposals() == {
+        "waiting": 1,
+        "mailed": 1,
+    }
+    assert await _stored(sessions) == []
+
+
+@pytest.mark.asyncio
+async def test_one_waiting_proposal_deleted_during_the_send_leaves_the_others_mailed(
+    real_app: FastAPI, sessions: Sessions, mailbox: _Mailbox
+) -> None:
+    first, deleted, last = await _unmailed(
+        sessions, *(timedelta(hours=h) for h in (3, 2, 1))
+    )
+    mailbox.while_sending = lambda: _delete_stored(sessions, deleted)
+
+    await notice.notify_team_of_waiting_proposals()
+
+    rows = {row.reference: row.notified_at for row in await _stored(sessions)}
+    assert set(rows) == {first, last}
+    assert None not in rows.values()
+    # Neither of them goes out a second time.
+    await notice.notify_team_of_waiting_proposals()
+    assert len(mailbox.mails) == 1
+
+
 @pytest.mark.asyncio
 async def test_the_waiting_email_escapes_what_visitors_typed(mailbox: _Mailbox) -> None:
     typed = _stored_fields() | {"name": "<b>Co</b>", "proposal": "</pre><script>x()"}
@@ -946,21 +1012,27 @@ async def test_nothing_the_visitor_typed_is_logged(
 
 
 @pytest.fixture
-def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Makes the bearer tokens ``superuser`` and ``ordinary`` name two users.
-
-    Only the lowest layer is replaced, the verification of the Cognito token,
-    so the route's own dependency decides who gets in."""
-    users = {
+def users() -> dict[str, SimpleNamespace]:
+    return {
         name: SimpleNamespace(
             id=uuid4(),
-            email=f"{name}@example.com",
+            email=f"{name}.{uuid4().hex}@example.com",
             is_active=True,
             is_verified=True,
             is_superuser=name == "superuser",
         )
         for name in ("superuser", "ordinary")
     }
+
+
+@pytest.fixture
+def signed_in(
+    users: dict[str, SimpleNamespace], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Makes the bearer tokens ``superuser`` and ``ordinary`` name two users.
+
+    Only the lowest layer is replaced, the verification of the Cognito token,
+    so the route's own dependency decides who gets in."""
 
     async def _resolve(token: str, _session: Any) -> SimpleNamespace:
         if token not in users:
@@ -1079,3 +1151,192 @@ async def test_a_question_the_list_cannot_answer_is_refused(
     """Never answered with the first page, which would read as "that is all"."""
     response = await _list(client, **query)
     assert response.status_code == 422, response.text
+
+
+# ---------------------------------------------------------------------------
+# Deleting a proposal because its sender asked
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def superuser(
+    sessions: Sessions, users: dict[str, SimpleNamespace], signed_in: None
+) -> AsyncIterator[SimpleNamespace]:
+    """The signed-in superuser, with the stored account that an audit row names."""
+    account = users["superuser"]
+    async with sessions() as db:
+        db.add(User(id=account.id, email=account.email, username=account.email))
+        await db.commit()
+    yield account
+    async with sessions() as db:
+        await db.execute(delete(AuditLog).where(AuditLog.user_id == account.id))
+        await db.execute(delete(User).where(User.id == account.id))
+        await db.commit()
+
+
+async def _delete(
+    client: httpx.AsyncClient, reference: str, token: str | None = "superuser"
+) -> httpx.Response:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = await client.delete(f"{PATH}/{reference}", headers=headers)
+    assert response.headers.get("Cache-Control") == "no-store", response.text
+    return response
+
+
+async def _audited(
+    sessions: Sessions, account: SimpleNamespace
+) -> list[dict[str, Any]]:
+    """Every column of the audit rows that name ``account``."""
+    async with sessions() as db:
+        rows = await db.execute(
+            select(AuditLog.__table__).where(AuditLog.user_id == account.id)
+        )
+        return [dict(row) for row in rows.mappings()]
+
+
+@pytest.mark.asyncio
+async def test_a_superuser_deletes_one_proposal_and_no_other(
+    client: httpx.AsyncClient, sessions: Sessions, superuser: SimpleNamespace
+) -> None:
+    asked_for = (await _post(client, _submission())).json()["reference"]
+    other = (await _post(client, _submission())).json()["reference"]
+
+    response = await _delete(client, asked_for)
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert [row.reference for row in await _stored(sessions)] == [other]
+
+
+@pytest.mark.asyncio
+async def test_a_reference_that_names_nothing_is_not_reported_as_deleted(
+    client: httpx.AsyncClient, sessions: Sessions, superuser: SimpleNamespace
+) -> None:
+    deleted, kept = await _unmailed(sessions, timedelta(0), timedelta(0))
+    assert (await _delete(client, deleted)).status_code == 204
+
+    for reference in (deleted, crud.new_reference()):
+        response = await _delete(client, reference)
+        assert response.status_code == 404, response.text
+        refusal = response.json()["refusal"]
+        assert refusal["discriminator"] == "unknown_reference"
+
+    assert [row.reference for row in await _stored(sessions)] == [kept]
+    # Only the deletion that happened is on record.
+    [audited] = await _audited(sessions, superuser)
+    assert audited["resource_id"] == deleted
+
+
+@pytest.mark.parametrize(
+    "reference", ["qp-abc234", "QP-ABC2345", "QP-ABC23O", "QP-ABC230"]
+)
+@pytest.mark.asyncio
+async def test_a_malformed_reference_is_refused(
+    client: httpx.AsyncClient, signed_in: None, reference: str
+) -> None:
+    response = await _delete(client, reference)
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize(
+    ("token", "status"), [(None, 401), ("forged", 401), ("ordinary", 403)]
+)
+@pytest.mark.asyncio
+async def test_only_a_superuser_deletes(
+    client: httpx.AsyncClient,
+    sessions: Sessions,
+    signed_in: None,
+    token: str | None,
+    status: int,
+) -> None:
+    [reference] = await _unmailed(sessions, timedelta(0))
+
+    response = await _delete(client, reference, token)
+
+    assert response.status_code == status, response.text
+    assert [row.reference for row in await _stored(sessions)] == [reference]
+
+
+@pytest.mark.asyncio
+async def test_no_store_covers_what_is_below_the_path_and_not_what_is_beside_it(
+    client: httpx.AsyncClient,
+) -> None:
+    below = await client.get(f"{PATH}/QP-ABC234")
+    beside = await client.get(f"{PATH}-x")
+    assert (below.status_code, beside.status_code) == (405, 404)
+    assert below.headers.get("Cache-Control") == "no-store"
+    assert "Cache-Control" not in beside.headers
+
+
+@pytest.mark.asyncio
+async def test_the_log_of_a_deletion_holds_its_reference_and_no_person(
+    client: httpx.AsyncClient,
+    sessions: Sessions,
+    superuser: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    [reference] = await _unmailed(sessions, timedelta(0))
+
+    with _every_line_logged(caplog, capsys) as lines:
+        assert (await _delete(client, reference)).status_code == 204
+
+    ours = [line for line in lines if "project_proposal_deleted" in line]
+    # The field itself: the bound request path holds the reference as well.
+    assert ours and all(f"'reference': '{reference}'" in line for line in ours)
+    for person in (PEER, superuser.email, str(superuser.id)):
+        assert not [line for line in ours if person in line]
+    assert _TOKEN not in "\n".join(lines)
+
+
+@pytest.mark.asyncio
+async def test_the_audit_log_says_who_deleted_which_proposal(
+    client: httpx.AsyncClient, sessions: Sessions, superuser: SimpleNamespace
+) -> None:
+    [reference] = await _unmailed(sessions, timedelta(0))
+    await _delete(client, reference)
+
+    [audited] = await _audited(sessions, superuser)
+    assert audited["action"] == "delete_project_proposal"
+    assert audited["resource_type"] == "project_proposal"
+    assert audited["resource_id"] == reference
+    assert _TOKEN not in repr(audited)
+
+
+@pytest.mark.asyncio
+async def test_a_deletion_that_cannot_be_audited_does_not_happen(
+    client: httpx.AsyncClient,
+    sessions: Sessions,
+    superuser: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fail(**_event: Any) -> None:
+        raise RuntimeError("no audit row")
+
+    monkeypatch.setattr(audit_logger, "log_audit_event", _fail)
+    [reference] = await _unmailed(sessions, timedelta(0))
+
+    with pytest.raises(RuntimeError, match="no audit row"):
+        await _delete(client, reference)
+
+    assert [row.reference for row in await _stored(sessions)] == [reference]
+
+
+@pytest.mark.asyncio
+async def test_a_proposal_deleted_before_its_email_starts_is_not_mailed(
+    client: httpx.AsyncClient,
+    sessions: Sessions,
+    superuser: SimpleNamespace,
+    mailbox: _Mailbox,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    [reference] = await _unmailed(sessions, timedelta(0))
+    await _delete(client, reference)
+
+    with _every_line_logged(caplog, capsys) as lines:
+        await notice.notify_team_of_proposal(reference)
+
+    assert mailbox.mails == []
+    [line] = [line for line in lines if reference in line]
+    assert "project_proposal_gone_before_email" in line
+    assert "'log_level': 'info'" in line

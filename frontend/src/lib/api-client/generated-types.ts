@@ -21911,6 +21911,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-proposals/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project Proposal
+         * @description Delete one proposal for good (superusers only).
+         *
+         *     The privacy page promises to delete a proposal when its sender asks.
+         *
+         *     **Without the reference**, find it in the list: each row has the name, the
+         *     address and when it came in. The notice email holds the reference as well.
+         *
+         *     **To correct a proposal**, send the corrected one through the sign-up page
+         *     and delete the old one. There is no editing in place: the record is what
+         *     the sender wrote, in their own words.
+         *
+         *     **The notice email is not deleted.** The team's mailbox still holds a copy,
+         *     to be deleted there. Search for the reference: an email about one proposal
+         *     has it in the subject, an hourly one only in the body.
+         */
+        delete: operations["api_v1_project_proposals_reference_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -94163,6 +94196,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    api_v1_project_proposals_reference_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No stored proposal has this reference. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

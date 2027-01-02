@@ -133722,6 +133722,51 @@
         ]
       }
     },
+    "/api/v1/project-proposals/{reference}": {
+      "delete": {
+        "description": "Delete one proposal for good (superusers only).\n\nThe privacy page promises to delete a proposal when its sender asks.\n\n**Without the reference**, find it in the list: each row has the name, the\naddress and when it came in. The notice email holds the reference as well.\n\n**To correct a proposal**, send the corrected one through the sign-up page\nand delete the old one. There is no editing in place: the record is what\nthe sender wrote, in their own words.\n\n**The notice email is not deleted.** The team's mailbox still holds a copy,\nto be deleted there. Search for the reference: an email about one proposal\nhas it in the subject, an hourly one only in the body.",
+        "operationId": "api_v1_project_proposals_reference_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "pattern": "^QP-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$",
+              "title": "Reference",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No stored proposal has this reference."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "CookieOrBearerScheme": []
+          }
+        ],
+        "summary": "Delete Project Proposal",
+        "tags": [
+          "project-proposals"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "description": "Get all projects accessible to the current user.\n\nReturns projects where user has access via:\n- Direct ownership\n- Direct user access\n- Organization membership\n\nOptionally filter by organization_id to only return projects in that organization.",
