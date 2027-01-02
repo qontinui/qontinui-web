@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,6 +42,22 @@ describe("the work page at /work", () => {
     expect(text).not.toMatch(/hours saved|\$\s?\d|€\s?\d|\d\s?€/i);
     expect(text).not.toMatch(/demo login|send (you )?a login|log-?in details/i);
     expect(text).toMatch(/Ask us for a walkthrough/);
+  });
+
+  it("shows the B2B portal's video, which loads only when it is played", () => {
+    const video = document.querySelector<HTMLVideoElement>("#b2b video");
+    expect(video).toHaveAttribute("controls");
+    expect(video).not.toHaveAttribute("autoplay");
+    expect(video).toHaveAttribute("preload", "none");
+    expect(video).toHaveAccessibleName(/B2B trade portal in use/);
+    for (const name of ["src", "poster"]) {
+      const file = video?.getAttribute(name) ?? "";
+      expect(file).toMatch(/^\/landing\//);
+      expect(
+        fs.existsSync(path.resolve(__dirname, "../../../public", `.${file}`)),
+        file
+      ).toBe(true);
+    }
   });
 
   it("states the source and as-of date of its numbers", () => {
