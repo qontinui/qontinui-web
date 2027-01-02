@@ -11,8 +11,10 @@ Phase 2, step 1 of plan
 
 ``coord.outbound_budget_windows`` (``outbound_budget_windows_01``) records how
 far each rate-limit window was drawn down, not which coord call site drew it.
-The per-caller counts live in one process's memory, so every deploy and every
-leader change discards them, and a 24 h reading by caller cannot be made.
+``coord.outbound_budget_observations.caller_breakdown`` keeps only the latest
+per-caller breakdown per bucket, counted since that process started and then
+overwritten. A deploy or a leader change ends the series, so a 24 h reading by
+caller cannot be made.
 
 ## Shape
 
