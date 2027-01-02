@@ -94,6 +94,7 @@ from app.api.v1.endpoints import (
     plan_library,
     plan_library_followups,
     plan_library_scan_roots,
+    plan_library_tenant_settlement,
     presentation,
     project_files,
     project_images,
@@ -308,6 +309,13 @@ api_router.include_router(
 # Pinned through this router by ``tests/test_plan_library_followups.py``.
 api_router.include_router(
     plan_library_followups.router, prefix="/plan-library", tags=["plan-library"]
+)
+# The tenant settlement door (``/tenant-settlements``). Kept beside its siblings;
+# ``plan_library`` has no POST route that could capture it.
+api_router.include_router(
+    plan_library_tenant_settlement.router,
+    prefix="/plan-library",
+    tags=["plan-library"],
 )
 api_router.include_router(
     plan_library.router, prefix="/plan-library", tags=["plan-library"]

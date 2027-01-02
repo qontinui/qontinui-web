@@ -69468,6 +69468,120 @@
         "title": "TenantResumeUnfinishedWriteResult",
         "type": "object"
       },
+      "TenantSettlementRequest": {
+        "additionalProperties": false,
+        "description": "Which rows to settle.\n\nIt names no tenant and no repo on purpose: the tenant is the token's and the\nrepos are the row's, so a caller cannot choose its own evidence. Sending\neither is a 422.",
+        "properties": {
+          "artifact_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Artifact Ids",
+            "type": "array"
+          },
+          "dry_run": {
+            "default": true,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "artifact_ids"
+        ],
+        "title": "TenantSettlementRequest",
+        "type": "object"
+      },
+      "TenantSettlementResponse": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "settled",
+                "would_settle",
+                "already_attributed",
+                "contested",
+                "no_repo_named",
+                "repos_disagree",
+                "owner_not_proven_for_caller",
+                "coord_unavailable",
+                "row_changed",
+                "not_found"
+              ]
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TenantSettlementResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dry_run",
+          "tenant_id",
+          "counts",
+          "results"
+        ],
+        "title": "TenantSettlementResponse",
+        "type": "object"
+      },
+      "TenantSettlementResult": {
+        "description": "One row's outcome.\n\n``owner_not_proven_for_caller`` is not \"no evidence\": coord answers only for\nthe tenants the calling device is bound to, so another tenant's credential\nmay still settle the row. ``coord_unavailable`` is UNKNOWN; ask again.",
+        "properties": {
+          "artifact_id": {
+            "format": "uuid",
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "settled",
+              "would_settle",
+              "already_attributed",
+              "contested",
+              "no_repo_named",
+              "repos_disagree",
+              "owner_not_proven_for_caller",
+              "coord_unavailable",
+              "row_changed",
+              "not_found"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Repos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "outcome"
+        ],
+        "title": "TenantSettlementResult",
+        "type": "object"
+      },
       "TerminalLayout": {
         "description": "One runner's terminal tabs and the sessions open in each, read at one\ninstant: the body of the runner's `GET /terminal-layout`.\n\nqontinui-runner serializes it. qontinui-web relays one GET to the runner,\nvalidates the body with the generated Python model and keeps it as a saved\ntab list on the `/sessions` page for 14 days (plan\n`2026-11-08-save-per-tab-runner-session-lists-on-sessions-page-kept-14-days`).\nOne definition, here, serves both sides.\n\nTwo wire rules hold for this type and the three it contains\n([`TerminalLayoutRunner`], [`TerminalLayoutPage`],\n[`TerminalLayoutSession`]):\n\n- **null means unknown or not applicable, as each field says, and is never\n  a stand-in such as `false`, `\"\"` or `-1`.** An unknown finished state is\n  `null`, not `false`; an unknown account is `null`, not `\"\"`; an unzoned\n  tile is `null`, not `-1`. The optional fields are always serialized,\n  `null` included, so the wire states the null instead of leaving the key\n  out, and a missing key also reads as `null`.\n- **No `deny_unknown_fields`**, neither serde's nor schemars', on purpose.\n  The generated models then ignore keys they do not know, so a newer runner\n  that adds a field never makes an older web refuse a capture. Do not add\n  it.",
         "properties": {
@@ -131825,7 +131939,7 @@
     },
     "/api/v1/plan-library/divergent": {
       "get": {
-        "description": "Two distinct forks, reported side by side.\n\n``groups`` \u2014 same ``(kind, slug)``, different ``content_sha256``: the same\ndocument captured from two repos/checkouts that have drifted apart.\n\n``kind_forks`` \u2014 same ``(slug, source_repo)``, different ``kind``: the\nclass the kind-lock fix prevents, and the one the scan-safe upsert now\nrefuses to resolve on its own (it 409s rather than pick a winner). Grouping\nby ``(kind, slug)`` structurally cannot see these, which is why they are\nreported separately rather than folded into ``groups``.\n\n``contested_tenants`` \u2014 ONE row that two coord tenants both wrote,\nstamped ``tenant_source = \"ambiguous\"`` at the upsert that collided. Their\nplans fused onto one identity bucket because the corpus had no tenant axis\nand every route derives its scope from the operator's PERSONAL\norganization. Reported under its own key, never folded into ``groups``: a\ndigest divergence is one document captured twice and is disposed of by\npicking a winner, while this is one row two tenants both claim (their\ncopies may even be byte-identical) and picking a winner takes it from the\nother. Plan\n``2026-09-22-the-plan-corpus-has-no-tenant-axis-...`` Phase 3; this is the\nmeasurement Phase 4's identity re-key is gated on.\n\nNote it is a ROW list and not a group list, and the reason is the whole\nshape of the defect: ``uq_work_artifacts_identity`` is unique over\n``(organization, kind, slug, source_repo)``, so two tenants' copies of one\nstem cannot coexist as two rows to be grouped. They overwrite in turn. The\ncollision is caught at the WRITE or not at all.\n\n\u26a0\ufe0f **Read ``tenant_unattributed_count`` before reading an empty\n``contested_tenants`` as clean.** A corpus not yet re-pushed under the\nPhase 2 write path is entirely ``unknown``: no write has asserted a tenant,\nso no write can have contested one, and the list is empty for want of DATA\nrather than for want of collisions \u2014 UNKNOWN, never a clean bill of health.\n``contested_tenant_total`` is the unclipped count beside the clipped list,\nfor the same reason: a truncation nobody is told about would defeat a\nreport whose entire job is \"an absence is not a verdict\".\n\n\u26a0\ufe0f **``declared`` names the tenant on the writing CREDENTIAL, not a proven\nowner of the plan.** A multi-bound device that pushes every plan under one\ndefault credential fuses its tenants' plans as ``declared`` and never\ncontests a row. So an empty list with ``tenant_unattributed_count`` at 0\nis still not sufficient to open the Phase 4 re-key while such a pusher\nexists.\n\n\u26a0\ufe0f **A latched row has no settling door yet.** Once ``ambiguous``, a row\nstays so: no write can clear it (a push from ONE of the contesting tenants\nis byte-indistinguishable from the push that raised the flag), and this\nchange ships no ``PATCH .../tenant``. Settling a contest is a content\njudgement and lands with Phase 4's disposition work; until then the flag\nis a durable finding, which is what a gate needs it to be.",
+        "description": "Two distinct forks, reported side by side.\n\n``groups`` \u2014 same ``(kind, slug)``, different ``content_sha256``: the same\ndocument captured from two repos/checkouts that have drifted apart.\n\n``kind_forks`` \u2014 same ``(slug, source_repo)``, different ``kind``: the\nclass the kind-lock fix prevents, and the one the scan-safe upsert now\nrefuses to resolve on its own (it 409s rather than pick a winner). Grouping\nby ``(kind, slug)`` structurally cannot see these, which is why they are\nreported separately rather than folded into ``groups``.\n\n``contested_tenants`` \u2014 ONE row that two coord tenants both wrote,\nstamped ``tenant_source = \"ambiguous\"`` at the upsert that collided. Their\nplans fused onto one identity bucket because the corpus had no tenant axis\nand every route derives its scope from the operator's PERSONAL\norganization. Reported under its own key, never folded into ``groups``: a\ndigest divergence is one document captured twice and is disposed of by\npicking a winner, while this is one row two tenants both claim (their\ncopies may even be byte-identical) and picking a winner takes it from the\nother. Plan\n``2026-09-22-the-plan-corpus-has-no-tenant-axis-...`` Phase 3; this is the\nmeasurement Phase 4's identity re-key is gated on.\n\nNote it is a ROW list and not a group list, and the reason is the whole\nshape of the defect: ``uq_work_artifacts_identity`` is unique over\n``(organization, kind, slug, source_repo)``, so two tenants' copies of one\nstem cannot coexist as two rows to be grouped. They overwrite in turn. The\ncollision is caught at the WRITE or not at all.\n\n\u26a0\ufe0f **Read ``tenant_unattributed_count`` before reading an empty\n``contested_tenants`` as clean.** A corpus not yet re-pushed under the\nPhase 2 write path is entirely ``unknown``: no write has asserted a tenant,\nso no write can have contested one, and the list is empty for want of DATA\nrather than for want of collisions \u2014 UNKNOWN, never a clean bill of health.\n``contested_tenant_total`` is the unclipped count beside the clipped list,\nfor the same reason: a truncation nobody is told about would defeat a\nreport whose entire job is \"an absence is not a verdict\".\n\n\u26a0\ufe0f **``declared`` names the tenant on the writing CREDENTIAL, not a proven\nowner of the plan.** A multi-bound device that pushes every plan under one\ndefault credential fuses its tenants' plans as ``declared`` and never\ncontests a row. So an empty list with ``tenant_unattributed_count`` at 0\nis still not sufficient to open the Phase 4 re-key while such a pusher\nexists.\n\n\u26a0\ufe0f **A latched row has no settling door yet.** Once ``ambiguous``, a row\nstays so: no write can clear it (a push from ONE of the contesting tenants\nis byte-indistinguishable from the push that raised the flag), and\n``POST /tenant-settlements`` refuses a contested row: it settles\n``unknown`` rows and corrects ``derived_repo`` ones. Settling a\ncontest is a content judgement that must record who decided; until that\ndoor exists the flag is a durable finding, which is what a gate needs it\nto be.",
         "operationId": "api_v1_plan_library_divergent_get",
         "parameters": [
           {
@@ -132905,6 +133019,53 @@
           }
         ],
         "summary": "A device reports its latest plan-scan-source reading (upsert)",
+        "tags": [
+          "plan-library"
+        ]
+      }
+    },
+    "/api/v1/plan-library/tenant-settlements": {
+      "post": {
+        "description": "Attribute rows to the caller's tenant, on coord's proof of repo ownership.\n\nSettles rows no tenant was ever recorded for, and corrects one an earlier\nproof gave to another tenant. Dry run by default. Rows outside the caller's\norganization are ``not_found``. The answer is a 200 even when nothing\nsettled: read ``counts``.",
+        "operationId": "api_v1_plan_library_tenant_settlements_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantSettlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantSettlementResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Settle Work Artifact Tenants",
         "tags": [
           "plan-library"
         ]

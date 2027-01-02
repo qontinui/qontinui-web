@@ -1249,10 +1249,11 @@ def _settle_tenant(existing: WorkArtifact, metadata: _HeadMetadata) -> _HeadMeta
     a measurement.
 
     ⚠️ **Nothing ships that can clear it.** No write clears the flag by
-    design, and there is no ``PATCH .../tenant`` door. Settling a contest is a
-    content judgement that belongs with Phase 4's disposition work; until then
-    the flag is a durable finding, which is what a gate needs it to be. Do not
-    read "latches" as "until someone settles it" — there is no someone yet.
+    design, and :func:`settle_derived_tenant` refuses a contested row. Settling
+    a contest is a content judgement that must name who decided (the plan's
+    Phase 3c); until then the flag is a durable finding, which is what a gate
+    needs it to be. Do not read "latches" as "until someone settles it" — there
+    is no someone yet.
 
     **The predicate is "asserts nothing", which is BOTH columns, not just the
     id.** A caller that passes ``tenant_id=X`` beside
@@ -1297,6 +1298,96 @@ def _may_move_tenancy(existing: WorkArtifact, metadata: _HeadMetadata) -> bool:
     if existing.tenant_id != metadata.tenant_id:
         return True
     return existing.tenant_source not in ("ambiguous", metadata.tenant_source)
+
+
+@dataclass(frozen=True)
+class TenantEvidence:
+    """What a row says about its own tenancy, as read before any lock."""
+
+    artifact_id: UUID
+    tenant_id: UUID | None
+    tenant_source: str
+    source_repo: str | None
+    repos: tuple[str, ...]
+
+
+def _tenant_evidence(row: WorkArtifact) -> TenantEvidence:
+    return TenantEvidence(
+        artifact_id=row.id,
+        tenant_id=row.tenant_id,
+        tenant_source=row.tenant_source,
+        source_repo=row.source_repo,
+        repos=tuple(row.repos or ()),
+    )
+
+
+async def list_tenant_evidence(
+    db: AsyncSession, artifact_ids: list[UUID], *, org_id: UUID | None
+) -> dict[UUID, TenantEvidence]:
+    """The tenancy evidence of the caller's rows among ``artifact_ids``.
+
+    Ends the read transaction: the caller asks coord next, and must not hold a
+    snapshot open across those calls.
+    """
+    stmt = (
+        select(WorkArtifact)
+        .where(WorkArtifact.id.in_(artifact_ids), _org_scope(org_id))
+        # Not the bodies: a batch is up to 200 whole documents.
+        .options(
+            load_only(
+                WorkArtifact.tenant_id,
+                WorkArtifact.tenant_source,
+                WorkArtifact.source_repo,
+                WorkArtifact.repos,
+            )
+        )
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    evidence = {row.id: _tenant_evidence(row) for row in rows}
+    await db.commit()
+    return evidence
+
+
+async def settle_derived_tenant(
+    db: AsyncSession,
+    *,
+    evidence: TenantEvidence,
+    org_id: UUID | None,
+    tenant_id: UUID,
+) -> bool:
+    """Attribute one row to ``tenant_id`` by proof; ``False`` if it moved.
+
+    Only an ``unknown`` row, or one an earlier proof attributed, may be written:
+    a ``declared`` tenant is a writer's own assertion and ``ambiguous`` latches.
+
+    ``evidence`` is what the caller's proof was built on. The row is re-read
+    under the lock :func:`upsert_artifact` takes, and nothing is written unless
+    it still says exactly that, so a push that attributed the row, or changed
+    the repos it names, while coord was being asked always wins.
+
+    Attribution is not an edit: ``updated_at`` and the version log stay as they
+    are, as on a tenant-only push (:func:`_settle_unchanged_digest`).
+    """
+    stmt = (
+        select(WorkArtifact)
+        .where(WorkArtifact.id == evidence.artifact_id, _org_scope(org_id))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    row = (await db.execute(stmt)).scalars().first()
+    settles = (
+        row is not None
+        and row.tenant_source in ("unknown", "derived_repo")
+        and _tenant_evidence(row) == evidence
+    )
+    if row is not None and settles:
+        row.tenant_id = tenant_id
+        row.tenant_source = "derived_repo"
+        # Send the stored value explicitly, or the column's ``onupdate`` fires.
+        flag_modified(row, "updated_at")
+    # Also on a refusal: the commit is what releases the lock.
+    await db.commit()
+    return settles
 
 
 def _assign_head_metadata(

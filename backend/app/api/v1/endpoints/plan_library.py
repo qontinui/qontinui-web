@@ -28,7 +28,10 @@ The follow-up closure and anchor doors (``PUT /edges/{id}/anchors``,
 ``POST /followups/reconcile``) live in the sibling
 ``app.api.v1.endpoints.plan_library_followups``, mounted under the same prefix
 BEFORE this router (``app/api/v1/api.py``) so ``/{artifact_id}`` never
-captures them.
+captures them. ``POST /tenant-settlements``, which attributes rows to a tenant
+on coord's proof of repo ownership, lives in
+``app.api.v1.endpoints.plan_library_tenant_settlement`` and is mounted the same
+way.
 
 Invariants this module is responsible for
 -----------------------------------------
@@ -607,10 +610,12 @@ async def list_divergent_artifacts(
 
     ⚠️ **A latched row has no settling door yet.** Once ``ambiguous``, a row
     stays so: no write can clear it (a push from ONE of the contesting tenants
-    is byte-indistinguishable from the push that raised the flag), and this
-    change ships no ``PATCH .../tenant``. Settling a contest is a content
-    judgement and lands with Phase 4's disposition work; until then the flag
-    is a durable finding, which is what a gate needs it to be.
+    is byte-indistinguishable from the push that raised the flag), and
+    ``POST /tenant-settlements`` refuses a contested row: it settles
+    ``unknown`` rows and corrects ``derived_repo`` ones. Settling a
+    contest is a content judgement that must record who decided; until that
+    door exists the flag is a durable finding, which is what a gate needs it
+    to be.
     """
     org_id = await _resolve_org_id(db, current_user)
     groups = await crud.find_divergent(db, org_id=org_id, kind=kind)

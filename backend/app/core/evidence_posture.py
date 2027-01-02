@@ -586,6 +586,19 @@ ROUTE_POSTURE: Final[dict[tuple[str, str], Posture]] = {
         correction=_FOLLOWUP_RESOLUTION_VERB,
         store="followup_resolutions",
     ),
+    # Names no tenant: the token's tenant is written, on coord's proof.
+    ("POST", f"{_V1}/plan-library/tenant-settlements"): Evidence(
+        closed_fields=(),
+        correction=SupersedeArg(
+            property="artifact_ids[]",
+            how=(
+                "a row settled to the wrong tenant is settled again, under the "
+                "right tenant's device token, once coord records the right "
+                "repo owner: a derived attribution yields to a newer proof, and "
+                "only a declared or contested one is refused"
+            ),
+        ),
+    ),
     ("POST", f"{_V1}/plan-library/scan-roots"): Evidence(
         closed_fields=("censuses[].source", "state"),
         correction=SupersedeArg(

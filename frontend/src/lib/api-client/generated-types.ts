@@ -20964,10 +20964,12 @@ export interface paths {
          *
          *     ⚠️ **A latched row has no settling door yet.** Once ``ambiguous``, a row
          *     stays so: no write can clear it (a push from ONE of the contesting tenants
-         *     is byte-indistinguishable from the push that raised the flag), and this
-         *     change ships no ``PATCH .../tenant``. Settling a contest is a content
-         *     judgement and lands with Phase 4's disposition work; until then the flag
-         *     is a durable finding, which is what a gate needs it to be.
+         *     is byte-indistinguishable from the push that raised the flag), and
+         *     ``POST /tenant-settlements`` refuses a contested row: it settles
+         *     ``unknown`` rows and corrects ``derived_repo`` ones. Settling a
+         *     contest is a content judgement that must record who decided; until that
+         *     door exists the flag is a durable finding, which is what a gate needs it
+         *     to be.
          */
         get: operations["api_v1_plan_library_divergent_get"];
         put?: never;
@@ -21622,6 +21624,31 @@ export interface paths {
          *     session is still a 403 first, from the dependency.
          */
         post: operations["api_v1_plan_library_scan_roots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plan-library/tenant-settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Settle Work Artifact Tenants
+         * @description Attribute rows to the caller's tenant, on coord's proof of repo ownership.
+         *
+         *     Settles rows no tenant was ever recorded for, and corrects one an earlier
+         *     proof gave to another tenant. Dry run by default. Rows outside the caller's
+         *     organization are ``not_found``. The answer is a 200 even when nothing
+         *     settled: read ``counts``.
+         */
+        post: operations["api_v1_plan_library_tenant_settlements_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -58661,6 +58688,61 @@ export interface components {
             written: boolean;
         };
         /**
+         * TenantSettlementRequest
+         * @description Which rows to settle.
+         *
+         *     It names no tenant and no repo on purpose: the tenant is the token's and the
+         *     repos are the row's, so a caller cannot choose its own evidence. Sending
+         *     either is a 422.
+         */
+        TenantSettlementRequest: {
+            /** Artifact Ids */
+            artifact_ids: string[];
+            /**
+             * Dry Run
+             * @default true
+             */
+            dry_run: boolean;
+        };
+        /** TenantSettlementResponse */
+        TenantSettlementResponse: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Dry Run */
+            dry_run: boolean;
+            /** Results */
+            results: components["schemas"]["TenantSettlementResult"][];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+        };
+        /**
+         * TenantSettlementResult
+         * @description One row's outcome.
+         *
+         *     ``owner_not_proven_for_caller`` is not "no evidence": coord answers only for
+         *     the tenants the calling device is bound to, so another tenant's credential
+         *     may still settle the row. ``coord_unavailable`` is UNKNOWN; ask again.
+         */
+        TenantSettlementResult: {
+            /**
+             * Artifact Id
+             * Format: uuid
+             */
+            artifact_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "settled" | "would_settle" | "already_attributed" | "contested" | "no_repo_named" | "repos_disagree" | "owner_not_proven_for_caller" | "coord_unavailable" | "row_changed" | "not_found";
+            /** Repos */
+            repos?: string[];
+        };
+        /**
          * TerminalLayout
          * @description One runner's terminal tabs and the sessions open in each, read at one
          *     instant: the body of the runner's `GET /terminal-layout`.
@@ -93723,6 +93805,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    api_v1_plan_library_tenant_settlements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantSettlementRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantSettlementResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
