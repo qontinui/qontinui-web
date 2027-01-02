@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import bundleAnalyzer from '@next/bundle-analyzer';
@@ -11,6 +12,19 @@ const __dirname = path.dirname(__filename);
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === 'true',
 });
+
+// `next build` starts one process per CPU, minus one, to read the page data and
+// to write the static pages (31 of them in this app). On a 128-CPU machine, where
+// agent sessions and CI jobs build side by side, that was 127 processes with a
+// peak of 19.4 GiB. With 16 the peak was 9.8 GiB, and the part after the compile
+// took no longer. So from 16 CPUs up a build starts half as many processes as
+// there are CPUs, and at most 16. With fewer CPUs Next's own number stands, and
+// so does a CIRCLE_NODE_TOTAL from outside, the variable Next itself reads for it.
+const cpus = os.availableParallelism();
+const buildWorkers =
+  cpus >= 16 && !Number(process.env.CIRCLE_NODE_TOTAL)
+    ? Math.min(16, Math.floor(cpus / 2))
+    : undefined;
 
 // Backend proxy target for the `/api/:path*` fallback rewrite: BACKEND_URL,
 // else NEXT_PUBLIC_API_URL. Unset on a PRODUCTION deploy build
@@ -368,6 +382,7 @@ const nextConfig = {
   agentRules: false,
   experimental: {
     agentUpgrade: false,
+    cpus: buildWorkers,
     // Next.js cuts a longer /api request body to 10 MB by default, without an
     // error. See config/proxy-body-limit.mjs.
     proxyClientMaxBodySize: PROXY_BODY_COPY_BYTES,
