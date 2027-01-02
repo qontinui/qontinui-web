@@ -45,7 +45,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { GROUNDING_MODEL_ALIAS } from "@/lib/vga/grounding-client";
+import {
+  GROUNDING_MODEL_ALIAS,
+  groundingModelLabel,
+} from "@/lib/vga/grounding-client";
 
 import {
   createStateMachine,
@@ -206,7 +209,7 @@ export default function NewVgaSmPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={GROUNDING_MODEL_ALIAS}>
-                        Current model
+                        {groundingModelLabel(GROUNDING_MODEL_ALIAS)}
                       </SelectItem>
                       <SelectItem value="qontinui-grounding-v5">
                         qontinui-grounding-v5 (pinned)

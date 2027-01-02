@@ -5,24 +5,32 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Requests to the grounding routes stay real, down to `fetch`.
 const api = vi.hoisted(() => ({
   blobToBase64: vi.fn(async () => "img"),
   captureScreenshot: vi.fn(async () => new Blob(["png"])),
-  deleteStateMachine: vi.fn(),
   getStateMachine: vi.fn(),
-  groundOnce: vi.fn(),
   listMonitors: vi.fn(async () => []),
-  patchStateMachine: vi.fn(),
-  proposeElements: vi.fn(async () => []),
-  submitCorrection: vi.fn(),
 }));
-vi.mock("../../_components/api-client", () => api);
+vi.mock("../../_components/api-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../_components/api-client")>()),
+  ...api,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 import VgaBuilderPage from "./page";
 
 const PINNED = "qontinui-grounding-v5";
 const CONTEXT = { stateMachineId: "sm-1", targetProcess: "app.exe" };
+
+const fetchStub = vi.fn();
+
+/** The bodies sent to one route. */
+function sentTo(route: string): unknown[] {
+  return fetchStub.mock.calls
+    .filter(([url]) => url === route)
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+}
 
 beforeEach(() => {
   // jsdom loads no images, so the page's size probe would never answer.
@@ -39,7 +47,14 @@ beforeEach(() => {
   );
   URL.createObjectURL = vi.fn(() => "blob:shot");
   URL.revokeObjectURL = vi.fn();
-  api.groundOnce.mockResolvedValue({ x: null, y: null });
+  fetchStub
+    .mockReset()
+    .mockImplementation(async (url: string) =>
+      Response.json(
+        url === "/api/vga/propose" ? { proposals: [] } : { x: null, y: null }
+      )
+    );
+  vi.stubGlobal("fetch", fetchStub);
   api.getStateMachine.mockResolvedValue({
     id: "sm-1",
     name: "Editor",
@@ -70,17 +85,31 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+async function renderBuilder() {
+  await act(async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Suspense>
+          <VgaBuilderPage params={Promise.resolve({ id: "sm-1" })} />
+        </Suspense>
+      </QueryClientProvider>
+    );
+  });
+}
+
 describe("VGA builder", () => {
-  it("asks by the machine's own model", async () => {
-    await act(async () => {
-      render(
-        <QueryClientProvider client={new QueryClient()}>
-          <Suspense>
-            <VgaBuilderPage params={Promise.resolve({ id: "sm-1" })} />
-          </Suspense>
-        </QueryClientProvider>
-      );
+  it("calls the alias the current model", async () => {
+    const saved = await api.getStateMachine();
+    api.getStateMachine.mockResolvedValue({
+      ...saved,
+      groundingModel: "qontinui-grounding",
     });
+    await renderBuilder();
+    expect(await screen.findByText("Current model")).toBeInTheDocument();
+  });
+
+  it("asks by the machine's own model", async () => {
+    await renderBuilder();
     await userEvent.click(
       await screen.findByRole("button", { name: "Capture" })
     );
@@ -90,17 +119,20 @@ describe("VGA builder", () => {
       screen.getByRole("button", { name: "Propose elements" })
     );
     await waitFor(() =>
-      expect(api.proposeElements).toHaveBeenCalledWith("img", PINNED, CONTEXT)
+      expect(sentTo("/api/vga/propose")).toEqual([
+        expect.objectContaining({ model: PINNED, ...CONTEXT }),
+      ])
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Re-ground" }));
     await waitFor(() =>
-      expect(api.groundOnce).toHaveBeenCalledWith(
-        "img",
-        "the save button",
-        PINNED,
-        CONTEXT
-      )
+      expect(sentTo("/api/vga/ground")).toEqual([
+        expect.objectContaining({
+          prompt: "the save button",
+          model: PINNED,
+          ...CONTEXT,
+        }),
+      ])
     );
   });
 });

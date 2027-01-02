@@ -64,6 +64,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
+import { groundingModelLabel } from "@/lib/vga/grounding-client";
 import type {
   VgaBBox,
   VgaElementGraph,
@@ -475,7 +476,7 @@ export default function VgaBuilderPage({
               className="font-medium max-w-xs"
             />
             <Badge variant="outline" className="font-mono text-[10px] shrink-0">
-              {sm.groundingModel}
+              {groundingModelLabel(sm.groundingModel)}
             </Badge>
             <Badge variant="secondary" className="shrink-0">
               {sm.targetProcess}

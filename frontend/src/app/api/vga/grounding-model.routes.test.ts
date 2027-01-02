@@ -96,6 +96,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a request that names no model", () => {
+  const body = { imageBase64: PNG_100, targetProcess: "app.exe" };
+
+  async function expectAliasAskedAndAnswerLogged(res: Response) {
+    expect(res.status).toBe(200);
+    expect(askedModels()).toEqual(["qontinui-grounding"]);
+    expect(await loggedModels()).toEqual(["qontinui-grounding-v5"]);
+  }
+
+  it("grounds by the alias and logs the model that answered", async () => {
+    answerAs("qontinui-grounding-v5");
+    await expectAliasAskedAndAnswerLogged(
+      await groundPOST(post("ground", { ...body, prompt: "the button" }))
+    );
+  });
+
+  it("proposes by the alias and logs the model that answered", async () => {
+    answerAs("qontinui-grounding-v5");
+    await expectAliasAskedAndAnswerLogged(
+      await proposePOST(post("propose", { ...body, categories: ["Button"] }))
+    );
+  });
+});
+
 describe.each([
   ["ground", groundPOST, { prompt: "the button" }],
   ["propose", proposePOST, { categories: ["Button"] }],
@@ -105,15 +129,6 @@ describe.each([
     targetProcess: "app.exe",
     ...extra,
   };
-
-  it("asks for the alias by default and logs the model that answered", async () => {
-    answerAs("qontinui-grounding-v5");
-    const res = await POST(post(route, body));
-
-    expect(res.status).toBe(200);
-    expect(askedModels()).toEqual(["qontinui-grounding"]);
-    expect(await loggedModels()).toEqual(["qontinui-grounding-v5"]);
-  });
 
   it("asks for the model the request names", async () => {
     answerAs("qontinui-grounding-v1");

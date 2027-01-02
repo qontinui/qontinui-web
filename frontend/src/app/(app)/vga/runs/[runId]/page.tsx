@@ -115,9 +115,10 @@ export default function VgaRunInspectionPage({
   }
 
   const { variant, label } = statusTone(run.status);
-  // Until a step names the model that answered, the run only knows which
-  // model it asks for.
-  const modelAnswered = run.stepLog.some((step) => step.model);
+  const steps = run.stepLog.filter((entry) => entry.kind !== "vga.error");
+  const errors = run.stepLog.filter((entry) => entry.kind === "vga.error");
+  // Until a step names the model that answered, only the requested name is known.
+  const answeredBy = steps.find((step) => step.model)?.model;
 
   return (
     <div className="h-[calc(100vh-44px)] flex flex-col bg-background overflow-hidden">
@@ -133,7 +134,9 @@ export default function VgaRunInspectionPage({
           </h1>
           <Badge variant={variant}>{label}</Badge>
           <Badge variant="outline" className="font-mono text-[10px]">
-            {modelAnswered ? "Answered by" : "Asks for"} {run.groundingModel}
+            {answeredBy
+              ? `Answered by ${answeredBy}`
+              : `Asked for ${run.groundingModel}`}
           </Badge>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
@@ -158,17 +161,29 @@ export default function VgaRunInspectionPage({
             </CardHeader>
           </Card>
 
+          {errors.map((entry, idx) => (
+            <div
+              key={idx}
+              role="alert"
+              className="text-sm text-red-500 break-all"
+            >
+              Run failed: {entry.error}
+            </div>
+          ))}
+
           <h2 className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
-            Step log ({run.stepLog.length})
+            Step log ({steps.length})
           </h2>
 
-          {run.stepLog.length === 0 ? (
+          {steps.length === 0 ? (
             <div className="text-sm text-muted-foreground">
-              No steps recorded yet.
+              {run.status === "running"
+                ? "No steps recorded yet."
+                : "No steps recorded."}
             </div>
           ) : (
             <ol className="relative border-l border-border ml-2 space-y-4">
-              {run.stepLog.map((step, idx) => (
+              {steps.map((step, idx) => (
                 <li key={idx} className="ml-4">
                   <span className="absolute -left-[9px] mt-1.5 size-4 rounded-full bg-background border border-border" />
                   <Card>
@@ -184,7 +199,12 @@ export default function VgaRunInspectionPage({
                           )}
                         </div>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                          {step.model && step.model !== run.groundingModel && (
+                          {answeredBy && step.bbox_pred && !step.model && (
+                            <Badge variant="outline" className="text-[10px]">
+                              Model not named
+                            </Badge>
+                          )}
+                          {step.model && step.model !== answeredBy && (
                             <Badge
                               variant="outline"
                               className="font-mono text-[10px]"

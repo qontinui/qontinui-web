@@ -11,7 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isEndpointUnresolved } from "@/lib/errors/endpoint-unresolved";
 
 import { vgaQuery } from "@/lib/db/vga";
-import type { VgaRunRow, VgaStepEvent } from "@/lib/types/vga";
+import type { VgaRunRow } from "@/lib/types/vga";
 
 interface RunDbRow {
   id: string;
@@ -20,7 +20,7 @@ interface RunDbRow {
   task_run_id: string | null;
   grounding_model: string;
   status: string;
-  step_log: VgaStepEvent[];
+  step_log: VgaRunRow["stepLog"];
   started_at: Date;
   ended_at: Date | null;
 }

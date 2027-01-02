@@ -29,6 +29,9 @@ Upgrade
 
 ``updated_at`` is left alone, because no user edited the machine.
 
+This runs once. A machine that an older frontend creates afterwards still stores
+v5 and stays pinned to it.
+
 Downgrade
 =========
 

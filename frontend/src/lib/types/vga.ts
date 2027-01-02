@@ -163,6 +163,13 @@ export interface VgaStepEvent {
   ts?: string;
 }
 
+/** The last log entry of a run that failed: the error that ended it. */
+export interface VgaErrorEvent {
+  kind: "vga.error";
+  error: string;
+  ts?: string;
+}
+
 /** Row returned by GET /api/vga/runs/[runId]. */
 export interface VgaRunRow {
   id: string;
@@ -175,7 +182,7 @@ export interface VgaRunRow {
    */
   groundingModel: string;
   status: string;
-  stepLog: VgaStepEvent[];
+  stepLog: Array<VgaStepEvent | VgaErrorEvent>;
   startedAt: string;
   endedAt: string | null;
 }

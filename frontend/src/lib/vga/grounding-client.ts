@@ -9,8 +9,8 @@
  * Mirrors the shape used by `qontinui/src/qontinui/vga/client.py` so
  * the two clients agree on prompt envelope and parsing.
  *
- * `GROUNDING_MODEL_ALIAS` is a plain constant that client components may
- * import too.
+ * Client components may import `GROUNDING_MODEL_ALIAS` and
+ * `groundingModelLabel` too.
  */
 
 import { resolveEndpoint } from "@/lib/errors/endpoint-unresolved";
@@ -21,6 +21,11 @@ import { resolveEndpoint } from "@/lib/errors/endpoint-unresolved";
  * answered: read {@link GroundResult.model} for that.
  */
 export const GROUNDING_MODEL_ALIAS = "qontinui-grounding";
+
+/** What the pages call the model that a state machine asks for. */
+export function groundingModelLabel(model: string): string {
+  return model === GROUNDING_MODEL_ALIAS ? "Current model" : model;
+}
 
 /** Extracted point + raw response for caller logging/debugging. */
 export interface GroundResult {

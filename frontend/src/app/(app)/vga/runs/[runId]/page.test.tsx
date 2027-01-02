@@ -23,7 +23,10 @@ function step(model?: string | null): VgaStepEvent {
   };
 }
 
-async function renderRun(groundingModel: string, stepLog: VgaStepEvent[]) {
+async function renderRun(
+  groundingModel: string,
+  stepLog: VgaRunRow["stepLog"]
+) {
   const run: VgaRunRow = {
     id: "run-1",
     stateMachineId: "sm-1",
@@ -51,8 +54,9 @@ async function renderRun(groundingModel: string, stepLog: VgaStepEvent[]) {
 describe("VGA run page", () => {
   beforeEach(() => getRun.mockReset());
 
-  it("shows the run's model as what answered, and only a step that differs", async () => {
-    await renderRun("qontinui-grounding-v5", [
+  it("names the first step's model as what answered, and only a step that differs", async () => {
+    // The run's own name may still be the alias: the steps decide.
+    await renderRun("qontinui-grounding", [
       step("qontinui-grounding-v5"),
       step("qontinui-grounding-v6"),
     ]);
@@ -65,7 +69,31 @@ describe("VGA run page", () => {
 
   it("does not claim an answer when no step names a model", async () => {
     await renderRun("qontinui-grounding", [step(null), step()]);
-    expect(screen.getByText("Asks for qontinui-grounding")).toBeInTheDocument();
+    expect(
+      screen.getByText("Asked for qontinui-grounding")
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Answered by/)).toBeNull();
+  });
+
+  it("says so when a grounded step's reply named no model", async () => {
+    const bbox = { x: 1, y: 1, w: 1, h: 1 };
+    await renderRun("qontinui-grounding", [
+      { ...step("qontinui-grounding-v5"), bbox_pred: bbox },
+      { ...step(null), bbox_pred: bbox },
+      step(null),
+    ]);
+    expect(screen.getAllByText("Model not named")).toHaveLength(1);
+  });
+
+  it("shows a run that failed, with its steps and the error", async () => {
+    await renderRun("qontinui-grounding", [
+      step("qontinui-grounding-v5"),
+      { kind: "vga.error", error: "the window is gone" },
+    ]);
+    expect(screen.getByRole("alert")).toHaveTextContent("the window is gone");
+    expect(screen.getByText("Step log (1)")).toBeInTheDocument();
+    expect(
+      screen.getByText("Answered by qontinui-grounding-v5")
+    ).toBeInTheDocument();
   });
 });

@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import { groundingModelLabel } from "@/lib/vga/grounding-client";
 import { listStateMachines } from "./_components/api-client";
 
 function formatRelative(iso: string): string {
@@ -163,7 +164,7 @@ export default function VgaLandingPage() {
                   <CardContent className="flex flex-wrap gap-2">
                     <Badge variant="secondary">{sm.targetOs}</Badge>
                     <Badge variant="outline" className="font-mono text-[10px]">
-                      {sm.groundingModel}
+                      {groundingModelLabel(sm.groundingModel)}
                     </Badge>
                     <Badge variant="outline">
                       <Layers className="size-3" /> {sm.elementCount} elements
