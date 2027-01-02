@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTestRuns } from "@/hooks/useTesting";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,26 +14,47 @@ import {
 import { GitCompare } from "lucide-react";
 import { format } from "date-fns";
 
+/** Only the newest runs are offered. */
+const RUNS_OFFERED = 50;
+
 interface ComparisonSelectorProps {
   projectId: string;
+  /** The two runs that are compared now, `null` before there are any. */
+  comparedRun1Id: string | null;
+  comparedRun2Id: string | null;
   onCompare: (run1Id: string, run2Id: string) => void;
 }
 
 export function ComparisonSelector({
   projectId,
+  comparedRun1Id,
+  comparedRun2Id,
   onCompare,
 }: ComparisonSelectorProps) {
-  const [run1Id, setRun1Id] = useState<string>("");
-  const [run2Id, setRun2Id] = useState<string>("");
+  const [picked1Id, setRun1Id] = useState(comparedRun1Id);
+  const [picked2Id, setRun2Id] = useState(comparedRun2Id);
+
+  // The browser's own Back changes what is compared, and the boxes follow.
+  useEffect(() => {
+    setRun1Id(comparedRun1Id);
+    setRun2Id(comparedRun2Id);
+  }, [comparedRun1Id, comparedRun2Id]);
 
   const { data: runsData } = useTestRuns({
     project_id: projectId,
-    page_size: 50,
+    page_size: RUNS_OFFERED,
     sort_by: "created_at",
     sort_order: "desc",
   });
 
   const runs = runsData?.items || [];
+  const offered = (id: string | null) =>
+    runs.find((run) => run.id === id)?.id ?? "";
+  const run1Id = offered(picked1Id);
+  const run2Id = offered(picked2Id);
+  // A box has no name to show for a run that is compared but not offered.
+  const emptyBox = (id: string | null, request: string) =>
+    id && runsData ? `Not among the newest ${RUNS_OFFERED} runs` : request;
 
   const handleCompare = () => {
     if (run1Id && run2Id) {
@@ -79,14 +100,15 @@ export function ComparisonSelector({
             <p className="text-sm text-text-muted">Baseline Run</p>
             <Select value={run1Id} onValueChange={setRun1Id}>
               <SelectTrigger className="bg-surface-canvas/50 border-border-default">
-                <SelectValue placeholder="Select baseline run" />
+                <SelectValue
+                  placeholder={emptyBox(picked1Id, "Select baseline run")}
+                />
               </SelectTrigger>
               <SelectContent>
                 {runs.map((run) => (
                   <SelectItem key={run.id} value={run.id}>
                     {run.workflow_name} -{" "}
-                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")} (
-                    {run.coverage_percentage.toFixed(1)}%)
+                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -97,14 +119,15 @@ export function ComparisonSelector({
             <p className="text-sm text-text-muted">Comparison Run</p>
             <Select value={run2Id} onValueChange={setRun2Id}>
               <SelectTrigger className="bg-surface-canvas/50 border-border-default">
-                <SelectValue placeholder="Select comparison run" />
+                <SelectValue
+                  placeholder={emptyBox(picked2Id, "Select comparison run")}
+                />
               </SelectTrigger>
               <SelectContent>
                 {runs.map((run) => (
                   <SelectItem key={run.id} value={run.id}>
                     {run.workflow_name} -{" "}
-                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")} (
-                    {run.coverage_percentage.toFixed(1)}%)
+                    {format(new Date(run.start_time), "MMM dd, yyyy HH:mm")}
                   </SelectItem>
                 ))}
               </SelectContent>

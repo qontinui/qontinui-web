@@ -118,8 +118,6 @@ export const configV2Schema = z.object({
   categories: z.array(z.string()).optional(),
   images: z.array(z.any()).optional(),
   settings: z.any().optional(),
-  schedules: z.array(z.any()).optional(),
-  executionRecords: z.array(z.any()).optional(),
 });
 
 /**
@@ -180,8 +178,6 @@ export const configV201Schema = z.object({
   categories: z.array(z.string()).optional(),
   images: z.array(z.any()).optional(),
   settings: z.any().optional(),
-  schedules: z.array(z.any()).optional(),
-  executionRecords: z.array(z.any()).optional(),
 });
 
 /**

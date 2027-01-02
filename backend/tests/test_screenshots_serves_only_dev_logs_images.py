@@ -539,7 +539,7 @@ def test_the_runner_url_keeps_the_path_a_path() -> None:
         # A checkout: parents[6] is the workspace root holding every checkout.
         (
             "/ws/qontinui-web/backend/app/api/v1/endpoints/screenshots.py",
-            Path("/ws"),
+            Path("/ws").resolve(),
         ),
     ],
 )

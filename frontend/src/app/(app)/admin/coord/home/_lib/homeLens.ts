@@ -164,7 +164,7 @@ export function keptReadingText(
  * operator always sees the section.
  */
 export function correctLeftOut(
-  c: CorrectnessView,
+  c: Pick<CorrectnessView, "state" | "reason">,
   presenting: boolean
 ): boolean {
   return (

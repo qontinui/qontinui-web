@@ -116,6 +116,7 @@ interface SpecCiReport {
   summary?: {
     minMatchRate?: number;
     transitionPassRate?: number;
+    transitions?: { failed?: unknown[] };
     error?: number;
     consoleErrors?: { total?: number };
     serverErrors?: { total?: number };
@@ -279,7 +280,9 @@ function derivePassed(r: SpecCiReport): boolean {
   return (
     (s.error ?? 0) === 0 &&
     (s.minMatchRate ?? 0) >= 0.8 &&
-    (s.transitionPassRate ?? 0) >= 0.999 &&
+    (s.transitions?.failed
+      ? s.transitions.failed.length === 0
+      : (s.transitionPassRate ?? 0) >= 0.999) &&
     (s.consoleErrors?.total ?? 0) === 0 &&
     (s.serverErrors?.total ?? 0) === 0 &&
     (s.apiAssertionPassRate ?? 1) >= 0.999 &&

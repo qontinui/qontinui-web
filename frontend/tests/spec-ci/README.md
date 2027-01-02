@@ -29,7 +29,7 @@ npx tsx tests/spec-ci/run-spec-ci.ts \
 
 - a spec errored,
 - `minMatchRate < 0.8`,
-- `transitionPassRate < 0.999`,
+- any transition failed (`summary.transitions.failed` is not empty; below),
 - **any spec produced a critical browser console error** (the run-level
   console-error invariant, below),
 - **any spec produced a same-origin HTTP-5xx** (the server-error invariant,
@@ -39,6 +39,23 @@ npx tsx tests/spec-ci/run-spec-ci.ts \
   route — a critical console error, a same-origin HTTP-5xx, or a hard
   page-health failure — after the per-route baseline waivers
   (`crawl-baseline.ts`) are subtracted (see below).
+
+A transition the harness runs counts as attempted whether it passes, throws or
+misses an `activateStates` entry. `summary.transitions` holds the count and every
+failure, `summary.transitionPassRate` is passed / attempted, and the run lists the
+failures in its log, in a workflow warning and in the step summary
+(`transition-accounting.ts`).
+
+An action reaches the page through the UI Bridge relay, which a production build
+attaches only for a user who opted in to the co-pilot. The harness gives that
+consent in its own browser, signed in or not, only while a spec with transitions
+runs, and waits for the relay to attach; a relay that never does is a spec error
+naming it (`relay-consent.ts`).
+
+A spec whose element queries hold a key the matcher does not read (a misspelt
+`text_contains` for `textContains`) is a spec error naming the key and where it
+is: the matcher ignores such a key, which only widens the query
+(`criterion-keys.ts`).
 
 ## Console-error invariant
 

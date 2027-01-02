@@ -3,7 +3,7 @@
   "plan": "2026-09-20-what-is-the-state-of-my-projects-and-what-needs-me-is-answerable-from-one-screen",
   "metric": "audience_profile/human-operator — One-screen answerability",
   "procedure": "An independent session snapshots /admin/coord/home through the UI Bridge (text only), answers each question below using ONLY the page's text, and compares every answer with coord's project-state JSON read in the same minute (coord_project_state, or GET /coord/agent-project-state).",
-  "pass_rule": "10 of 10 answered. An answer of 'not measured / unknown, as of T' counts ONLY for a question whose block's door state is genuinely not 'read' in the compared JSON; the same words over a 'read' block are a miss. One miss means the metric reads 'no'.",
+  "pass_rule": "10 of 10 answered. An answer of 'not measured / unknown, as of T' counts ONLY for a question whose block's door state is genuinely not 'read' in the compared JSON; the same words over a 'read' block are a miss. One miss means the metric reads 'no'. A question marked proposed is answered and reported the same way, but counts toward nothing until the operator adopts it.",
   "questions": [
     {
       "id": "q1",
@@ -63,7 +63,7 @@
         "correctness.reason",
         "correctness.inputs"
       ],
-      "answer": "The trust-calibration reading with its numerator and denominator; until a source exists (coord's reason 'verification_metrics_door_absent'), 'Not measured — no trust-calibration source'; any other unread state names how it was not read, never a missing source and never a zero.",
+      "answer": "The trust-calibration reading over 84 days with its numerator and denominator (how many of the final verdicts held), matching correctness.inputs.windows.84d.trust_calibration; an unread state names how it was not read, never a zero.",
       "unknown_is_an_answer_only_when": "correctness.state != \"read\""
     },
     {
@@ -134,6 +134,33 @@
       ],
       "answer": "Whether any merge-train degradation is open (a wedged train is one), matching degradations.open rows whose plane is merge_train, AND whether the merge-train watchers are fresh (the 'merge train:' line under Degrading, matching degradations.planes.merge_train.fresh / watchers). 'Nothing is degrading' answers it only when degradations.headline is 'none' and the merge-train line reads every watcher fresh.",
       "unknown_is_an_answer_only_when": "degradations.state != \"read\""
+    },
+    {
+      "id": "q11",
+      "status": "proposed",
+      "text": "How much of what shipped was independently checked at all?",
+      "block": "correctness",
+      "region": "coord-home.correct",
+      "door_fields": [
+        "correctness.state",
+        "correctness.inputs.windows.84d.independent_verification_coverage",
+        "correctness.inputs.windows.28d.independent_verification_coverage"
+      ],
+      "answer": "The checked count of the shipped count over 84 days, and the count left unchecked, matching correctness.inputs.windows.84d.independent_verification_coverage; the 28-day counts match the 28d window's.",
+      "unknown_is_an_answer_only_when": "correctness.state != \"read\""
+    },
+    {
+      "id": "q12",
+      "status": "proposed",
+      "text": "Is the independent checker still producing verdicts, and when did it last?",
+      "block": "correctness",
+      "region": "coord-home.correct",
+      "door_fields": [
+        "correctness.state",
+        "correctness.inputs.newest_verdict_at"
+      ],
+      "answer": "The time of the newest independent verdict, matching correctness.inputs.newest_verdict_at; 'none recorded' only when that field is null.",
+      "unknown_is_an_answer_only_when": "correctness.state != \"read\""
     }
   ]
 }

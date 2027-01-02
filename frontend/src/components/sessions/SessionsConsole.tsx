@@ -816,13 +816,13 @@ export function SessionsConsole({
   return (
     // `@container` (inline-size containment) is what stops the console from
     // widening to its longest row: a row's min-content holds its whole
-    // unwrapped purpose label, and a host such as Radix's ScrollArea (whose
-    // `display: table` wrapper grows to the widest MIN-CONTENT child) would
+    // unwrapped purpose label, and a host that grows to its widest
+    // MIN-CONTENT child (a `display: table` box, a `w-max` one) would
     // otherwise widen to it. A container's intrinsic width ignores its
     // content, so the console takes its column's width and every `truncate` /
-    // `flex-wrap` inside engages. It is the console's OWN guard: /sessions
-    // also passes `fitWidth` on its page ScrollArea, but the console does not
-    // depend on its host doing so.
+    // `flex-wrap` inside engages. It is the console's OWN guard: our
+    // ScrollArea lays its content out at its own width as well, but the
+    // console does not depend on its host doing so.
     // The row's `@min-[…]` column thresholds no longer query this root: they
     // are UNNAMED, so they bind to the nearest container, which is now each
     // row's own `@container/record-row` (RecordRow). The row is a block child

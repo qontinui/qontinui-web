@@ -67,11 +67,13 @@ export function RegionDetailsPanel({
                             : "border-border hover:bg-accent"
                         }`}
                       >
-                        <div className="flex items-start justify-between mb-1">
-                          <div className="font-medium flex items-center gap-2">
-                            {region.label ||
-                              region.region_type ||
-                              `Region ${index + 1}`}
+                        <div className="flex flex-wrap items-start justify-between mb-1">
+                          <div className="min-w-0 font-medium flex items-center gap-2">
+                            <span className="min-w-0">
+                              {region.label ||
+                                region.region_type ||
+                                `Region ${index + 1}`}
+                            </span>
                             {hasGrid && (
                               <Badge variant="secondary" className="text-xs">
                                 <Grid3x3 className="h-3 w-3 mr-1" />
@@ -80,7 +82,7 @@ export function RegionDetailsPanel({
                               </Badge>
                             )}
                           </div>
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
                             {isFused && (
                               <Badge variant="secondary" className="text-xs">
                                 {(region as FusedRegion).votes} votes

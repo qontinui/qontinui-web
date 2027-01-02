@@ -14,6 +14,7 @@
  * - the surface's palette agrees with its attention table.
  */
 
+import { readCorrectness } from "@/components/admin/coord/__fixtures__/correctnessInputs";
 import { summarizeMachineHealth } from "@/components/admin/coord/machineHealth";
 import { describe, expect, it } from "vitest";
 import { paletteDisagreements } from "@/components/console/attention";
@@ -70,7 +71,7 @@ import {
 
 const CLASSES = Object.fromEntries(UNIT_CLASSES.map((c) => [c, 1]));
 
-/** A body whose every block is `read` and calm — the only green one. */
+/** A body whose every block is `read` and calm — the only all-clear one. */
 function calmBody(): Record<string, unknown> {
   return {
     schema: 1,
@@ -83,7 +84,7 @@ function calmBody(): Record<string, unknown> {
       groups: [],
       stall_window_secs: 1_209_600,
     },
-    correctness: { state: "read", reason: null, inputs: {} },
+    correctness: readCorrectness(),
     needs_me: { state: "read", items: [], total: 0, omitted: 0 },
     degradations: {
       state: "read",
@@ -136,9 +137,14 @@ const UNREAD_VERB: Record<string, string> = {
 };
 
 describe("deriveHomeStrip — never green over what it does not know", () => {
-  it("is green for a body whose every block is read and calm (the control)", () => {
+  it("gives the all-clear for a body whose every block is read and calm, and stays amber (the control)", () => {
     const strip = deriveHomeStrip(parseProjectState(calmBody()), CALM_MACHINES);
-    expect(strip.level).toBe("green");
+    expect(strip.allClear).toBe(true);
+    // Correct? is measured, not judged: no reading of it makes the page green.
+    expect(strip.level).toBe("amber");
+    expect(strip.headline).toBe(
+      "Nothing needs you and nothing is degrading — correctness is measured, not judged"
+    );
   });
 
   const cases = (Object.keys(BLOCK_KEY) as HomeBlock[]).flatMap((block) =>
@@ -146,7 +152,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   );
 
   it.each(cases)(
-    "is not green when $block is $state",
+    "is not all clear when $block is $state",
     ({ block, state }: { block: HomeBlock; state: BlockState }) => {
       const body = calmBody();
       body[BLOCK_KEY[block]] = {
@@ -154,7 +160,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
         state,
       };
       const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
-      expect(strip.level).not.toBe("green");
+      expect(strip.allClear).toBe(false);
       expect(strip.detail).toContain(
         `${UNREAD_NOUN[block]} ${UNREAD_VERB[state]}.`
       );
@@ -162,35 +168,62 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   );
 
   it.each(["", "fine", "READ", null, 3, undefined])(
-    "reads an unrecognised block state (%p) as unknown, and so not green",
+    "reads an unrecognised block state (%p) as unknown, and so not all clear",
     (raw) => {
       expect(parseBlockState(raw)).toBe("unknown");
       const body = calmBody();
       body.needs_me = { ...(body.needs_me as object), state: raw };
       expect(
-        deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level
-      ).not.toBe("green");
+        deriveHomeStrip(parseProjectState(body), CALM_MACHINES).allClear
+      ).toBe(false);
     }
   );
 
-  it("is not green when a does_not_know source is not read", () => {
+  it("is not all clear when a does_not_know source is not read", () => {
     const body = calmBody();
     body.does_not_know = [{ source: "fleet_health roster", state: "stale" }];
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
   });
 
-  it("is not green when does_not_know is absent", () => {
+  it.each([
+    [
+      "no final verdict",
+      { verified: 0, survived: 0, refuted: 0 },
+      "no final correctness verdict on work shipped in 84 days",
+    ],
+    [
+      "only requested checks, two of them refuted",
+      { verified: 2, survived: 0, refuted: 0, otherRefuted: 2 },
+      "but 2 correctness checks did not hold",
+    ],
+    [
+      "nothing shipped",
+      { population: 0, verified: 0, survived: 0, refuted: 0 },
+      "no final correctness verdict on work shipped in 84 days",
+    ],
+  ])("never says correctness is measured over %s", (_label, d84, clause) => {
     const body = calmBody();
-    delete body.does_not_know;
-    expect(deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level).toBe(
-      "amber"
+    body.correctness = readCorrectness({ d84 });
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.allClear).toBe(true);
+    expect(strip.headline).toBe(
+      `Nothing needs you and nothing is degrading — ${clause}`
     );
   });
 
+  it("is not all clear when does_not_know is absent", () => {
+    const body = calmBody();
+    delete body.does_not_know;
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
+  });
+
   it("answers 'nothing needs you' on coord's real calm shape (correctness unknown), staying amber", () => {
-    // coord serves correctness as `unknown` and a not_implemented
-    // verification_metrics source on EVERY response until that door deploys.
+    // A coord build that does not read its verification door serves
+    // correctness as `unknown` and a not_implemented source on every response.
     const body = calmBody();
     body.correctness = {
       state: "unknown",
@@ -202,6 +235,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
     ];
     const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(
       /^Nothing needs you and nothing is degrading — part of this view is not read$/
     );
@@ -211,6 +245,7 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
   it("is amber 'cannot tell' before any read", () => {
     const strip = deriveHomeStrip(null);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(/Cannot tell/);
     // Every count is a dash; the no-change badge leads with its count.
     expect(
@@ -245,9 +280,10 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
       headline: "degraded",
       open: [{ id: "alert:1", plane: "runner", declared: false }],
     };
-    expect(deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level).toBe(
-      "amber"
-    );
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
+    expect(strip.headline).toBe("Something is degrading");
 
     const drained = calmBody();
     drained.degradations = {
@@ -257,8 +293,8 @@ describe("deriveHomeStrip — never green over what it does not know", () => {
       declared: [{ id: "drain:1", declared: true }],
     };
     expect(
-      deriveHomeStrip(parseProjectState(drained), CALM_MACHINES).level
-    ).toBe("green");
+      deriveHomeStrip(parseProjectState(drained), CALM_MACHINES).allClear
+    ).toBe(true);
   });
 
   it("renders the stall badge in plain words with its unit, never 'stalled'", () => {
@@ -387,11 +423,12 @@ describe("the surface's palette", () => {
 });
 
 describe("review fixes — the strip over a partly-known view", () => {
-  it("is not green when the latest poll failed over a calm last-good view (R6)", () => {
+  it("is not all clear when the latest poll failed over a calm last-good view (R6)", () => {
     const view = parseProjectState(calmBody());
-    expect(deriveHomeStrip(view, CALM_MACHINES).level).toBe("green");
+    expect(deriveHomeStrip(view, CALM_MACHINES).allClear).toBe(true);
     const strip = deriveHomeStrip(view, { ...CALM_MACHINES, stale: true });
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(/at the last good read \(/);
   });
 
@@ -411,7 +448,7 @@ describe("review fixes — the strip over a partly-known view", () => {
     expect(strip.headline).toMatch(/at the last good read/);
   });
 
-  it("is not green and shows a dash when a read degradations block has no open list", () => {
+  it("is not all clear and shows a dash when a read degradations block has no open list", () => {
     const body = calmBody();
     body.degradations = {
       state: "read",
@@ -423,17 +460,18 @@ describe("review fixes — the strip over a partly-known view", () => {
     expect(view.degradations.open).toBeNull();
     const strip = deriveHomeStrip(view, CALM_MACHINES);
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.badges.find((b) => b.key === "degraded")?.label).toBe(
       "degraded –"
     );
   });
 
-  it("is not green when needs_me is read with no total", () => {
+  it("is not all clear when needs_me is read with no total", () => {
     const body = calmBody();
     body.needs_me = { state: "read", items: [] };
-    expect(deriveHomeStrip(parseProjectState(body), CALM_MACHINES).level).toBe(
-      "amber"
-    );
+    const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
+    expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
   });
 
   it("is red when needs_me lists items even without a total", () => {
@@ -990,6 +1028,7 @@ describe("round-7 review — blank recommendations, link targets, windows", () =
       stale: true,
     });
     expect(strip.level).toBe("amber");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).toMatch(
       /^Cannot tell now — the latest read failed, at the last good read/
     );
@@ -1672,7 +1711,7 @@ describe("round-8 review — R8 for what the view does not know", () => {
         },
       ];
       const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
-      expect(strip.level).toBe("green");
+      expect(strip.allClear).toBe(true);
       const badge = strip.badges.find((b) => b.key === "unknown");
       expect(badge?.label).toBe("unknown sources 0");
     });
@@ -1687,7 +1726,7 @@ describe("round-8 review — R8 for what the view does not know", () => {
         },
       ];
       const strip = deriveHomeStrip(parseProjectState(body), CALM_MACHINES);
-      expect(strip.level).not.toBe("green");
+      expect(strip.allClear).toBe(false);
       expect(strip.badges.find((b) => b.key === "unknown")?.label).toBe(
         "unknown sources 1"
       );
@@ -2121,7 +2160,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
     )!;
     expect(nothingNeedsYou(view.needsMe)).toBe(false);
     const strip = deriveHomeStrip(view, CALM_MACHINES);
-    expect(strip.level).not.toBe("green");
+    expect(strip.allClear).toBe(false);
     expect(strip.headline).not.toMatch(/^Nothing needs you/);
     expect(strip.detail).toContain(
       "Coord says its count of the decisions that need you may be off."
@@ -2148,7 +2187,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
   });
 
   it.each([
-    ["the machine roster unread", {}, {}],
+    ["the machine roster unread", {}, {}, "part of this view is not read"],
     [
       "a machine with no health verdict",
       {
@@ -2158,15 +2197,30 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
         },
       },
       {},
+      "1 machine has no health verdict — its health is unknown",
+    ],
+    [
+      "no live machine, and a source not read",
+      {
+        machines: {
+          ...CALM_MACHINES.machines,
+          counts: summarizeMachineHealth([
+            { device_id: "d-0", state: "abandoned" },
+          ]),
+        },
+      },
+      { does_not_know: [{ source: "work_units", state: "stale" }] },
+      "no live machine reports — none can be called healthy; part of this view is not read",
     ],
     [
       "the degradations list served unreadable",
       CALM_MACHINES,
       { degradations: { state: "read", headline: "none", open: "garbled" } },
+      "part of this view is not read",
     ],
   ])(
-    "names what else is not read beside a stale zero: %s",
-    (_label, machines, over) => {
+    "names what else keeps a stale zero from calm: %s",
+    (_label, machines, over, gap) => {
       // Every coord block read (correctness included): only the roster or the
       // degradations list keeps the page from calm.
       const body = needsBody({
@@ -2177,9 +2231,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
       });
       Object.assign(body, over);
       const strip = deriveHomeStrip(parseProjectState(body)!, machines);
-      expect(strip.headline).toBe(
-        "No decisions need you (may be off); part of this view is not read"
-      );
+      expect(strip.headline).toBe(`No decisions need you (may be off); ${gap}`);
     }
   );
 
@@ -2235,7 +2287,7 @@ describe("needs_me questions_coverage — a stale scan's counts are never defini
         })
       )!;
       expect(nothingNeedsYou(view.needsMe)).toBe(true);
-      expect(deriveHomeStrip(view, CALM_MACHINES).level).toBe("green");
+      expect(deriveHomeStrip(view, CALM_MACHINES).allClear).toBe(true);
     }
   });
 

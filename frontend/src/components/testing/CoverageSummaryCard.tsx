@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useCoverageTrends, useStateGraph } from "@/hooks/useTesting";
+import { LoadFailure } from "@/components/overview/LoadFailure";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrendingUp, TrendingDown, Minus } from "lucide-react";
 
@@ -114,10 +115,12 @@ export function CoverageSummaryCard({
   if (graphError) {
     return (
       <Card className="bg-surface-raised/50 border-border-subtle/50">
-        <CardContent className="p-12 text-center">
-          <div className="text-red-400">
-            Error loading coverage summary: {graphError.message}
-          </div>
+        <CardContent className="p-6">
+          <LoadFailure
+            what="the coverage summary"
+            message={graphError.message}
+            announce={false}
+          />
         </CardContent>
       </Card>
     );

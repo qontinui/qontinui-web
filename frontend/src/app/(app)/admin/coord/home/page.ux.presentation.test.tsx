@@ -225,10 +225,11 @@ describe("/admin/coord/home?present=1 — the 2026-10-31 UX pass", () => {
           expect(text, `text carries ${needle}`).not.toContain(needle);
           expect(attrs, `attribute carries ${needle}`).not.toContain(needle);
         }
-        // The fixture has a decision waiting (red); never green either way.
-        expect(
-          screen.getByTestId("coord-home.strip.health")
-        ).not.toHaveAttribute("data-health-level", "green");
+        // The fixture has a decision waiting.
+        expect(screen.getByTestId("coord-home.strip.health")).toHaveAttribute(
+          "data-health-level",
+          "red"
+        );
       }
     );
   });
@@ -338,7 +339,6 @@ describe("/admin/coord/home?present=1 — the 2026-10-31 UX pass", () => {
         const strip = screen.getByTestId("coord-home.strip.health");
         expect(strip).not.toHaveTextContent(/correct\?/i);
         expect(strip).toHaveTextContent("Correctness is not measured yet.");
-        expect(strip).not.toHaveAttribute("data-health-level", "green");
       }
     );
 
@@ -347,7 +347,7 @@ describe("/admin/coord/home?present=1 — the 2026-10-31 UX pass", () => {
         fullBody({ correctness: { state: "could_not_read" } })
       );
       expect(screen.getByTestId("coord-home.correct")).toHaveTextContent(
-        "Not known — coord could not read trust calibration this time"
+        "Coord could not look — the independent checks were not read this time"
       );
       // The section is shown, so the strip still names it.
       const strip = screen.getByTestId("coord-home.strip.health");

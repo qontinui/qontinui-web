@@ -4,7 +4,16 @@
  * Provides automatic caching, refetching, and optimistic updates for testing data.
  */
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  hashKey,
+  useQuery,
+  useMutation,
+  useQueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
+import { toast } from "sonner";
+import { describeFailure } from "@/components/overview/LoadFailure";
 import { testingService } from "@/services/service-factory";
 import type {
   Deficiency,
@@ -19,6 +28,9 @@ export const testingKeys = {
   runsList: (filters?: TestRunFilters) =>
     [...testingKeys.runs(), "list", { filters }] as const,
   runDetail: (id: string) => [...testingKeys.runs(), "detail", id] as const,
+  runSteps: (id: string) => [...testingKeys.runDetail(id), "steps"] as const,
+  runDeficiencies: (id: string) =>
+    [...testingKeys.runDetail(id), "deficiencies"] as const,
   runComparison: (run1Id: string, run2Id: string) =>
     [...testingKeys.runs(), "comparison", { run1Id, run2Id }] as const,
   deficiencies: () => [...testingKeys.all, "deficiencies"] as const,
@@ -61,48 +73,111 @@ export function useTestRuns(filters?: TestRunFilters) {
 }
 
 /**
- * Hook to fetch a single test run by ID
+ * One read of a run page. What was read stays when a later read fails, and a
+ * failure stays until the next read has ended.
  */
-export function useTestRun(id: string, enabled = true) {
-  return useQuery({
-    queryKey: testingKeys.runDetail(id),
+export interface RunRead<T> {
+  data: T | undefined;
+  /** Why the last read failed. */
+  failure: Error | null;
+  /** The first read runs: there is neither data nor a failure to show. */
+  isLoading: boolean;
+  /** The last read failed, and the next one runs. */
+  isRetrying: boolean;
+  retry: () => void;
+}
+
+function useRunRead<T>(
+  hook: string,
+  queryKey: QueryKey,
+  read: () => Promise<T>,
+  enabled: boolean
+): RunRead<T> {
+  const query = useQuery({
+    queryKey,
     queryFn: async () => {
       try {
-        return await testingService.getTestRun(id);
+        return await read();
       } catch (error) {
-        console.error("[useTestRun] Error fetching test run:", error);
+        console.error(`[${hook}] Error reading test run data:`, error);
         throw error;
       }
     },
-    enabled: enabled && !!id,
-    placeholderData: (previousData) => previousData,
+    enabled,
+    // Without a connection a read fails, so that the page can say so. By
+    // default it would wait in silence, and run when the connection is back;
+    // the second option keeps the latter.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
+
+  // React Query forgets the error of a query without data as soon as the next
+  // read starts, so the failure of the last read that ended is kept here.
+  const key = hashKey(queryKey);
+  const [last, setLast] = useState<{ key: string; failure: Error | null }>({
+    key,
+    failure: null,
+  });
+  const kept = last.key === key ? last.failure : null;
+  const failure = query.isPending ? kept : query.error;
+  if (last.key !== key || last.failure !== failure) setLast({ key, failure });
+
+  return {
+    data: query.data,
+    failure,
+    isLoading: enabled && query.data === undefined && failure === null,
+    isRetrying: failure !== null && query.fetchStatus !== "idle",
+    retry: () => void query.refetch(),
+  };
 }
 
 /**
- * Hook to compare two test runs
+ * Hook to read what a test run says about itself: name, status, times, counts
  */
-export function useTestRunComparison(
-  run1Id: string,
-  run2Id: string,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: testingKeys.runComparison(run1Id, run2Id),
-    queryFn: async () => {
-      try {
-        return await testingService.compareTestRuns(run1Id, run2Id);
-      } catch (error) {
-        console.error(
-          "[useTestRunComparison] Error comparing test runs:",
-          error
-        );
-        throw error;
-      }
-    },
-    enabled: enabled && !!run1Id && !!run2Id,
-    placeholderData: (previousData) => previousData,
-  });
+export function useTestRunOverview(id: string) {
+  return useRunRead(
+    "useTestRunOverview",
+    testingKeys.runDetail(id),
+    () => testingService.getTestRunOverview(id),
+    !!id
+  );
+}
+
+/**
+ * Hook to read every step of a test run, with the state coverage
+ */
+export function useTestRunSteps(id: string) {
+  return useRunRead(
+    "useTestRunSteps",
+    testingKeys.runSteps(id),
+    () => testingService.getTestRunSteps(id),
+    !!id
+  );
+}
+
+/**
+ * Hook to read every deficiency of a test run
+ */
+export function useTestRunDeficiencies(id: string) {
+  return useRunRead(
+    "useTestRunDeficiencies",
+    testingKeys.runDeficiencies(id),
+    () => testingService.getTestRunDeficiencies(id),
+    !!id
+  );
+}
+
+/**
+ * Hook to compare two test runs. Its data is always that of the two runs asked
+ * for: another pair starts with none.
+ */
+export function useTestRunComparison(run1Id: string, run2Id: string) {
+  return useRunRead(
+    "useTestRunComparison",
+    testingKeys.runComparison(run1Id, run2Id),
+    () => testingService.compareTestRuns(run1Id, run2Id),
+    !!run1Id && !!run2Id
+  );
 }
 
 /**
@@ -234,10 +309,23 @@ export function useStateGraph(
 }
 
 /**
- * Hook to export test run data
+ * Says why an export failed. The hooks do it, not the pages: the page may be
+ * gone by then.
+ */
+const reportFailedExport = (what: string) => (error: Error) => {
+  console.error("Export failed:", error);
+  toast.error(`Couldn't export ${what}.`, {
+    description: describeFailure(error.message),
+  });
+};
+
+/**
+ * Hook to export test run data. A failure is reported in a toast.
  */
 export function useExportTestRun() {
   return useMutation({
+    networkMode: "always", // Without a connection it fails instead of waiting
+    onError: reportFailedExport("the run"),
     mutationFn: async ({
       id,
       format,
@@ -261,10 +349,12 @@ export function useExportTestRun() {
 }
 
 /**
- * Hook to export deficiencies data
+ * Hook to export deficiencies data. A failure is reported in a toast.
  */
 export function useExportDeficiencies() {
   return useMutation({
+    networkMode: "always", // Without a connection it fails instead of waiting
+    onError: reportFailedExport("the deficiencies"),
     mutationFn: async ({
       filters,
       format,

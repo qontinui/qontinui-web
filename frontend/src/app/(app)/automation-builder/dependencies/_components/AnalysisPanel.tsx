@@ -4,8 +4,6 @@ import {
   GitBranch,
   AlertCircle,
   TrendingUp,
-  BarChart3,
-  Trash2,
   Target,
   ArrowRight,
   Info,
@@ -57,21 +55,21 @@ export function AnalysisPanel({
       <Tabs
         value={activeTab}
         onValueChange={setActiveTab}
-        className="flex-1 flex flex-col"
+        className="flex-1 min-h-0 flex flex-col"
       >
         <div className="border-b px-4 py-2">
           <TabsList className="w-full">
             <TabsTrigger value="overview" className="flex-1">
-              <BarChart3 className="size-4" />
               Overview
             </TabsTrigger>
             <TabsTrigger value="circular" className="flex-1">
-              <GitBranch className="size-4" />
               Circular
             </TabsTrigger>
             <TabsTrigger value="unused" className="flex-1">
-              <Trash2 className="size-4" />
               Unused
+            </TabsTrigger>
+            <TabsTrigger value="critical" className="flex-1">
+              Critical
             </TabsTrigger>
           </TabsList>
         </div>
@@ -219,7 +217,7 @@ export function AnalysisPanel({
                           ))}
                           <div className="flex items-center gap-2 text-destructive">
                             <ArrowRight className="size-3 shrink-0" />
-                            <span className="font-semibold">
+                            <span className="min-w-0 font-semibold">
                               Back to {workflowNames[0]}
                             </span>
                           </div>
@@ -266,12 +264,16 @@ export function AnalysisPanel({
                   return (
                     <Card key={workflow.id}>
                       <CardHeader>
-                        <CardTitle className="text-sm">
+                        <CardTitle className="min-w-0 text-sm">
                           {workflow.name}
                         </CardTitle>
                         {workflow.category && (
-                          <CardDescription>
-                            <Badge variant="outline">{workflow.category}</Badge>
+                          <CardDescription className="min-w-0">
+                            <Badge variant="outline" className="max-w-full">
+                              <span className="min-w-0 truncate">
+                                {workflow.category}
+                              </span>
+                            </Badge>
                           </CardDescription>
                         )}
                       </CardHeader>
@@ -347,7 +349,7 @@ export function AnalysisPanel({
                   return (
                     <Card key={workflow.id}>
                       <CardHeader>
-                        <CardTitle className="text-sm flex items-center justify-between">
+                        <CardTitle className="min-w-0 text-sm flex items-center justify-between">
                           <span className="truncate">{workflow.name}</span>
                           <Badge variant={impactBadge.variant}>
                             <Icon className="size-3" />

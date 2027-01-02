@@ -258,7 +258,11 @@ too: `@min-[45rem]/record-row:` beside the reason, `@min-[53rem]/record-row:`
 one rung up. It never uses a viewport breakpoint (`sm:` … `2xl:`), because a
 console narrowed by the sidebar, a split pane or a dialog would keep it
 revealed and hand it the label's width. Text that can be cut yields first
-(`min-w-0 shrink-[999] truncate`, its whole value in a `title`). A chip or
+(`min-w-0 shrink-[999] truncate`, its whole value in a `title`). Inside a
+`ScrollArea` the pane offers the whole of a `truncate` or `line-clamp-*` text
+that has no `title`, while the pointer is on it. It does not do so for the value
+of a closed `Select`. This is a safety net: a row still writes its own `title`.
+A chip or
 badge hides whole rather than shrinking, since a clipped one misstates what it
 says. The exception is a badge whose value is free text or a name (`TreeRow`'s
 branch, `QuestionRow`'s plan phase): it gets a `max-w-[…ch]` cap and an inner
@@ -2041,6 +2045,18 @@ did not have:
 The same strip shows the other half of R1: beside a count that leaves some rows
 out ("11/16"), it names the rows left out, each a press away from its detail,
 from the function that counts them. The names cannot disagree with the number.
+
+### 3.20 The Correct? reading — recorded under §6.4
+
+`/admin/coord/home` (plan
+`2026-12-09-project-state-reports-the-verification-door-absent-while-it-answers`
+Phase 2) composes `RecordRow`/`RecordDetail` and `HealthStrip`, and adds two
+patterns.
+
+| Pattern                                  | Where                                      | The rule it follows                                                                                                                                                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A measurement with no bar beside it**   | `CorrectSection`, `deriveHomeStrip`        | R3: a colour is a verdict, so a page that shows a figure coord serves no bar with never turns green. Its calmest strip is amber, and the headline names the rows it judged: "Nothing needs you and nothing is degrading — correctness is measured, not judged", or what is known instead when no final verdict was measured.                      |
+| **An always-open reading under one row** | `CorrectnessReading` in `HomeSections.tsx` | R5 hides detail behind the row; this does not, because the figures ARE the answer the section exists for. At most five lines: the window figures, linked to the page that breaks them down, a legend, and the newest verdict's time. A failed or malformed read shows the row alone, with no figure. |
 
 ---
 

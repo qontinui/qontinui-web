@@ -18,6 +18,53 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(ms / 60000)}m ${((ms % 60000) / 1000).toFixed(0)}s`;
 }
 
+/**
+ * How long a run took. A run gets its duration when it ends. Its start comes
+ * from the server's clock and its end from the runner's, so a runner that is
+ * behind can give a negative number, which says nothing.
+ */
+export function formatRunDuration(seconds: number | null): string {
+  if (seconds === null) return "not finished";
+  if (seconds < 0) return "unknown";
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+/** Stands at the head of a coverage list: what its numbers count. */
+export const STATE_EXPLANATION =
+  "A state is a part of your application's screen that the automation recognises.";
+
+/** What the list of states counts, and why it can be shorter than the head says. */
+export const STATE_LIST_EXPLANATION =
+  "How many steps ended in each state. A state can be missing here: the one the run began in, or one that was on the screen at the same time as another.";
+
+/** Stands in place of a list of states without a row. */
+export const NO_STATE = "No step recorded the state it ended in.";
+
+/**
+ * The coverage of a run in words. Without a recorded total there is no
+ * percentage: nobody knows what the visited states are a share of.
+ */
+export function formatCoverage({
+  coverage_percentage,
+  states_covered,
+  total_states,
+}: {
+  coverage_percentage: number | null;
+  states_covered: number;
+  total_states: number | null;
+}): { percentage: string | null; states: string } {
+  if (coverage_percentage === null || total_states === null) {
+    return {
+      percentage: null,
+      states: `States visited: ${states_covered} (total not recorded)`,
+    };
+  }
+  return {
+    percentage: `${coverage_percentage.toFixed(1)}%`,
+    states: `${states_covered} / ${total_states} ${total_states === 1 ? "state" : "states"}`,
+  };
+}
+
 export function getActionIcon(step: ActionStep): React.ReactNode {
   switch (step.action_type) {
     case "click":

@@ -38,7 +38,13 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
-import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import {
+  appendFileSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { resolve, join } from "node:path";
 import {
   createSinkAttribution,
@@ -87,7 +93,28 @@ import {
   type SettleCriterion,
   type SettleRecord,
 } from "./settle-anchors";
+import { specQueryProblems } from "./criterion-keys";
+import {
+  needsRelay,
+  PREFERENCE_KEY,
+  prepareRelayConsent,
+  readRelayInPage,
+  RELAY_WAIT_MS,
+  waitForRelay,
+} from "./relay-consent";
 import { isRunnableSpecDoc } from "./spec-doc";
+import {
+  failedTransitionsWarning,
+  gateVerdict,
+  oneLine,
+  recordTransition,
+  summarizeTransitions,
+  transitionPassRate,
+  transitionsMarkdown,
+  type TransitionOutcome,
+  type TransitionResult,
+  type TransitionSummary,
+} from "./transition-accounting";
 import { applyCrawlWaivers, isGloballyWaivedServerUrl } from "./crawl-baseline";
 import {
   classifyNavError,
@@ -814,15 +841,6 @@ interface AssertionResult {
   reason: string | null;
 }
 
-interface TransitionResult {
-  id: string;
-  effect: string | null;
-  executed: boolean;
-  passed: boolean;
-  durationMs: number;
-  error: string | null;
-}
-
 interface SpecResult {
   specId: string;
   route: string;
@@ -952,9 +970,6 @@ const GATED_SPECS = new Set<string>([
   // the page on its real (project-selected) render. routeForSpec maps this id
   // to /automation-builder/navigation-tests (slug != spec id).
   "navigation-test-generator",
-  // RequireProject-wrapped detail pages — need ?project=<fixture> to clear the gate.
-  "testing-run-detail",
-  "qa-dashboard-run-detail",
 ]);
 
 /**
@@ -1174,6 +1189,15 @@ async function evaluateSpecOnPage(
   const started = Date.now();
   const result = unevaluatedSpec(spec.id, route);
 
+  // The matcher ignores a query key it does not know, so a misspelt one widens
+  // the query and its check passes on any page. Refuse the spec instead.
+  const queryProblems = specQueryProblems(spec.doc);
+  if (queryProblems.length > 0) {
+    result.error = `element queries the matcher does not fully read: ${queryProblems.join("; ")}`;
+    result.durationMs = Date.now() - started;
+    return result;
+  }
+
   try {
     // Reset the persisted project SELECTION before navigating so each spec is
     // order-independent (see SELECTED_PROJECT_LS_KEY). Without this, a spec that
@@ -1225,6 +1249,20 @@ async function evaluateSpecOnPage(
       hook.outcome
     );
     result.settle.push({ attempt: 0, ...settle });
+    // A transition's action goes through the UI Bridge relay to this tab. When
+    // the relay cannot drive it, say that once instead of failing every action.
+    if (needsRelay(spec.doc)) {
+      const gap = await waitForRelay({
+        read: () => page.evaluate(readRelayInPage),
+        sleep: (ms) => page.waitForTimeout(ms),
+        now: () => Date.now(),
+      });
+      if (gap !== null) {
+        result.error = `UI Bridge relay not attached to the page after ${RELAY_WAIT_MS}ms, so no transition can run: ${gap}`;
+        result.durationMs = Date.now() - started;
+        return result;
+      }
+    }
     result.navigatedOk =
       page.url().includes(route.split("?")[0].replace(baseUrl, "")) || true;
 
@@ -1347,14 +1385,7 @@ async function evaluateSpecOnPage(
                 : "no_match";
 
           // Walk transitions.
-          const transitionsOut: Array<{
-            id: string;
-            effect: string | null;
-            executed: boolean;
-            passed: boolean;
-            durationMs: number;
-            error: string | null;
-          }> = [];
+          const transitionsOut: TransitionOutcome[] = [];
           const rawTransitions =
             (irDoc as { transitions?: { effect?: string }[] }).transitions ??
             [];
@@ -1371,10 +1402,10 @@ async function evaluateSpecOnPage(
               transitionsOut.push({
                 id: t.id,
                 effect,
-                executed: false,
-                passed: false,
+                skipped: "destructive",
+                thrown: null,
+                missingActivate: [],
                 durationMs: 0,
-                error: "skipped: destructive",
               });
               continue;
             }
@@ -1382,10 +1413,10 @@ async function evaluateSpecOnPage(
               transitionsOut.push({
                 id: t.id,
                 effect,
-                executed: false,
-                passed: false,
+                skipped: "write",
+                thrown: null,
+                missingActivate: [],
                 durationMs: 0,
-                error: "skipped: write",
               });
               continue;
             }
@@ -1401,18 +1432,13 @@ async function evaluateSpecOnPage(
             const missingActivate = t.activateStates.filter(
               (s: string) => !active.has(s)
             );
-            const passed = err === null && missingActivate.length === 0;
             transitionsOut.push({
               id: t.id,
               effect,
-              executed: err === null,
-              passed,
+              skipped: null,
+              thrown: err,
+              missingActivate,
               durationMs: Math.round(performance.now() - start),
-              error:
-                err ??
-                (missingActivate.length > 0
-                  ? `missing: ${missingActivate.join(",")}`
-                  : null),
             });
           }
           detector.dispose();
@@ -1438,7 +1464,7 @@ async function evaluateSpecOnPage(
           matchRate: number;
           matchOutcome: SpecResult["matchOutcome"];
           assertions: AssertionResult[];
-          transitions: TransitionResult[];
+          transitions: TransitionOutcome[];
         }
       | { ok: false; error: string };
 
@@ -1496,15 +1522,8 @@ async function evaluateSpecOnPage(
       result.matchRate = evalResult.matchRate;
       result.matchOutcome = evalResult.matchOutcome;
       result.assertions = evalResult.assertions;
-      result.transitions = evalResult.transitions;
-      const executedTransitions = evalResult.transitions.filter(
-        (t) => t.executed
-      );
-      result.transitionPassRate =
-        executedTransitions.length === 0
-          ? 1.0 // Vacuously true: nothing to fail.
-          : executedTransitions.filter((t) => t.passed).length /
-            executedTransitions.length;
+      result.transitions = evalResult.transitions.map(recordTransition);
+      result.transitionPassRate = transitionPassRate(result.transitions);
     } else {
       result.error = evalResult.error;
     }
@@ -1608,7 +1627,10 @@ interface FullReport {
     error: number;
     minMatchRate: number;
     meanMatchRate: number;
+    /** Passed over attempted transitions, corpus-wide (1.0 = none failed). */
     transitionPassRate: number;
+    /** The attempted-transition count and every failure, by spec. */
+    transitions: TransitionSummary;
     /** Run-level console-error invariant: total critical hits + per-spec breakdown. */
     consoleErrors: { total: number; bySpec: Record<string, number> };
     /** Run-level same-origin HTTP-500 invariant: total hits + per-spec breakdown. */
@@ -1695,6 +1717,8 @@ async function main(): Promise<number> {
       /* localStorage unavailable — prefs intercept below still forces serverMode */
     }
   };
+  // On only while a spec with transitions runs (relay-consent.ts).
+  let relayConsent = false;
   const prefsIntercept = async (route: import("@playwright/test").Route) => {
     if (route.request().method() !== "GET") return route.continue();
     let body: Record<string, unknown> = {};
@@ -1709,6 +1733,7 @@ async function main(): Promise<number> {
       /* network error — fall through with {} */
     }
     body.product_mode = productMode;
+    if (relayConsent) body[PREFERENCE_KEY] = true;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -1772,6 +1797,7 @@ async function main(): Promise<number> {
       /* localStorage unavailable */
     }
   });
+  await prepareRelayConsent(context);
   await context.route("**/users/me/preferences", prefsIntercept);
   await context.route("**/operations/ci-status", ciStatusStub);
   await context.route("**/ws-token", wsTokenStub);
@@ -1919,6 +1945,7 @@ async function main(): Promise<number> {
       ignoreHTTPSErrors: true,
     });
     await unauthContext.addInitScript(productModeInit, productMode);
+    await prepareRelayConsent(unauthContext);
     await unauthContext.route("**/users/me/preferences", prefsIntercept);
     await unauthContext.route("**/operations/ci-status", ciStatusStub);
     await unauthContext.route("**/ws-token", wsTokenStub);
@@ -1969,6 +1996,7 @@ async function main(): Promise<number> {
     // the in-page transition walk is opaque to the outer listeners.
     captureCtx.specId = spec.id;
     captureCtx.transitionId = "initial-load";
+    relayConsent = needsRelay(spec.doc);
     const during = `spec ${spec.id}`;
     // Per-spec route stubs: apply on the appropriate context before eval,
     // tear down after. The unauth lane handles its own stubs inside
@@ -2344,6 +2372,7 @@ async function main(): Promise<number> {
     a.navigatedOk ? "ok" : a.sessionLost ? "SESSION-LOST" : "NAV-FAIL";
 
   const firstPass: CrawlAttempt[] = [];
+  relayConsent = false; // The crawl renders for a user who never opted in.
   for (const route of unspecRoutes) {
     // Skip dynamic routes for now — they would need fixture parameter injection
     // and the resulting 404-heavy crawl adds noise without signal.
@@ -2464,10 +2493,7 @@ async function main(): Promise<number> {
     valid.length === 0
       ? 0
       : valid.reduce((s, r) => s + r.matchRate, 0) / valid.length;
-  const transitionPassRate =
-    valid.length === 0
-      ? 0
-      : valid.reduce((s, r) => s + r.transitionPassRate, 0) / valid.length;
+  const transitions = summarizeTransitions(results);
 
   // Run-level console-error invariant rollup.
   const consoleErrorBySpec: Record<string, number> = {};
@@ -2584,7 +2610,10 @@ async function main(): Promise<number> {
       error: errorCount,
       minMatchRate: valid.length === 0 ? 0 : minMatchRate,
       meanMatchRate,
-      transitionPassRate,
+      transitionPassRate: transitionPassRate(
+        results.flatMap((r) => r.transitions)
+      ),
+      transitions,
       consoleErrors: { total: consoleErrorTotal, bySpec: consoleErrorBySpec },
       serverErrors: { total: serverErrorTotal, bySpec: serverErrorBySpec },
       apiAssertionPassRate,
@@ -2594,29 +2623,33 @@ async function main(): Promise<number> {
   };
 
   // CI gate verdict — see the clause-by-clause rationale at the `return` below.
-  // Computed here (before the report is written) so it can be persisted as
+  // gateVerdict is called here (before the report is written) so it can be persisted as
   // `report.passed`, the single source of truth the exit code also uses.
-  const consoleClean = report.summary.consoleErrors.total === 0;
-  const serverClean = report.summary.serverErrors.total === 0;
-  const apiContractClean = report.summary.apiAssertionPassRate >= 0.999;
-  const crawlClean = crawlGatingFindings === 0;
   const rendererStable = rendererCrashes.length <= MAX_RENDERER_CRASHES;
-  const passed =
-    errorCount === 0 &&
-    report.summary.minMatchRate >= 0.8 &&
-    report.summary.transitionPassRate >= 0.999 &&
-    consoleClean &&
-    serverClean &&
-    apiContractClean &&
-    crawlClean &&
-    rendererStable &&
-    attributionOk;
+  const passed = gateVerdict(report, { attributionOk, rendererStable });
   report.passed = passed;
 
   writeFileSync(args.output, JSON.stringify(report, null, 2), "utf-8");
   process.stderr.write(
     `[spec-ci] wrote ${args.output}: ${fullMatch} full, ${partialMatch} partial, ${noMatch} no_match, ${errorCount} error · min ${report.summary.minMatchRate.toFixed(2)} · mean ${report.summary.meanMatchRate.toFixed(2)} · transitionPassRate ${report.summary.transitionPassRate.toFixed(2)} · consoleErrors ${report.summary.consoleErrors.total} · serverErrors ${report.summary.serverErrors.total} · apiAssertionPassRate ${report.summary.apiAssertionPassRate.toFixed(2)} · crawl ${crawlResults.length} routes, ${crawlConsoleTotal}/${crawlServerTotal} raw console/server, ${crawlGatingFindings} GATING (${crawlUnwaivedConsole} console + ${crawlUnwaivedServer} server + ${crawlHealthFails} health${crawlSessionLost ? ` + SESSION-LOST(${crawlSessionLostRoutes} routes)` : ""}), passRate ${crawlPassRate.toFixed(2)}\n`
   );
+  // Every attempted transition that failed, in the log, as a workflow warning
+  // (GitHub reads workflow commands on stdout) and in the step summary, which
+  // GitHub gives every step a file for. Any of them fails the run (gateVerdict).
+  for (const f of transitions.failed) {
+    process.stderr.write(
+      `[spec-ci] TRANSITION-FAILED ${f.specId} ${f.id}: ${oneLine(f.error)}\n`
+    );
+  }
+  const transitionsWarning = failedTransitionsWarning(transitions);
+  if (transitionsWarning) process.stdout.write(transitionsWarning);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      transitionsMarkdown(transitions),
+      "utf-8"
+    );
+  }
   // The settle's run-end summary (see settleUntilPresent): one line per run
   // that evaluated specs, so the log shows the settle ran and what it cost.
   // waits = seen + timed_out + skipped_no_hook, one per evaluateSpec that
@@ -2685,7 +2718,7 @@ async function main(): Promise<number> {
   }
 
   // CI gate: fail iff (a) any spec errored, or (b) min match rate < 0.8,
-  // or (c) transition pass rate < 1.0 across the corpus, or (d) any spec
+  // or (c) any attempted transition failed, or (d) any spec
   // produced a critical browser console error (the run-level invariant that
   // subsumes the retired ui-bridge-graph-editor "no console errors" smoke
   // test), or (e) any spec produced a same-origin HTTP-5xx response (the

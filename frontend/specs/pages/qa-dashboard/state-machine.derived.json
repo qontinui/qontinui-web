@@ -110,7 +110,7 @@
             "type": "search",
             "criteria": {
               "id": "content-paragraph-select-or-create-a-p-0",
-              "text_contains": "QA Dashboard"
+              "textContains": "QA Dashboard"
             },
             "label": "QA-Dashboard-specific empty-state copy"
           },
@@ -128,7 +128,7 @@
             "type": "search",
             "criteria": {
               "id": "content-paragraph-select-or-create-a-p-0",
-              "text_contains": "Select or create a project"
+              "textContains": "Select or create a project"
             },
             "label": "Create-project instruction copy"
           },

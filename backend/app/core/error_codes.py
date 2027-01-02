@@ -211,11 +211,33 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "NOT_FOUND"
     """Generic not found error"""
 
+    METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+    """The path exists, but not for this HTTP method (405)"""
+
     CONFLICT = "CONFLICT"
     """Generic conflict error"""
 
+    GONE = "GONE"
+    """The resource existed and no longer does (410)"""
+
+    LENGTH_REQUIRED = "LENGTH_REQUIRED"
+    """The request must declare its Content-Length (411)"""
+
+    PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
+    """The request body is larger than the endpoint accepts (413)"""
+
+    UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE"
+    """The request body's Content-Type is not one the endpoint reads (415)"""
+
     UNPROCESSABLE_ENTITY = "UNPROCESSABLE_ENTITY"
     """Generic unprocessable entity error"""
+
+    CLIENT_ERROR = "CLIENT_ERROR"
+    """The request was refused with a 4xx that has no code of its own here; the
+    HTTP status carries the specific fact"""
+
+    NOT_IMPLEMENTED = "NOT_IMPLEMENTED"
+    """The server does not support what was asked (501)"""
 
     BAD_GATEWAY = "BAD_GATEWAY"
     """An upstream service returned an invalid response"""
@@ -233,11 +255,17 @@ DEFAULT_ERROR_CODES = {
     401: ErrorCode.UNAUTHORIZED,
     403: ErrorCode.FORBIDDEN,
     404: ErrorCode.NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
     409: ErrorCode.CONFLICT,
+    410: ErrorCode.GONE,
+    411: ErrorCode.LENGTH_REQUIRED,
+    413: ErrorCode.PAYLOAD_TOO_LARGE,
+    415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
     422: ErrorCode.VALIDATION_ERROR,
     423: ErrorCode.RESOURCE_LOCKED,
     429: ErrorCode.RATE_LIMIT_EXCEEDED,
     500: ErrorCode.INTERNAL_SERVER_ERROR,
+    501: ErrorCode.NOT_IMPLEMENTED,
     502: ErrorCode.BAD_GATEWAY,
     503: ErrorCode.SERVICE_UNAVAILABLE,
     504: ErrorCode.GATEWAY_TIMEOUT,
@@ -248,10 +276,19 @@ def get_default_error_code(status_code: int) -> ErrorCode:
     """
     Get the default error code for a given HTTP status code.
 
+    A status without a code of its own falls back by class: any other 4xx is
+    ``CLIENT_ERROR``, and only the rest is ``INTERNAL_SERVER_ERROR``. A client
+    error labelled as a server fault misleads whoever reads the label (plan
+    ``2026-12-08-web-error-envelope-labels-unmapped-4xx-as-internal-server-error``).
+
     Args:
         status_code: HTTP status code
 
     Returns:
         ErrorCode enum value
     """
-    return DEFAULT_ERROR_CODES.get(status_code, ErrorCode.INTERNAL_SERVER_ERROR)
+    if status_code in DEFAULT_ERROR_CODES:
+        return DEFAULT_ERROR_CODES[status_code]
+    if 400 <= status_code < 500:
+        return ErrorCode.CLIENT_ERROR
+    return ErrorCode.INTERNAL_SERVER_ERROR

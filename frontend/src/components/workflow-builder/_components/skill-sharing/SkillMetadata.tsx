@@ -10,7 +10,9 @@ export function SkillMetadata({ skill }: { skill: OrgSkill }) {
         </span>
       )}
       {skill.author && (
-        <span className="text-xs text-zinc-500">by {skill.author.name}</span>
+        <span className="min-w-0 text-xs text-zinc-500">
+          by {skill.author.name}
+        </span>
       )}
       {skill.approval_status && (
         <ApprovalBadge status={skill.approval_status} />

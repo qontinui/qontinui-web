@@ -97,7 +97,9 @@ export function CollectionsSidebar({
             >
               <CardContent className="p-3">
                 <div className="flex items-start justify-between mb-2">
-                  <h4 className="font-medium text-sm">{collection.name}</h4>
+                  <h4 className="min-w-0 font-medium text-sm">
+                    {collection.name}
+                  </h4>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="sm" className="h-6 w-6 p-0">

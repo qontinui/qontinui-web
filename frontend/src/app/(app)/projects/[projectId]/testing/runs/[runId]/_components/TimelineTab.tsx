@@ -1,6 +1,6 @@
 "use client";
 
-import { useExpandableSet } from "@/hooks/useExpandableSet";
+import { useState } from "react";
 import {
   Card,
   CardContent,
@@ -9,209 +9,164 @@ import {
   CardDescription,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  CheckCircle2,
-  XCircle,
-  ZoomIn,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
-import type { TransitionResult } from "@/services/testing-service";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import { StepMark } from "@/components/testing/StepMark";
+import type { RunRead } from "@/hooks/useTesting";
+import { cn } from "@/lib/utils";
+import { stepOutcome } from "@/services/test-run-steps";
+import type {
+  TestRunSteps,
+  TransitionResult,
+} from "@/services/testing-service";
 import { format } from "date-fns";
-import Image from "next/image";
+import { LoadedList } from "./LoadedList";
 
 interface TimelineTabProps {
-  transitions: TransitionResult[];
-  onImageSelect: (url: string) => void;
+  steps: RunRead<TestRunSteps>;
 }
 
-export function TimelineTab({ transitions, onImageSelect }: TimelineTabProps) {
-  const { expanded: expandedSteps, toggle: toggleStep } = useExpandableSet();
-
+export function TimelineTab({ steps }: TimelineTabProps) {
   return (
     <Card className="bg-muted border-border">
       <CardHeader>
         <CardTitle>Execution Timeline</CardTitle>
         <CardDescription>
-          Step-by-step breakdown of all transitions
+          All steps of this run, in the order they were recorded
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <ScrollArea className="h-[600px] pr-4">
-          <div className="space-y-2">
-            {transitions.map((transition, index) => {
-              const isExpanded = expandedSteps.has(transition.id);
-              return (
-                <div
-                  key={transition.id}
-                  className={`rounded-lg border ${
-                    transition.success
-                      ? "border-green-500/30 bg-green-500/5"
-                      : "border-red-500/30 bg-red-500/5"
-                  }`}
-                >
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    className="flex items-center gap-4 p-4 cursor-pointer hover:bg-white/5"
-                    onClick={() => toggleStep(transition.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        (e.currentTarget as HTMLElement).click();
-                      }
-                    }}
-                  >
-                    <div className="flex-shrink-0 w-8 h-8 rounded-full bg-background/50 flex items-center justify-center text-xs font-bold">
-                      {index + 1}
-                    </div>
-                    <div className="flex-shrink-0">
-                      {transition.success ? (
-                        <CheckCircle2 className="w-5 h-5 text-green-500" />
-                      ) : (
-                        <XCircle className="w-5 h-5 text-red-500" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="font-medium text-sm">
-                          {transition.from_state}
-                        </span>
-                        <span className="text-muted-foreground">&rarr;</span>
-                        <span className="font-medium text-sm">
-                          {transition.to_state}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                        <Badge variant="outline" className="text-xs">
-                          {transition.action_type}
-                        </Badge>
-                        <span>{transition.duration_ms}ms</span>
-                        <span>
-                          {format(
-                            new Date(transition.executed_at),
-                            "HH:mm:ss.SSS"
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {transition.screenshot_url && (
-                        <div className="flex-shrink-0">
-                          <Image
-                            src={transition.screenshot_url}
-                            alt="Transition screenshot"
-                            width={60}
-                            height={45}
-                            className="rounded border border-border cursor-pointer hover:border-primary"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onImageSelect(transition.screenshot_url!);
-                            }}
-                          />
-                        </div>
-                      )}
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4 text-muted-foreground" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-muted-foreground" />
-                      )}
-                    </div>
-                  </div>
-
-                  {isExpanded && (
-                    <div className="px-4 pb-4 space-y-3 border-t border-border">
-                      <div className="grid grid-cols-2 gap-4 pt-3">
-                        <div>
-                          <div className="text-xs text-muted-foreground mb-1">
-                            From State
-                          </div>
-                          <div className="text-sm font-mono">
-                            {transition.from_state}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-muted-foreground mb-1">
-                            To State
-                          </div>
-                          <div className="text-sm font-mono">
-                            {transition.to_state}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-muted-foreground mb-1">
-                            Action Type
-                          </div>
-                          <div className="text-sm">
-                            {transition.action_type}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-xs text-muted-foreground mb-1">
-                            Duration
-                          </div>
-                          <div className="text-sm">
-                            {transition.duration_ms}ms
-                          </div>
-                        </div>
-                      </div>
-
-                      {transition.error_message && (
-                        <div className="bg-red-500/10 border border-red-500/30 rounded p-3">
-                          <div className="text-xs text-red-400 mb-1 font-semibold">
-                            Error
-                          </div>
-                          <pre className="text-xs text-red-300 font-mono whitespace-pre-wrap">
-                            {transition.error_message}
-                          </pre>
-                        </div>
-                      )}
-
-                      {transition.screenshot_url && (
-                        <div>
-                          <div className="text-xs text-muted-foreground mb-2">
-                            Screenshot
-                          </div>
-                          <div className="relative">
-                            <Image
-                              src={transition.screenshot_url}
-                              alt="Transition screenshot"
-                              width={400}
-                              height={300}
-                              className="rounded border border-border cursor-pointer hover:border-primary"
-                              onClick={() =>
-                                onImageSelect(transition.screenshot_url!)
-                              }
-                            />
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              className="absolute top-2 right-2"
-                              onClick={() =>
-                                onImageSelect(transition.screenshot_url!)
-                              }
-                            >
-                              <ZoomIn className="w-4 h-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-
-            {transitions.length === 0 && (
-              <div className="text-center py-12 text-muted-foreground">
-                No transitions recorded yet
-              </div>
-            )}
-          </div>
-        </ScrollArea>
+        <LoadedList what="the steps" read={steps}>
+          {({ transitions }) =>
+            transitions.length === 0 ? (
+              <p className="text-center py-12 text-muted-foreground">
+                No step was recorded.
+              </p>
+            ) : (
+              <ScrollArea className="h-[600px] pr-4">
+                <ol aria-label="Steps" className="space-y-2">
+                  {transitions.map((step, index) => (
+                    <StepRow key={step.id} step={step} number={index + 1} />
+                  ))}
+                </ol>
+              </ScrollArea>
+            )
+          }
+        </LoadedList>
       </CardContent>
     </Card>
+  );
+}
+
+/** Red is for a step that failed, not for one that did nothing. */
+function frameOf(step: TransitionResult): string {
+  switch (stepOutcome(step)) {
+    case "succeeded":
+      return "border-green-500/30 bg-green-500/5";
+    case "failed":
+      return "border-red-500/30 bg-red-500/5";
+    default:
+      return "border-border bg-background/50";
+  }
+}
+
+interface StepRowProps {
+  step: TransitionResult;
+  /** The place of the step in the run, counted from 1. */
+  number: number;
+}
+
+function StepRow({ step, number }: StepRowProps) {
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  return (
+    <li className={cn("rounded-lg border", frameOf(step))}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={isExpanded}
+        className="flex items-center gap-4 p-4 cursor-pointer hover:bg-white/5"
+        onClick={() => setIsExpanded(!isExpanded)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.currentTarget.click();
+          }
+        }}
+      >
+        <div className="flex-shrink-0 w-8 h-8 rounded-full bg-background/50 flex items-center justify-center text-xs font-bold">
+          {number}
+        </div>
+        <StepMark step={step} />
+        <div className="flex-1 min-w-0">
+          <div className="mb-1 font-medium text-sm">{step.action_name}</div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <Badge variant="outline" className="text-xs">
+              {step.action_type}
+            </Badge>
+            {/* The API sends 0 for a duration that nobody recorded. */}
+            {step.duration_ms > 0 && <span>{step.duration_ms}ms</span>}
+            <span>{format(new Date(step.executed_at), "HH:mm:ss.SSS")}</span>
+            {step.from_state && step.to_state && (
+              <span className="min-w-0">
+                {step.from_state} &rarr; {step.to_state}
+              </span>
+            )}
+          </div>
+        </div>
+        {isExpanded ? (
+          <ChevronUp className="flex-shrink-0 w-4 h-4 text-muted-foreground" />
+        ) : (
+          <ChevronDown className="flex-shrink-0 w-4 h-4 text-muted-foreground" />
+        )}
+      </div>
+
+      {isExpanded && (
+        <div className="px-4 pb-4 space-y-3 border-t border-border">
+          <div className="grid grid-cols-2 gap-4 pt-3">
+            <div className="min-w-0">
+              <div className="text-xs text-muted-foreground mb-1">
+                From State
+              </div>
+              <div className="text-sm font-mono">
+                {step.from_state || "not recorded"}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs text-muted-foreground mb-1">To State</div>
+              <div className="text-sm font-mono">
+                {step.to_state || "not recorded"}
+              </div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs text-muted-foreground mb-1">
+                Action Type
+              </div>
+              <div className="text-sm">{step.action_type}</div>
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs text-muted-foreground mb-1">Duration</div>
+              <div className="text-sm">
+                {/* A 0 stands for both: whole milliseconds are recorded. */}
+                {step.duration_ms > 0
+                  ? `${step.duration_ms}ms`
+                  : "not recorded, or under 1ms"}
+              </div>
+            </div>
+          </div>
+
+          {step.error_message && (
+            <div className="bg-red-500/10 border border-red-500/30 rounded p-3">
+              <div className="text-xs text-red-400 mb-1 font-semibold">
+                Error
+              </div>
+              <pre className="text-xs text-red-300 font-mono whitespace-pre-wrap">
+                {step.error_message}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
   );
 }

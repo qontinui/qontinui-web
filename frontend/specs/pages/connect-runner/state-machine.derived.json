@@ -89,7 +89,7 @@
             "type": "search",
             "criteria": {
               "id": "content-list-item-new-installopen-qont-0",
-              "text_contains": "Sign in to Qontinui"
+              "textContains": "Sign in to Qontinui"
             },
             "label": "New install next action"
           },
@@ -124,7 +124,7 @@
             "type": "search",
             "criteria": {
               "id": "content-list-item-already-set-upopen-s-1",
-              "text_contains": "Sign in with Qontinui"
+              "textContains": "Sign in with Qontinui"
             },
             "label": "Already set up next action"
           },

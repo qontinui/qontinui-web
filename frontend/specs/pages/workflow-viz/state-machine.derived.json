@@ -65,7 +65,7 @@
             "type": "search",
             "criteria": {
               "id": "content-paragraph-select-or-create-a-p-0",
-              "text_contains": "Workflow Visualization"
+              "textContains": "Workflow Visualization"
             },
             "label": "Workflow Visualization gate text"
           },

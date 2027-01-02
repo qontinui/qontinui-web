@@ -23,7 +23,6 @@ updates:
     exclude-paths:
       - "qontinui-schemas"
     directories:
-      - "/"
       - "/backend"
     schedule:
       interval: "monthly"

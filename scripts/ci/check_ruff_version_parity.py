@@ -44,12 +44,13 @@ PRs are disabled here (``.github/dependabot.yml``, ``open-pull-requests-limit:
 a pre-commit pin.
 
 WHAT IS COMPARED. Every TRACKED ``poetry.lock`` that resolves ruff, against the
-``rev`` of the ``astral-sh/ruff-pre-commit`` block. All of them, not only
-``backend/poetry.lock``: CI's formatter is backend's, but the ``ruff`` LINTER
-hook is repo-wide and the root project resolves a ruff of its own, so "which
-ruff is the local one?" only has an answer while every copy agrees. Two
-lockfiles disagreeing with each other is itself the ambiguity this gate refuses,
-and it is reported as such rather than as a pre-commit problem.
+``rev`` of the ``astral-sh/ruff-pre-commit`` block. Today that is
+``backend/poetry.lock`` alone; the root project that once resolved a ruff of its
+own is gone. The scan still takes every tracked lockfile rather than that one
+path, because the ``ruff`` LINTER hook is repo-wide: if a second project ever
+locks ruff, "which ruff is the local one?" only has an answer while every copy
+agrees. Two lockfiles disagreeing with each other is itself the ambiguity this
+gate refuses, and it is reported as such rather than as a pre-commit problem.
 
 DIRECTION OF AUTHORITY: the lockfile leads and the pre-commit ``rev`` follows,
 never the reverse. The lockfile is what CI actually executes.

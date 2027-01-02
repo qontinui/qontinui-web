@@ -74,10 +74,9 @@ export function cleanWorkflowConnections(workflow: Workflow): {
           return true;
         })
       );
-      // Only include non-empty branches
-      const nonEmptyMain = cleanedMain.filter((branch) => branch.length > 0);
-      if (nonEmptyMain.length > 0) {
-        cleanedOutputs.main = nonEmptyMain;
+      // An empty branch keeps its place: the position says which branch a list is
+      if (cleanedMain.some((branch) => branch.length > 0)) {
+        cleanedOutputs.main = cleanedMain;
         hasValidOutputs = true;
       }
     }

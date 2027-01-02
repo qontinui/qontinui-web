@@ -16,7 +16,7 @@ import { Plus, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThumbnailCard } from "./ThumbnailCard";
 import { cn } from "@/lib/utils";
-import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 import type { BoundingBox } from "@/components/common/ImageCanvas";
 
@@ -50,13 +50,12 @@ export function ScreenshotThumbnailStrip({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const handleScroll = (direction: "left" | "right") => {
-    if (scrollRef.current) {
-      const scrollAmount = 150;
-      scrollRef.current.scrollBy({
-        left: direction === "left" ? -scrollAmount : scrollAmount,
-        behavior: "smooth",
-      });
-    }
+    const scrollAmount = 150;
+    // The pane scrolls, not the row of pictures inside it.
+    scrollRef.current?.closest('[data-slot="scroll-area-viewport"]')?.scrollBy({
+      left: direction === "left" ? -scrollAmount : scrollAmount,
+      behavior: "smooth",
+    });
   };
 
   if (screenshots.length === 0) {
@@ -119,7 +118,6 @@ export function ScreenshotThumbnailStrip({
               />
             ))}
           </div>
-          <ScrollBar orientation="horizontal" />
         </ScrollArea>
 
         {/* Right Scroll Button */}

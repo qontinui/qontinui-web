@@ -2,8 +2,8 @@
 """Point Trivy's SARIF results at the real file and the real line.
 
 Trivy scans `backend/`, so it writes paths relative to it: a finding in
-`backend/poetry.lock` arrives at code scanning as `poetry.lock`, which is a
-different file at the repo root. It also gives every poetry.lock finding line 1.
+`backend/poetry.lock` arrives at code scanning as `poetry.lock`, a repo-root
+path where this repo has no file. It also gives every poetry.lock finding line 1.
 Code scanning calls an alert new on a pull request when the alert's line is in
 the diff, so changing the root lock's header line made 87 old alerts read as new
 (#2661).

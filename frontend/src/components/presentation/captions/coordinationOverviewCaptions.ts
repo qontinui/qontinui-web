@@ -26,11 +26,11 @@ export const COORDINATION_OVERVIEW_CAPTIONS = {
   "coordination-overview.strip": {
     title: "At a glance",
     oneLiner: copy`One headline for the whole view: whether anything needs the ${term("operator")}, whether anything is degrading, and which parts of the view could not be read.`,
-    // `deriveHomeStrip`: green only when every block was read, the sources
-    // list was served with nothing unread, nothing needs the operator,
-    // nothing is degrading and the latest read did not fail. Anything else
-    // floors it at amber, and its detail line says what was not read.
-    whyItMatters: copy`The headline turns green only when every part of the view was read and nothing needs attention, so a calm headline is a reading, never a default; anything the ${term("coord", "coordination service")} could not read keeps it amber, and the line under it says what.`,
+    // `deriveHomeStrip`: never green, because correctness is measured and not
+    // judged. The all-clear headline needs every block read, the sources list
+    // served with nothing unread, nothing needing the operator, nothing
+    // degrading and a latest read that did not fail.
+    whyItMatters: copy`The headline says nothing needs attention only when the parts it judges were read, so a calm headline is a reading, never a default; anything the ${term("coord", "coordination service")} could not read is named in the line under it.`,
   },
   "coordination-overview.needs-you": {
     title: "Waiting on the operator",
@@ -80,11 +80,11 @@ export const COORDINATION_OVERVIEW_CAPTIONS = {
     title: "Is the verified work correct?",
     oneLiner:
       "How much of the work the fleet reports as verified survives an independent check.",
-    // `CorrectSection`: "Not measured — no trust-calibration source" when no
-    // source exists, "Coord reports a correctness reading; this page does
-    // not render it yet" when one does; never a number.
+    // `CorrectSection`: what was never independently checked, then coverage
+    // and calibration over 84 and 28 days (`CorrectnessReading`); plain words
+    // and no number when coord gave no reading.
     whyItMatters:
-      "It is on the view before anything measures it, so the gap is visible: the view says plainly when it is not measured, or not shown yet, instead of showing a score.",
+      "It leads with the share nobody independent has checked, so a good result over a few checks cannot pass for all of the work, and it says plainly when there is no reading instead of showing a score.",
   },
   "coordination-overview.does-not-know": {
     title: "What this view does not know",

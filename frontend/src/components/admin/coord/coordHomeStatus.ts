@@ -66,8 +66,9 @@
  * `does_not_know` source that is not `read` — floors the strip at amber
  * "cannot tell" (style guide R3, "amber also covers we do not know"; served
  * policy `ux-priorities` `a-status-signal-must-observe-the-state-it-names`).
- * Green is reachable only when every block was read, nothing needs the
- * operator and nothing is degrading.
+ * The strip is never green: Correct? is measured, not judged, so the calmest
+ * reading is amber with a headline naming the rows that were judged
+ * ({@link HomeStrip.allClear}).
  */
 
 import {
@@ -104,6 +105,10 @@ import {
   type RosterCut,
   type RosterExclusions,
 } from "@/components/admin/coord/machineHealth";
+import {
+  parseCorrectnessInputs,
+  type CorrectnessInputs,
+} from "@/components/admin/coord/correctnessReading";
 
 /** Poll cadence — the profile's "the right altitude, not the fastest feed". */
 export const PROJECT_STATE_POLL_MS = 60_000;
@@ -1637,17 +1642,41 @@ export function degradationsGapTitle(deg: DegradationsView): string | null {
 export interface CorrectnessView {
   state: BlockState;
   reason: string | null;
+  /** The door's figures; non-null exactly when `state` is `read`. */
+  inputs: CorrectnessInputs | null;
+}
+
+/** The reason this page gives for a `read` block whose figures it cannot use. */
+export const CORRECTNESS_UNUSABLE = "read block with unusable inputs";
+
+/**
+ * A block that says `read` without usable figures is not a reading: it parses
+ * to `unknown`, so no surface shows it as measured or fills in a zero, and
+ * its reason says the figures were served and rejected.
+ */
+function parseCorrectness(raw: unknown): CorrectnessView {
+  const o = obj(raw) ?? {};
+  const served = parseBlockState(o.state);
+  const inputs = served === "read" ? parseCorrectnessInputs(o.inputs) : null;
+  const rejected = served === "read" && inputs === null;
+  return {
+    state: rejected ? "unknown" : served,
+    reason: rejected ? CORRECTNESS_UNUSABLE : str(o.reason),
+    inputs,
+  };
 }
 
 /**
- * Does coord say NO source measures correctness yet? That is the one case in
- * which "Not measured — no trust-calibration source" is true: coord serves
- * `reason: "verification_metrics_door_absent"` because the verification door
- * does not exist in its build. A block that could not be read, a stale one, or
+ * Does coord say it has NO source for correctness? That is the one case the
+ * row words "Not measured — no trust-calibration source": coord serves
+ * `reason: "verification_metrics_door_absent"` from a build that predates the
+ * block reading the verification door. A block that could not be read, a stale one, or
  * one absent from the body (which the parser folds into `unknown`) says
  * nothing about whether a source exists, so it is worded as not read instead.
  */
-export function correctnessHasNoSource(c: CorrectnessView): boolean {
+export function correctnessHasNoSource(
+  c: Pick<CorrectnessView, "state" | "reason">
+): boolean {
   return c.state !== "read" && c.reason === "verification_metrics_door_absent";
 }
 
@@ -1994,17 +2023,13 @@ export function parseProjectState(raw: unknown): ProjectStateView | null {
 }
 
 function parseBody(o: Json): ProjectStateView {
-  const corr = obj(o.correctness) ?? {};
   const dnk = arr(o.does_not_know);
   return {
     schema: num(o.schema),
     generatedAt: str(o.generated_at),
     tenantId: str(o.tenant_id),
     onTrack: parseOnTrack(o.on_track),
-    correctness: {
-      state: parseBlockState(corr.state),
-      reason: str(corr.reason),
-    },
+    correctness: parseCorrectness(o.correctness),
     needsMe: parseNeedsMe(o.needs_me),
     degradations: parseDegradations(o.degradations),
     doesNotKnow: dnk
@@ -2058,6 +2083,13 @@ export interface HomeStrip {
   headline: string;
   detail: string | null;
   badges: HomeStripBadge[];
+  /**
+   * Every row the page JUDGES was read and is calm. The level stays amber
+   * even then: coord serves no bar for how much checking is enough, so the
+   * all-clear names the rows it judged instead of painting the page green.
+   * The page shows it through the headline; this field states it for tests.
+   */
+  allClear: boolean;
 }
 
 const LEVEL_BY_ATTENTION: Readonly<Record<Attention, HealthStripLevel>> = {
@@ -2342,6 +2374,7 @@ export function deriveHomeStrip(
         },
         machinesBadge(read.machines ?? null),
       ],
+      allClear: false,
     };
   }
 
@@ -2428,6 +2461,21 @@ export function deriveHomeStrip(
           : noLiveMachine(mc)
             ? "no_live"
             : null;
+  const rosterGapText = (gap: "no_verdict" | "cut" | "no_live"): string => {
+    const cut = `coord's roster ${machines?.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`;
+    if (gap === "cut") return `no listed machine is degrading — ${cut}`;
+    if (gap === "no_live") {
+      return "no live machine reports — none can be called healthy";
+    }
+    const n = mc?.noVerdict ?? 0;
+    // The cut is named after the machines with no verdict, never dropped:
+    // "1 machine has no verdict" alone reads as the only thing unknown.
+    const alsoCut =
+      machines !== null && rosterCutHidesHealth(machines.cut)
+        ? `, and ${cut}`
+        : "";
+    return `${n} ${n === 1 ? "machine has" : "machines have"} no health verdict — ${n === 1 ? "its" : "their"} health is unknown${alsoCut}`;
+  };
   const somethingDegrading =
     (open !== null && open.length > 0) || machinesDegrading;
 
@@ -2451,7 +2499,21 @@ export function deriveHomeStrip(
   ) {
     attention = escalateAttention(attention, "waiting");
   }
+  // Nothing above objected, so every judged row is calm — and Correct? was
+  // read, or `unread` would have. A read Correct? is measured, never calm: no
+  // served threshold says how much checking is enough.
+  const allClear = attention === "none";
+  if (allClear) attention = escalateAttention(attention, "waiting");
 
+  // Never "measured" over no final verdict, and never "no verdict" in a way
+  // that hides a requested or rechecked check that did not hold.
+  const checks84 = view.correctness.inputs?.days84 ?? null;
+  const correctnessClause =
+    checks84 !== null && checks84.calibration.n > 0
+      ? "correctness is measured, not judged"
+      : checks84 !== null && checks84.otherRefuted > 0
+        ? `but ${checks84.otherRefuted} correctness ${checks84.otherRefuted === 1 ? "check" : "checks"} did not hold`
+        : "no final correctness verdict on work shipped in 84 days";
   const correctnessLeftOut = read.correctnessLeftOut === true;
   const unreadSentences = unread
     .filter((b) => !(correctnessLeftOut && b.block === "correctness"))
@@ -2481,19 +2543,22 @@ export function deriveHomeStrip(
     // It answers only the needs half: whatever else keeps the page from calm
     // — an unread block or source, a machine roster not read calm, a
     // degradations list served unreadable — is named, as the "Nothing needs
-    // you" headlines are gated on it.
+    // you" headlines are gated on it. A roster that WAS read is named by its
+    // own gap, never as not read.
+    if (rosterReadNotCalm !== null) {
+      headline += `; ${rosterGapText(rosterReadNotCalm)}`;
+    }
     if (
       unread.length > 0 ||
       unknownSources !== 0 ||
-      !machinesCalm ||
+      (!machinesCalm && rosterReadNotCalm === null) ||
       (degRowsServed && open === null)
     ) {
       headline += "; part of this view is not read";
     }
   } else if (stale) {
-    // The failed poll is the cause; name it whatever else is unread (coord
-    // always serves at least `correctness` unread today, so gating this on
-    // `unread.length === 0` made it unreachable). The detail lists the rest.
+    // The failed poll is the cause; name it whatever else is unread. The
+    // detail lists the rest.
     headline = "Cannot tell now — the latest read failed";
   } else if (
     !stale &&
@@ -2503,14 +2568,12 @@ export function deriveHomeStrip(
     machinesCalm
   ) {
     // Both blocks the question is about were READ and are empty: answer it,
-    // and name what else is unread as a clause rather than replacing the
-    // answer. coord always serves `correctness` as unknown until the
-    // verification-metrics door deploys, so a headline that let ANY unread
-    // block override this would read "cannot tell" on every calm fleet. The
-    // amber floor above still holds — the level is never green over a gap.
-    // The clause stays generic: the detail line names what is not read.
-    headline = "Nothing needs you and nothing is degrading";
-    if (attention === "waiting") headline += " — part of this view is not read";
+    // naming only the rows it judged, and add what it does not answer as a
+    // clause rather than replacing the answer. One slow correctness read
+    // makes that block unread, so a headline that let ANY unread block
+    // override this would read "cannot tell" on a calm fleet. The clause
+    // stays generic: the detail line names what is not read.
+    headline = `Nothing needs you and nothing is degrading — ${allClear ? correctnessClause : "part of this view is not read"}`;
   } else if (
     nothingNeedsYou &&
     degradedRead &&
@@ -2520,19 +2583,7 @@ export function deriveHomeStrip(
     // Coord's needs and degradations blocks were read and are empty, and so
     // was the roster: say what keeps it from calm, not "not read". Any other
     // gap is a clause, as above; the detail names it.
-    const noVerdict = mc?.noVerdict ?? 0;
-    // The cut is named after the machines with no verdict, never dropped:
-    // "1 machine has no verdict" alone reads as the only thing unknown.
-    const cutClause =
-      machines !== null && rosterCutHidesHealth(machines.cut)
-        ? `, and coord's roster ${machines.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`
-        : "";
-    headline =
-      rosterReadNotCalm === "no_verdict"
-        ? `Nothing needs you, but ${noVerdict} ${noVerdict === 1 ? "machine has" : "machines have"} no health verdict — ${noVerdict === 1 ? "its" : "their"} health is unknown${cutClause}`
-        : rosterReadNotCalm === "no_live"
-          ? "Nothing needs you and no live machine reports — none can be called healthy"
-          : `Nothing needs you and no listed machine is degrading — coord's roster ${machines?.cut.kind === "may_be_cut" ? "may be" : "is"} cut off`;
+    headline = `Nothing needs you${rosterReadNotCalm === "no_verdict" ? ", but" : " and"} ${rosterGapText(rosterReadNotCalm)}`;
     if (
       unread.length > 0 ||
       unknownSources === null ||
@@ -2540,10 +2591,8 @@ export function deriveHomeStrip(
     ) {
       headline += "; part of this view is not read";
     }
-  } else if (attention === "waiting") {
-    headline = "Cannot tell — part of this view is not read";
   } else {
-    headline = "Nothing needs you and nothing is degrading";
+    headline = "Cannot tell — part of this view is not read";
   }
   if (stale) headline = `${headline}, ${lastGoodReadPhrase(view.generatedAt)}`;
 
@@ -2658,6 +2707,7 @@ export function deriveHomeStrip(
     attention,
     headline,
     detail: detailParts.length > 0 ? detailParts.join(" ") : null,
+    allClear,
     badges: [
       {
         key: "needs",

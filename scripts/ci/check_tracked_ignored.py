@@ -29,8 +29,8 @@ of the toolchain takes ``.gitignore`` as its file-set boundary:
   * ``rg``/``fd`` and most editor search skip the file, so it is missing
     from the greps a reader uses to decide whether something is dead.
   * ``npm ci`` needs ``frontend/package-lock.json`` and a fresh checkout
-    needs the poetry lockfiles, yet a bare-basename rule intended for stray
-    lockfiles matched exactly the two the build reads.
+    needs ``backend/poetry.lock``, yet a bare-basename rule intended for stray
+    lockfiles matched exactly the ones the build reads.
 
 ``ec9fae1a`` fixed one instance of that by hand — a ``backend/scripts/*``
 rule plus one negation per tracked script. A hand-maintained allowlist is

@@ -1,20 +1,25 @@
+import type { components } from "@/lib/api-client/generated-types";
+import { escapeCSVField } from "@/utils/exportCSV";
+
+import { fetchAllPages } from "./fetch-all-pages";
 import { HttpClient } from "./http-client";
+import { isFailedStep, stepOutcome } from "./test-run-steps";
+
+type ListedRun = components["schemas"]["ExecutionRunResponse"];
+type RunDetail = components["schemas"]["ExecutionRunDetailWithReason"];
+type RecordedAction = components["schemas"]["ActionExecutionResponse"];
+
+/**
+ * Rows read in one request: the most the API serves for each list. It answers
+ * 422 to a request for more.
+ */
+const STEPS_PER_PAGE = 500;
+const DEFICIENCIES_PER_PAGE = 100;
 
 // Re-export types for backward compatibility
 // These now map to the unified execution types
-export type TestRunStatus =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "timeout"
-  | "cancelled";
-export type TransitionStatus =
-  | "success"
-  | "failed"
-  | "timeout"
-  | "skipped"
-  | "error";
+export type TestRunStatus = components["schemas"]["RunStatus"];
+export type TransitionStatus = components["schemas"]["ActionStatus"];
 export type DeficiencySeverity =
   | "critical"
   | "high"
@@ -32,13 +37,6 @@ export type DeficiencyType =
   | "state_mismatch"
   | "element_not_found"
   | "other";
-export type ScreenshotType =
-  | "state_verification"
-  | "before_action"
-  | "after_action"
-  | "on_error"
-  | "on_success"
-  | "manual";
 
 export interface Pagination {
   total: number;
@@ -48,75 +46,69 @@ export interface Pagination {
 }
 
 /**
- * Backend response shape for execution runs (unified execution API)
- * Maps to the new execution schema
+ * Backend response shape for one issue of a run
  */
-interface ExecutionRunBackend {
+interface ExecutionIssueBackend {
   id: string;
-  project_id: string;
-  run_type: string;
-  run_name: string;
+  run_id: string;
+  issue_type: string;
+  severity: string;
   status: string;
-  started_at: string;
-  ended_at?: string;
-  duration_seconds?: number;
-  runner_metadata: {
-    runner_version: string;
-    os: string;
-    hostname: string;
-    workflow_id?: string;
-    total_transitions?: number;
-    successful_transitions?: number;
-    failed_transitions?: number;
-    coverage_percentage?: number;
-    states_covered?: number;
-    total_states?: number;
-    deficiencies_found?: number;
-    runner_id?: string;
-  };
-  workflow_metadata?: {
-    workflow_id: string;
-    workflow_name: string;
-  };
-  stats?: {
-    total_actions: number;
-    successful_actions: number;
-    failed_actions: number;
-    total_issues: number;
-  };
-  coverage_data?: {
-    coverage_percentage: number;
-    states_covered: number;
-    states_total: number;
-  };
+  source: string;
+  title: string;
+  description: string;
+  state_name?: string | null;
+  action_sequence_number?: number;
+  reproduction_steps?: string[];
   created_at: string;
+  updated_at: string;
 }
 
+/** A run as a list holds it. The API sends no count and no coverage with it. */
 export interface TestRun {
   id: string;
   project_id: string;
   workflow_id: string;
   workflow_name: string;
-  status: "running" | "completed" | "failed";
+  /** As it was reported. "completed" says that the run ended, not how. */
+  status: TestRunStatus;
   start_time: string;
   end_time: string | null;
   duration_seconds: number | null;
-  total_transitions: number;
-  successful_transitions: number;
-  failed_transitions: number;
-  coverage_percentage: number;
-  states_covered: number;
-  total_states: number;
-  deficiencies_found: number;
-  runner_id: string;
   created_at: string;
-  updated_at: string;
 }
 
-export interface TestRunDetail extends TestRun {
+/** The run's own answer: everything but its steps and its deficiencies. */
+export interface TestRunOverview extends TestRun {
+  /** Why the run stopped, or null when it recorded no reason. */
+  error_message: string | null;
+  total_transitions: number;
+  successful_transitions: number;
+  deficiencies_found: number;
+  /** Null when the run recorded no total to take a share of. */
+  coverage_percentage: number | null;
+  /** Null when the run recorded no coverage; its steps still tell. */
+  states_covered: number | null;
+  /** Null when the run recorded no total. */
+  total_states: number | null;
+  updated_at: string | null;
+}
+
+/** Every step of a run, and the state coverage worked out from them. */
+export interface TestRunSteps {
   transitions: TransitionResult[];
-  deficiencies: Deficiency[];
   state_coverage: StateCoverage[];
+  /** With the state the run began in, which no step has to lead to. */
+  states_visited: number;
+}
+
+export interface TestRunDetail
+  extends TestRunOverview, Omit<TestRunSteps, "states_visited"> {
+  /** Counted from the steps: the API's own count leaves some failures out. */
+  failed_transitions: number;
+  /** What the run recorded, or else the states its steps visited. */
+  states_covered: number;
+  deficiencies: Deficiency[];
 }
 
 export interface TransitionResult {
@@ -125,10 +117,11 @@ export interface TransitionResult {
   from_state: string;
   to_state: string;
   action_type: string;
-  success: boolean;
+  action_name: string;
+  /** As it was reported; `stepOutcome` says what it means. */
+  status: TransitionStatus;
   duration_ms: number;
   error_message: string | null;
-  screenshot_url: string | null;
   executed_at: string;
 }
 
@@ -144,7 +137,6 @@ export interface Deficiency {
   transition_from: string | null;
   transition_to: string | null;
   error_message: string | null;
-  screenshot_url: string | null;
   reproduction_steps: string[];
   expected_behavior: string;
   actual_behavior: string;
@@ -159,7 +151,8 @@ export interface StateCoverage {
   times_visited: number;
   successful_visits: number;
   failed_visits: number;
-  average_duration_ms: number;
+  /** Null when none of its steps has a duration. */
+  average_duration_ms: number | null;
 }
 
 export interface CoverageTrend {
@@ -206,6 +199,7 @@ export interface GraphNode {
   id: string;
   label: string;
   visit_count: number;
+  /** A percentage, 0 to 100. */
   success_rate: number;
   type: "start" | "end" | "normal";
 }
@@ -215,6 +209,7 @@ export interface GraphEdge {
   source: string;
   target: string;
   label: string;
+  /** A percentage, 0 to 100. */
   success_rate: number;
   attempt_count: number;
 }
@@ -225,11 +220,9 @@ export interface TestRunFilters {
   status?: TestRun["status"];
   start_date?: string;
   end_date?: string;
-  min_coverage?: number;
-  max_coverage?: number;
   page?: number;
   page_size?: number;
-  sort_by?: "created_at" | "coverage_percentage" | "duration_seconds";
+  sort_by?: "created_at" | "duration_seconds";
   sort_order?: "asc" | "desc";
 }
 
@@ -265,7 +258,8 @@ export interface TransitionComparison {
 }
 
 export interface CoverageDiff {
-  percentage_change: number;
+  /** Null unless both runs have a percentage. */
+  percentage_change: number | null;
   states_gained: number;
   transitions_gained: number;
 }
@@ -276,8 +270,10 @@ export interface DeficienciesDiff {
 }
 
 export interface ExecutionTimeDiff {
-  seconds_change: number;
-  percentage_change: number;
+  /** Null unless both runs have a duration that can be right. */
+  seconds_change: number | null;
+  /** Null, too, when the first run took no time. */
+  percentage_change: number | null;
 }
 
 export interface DiffRegion {
@@ -290,8 +286,8 @@ export interface DiffRegion {
 }
 
 export interface TestRunComparisonData {
-  run1: TestRun;
-  run2: TestRun;
+  run1: TestRunDetail;
+  run2: TestRunDetail;
   comparison: {
     coverage_diff: CoverageDiff;
     deficiencies_diff: DeficienciesDiff;
@@ -304,41 +300,18 @@ export interface TestRunComparisonData {
 }
 
 /**
- * Visual regression types
+ * A run's start and end come from two clocks. When they disagree the duration
+ * can be negative, and then nothing can be worked out from it.
  */
-export type VisualComparisonStatus =
-  | "passed"
-  | "failed"
-  | "pending_review"
-  | "approved_as_new"
-  | "no_baseline";
+const possibleDuration = ({ duration_seconds }: TestRunOverview) =>
+  duration_seconds !== null && duration_seconds >= 0 ? duration_seconds : null;
 
-/**
- * Summary of visual comparison result returned from screenshot upload
- */
-export interface VisualComparisonSummary {
-  comparison_id: string;
-  baseline_id: string | null;
-  similarity_score: number;
-  threshold: number;
-  passed: boolean;
-  status: VisualComparisonStatus;
-  diff_image_url: string | null;
-  diff_region_count: number;
-}
-
-/**
- * Response from screenshot upload endpoint
- */
-export interface ScreenshotUploadResponse {
-  screenshot_id: string;
-  run_id: string;
-  image_url: string;
-  thumbnail_url: string | null;
-  uploaded_at: string;
-  file_size_bytes: number;
-  state_name: string | null;
-  visual_comparison: VisualComparisonSummary | null;
+/** No difference where one of the two has no number. */
+function difference(
+  before: number | null,
+  after: number | null
+): number | null {
+  return before === null || after === null ? null : after - before;
 }
 
 /**
@@ -381,7 +354,7 @@ export class TestingService {
     // Backend returns: { runs: [...], pagination: { total, limit, offset, has_more } }
     // Frontend expects: { items: [...], total, page, page_size, total_pages }
     const response = await this.httpClient.get<{
-      runs: ExecutionRunBackend[];
+      runs: ListedRun[];
       pagination: {
         total: number;
         limit: number;
@@ -394,50 +367,8 @@ export class TestingService {
     const page = Math.floor(response.pagination.offset / limit) + 1;
     const total_pages = Math.ceil(response.pagination.total / limit);
 
-    // Transform execution runs to test run format for backward compatibility
-    const items: TestRun[] = response.runs.map((run) => ({
-      id: run.id,
-      project_id: run.project_id,
-      workflow_id:
-        run.workflow_metadata?.workflow_id ||
-        run.runner_metadata?.workflow_id ||
-        "",
-      workflow_name: run.workflow_metadata?.workflow_name || run.run_name,
-      status: this.mapExecutionStatusToTestStatus(run.status),
-      start_time: run.started_at,
-      end_time: run.ended_at ?? null,
-      duration_seconds: run.duration_seconds ?? null,
-      total_transitions:
-        run.stats?.total_actions || run.runner_metadata?.total_transitions || 0,
-      successful_transitions:
-        run.stats?.successful_actions ||
-        run.runner_metadata?.successful_transitions ||
-        0,
-      failed_transitions:
-        run.stats?.failed_actions ||
-        run.runner_metadata?.failed_transitions ||
-        0,
-      coverage_percentage:
-        run.coverage_data?.coverage_percentage ||
-        run.runner_metadata?.coverage_percentage ||
-        0,
-      states_covered:
-        run.coverage_data?.states_covered ||
-        run.runner_metadata?.states_covered ||
-        0,
-      total_states:
-        run.coverage_data?.states_total ||
-        run.runner_metadata?.total_states ||
-        0,
-      deficiencies_found:
-        run.stats?.total_issues || run.runner_metadata?.deficiencies_found || 0,
-      runner_id: run.runner_metadata?.runner_id || "",
-      created_at: run.created_at,
-      updated_at: run.created_at,
-    }));
-
     return {
-      items,
+      items: response.runs.map((run) => this.toTestRun(run)),
       total: response.pagination.total,
       page,
       page_size: limit,
@@ -446,101 +377,188 @@ export class TestingService {
   }
 
   /**
-   * Map execution status to test run status for backward compatibility
+   * Map what a list of runs and a run's own answer have in common
    */
-  private mapExecutionStatusToTestStatus(
-    status: string
-  ): "running" | "completed" | "failed" {
-    switch (status) {
-      case "completed":
-        return "completed";
-      case "failed":
-      case "timeout":
-      case "cancelled":
-        return "failed";
-      case "pending":
-      case "running":
-      case "paused":
-      default:
-        return "running";
-    }
+  private toTestRun(run: ListedRun | RunDetail): TestRun {
+    return {
+      id: run.id,
+      project_id: run.project_id,
+      workflow_id: run.workflow_metadata?.workflow_id ?? "",
+      workflow_name: run.workflow_metadata?.workflow_name || run.run_name,
+      status: run.status,
+      start_time: run.started_at,
+      end_time: run.ended_at ?? null,
+      duration_seconds: run.duration_seconds ?? null,
+      created_at: run.created_at,
+    };
   }
 
   /**
-   * Fetch a single test run with full details
-   * Now calls the unified execution API
+   * Fetch a single test run with every step and every deficiency, for readers
+   * that need all of it, such as export and compare. It fails when a part fails.
    */
   async getTestRun(id: string): Promise<TestRunDetail> {
-    // Fetch the execution run
-    const run = await this.httpClient.get<
-      ExecutionRunBackend & {
-        description?: string;
-        configuration?: Record<string, unknown>;
+    const run = await this.getTestRunOverview(id);
+    const [{ transitions, state_coverage, states_visited }, deficiencies] =
+      await Promise.all([
+        this.getTestRunSteps(id),
+        this.getTestRunDeficiencies(id, run.project_id),
+      ]);
+
+    return {
+      ...run,
+      failed_transitions: transitions.filter(isFailedStep).length,
+      states_covered: run.states_covered ?? states_visited,
+      transitions,
+      deficiencies,
+      state_coverage,
+    };
+  }
+
+  /**
+   * Fetch what a test run says about itself: name, status, times, the API's
+   * counts and the reason it stopped. Its steps and deficiencies are read apart.
+   */
+  async getTestRunOverview(id: string): Promise<TestRunOverview> {
+    const run = await this.httpClient.get<RunDetail>(
+      `/api/v1/execution/runs/${id}`
+    );
+    const { stats, coverage } = run;
+    // The runner does not know how many states there are and sends 0.
+    const total_states = coverage?.states_total || null;
+
+    return {
+      ...this.toTestRun(run),
+      error_message: run.error_message || null,
+      total_transitions: stats.total_actions,
+      successful_transitions: stats.successful_actions,
+      deficiencies_found: stats.total_issues,
+      coverage_percentage:
+        coverage && total_states ? coverage.coverage_percentage : null,
+      states_covered: coverage?.states_covered ?? null,
+      total_states,
+      updated_at: run.updated_at ?? null,
+    };
+  }
+
+  /**
+   * Fetch every step of a test run, oldest first, and the state coverage worked
+   * out from them
+   */
+  async getTestRunSteps(id: string): Promise<TestRunSteps> {
+    const actions = await this.fetchRunActions(id);
+
+    const transitions: TransitionResult[] = actions.map((action) => ({
+      id: action.id,
+      test_run_id: action.run_id,
+      from_state: action.from_state || "",
+      to_state: action.to_state || "",
+      action_type: action.action_type,
+      action_name: action.action_name,
+      status: action.status,
+      duration_ms: action.duration_ms,
+      error_message: action.error_message || null,
+      executed_at: action.started_at,
+    }));
+
+    // A step that was skipped, is still to come or only looked for an image
+    // went to no state, so it counts neither as a visit nor as a failed one.
+    const visits = new Map<
+      string,
+      { total: number; success: number; timed: number; duration: number }
+    >();
+    const visited = new Set<string>();
+    for (const step of transitions) {
+      const outcome = stepOutcome(step);
+      if (!["succeeded", "failed"].includes(outcome)) continue;
+      if (step.from_state) visited.add(step.from_state);
+      if (!step.to_state) continue;
+      visited.add(step.to_state);
+      const state = visits.get(step.to_state) ?? {
+        total: 0,
+        success: 0,
+        timed: 0,
+        duration: 0,
+      };
+      state.total++;
+      // The API sends 0 for a duration that nobody recorded.
+      if (step.duration_ms > 0) {
+        state.timed++;
+        state.duration += step.duration_ms;
       }
-    >(`/api/v1/execution/runs/${id}`);
+      if (outcome === "succeeded") state.success++;
+      visits.set(step.to_state, state);
+    }
 
-    // Fetch actions for transition results
-    const actionsResponse = await this.httpClient.get<{
-      actions: Array<{
-        id: string;
-        run_id: string;
-        sequence_number: number;
-        action_type: string;
-        action_name: string;
-        status: string;
-        started_at: string;
-        completed_at: string;
-        duration_ms: number;
-        from_state?: string;
-        to_state?: string;
-        error_message?: string;
-        screenshot_id?: string;
-      }>;
-      pagination: Pagination;
-    }>(`/api/v1/execution/runs/${id}/actions?limit=1000`);
-
-    // Fetch issues for deficiencies
-    const issuesResponse = await this.httpClient.get<{
-      issues: Array<{
-        id: string;
-        run_id: string;
-        issue_type: string;
-        severity: string;
-        status: string;
-        source: string;
-        title: string;
-        description: string;
-        state_name?: string;
-        action_sequence_number?: number;
-        reproduction_steps?: string[];
-        created_at: string;
-        updated_at: string;
-      }>;
-      pagination: Pagination;
-    }>(`/api/v1/execution/runs/${id}/issues?limit=1000`);
-
-    // Transform to TestRunDetail format
-    const transitions: TransitionResult[] = actionsResponse.actions.map(
-      (action) => ({
-        id: action.id,
-        test_run_id: action.run_id,
-        from_state: action.from_state || "",
-        to_state: action.to_state || "",
-        action_type: action.action_type,
-        success: action.status === "success",
-        duration_ms: action.duration_ms,
-        error_message: action.error_message || null,
-        screenshot_url: action.screenshot_id
-          ? `/api/v1/execution/screenshots/${action.screenshot_id}`
-          : null,
-        executed_at: action.started_at,
+    const state_coverage: StateCoverage[] = Array.from(
+      visits,
+      ([state_name, { total, success, timed, duration }]) => ({
+        state_name,
+        times_visited: total,
+        successful_visits: success,
+        failed_visits: total - success,
+        average_duration_ms: timed ? Math.round(duration / timed) : null,
       })
     );
 
-    const deficiencies: Deficiency[] = issuesResponse.issues.map((issue) => ({
+    return { transitions, state_coverage, states_visited: visited.size };
+  }
+
+  /**
+   * Fetch every deficiency of a test run, newest first. The answer does not
+   * name the project; pass `projectId` to have it on each deficiency.
+   */
+  async getTestRunDeficiencies(
+    id: string,
+    projectId?: string
+  ): Promise<Deficiency[]> {
+    const issues = await fetchAllPages(
+      DEFICIENCIES_PER_PAGE,
+      async (limit, offset) => {
+        const page = await this.httpClient.get<{
+          issues: ExecutionIssueBackend[];
+          pagination: Pagination;
+        }>(
+          `/api/v1/execution/runs/${id}/issues?limit=${limit}&offset=${offset}`
+        );
+        return {
+          items: page.issues,
+          hasMore: page.pagination.has_more,
+        };
+      }
+    );
+    return issues.map((issue) => this.toDeficiency(issue, projectId));
+  }
+
+  /**
+   * Fetch every step of a run as the API sends it
+   */
+  private fetchRunActions(runId: string): Promise<RecordedAction[]> {
+    return fetchAllPages(STEPS_PER_PAGE, async (limit, offset) => {
+      const page = await this.httpClient.get<{
+        actions: RecordedAction[];
+        pagination: Pagination;
+      }>(
+        `/api/v1/execution/runs/${runId}/actions?limit=${limit}&offset=${offset}`
+      );
+      return {
+        items: page.actions,
+        hasMore: page.pagination.has_more,
+      };
+    });
+  }
+
+  /**
+   * Map an execution issue to a deficiency for backward compatibility
+   */
+  private toDeficiency(
+    issue: ExecutionIssueBackend,
+    projectId = ""
+  ): Deficiency {
+    return {
       id: issue.id,
       test_run_id: issue.run_id,
-      project_id: run.project_id,
+      project_id: projectId,
       severity: issue.severity as "critical" | "high" | "medium" | "low",
       status: issue.status as "open" | "in_progress" | "resolved" | "wont_fix",
       title: issue.title,
@@ -549,7 +567,6 @@ export class TestingService {
       transition_from: null,
       transition_to: null,
       error_message: null,
-      screenshot_url: null,
       reproduction_steps: issue.reproduction_steps || [],
       expected_behavior: "",
       actual_behavior: "",
@@ -557,80 +574,20 @@ export class TestingService {
       resolved_at: null,
       created_at: issue.created_at,
       updated_at: issue.updated_at,
-    }));
-
-    // Build state coverage from actions
-    const stateVisits: Record<
-      string,
-      { total: number; success: number; failed: number; duration: number }
-    > = {};
-    for (const action of actionsResponse.actions) {
-      if (action.to_state) {
-        const stateName = action.to_state;
-        if (!stateVisits[stateName]) {
-          stateVisits[stateName] = {
-            total: 0,
-            success: 0,
-            failed: 0,
-            duration: 0,
-          };
-        }
-        const stats = stateVisits[stateName];
-        stats.total++;
-        stats.duration += action.duration_ms;
-        if (action.status === "success") {
-          stats.success++;
-        } else {
-          stats.failed++;
-        }
-      }
-    }
-
-    const state_coverage: StateCoverage[] = Object.entries(stateVisits).map(
-      ([stateName, stats]) => ({
-        state_name: stateName,
-        times_visited: stats.total,
-        successful_visits: stats.success,
-        failed_visits: stats.failed,
-        average_duration_ms:
-          stats.total > 0 ? Math.round(stats.duration / stats.total) : 0,
-      })
-    );
-
-    return {
-      id: run.id,
-      project_id: run.project_id,
-      workflow_id:
-        run.workflow_metadata?.workflow_id ||
-        run.runner_metadata?.workflow_id ||
-        "",
-      workflow_name: run.workflow_metadata?.workflow_name || run.run_name,
-      status: this.mapExecutionStatusToTestStatus(run.status),
-      start_time: run.started_at,
-      end_time: run.ended_at ?? null,
-      duration_seconds: run.duration_seconds ?? null,
-      total_transitions:
-        run.stats?.total_actions || actionsResponse.actions.length,
-      successful_transitions:
-        run.stats?.successful_actions ||
-        actionsResponse.actions.filter((a) => a.status === "success").length,
-      failed_transitions:
-        run.stats?.failed_actions ||
-        actionsResponse.actions.filter((a) => a.status !== "success").length,
-      coverage_percentage: run.coverage_data?.coverage_percentage || 0,
-      states_covered:
-        run.coverage_data?.states_covered || Object.keys(stateVisits).length,
-      total_states:
-        run.coverage_data?.states_total || Object.keys(stateVisits).length,
-      deficiencies_found:
-        run.stats?.total_issues || issuesResponse.issues.length,
-      runner_id: run.runner_metadata?.runner_id || "",
-      created_at: run.created_at,
-      updated_at: run.created_at,
-      transitions,
-      deficiencies,
-      state_coverage,
     };
+  }
+
+  /**
+   * Map deficiency filters to execution issue filters. The paging of the
+   * filters is left to the caller: a list shows one page, an export reads all.
+   */
+  private issueFilterParams(filters: DeficiencyFilters): URLSearchParams {
+    const params = new URLSearchParams();
+    if (filters.project_id) params.append("project_id", filters.project_id);
+    if (filters.test_run_id) params.append("run_id", filters.test_run_id);
+    if (filters.severity) params.append("severity", filters.severity);
+    if (filters.status) params.append("status", filters.status);
+    return params;
   }
 
   /**
@@ -640,14 +597,9 @@ export class TestingService {
   async getDeficiencies(
     filters?: DeficiencyFilters
   ): Promise<PaginatedResponse<Deficiency>> {
-    const params = new URLSearchParams();
+    const params = this.issueFilterParams(filters ?? {});
 
     if (filters) {
-      // Map deficiency filters to execution issue filters
-      if (filters.project_id) params.append("project_id", filters.project_id);
-      if (filters.test_run_id) params.append("run_id", filters.test_run_id);
-      if (filters.severity) params.append("severity", filters.severity);
-      if (filters.status) params.append("status", filters.status);
       if (filters.page !== undefined) {
         const limit = filters.page_size || 20;
         params.append("limit", String(limit));
@@ -661,21 +613,7 @@ export class TestingService {
     const url = `/api/v1/execution/issues${queryString ? `?${queryString}` : ""}`;
 
     const response = await this.httpClient.get<{
-      issues: Array<{
-        id: string;
-        run_id: string;
-        issue_type: string;
-        severity: string;
-        status: string;
-        source: string;
-        title: string;
-        description: string;
-        state_name?: string;
-        action_sequence_number?: number;
-        reproduction_steps?: string[];
-        created_at: string;
-        updated_at: string;
-      }>;
+      issues: ExecutionIssueBackend[];
       pagination: Pagination;
       summary?: {
         by_severity: Record<string, number>;
@@ -689,27 +627,9 @@ export class TestingService {
     const total_pages = Math.ceil(response.pagination.total / limit);
 
     // Transform execution issues to deficiencies for backward compatibility
-    const items: Deficiency[] = response.issues.map((issue) => ({
-      id: issue.id,
-      test_run_id: issue.run_id,
-      project_id: filters?.project_id || "",
-      severity: issue.severity as "critical" | "high" | "medium" | "low",
-      status: issue.status as "open" | "in_progress" | "resolved" | "wont_fix",
-      title: issue.title,
-      description: issue.description,
-      state_name: issue.state_name || "",
-      transition_from: null,
-      transition_to: null,
-      error_message: null,
-      screenshot_url: null,
-      reproduction_steps: issue.reproduction_steps || [],
-      expected_behavior: "",
-      actual_behavior: "",
-      assigned_to: null,
-      resolved_at: null,
-      created_at: issue.created_at,
-      updated_at: issue.updated_at,
-    }));
+    const items = response.issues.map((issue) =>
+      this.toDeficiency(issue, filters?.project_id)
+    );
 
     return {
       items,
@@ -734,43 +654,12 @@ export class TestingService {
     if (data.severity) updateData.severity = data.severity;
     if (data.assigned_to) updateData.assigned_to_user_id = data.assigned_to;
 
-    const issue = await this.httpClient.put<{
-      id: string;
-      run_id: string;
-      issue_type: string;
-      severity: string;
-      status: string;
-      source: string;
-      title: string;
-      description: string;
-      state_name?: string;
-      action_sequence_number?: number;
-      reproduction_steps?: string[];
-      created_at: string;
-      updated_at: string;
-    }>(`/api/v1/execution/issues/${id}`, updateData);
+    const issue = await this.httpClient.put<ExecutionIssueBackend>(
+      `/api/v1/execution/issues/${id}`,
+      updateData
+    );
 
-    return {
-      id: issue.id,
-      test_run_id: issue.run_id,
-      project_id: data.project_id || "",
-      severity: issue.severity as "critical" | "high" | "medium" | "low",
-      status: issue.status as "open" | "in_progress" | "resolved" | "wont_fix",
-      title: issue.title,
-      description: issue.description,
-      state_name: issue.state_name || "",
-      transition_from: null,
-      transition_to: null,
-      error_message: null,
-      screenshot_url: null,
-      reproduction_steps: issue.reproduction_steps || [],
-      expected_behavior: "",
-      actual_behavior: "",
-      assigned_to: null,
-      resolved_at: null,
-      created_at: issue.created_at,
-      updated_at: issue.updated_at,
-    };
+    return this.toDeficiency(issue, data.project_id);
   }
 
   /**
@@ -828,7 +717,7 @@ export class TestingService {
       // Transform execution trends to coverage trends format for backward compatibility
       return response.data_points.map((dp) => ({
         date: dp.date,
-        coverage_percentage: dp.success_rate * 100, // Convert success rate to percentage
+        coverage_percentage: dp.success_rate, // Already a percentage
         states_covered: dp.total_actions,
         total_states: dp.total_actions,
         test_run_count: dp.runs_count,
@@ -955,91 +844,80 @@ export class TestingService {
     projectId: string,
     _workflowId: string // Unused for now - will be used when API supports workflow filtering
   ): Promise<StateGraphData> {
-    try {
-      // Fetch recent runs to build graph data
-      const runsResponse = await this.httpClient.get<{
-        runs: ExecutionRunBackend[];
-        pagination: Pagination;
-      }>(
-        `/api/v1/execution/runs?project_id=${projectId}&run_type=qa_test&limit=10`
-      );
+    // Fetch recent runs to build graph data
+    const runsResponse = await this.httpClient.get<{
+      runs: ListedRun[];
+      pagination: Pagination;
+    }>(
+      `/api/v1/execution/runs?project_id=${projectId}&run_type=qa_test&limit=10`
+    );
 
-      // Build graph from run data
-      const stateVisits: Map<string, { count: number; successCount: number }> =
-        new Map();
-      const transitionCounts: Map<
-        string,
-        { count: number; successCount: number }
-      > = new Map();
+    // Build graph from run data
+    const stateVisits: Map<string, { count: number; successCount: number }> =
+      new Map();
+    const transitionCounts: Map<
+      string,
+      { count: number; successCount: number }
+    > = new Map();
 
-      for (const run of runsResponse.runs) {
-        // Fetch actions to build state graph
-        const actionsResponse = await this.httpClient.get<{
-          actions: Array<{
-            from_state?: string;
-            to_state?: string;
-            status: string;
-          }>;
-          pagination: Pagination;
-        }>(`/api/v1/execution/runs/${run.id}/actions?limit=500`);
+    for (const run of runsResponse.runs) {
+      // Fetch actions to build state graph
+      const actions = await this.fetchRunActions(run.id);
 
-        for (const action of actionsResponse.actions) {
-          if (action.to_state) {
-            const existing = stateVisits.get(action.to_state) || {
-              count: 0,
-              successCount: 0,
-            };
-            existing.count++;
-            if (action.status === "success") existing.successCount++;
-            stateVisits.set(action.to_state, existing);
-          }
+      for (const action of actions) {
+        if (action.to_state) {
+          const existing = stateVisits.get(action.to_state) || {
+            count: 0,
+            successCount: 0,
+          };
+          existing.count++;
+          if (action.status === "success") existing.successCount++;
+          stateVisits.set(action.to_state, existing);
+        }
 
-          if (action.from_state && action.to_state) {
-            const key = `${action.from_state}->${action.to_state}`;
-            const existing = transitionCounts.get(key) || {
-              count: 0,
-              successCount: 0,
-            };
-            existing.count++;
-            if (action.status === "success") existing.successCount++;
-            transitionCounts.set(key, existing);
-          }
+        if (action.from_state && action.to_state) {
+          const key = `${action.from_state}->${action.to_state}`;
+          const existing = transitionCounts.get(key) || {
+            count: 0,
+            successCount: 0,
+          };
+          existing.count++;
+          if (action.status === "success") existing.successCount++;
+          transitionCounts.set(key, existing);
         }
       }
-
-      // Convert to graph format
-      const nodes: GraphNode[] = Array.from(stateVisits.entries()).map(
-        ([id, stats]) => ({
-          id,
-          label: id,
-          visit_count: stats.count,
-          success_rate: stats.count > 0 ? stats.successCount / stats.count : 0,
-          type: "normal" as const,
-        })
-      );
-
-      const edges: GraphEdge[] = Array.from(transitionCounts.entries()).map(
-        ([key, stats]) => {
-          const parts = key.split("->");
-          const source = parts[0] ?? "";
-          const target = parts[1] ?? "";
-          return {
-            id: key,
-            source,
-            target,
-            label: `${stats.count} runs`,
-            success_rate:
-              stats.count > 0 ? stats.successCount / stats.count : 0,
-            attempt_count: stats.count,
-          };
-        }
-      );
-
-      return { nodes, edges };
-    } catch (error) {
-      console.warn("[getStateGraph] Failed to fetch state graph:", error);
-      return { nodes: [], edges: [] };
     }
+
+    // Convert to graph format
+    const nodes: GraphNode[] = Array.from(stateVisits.entries()).map(
+      ([id, stats]) => ({
+        id,
+        label: id,
+        visit_count: stats.count,
+        success_rate:
+          stats.count > 0 ? (100 * stats.successCount) / stats.count : 0,
+        type: "normal" as const,
+      })
+    );
+
+    const edges: GraphEdge[] = Array.from(transitionCounts.entries()).map(
+      ([key, stats]) => {
+        const parts = key.split("->");
+        const source = parts[0] ?? "";
+        const target = parts[1] ?? "";
+        return {
+          id: key,
+          source,
+          target,
+          label: `${stats.count} runs`,
+          success_rate:
+            stats.count > 0 ? (100 * stats.successCount) / stats.count : 0,
+          attempt_count: stats.count,
+        };
+      }
+    );
+
+    return { nodes, edges };
   }
 
   /**
@@ -1076,12 +954,12 @@ export class TestingService {
         runData.workflow_name,
         runData.status,
         runData.start_time,
-        runData.end_time || "",
-        runData.duration_seconds?.toString() || "",
-        runData.coverage_percentage.toString(),
+        runData.end_time ?? "",
+        String(runData.duration_seconds ?? ""),
+        String(runData.coverage_percentage ?? ""),
       ];
       const csv =
-        headers.join(",") + "\n" + values.map((v) => `"${v}"`).join(",");
+        headers.join(",") + "\n" + values.map(escapeCSVField).join(",");
       return new Blob([csv], { type: "text/csv" });
     } else {
       // PDF export not supported client-side
@@ -1090,7 +968,7 @@ export class TestingService {
   }
 
   /**
-   * Export deficiencies data
+   * Export every deficiency the filters match, not only the page on screen
    * Note: Export endpoint needs to be implemented in execution API.
    * For now, fetches the issue data and converts to requested format client-side.
    */
@@ -1098,10 +976,28 @@ export class TestingService {
     filters: DeficiencyFilters,
     format: "json" | "csv"
   ): Promise<Blob> {
-    const data = await this.getDeficiencies(filters);
+    const issues = await fetchAllPages(
+      DEFICIENCIES_PER_PAGE,
+      async (limit, offset) => {
+        const params = this.issueFilterParams(filters);
+        params.append("limit", String(limit));
+        params.append("offset", String(offset));
+        const page = await this.httpClient.get<{
+          issues: ExecutionIssueBackend[];
+          pagination: Pagination;
+        }>(`/api/v1/execution/issues?${params.toString()}`);
+        return {
+          items: page.issues,
+          hasMore: page.pagination.has_more,
+        };
+      }
+    );
+    const items = issues.map((issue) =>
+      this.toDeficiency(issue, filters.project_id)
+    );
 
     if (format === "json") {
-      return new Blob([JSON.stringify(data.items, null, 2)], {
+      return new Blob([JSON.stringify(items, null, 2)], {
         type: "application/json",
       });
     } else {
@@ -1114,7 +1010,7 @@ export class TestingService {
         "state_name",
         "created_at",
       ];
-      const rows = data.items.map((item) =>
+      const rows = items.map((item) =>
         [
           item.id,
           item.title,
@@ -1123,7 +1019,7 @@ export class TestingService {
           item.state_name,
           item.created_at,
         ]
-          .map((v) => `"${v}"`)
+          .map(escapeCSVField)
           .join(",")
       );
       const csv = headers.join(",") + "\n" + rows.join("\n");
@@ -1161,7 +1057,7 @@ export class TestingService {
     for (const [key, t1] of run1Transitions) {
       const t2 = run2Transitions.get(key);
       if (t2) {
-        if (t1.success && !t2.success) {
+        if (stepOutcome(t1) === "succeeded" && isFailedStep(t2)) {
           regressions.push({
             from_state: t1.from_state,
             to_state: t1.to_state,
@@ -1170,7 +1066,7 @@ export class TestingService {
             run2_success: false,
             run2_error: t2.error_message,
           });
-        } else if (!t1.success && t2.success) {
+        } else if (isFailedStep(t1) && stepOutcome(t2) === "succeeded") {
           fixed.push({
             from_state: t1.from_state,
             to_state: t1.to_state,
@@ -1180,7 +1076,7 @@ export class TestingService {
             run1_error: t1.error_message,
           });
         }
-      } else if (!t1.success) {
+      } else if (isFailedStep(t1)) {
         // Was in run1 but not run2, failed in run1
         newFailures.push({
           from_state: t1.from_state,
@@ -1193,51 +1089,20 @@ export class TestingService {
       }
     }
 
+    const seconds_change = difference(
+      possibleDuration(run1),
+      possibleDuration(run2)
+    );
+
     return {
-      run1: {
-        id: run1.id,
-        project_id: run1.project_id,
-        workflow_id: run1.workflow_id,
-        workflow_name: run1.workflow_name,
-        status: run1.status,
-        start_time: run1.start_time,
-        end_time: run1.end_time,
-        duration_seconds: run1.duration_seconds,
-        total_transitions: run1.total_transitions,
-        successful_transitions: run1.successful_transitions,
-        failed_transitions: run1.failed_transitions,
-        coverage_percentage: run1.coverage_percentage,
-        states_covered: run1.states_covered,
-        total_states: run1.total_states,
-        deficiencies_found: run1.deficiencies_found,
-        runner_id: run1.runner_id,
-        created_at: run1.created_at,
-        updated_at: run1.updated_at,
-      },
-      run2: {
-        id: run2.id,
-        project_id: run2.project_id,
-        workflow_id: run2.workflow_id,
-        workflow_name: run2.workflow_name,
-        status: run2.status,
-        start_time: run2.start_time,
-        end_time: run2.end_time,
-        duration_seconds: run2.duration_seconds,
-        total_transitions: run2.total_transitions,
-        successful_transitions: run2.successful_transitions,
-        failed_transitions: run2.failed_transitions,
-        coverage_percentage: run2.coverage_percentage,
-        states_covered: run2.states_covered,
-        total_states: run2.total_states,
-        deficiencies_found: run2.deficiencies_found,
-        runner_id: run2.runner_id,
-        created_at: run2.created_at,
-        updated_at: run2.updated_at,
-      },
+      run1,
+      run2,
       comparison: {
         coverage_diff: {
-          percentage_change:
-            run2.coverage_percentage - run1.coverage_percentage,
+          percentage_change: difference(
+            run1.coverage_percentage,
+            run2.coverage_percentage
+          ),
           states_gained: run2.states_covered - run1.states_covered,
           transitions_gained: run2.total_transitions - run1.total_transitions,
         },
@@ -1252,13 +1117,11 @@ export class TestingService {
           ),
         },
         execution_time_diff: {
-          seconds_change:
-            (run2.duration_seconds || 0) - (run1.duration_seconds || 0),
-          percentage_change: run1.duration_seconds
-            ? (((run2.duration_seconds || 0) - run1.duration_seconds) /
-                run1.duration_seconds) *
-              100
-            : 0,
+          seconds_change,
+          percentage_change:
+            seconds_change !== null && run1.duration_seconds
+              ? (seconds_change / run1.duration_seconds) * 100
+              : null,
         },
         regressions,
         fixed,
@@ -1266,7 +1129,7 @@ export class TestingService {
         unchanged_count: run1.transitions.filter((t) => {
           const key = `${t.from_state}->${t.to_state}`;
           const t2 = run2Transitions.get(key);
-          return t2 && t.success === t2.success;
+          return t2 && stepOutcome(t) === stepOutcome(t2);
         }).length,
       },
     };

@@ -13,6 +13,7 @@ function answer(status: number, body: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.sessionStorage.clear();
 });
 
 describe("executeSpecCiAction", () => {
@@ -29,6 +30,15 @@ describe("executeSpecCiAction", () => {
       action: "type",
       params: { text: "x" },
     });
+  });
+
+  it("names the tab it runs in, so no other open page gets the action", async () => {
+    window.sessionStorage.setItem("__uiBridge_tabId", "own/tab");
+    const fetchStub = answer(200, '{"success":true}');
+    await executeSpecCiAction("save", "click");
+    expect(fetchStub.mock.calls[0]![0]).toBe(
+      "/api/ui-bridge/control/element/save/action?tabId=own%2Ftab"
+    );
   });
 
   it("throws with the code and message of an action the page refused over HTTP 200", async () => {
