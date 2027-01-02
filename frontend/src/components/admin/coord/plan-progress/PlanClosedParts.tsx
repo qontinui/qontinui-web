@@ -110,8 +110,10 @@ function SessionRow({
             <p>
               {sentence(what)}
               {computer && ` on the computer ${computer}`}
-              {startedAt !== null && `, ${dayAndTimeWords(startedAt)}`}. It{" "}
-              {session.over ? end : "has not ended yet"}.
+              {startedAt !== null && `, ${dayAndTimeWords(startedAt)}`}.{" "}
+              {session.over === null
+                ? "Whether it has ended is not known."
+                : `It ${session.over ? end : "has not ended yet"}.`}
             </p>
             {closingLine && (
               <p className="[overflow-wrap:anywhere]">

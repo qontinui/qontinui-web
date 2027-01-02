@@ -35,8 +35,8 @@ export interface SessionLine {
   lastWas: SessionMoment;
   /** How it ended, or that it has not. */
   end: string;
-  /** False only for one that has not ended. */
-  over: boolean;
+  /** Whether it has ended; null when that is not known. */
+  over: boolean | null;
   /** What it said when it closed, or why it gave up. */
   closingLine: string | null;
   /** It ended, and it did not say that its work is complete. */
@@ -72,6 +72,8 @@ const SERVED_WHAT: Record<Exclude<ServedSession["via"], "gate">, string> = {
   pull_request: "opened one of its pull requests",
   declared: "said that it works on this plan",
 };
+
+export const END_NOT_KNOWN = "end not known";
 
 const SERVED_END: Record<NonNullable<ServedSession["end"]>, string> = {
   finished: "finished",
@@ -109,8 +111,8 @@ function ofServed(s: ServedSession, index: number): SessionLine {
     phases,
     startedAt: msOf(s.started_at),
     ...lastOf(s),
-    end: s.end === null ? "how it ended is not known" : SERVED_END[s.end],
-    over: s.end !== "open",
+    end: s.end === null ? END_NOT_KNOWN : SERVED_END[s.end],
+    over: s.end === null ? null : s.end !== "open",
     closingLine: s.closing_line?.trim() || null,
     incomplete: INCOMPLETE.has(s.end),
   };
@@ -190,6 +192,8 @@ function lastWords(last: SessionLine, now: number): string {
   const when = last.lastAt === null ? "" : `, ${agoWords(last.lastAt, now)}`;
   if (last.end === NEVER)
     return `The last session was ${last.what}${when}, and never reported.`;
+  if (last.over === null && last.id === null)
+    return `The last session was ${last.what}${when}. What became of it is not known.`;
   const did = last.name
     ? `${last.name} worked on it last`
     : `The last session worked on ${phaseWords(last.phases) ?? "it"}`;

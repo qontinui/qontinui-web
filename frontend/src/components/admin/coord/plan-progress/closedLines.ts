@@ -18,15 +18,22 @@ export function sessionsLine(
   if (!all)
     return `Its gates started ${total === 0 ? "none" : counted(total, "session")}. Others are ${reading ? "still being read" : "not known"}.`;
   if (total === 0) return "None is known to have worked on it.";
-  const working = lines.filter((l) => !l.over).length;
   const of = total > lines.length ? ` of the newest ${lines.length}` : "";
-  return `${exact ? "" : "Up to "}${counted(total, "session")}. ${
-    working === 0
-      ? `All${of} have ended.`
-      : working === 1
-        ? `One${of} has not ended yet.`
-        : `${working}${of} have not ended yet.`
-  }`;
+  return `${exact ? "" : "Up to "}${counted(total, "session")}. ${endsWords(lines, of)}`;
+}
+
+/** `of`: among which they are counted, when that is not all of them. */
+function endsWords(lines: SessionReading["lines"], of: string): string {
+  const open = lines.filter((l) => l.over === false).length;
+  const unknown = lines.filter((l) => l.over === null).length;
+  const number = (n: number) => (n === 1 ? "one" : `${n}`);
+  if (open > 0)
+    return `${open === 1 ? `One${of} has` : `${open}${of} have`} not ended yet${
+      unknown > 0 ? `, and for ${number(unknown)} more it is not known` : ""
+    }.`;
+  return unknown > 0
+    ? `For ${number(unknown)}${of} it is not known whether ${unknown === 1 ? "it has" : "they have"} ended.`
+    : `All${of} have ended.`;
 }
 
 export function pullRequestsLine(

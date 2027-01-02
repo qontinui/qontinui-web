@@ -29,7 +29,7 @@ export interface SessionFact {
   /** Its last report, or its start when it never reported. */
   lastAt: number | null;
   /** False only for one that has not ended. */
-  over: boolean;
+  over: boolean | null;
 }
 
 /** A pull request that has not landed, or of which nobody knows whether. */

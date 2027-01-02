@@ -410,6 +410,22 @@ describe("the overview", () => {
   });
 });
 
+describe("plans of which it is not known whether they have stopped", () => {
+  it("are said beside the number, which then is the least there can be", async () => {
+    const some = full();
+    some.lists.stopped = listOf("stopped", STOPPED, { counts, left_out: 3 });
+    server = some;
+    await open("?show=stopped");
+    expect(strip()).toHaveTextContent(
+      `At least ${counts.stopped} have stopped`
+    );
+    expect(tab("stopped")).toHaveTextContent(`Stopped${counts.stopped}+`);
+    expect(page()).toHaveTextContent(
+      "3 more plans may belong here: whether a pull request of them is open is not known."
+    );
+  });
+});
+
 describe("the plans that wait for him", () => {
   it("say what they ask, for how long, and lead to exactly that", async () => {
     await open();

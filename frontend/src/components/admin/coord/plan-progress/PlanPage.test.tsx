@@ -510,6 +510,42 @@ describe("what is behind the answer", () => {
     );
   });
 
+  it.each([
+    ["finished", "It finished."],
+    ["open", "It has not ended yet."],
+    [null, "Whether it has ended is not known."],
+  ] as const)(
+    "says in an opened session that it ended: %s",
+    async (end, words) => {
+      server.progress = answer({
+        sessions: {
+          state: "read",
+          total: 1,
+          unresolved: 0,
+          items: [
+            {
+              session_id: "s-1",
+              name: "build the second part",
+              computer: "node3",
+              via: "declared",
+              gate_id: null,
+              phase_name: null,
+              started_at: daysAgo(17),
+              last_report_at: daysAgo(16),
+              ended_at: null,
+              end,
+              closing_line: null,
+            },
+          ],
+        },
+      });
+      await page();
+      press(/^Sessions/);
+      press(/^build the second part/);
+      expect(rows("session")[0]).toContain(words);
+    }
+  );
+
   it("says what a session's time stands for", async () => {
     server.gates = { gates: [gate({ ...DID_START, phase_name: "Phase 2" })] };
     await page();

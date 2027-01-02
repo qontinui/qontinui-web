@@ -8,7 +8,10 @@
 import { gateVerdictGroupOf } from "@/app/(app)/admin/coord/gates/gateStatus";
 import { kindWords } from "@/components/admin/coord/plan-progress/conditionWords";
 import { gateHref } from "@/components/admin/coord/plan-progress/links";
-import type { SessionLine } from "@/components/admin/coord/plan-progress/sessions";
+import {
+  END_NOT_KNOWN,
+  type SessionLine,
+} from "@/components/admin/coord/plan-progress/sessions";
 import {
   afterWhen,
   counted,
@@ -91,7 +94,6 @@ export function cameFrom(
 }
 
 const SILENT = "went silent";
-const NOT_KNOWN = "how it ended is not known";
 
 /** A session that reports does so within minutes of its start. */
 const REPORTS_WITHIN = HOUR;
@@ -116,7 +118,7 @@ function endOf(
     case "stale":
       return { end: SILENT, over: true };
     default:
-      return { end: NOT_KNOWN, over: true };
+      return { end: END_NOT_KNOWN, over: null };
   }
 }
 
@@ -152,12 +154,13 @@ export function groupSessions(
         end,
         over,
         closingLine: s.finish_reason?.trim() || null,
-        incomplete: over && end !== "finished",
+        incomplete: over === true && end !== "finished",
       };
     })
     .sort(
       (a, b) =>
-        Number(a.over) - Number(b.over) || (b.lastAt ?? 0) - (a.lastAt ?? 0)
+        Number(a.over !== false) - Number(b.over !== false) ||
+        (b.lastAt ?? 0) - (a.lastAt ?? 0)
     );
 }
 
@@ -174,9 +177,9 @@ export function sessionsWords(
   sessions: readonly SessionLine[] | null
 ): string {
   if (sessions === null) return "Which sessions it has could not be read.";
-  const open = sessions.filter((s) => !s.over).length;
+  const open = sessions.filter((s) => s.over === false).length;
   const silent = sessions.filter((s) => s.end === SILENT).length;
-  const unknown = sessions.filter((s) => s.end === NOT_KNOWN).length;
+  const unknown = sessions.filter((s) => s.over === null).length;
   const number = (n: number) => (n === 1 ? "one" : String(n));
   const rest = sessions.length - open - silent - unknown;
   const parts = [
@@ -192,7 +195,7 @@ export function sessionsWords(
         : silent === 1
           ? "it went silent"
           : unknown === 1
-            ? "how it ended is not known"
+            ? "whether it has ended is not known"
             : "it has ended"
       : rest === sessions.length
         ? "all have ended"

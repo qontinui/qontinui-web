@@ -9,6 +9,7 @@
 
 import { documentSays } from "./statusWords";
 import type { PlanRow, PlansProgressAnswer, StoppedGroup } from "./types";
+import { counted } from "./words";
 
 /** In the order of the page: what is nearest to done comes first. */
 export const STOPPED_SECTIONS = [
@@ -68,6 +69,8 @@ export interface StoppedPlans {
   stillReading: number;
   /** How many stopped plans the answer leaves out. */
   missing: number;
+  /** How many more may have stopped; coord does not know it of them. */
+  leftOut: number;
   /** Whether the plans that say they are finished could be told apart. */
   libraryRead: boolean;
 }
@@ -83,6 +86,7 @@ export function readStoppedPlans(answer: PlansProgressAnswer): StoppedPlans {
     ?.sort((a, b) => (a.phases?.left_count ?? 0) - (b.phases?.left_count ?? 0));
   const total = answer.counts.stopped ?? answer.total ?? rows.length;
   const missing = Math.max(0, total - rows.length);
+  const leftOut = answer.left_out ?? 0;
   const { plans, known, reading } = answer.progress_known;
   return {
     total,
@@ -90,9 +94,15 @@ export function readStoppedPlans(answer: PlansProgressAnswer): StoppedPlans {
     sections: [...held].flatMap(([id, inside]) =>
       inside.length > 0 ? [{ id, rows: inside }] : []
     ),
-    final: !reading && !answer.truncated && missing === 0,
+    final: !reading && !answer.truncated && missing === 0 && leftOut === 0,
     stillReading: reading ? plans - known : 0,
     missing,
+    leftOut,
     libraryRead: answer.document_status_read === true,
   };
+}
+
+/** "3 more plans may have stopped …": coord leaves them out of its count. */
+export function leftOutWords(n: number, noun: string, may: string): string {
+  return `${counted(n, noun)} may ${may}: whether a pull request of ${n === 1 ? "it" : "them"} is open is not known.`;
 }

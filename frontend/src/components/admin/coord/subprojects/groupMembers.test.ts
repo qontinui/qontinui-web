@@ -35,8 +35,8 @@ describe("the sessions of a group", () => {
     [{ liveness: "stale", session_status: null }, "went silent", true],
     [
       { liveness: "new word", session_status: null },
-      "how it ended is not known",
-      true,
+      "end not known",
+      null,
     ],
   ])("says of %o how it ended", (more, end, over) => {
     expect(one(more)).toMatchObject({ end, over });

@@ -255,14 +255,23 @@ describe("the sessions of a plan", () => {
     );
   });
 
-  it("do not count as over while one is open, and do when nobody knows", () => {
+  it("are not said to have worked when only their start is known", () => {
+    expect(last(session({ ...forgotten, end: null }))).toBe(
+      "The last session was started for phase 2, 16 days ago. What became of it is not known."
+    );
+    expect(last(session({ end: null }))).toBe(
+      "build the second part worked on it last, 16 days ago."
+    );
+  });
+
+  it("do not count as over while one is open, nor when nobody knows", () => {
     expect(sessionsOf(session({ end: "open" }))?.lines[0]).toMatchObject({
       over: false,
       end: "not finished yet",
     });
     expect(sessionsOf(session({ end: null }))?.lines[0]).toMatchObject({
-      over: true,
-      end: "how it ended is not known",
+      over: null,
+      end: "end not known",
       incomplete: false,
     });
   });

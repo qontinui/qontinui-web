@@ -382,7 +382,7 @@ function lastReportWords(f: PlanFacts): string {
     return "It waits for nothing, and no session is set to start.";
   if (!last)
     return "No session is known to have worked on it, and none is set to start.";
-  return last.over || last.lastAt === null
+  return last.over !== false || last.lastAt === null
     ? `No session ${
         last.lastAt === null
           ? "reports work on it"

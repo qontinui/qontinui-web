@@ -67,6 +67,49 @@ describe("the coloured line of the stopped plans", () => {
     expect(textOf(strip.headline)).toBe(words);
   });
 
+  it.each<[number, number, number, string, string, string]>([
+    [
+      3,
+      597,
+      4,
+      "red",
+      "3 plans wait for you. At least 597 have stopped, and nothing is set to start them.",
+      "4 more plans may have stopped: whether a pull request of them is open is not known.",
+    ],
+    [
+      0,
+      1,
+      1,
+      "red",
+      "No plan waits for you. At least 1 has stopped, and nothing is set to start it.",
+      "1 more plan may have stopped: whether a pull request of it is open is not known.",
+    ],
+    [
+      0,
+      0,
+      2,
+      "amber",
+      "No plan waits for you. Whether any has stopped is not known.",
+      "2 plans may have stopped: whether a pull request of them is open is not known.",
+    ],
+    [
+      3,
+      0,
+      1,
+      "red",
+      "3 plans wait for you. Whether any has stopped is not known.",
+      "1 plan may have stopped: whether a pull request of it is open is not known.",
+    ],
+  ])(
+    "%s wait for the operator, %s stopped and %s may have",
+    (needs, stopped, left_out, level, words, more) => {
+      const strip = stoppedStrip(counted(needs, stopped, { left_out }));
+      expect(strip.level).toBe(level);
+      expect(textOf(strip.headline)).toBe(words);
+      expect(strip.detail.map(textOf)).toContain(more);
+    }
+  );
+
   it("opens the list behind each of its numbers", () => {
     expect(linksOf(stoppedStrip(counted(3, 597)).headline)).toEqual([
       ["3 plans", "/admin/coord/subprojects?show=needs_you"],

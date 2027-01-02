@@ -58,6 +58,15 @@ describe("the sections of the stopped plans", () => {
     expect(reading.final).toBe(true);
   });
 
+  it("can still grow while it is not known whether more have stopped", () => {
+    const reading = readStoppedPlans(
+      listOf("stopped", [inGroup("one", "one_phase_left")], { left_out: 2 })
+    );
+    expect(reading.final).toBe(false);
+    expect(reading.leftOut).toBe(2);
+    expect(reading.total).toBe(1);
+  });
+
   it("has no section without a plan", () => {
     expect(sections([inGroup("one", "one_phase_left")])).toEqual({
       one_left: ["one"],

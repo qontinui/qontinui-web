@@ -2,7 +2,11 @@
 
 import { planListHref, type PlanListId } from "./planLists";
 import type { OldestStopped } from "./oldestStopped";
-import { readStoppedPlans, type StoppedSectionId } from "./stoppedPlans";
+import {
+  leftOutWords,
+  readStoppedPlans,
+  type StoppedSectionId,
+} from "./stoppedPlans";
 import type { PlansProgressAnswer } from "./types";
 
 export type StoppedReading =
@@ -33,11 +37,22 @@ function needsWords(needs: number | null): Sentence {
     : [to("needs_you", `${needs} plans`), " wait for you. "];
 }
 
-function stoppedWords(stopped: number): Sentence {
-  if (stopped === 0) return ["None has stopped."];
+function stoppedWords(stopped: number, leftOut: number): Sentence {
+  if (stopped === 0)
+    return [
+      leftOut > 0
+        ? "Whether any has stopped is not known."
+        : "None has stopped.",
+    ];
+  const atLeast = leftOut > 0 ? ["At least "] : [];
   return stopped === 1
-    ? [to("stopped", "1"), " has stopped, and nothing is set to start it."]
+    ? [
+        ...atLeast,
+        to("stopped", "1"),
+        " has stopped, and nothing is set to start it.",
+      ]
     : [
+        ...atLeast,
         to("stopped", `${stopped}`),
         " have stopped, and nothing is set to start them.",
       ];
@@ -78,11 +93,24 @@ function finishedWords(closing: number, say: number): Sentence[] {
 
 function ofTheStopped(answer: PlansProgressAnswer): {
   total: number;
+  leftOut: number;
   detail: Sentence[];
 } {
   const plans = readStoppedPlans(answer);
-  const { total, stillReading, missing } = plans;
-  if (total === 0) return { total, detail: [] };
+  const { total, stillReading, missing, leftOut } = plans;
+  const more: Sentence[] =
+    leftOut > 0
+      ? [
+          [
+            leftOutWords(
+              leftOut,
+              total > 0 ? "more plan" : "plan",
+              "have stopped"
+            ),
+          ],
+        ]
+      : [];
+  if (total === 0) return { total, leftOut, detail: more };
   const held = (id: StoppedSectionId) =>
     plans.sections.find((s) => s.id === id)?.rows.length ?? 0;
   const detail = finishedWords(held("needs_closing"), held("say_finished"));
@@ -101,7 +129,7 @@ function ofTheStopped(answer: PlansProgressAnswer): {
     ]);
   if (missing > 0)
     detail.push([`The lists below leave out ${missing} of them.`]);
-  return { total, detail };
+  return { total, leftOut, detail: [...detail, ...more] };
 }
 
 /** `needs`: how many plans ask the operator, when a newer answer says so. */
@@ -150,8 +178,8 @@ export function stoppedStrip(
       };
     }
     case "read": {
-      const { total, detail } = ofTheStopped(reading.answer);
-      if (needs === 0 && total === 0)
+      const { total, leftOut, detail } = ofTheStopped(reading.answer);
+      if (needs === 0 && total === 0 && leftOut === 0)
         return {
           level: "neutral",
           headline: ["No plan waits for you, and none has stopped."],
@@ -159,7 +187,7 @@ export function stoppedStrip(
         };
       return {
         level: (needs ?? 0) > 0 || total > 0 ? "red" : "amber",
-        headline: [...needsWords(needs), ...stoppedWords(total)],
+        headline: [...needsWords(needs), ...stoppedWords(total, leftOut)],
         detail,
       };
     }

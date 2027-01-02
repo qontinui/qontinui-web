@@ -50,6 +50,17 @@ describe("the closed line of the sessions", () => {
     expect(line(session(), session({ session_id: null, name: null }))).toBe(
       "Up to 2 sessions. All have ended."
     );
+    const lost = session({ session_id: "c", ended_at: null, end: null });
+    const open = session({ session_id: "b", ended_at: null, end: "open" });
+    expect(line(session(), lost)).toBe(
+      "2 sessions. For one it is not known whether it has ended."
+    );
+    expect(line(lost, { ...lost, session_id: "d" })).toBe(
+      "2 sessions. For 2 it is not known whether they have ended."
+    );
+    expect(line(session(), open, lost)).toBe(
+      "3 sessions. One has not ended yet, and for one more it is not known."
+    );
     expect(line()).toBe("None is known to have worked on it.");
     const known = progressOf({
       answer: read(
@@ -65,6 +76,13 @@ describe("the closed line of the sessions", () => {
     }).sessions;
     expect(sessionsLine(known, false)).toBe(
       "Up to 141 sessions. One of the newest 2 has not ended yet."
+    );
+    const lostAmongMany = known && {
+      ...known,
+      lines: known.lines.map((l) => ({ ...l, over: null })),
+    };
+    expect(sessionsLine(lostAmongMany, false)).toBe(
+      "Up to 141 sessions. For 2 of the newest 2 it is not known whether they have ended."
     );
   });
 

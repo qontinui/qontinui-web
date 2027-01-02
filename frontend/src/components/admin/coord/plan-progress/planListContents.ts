@@ -8,7 +8,11 @@ import {
   type PlanLine,
 } from "./planLine";
 import { PLAN_LIST_WORDS, type PlanListId } from "./planLists";
-import { readStoppedPlans, type StoppedPlans } from "./stoppedPlans";
+import {
+  leftOutWords,
+  readStoppedPlans,
+  type StoppedPlans,
+} from "./stoppedPlans";
 import type { PlanRow } from "./types";
 import type { PlanLists } from "./usePlanLists";
 import type { Slot } from "./useSlot";
@@ -57,6 +61,9 @@ export interface PlanListContents {
   all(): readonly PlanLine[];
 }
 
+const mayBelongHere = (leftOut: number) =>
+  leftOutWords(leftOut, "more plan", "belong here");
+
 export function planListContents(
   lists: PlanLists,
   reasons: ReadonlyMap<string, BlockState>,
@@ -96,17 +103,21 @@ export function planListContents(
       list === "stopped"
         ? stopped.rows
         : (stopped.sections.find((s) => s.id === list)?.rows ?? []);
-    const exact = list === "stopped" || list === "still_reading";
+    const whole = list === "stopped";
+    const { missing, leftOut } = stopped;
     return {
       state: "read",
       late,
       lines: rows.map((row) => planLine(list, row, now)),
-      total: list === "stopped" ? stopped.total : rows.length,
-      atLeast: !exact && !stopped.final,
+      total: whole ? stopped.total : rows.length,
+      atLeast: whole ? leftOut > 0 : list !== "still_reading" && !stopped.final,
       note:
-        list === "stopped" && stopped.missing > 0
-          ? `${stopped.missing} more are not in this list.`
-          : null,
+        [
+          whole && missing > 0 && `${missing} more are not in this list.`,
+          whole && leftOut > 0 && mayBelongHere(leftOut),
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
     };
   }
 
@@ -123,9 +134,7 @@ export function planListContents(
       lines: plans.map((row) => planLine(list, row, now)),
       total: total ?? plans.length,
       atLeast: truncated,
-      note: left_out
-        ? `${counted(left_out, "more plan")} may belong here: whether a pull request of ${left_out === 1 ? "it" : "them"} is open is not known.`
-        : null,
+      note: left_out ? mayBelongHere(left_out) : null,
     };
   }
 
