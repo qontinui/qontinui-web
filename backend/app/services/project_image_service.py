@@ -7,8 +7,9 @@ and database operations for project images.
 
 import asyncio
 import io
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import Any, TypeVar
 from uuid import UUID
 
 import structlog
@@ -28,6 +29,8 @@ from app.services.storage_service import StorageService
 from app.utils.png_save import save_png
 
 logger = structlog.get_logger(__name__)
+
+T = TypeVar("T")
 
 
 # ============================================================================
@@ -81,6 +84,22 @@ EXTENSION_MAP = {
 # ============================================================================
 # Project Image Service
 # ============================================================================
+
+
+class DecodedUpload:
+    """An upload's pixels, and the thread last given them."""
+
+    def __init__(self, image: Image.Image) -> None:
+        self.image = image
+        self.work: asyncio.Future[Any] | None = None
+
+    async def in_thread(self, function: Callable[..., T], *args: Any) -> T:
+        """``function(image, *args)`` off the event loop."""
+        self.work = asyncio.ensure_future(
+            asyncio.to_thread(function, self.image, *args)
+        )
+        # Cancelling the caller must not mark the work done while it runs.
+        return await asyncio.shield(self.work)
 
 
 class ProjectImageService:
@@ -261,12 +280,12 @@ class ProjectImageService:
     @asynccontextmanager
     async def decoded_upload(
         self, file_data: bytes, content_type: str
-    ) -> AsyncIterator[Image.Image]:
+    ) -> AsyncIterator["DecodedUpload"]:
         """
         :meth:`decode_image` off the event loop, within the decode budget.
 
         The image counts against :data:`DECODE_PIXEL_BUDGET` until the block
-        ends, and is closed there. An upload that does not fit is refused
+        ends and its thread has finished, and is closed then. An upload that does not fit is refused
         rather than queued: a waiting request holds its file and a database
         connection.
 
@@ -289,12 +308,23 @@ class ProjectImageService:
                 retry_after_s=DECODE_RETRY_AFTER_SECONDS,
             )
         self._decoding_pixels += pixels
-        try:
-            await asyncio.to_thread(self._load_image, image, content_type)
-            yield image
-        finally:
+        decoded = DecodedUpload(image)
+
+        def release(work: asyncio.Future[Any] | None = None) -> None:
+            if work is not None and not work.cancelled():
+                work.exception()  # nobody is left to be told
             self._decoding_pixels -= pixels
             image.close()
+
+        try:
+            await decoded.in_thread(self._load_image, content_type)
+            yield decoded
+        finally:
+            # A cancelled request leaves its thread running, still on the pixels.
+            if decoded.work is None or decoded.work.done():
+                release()
+            else:
+                decoded.work.add_done_callback(release)
 
     def _open_image(self, file_data: bytes) -> Image.Image:
         try:

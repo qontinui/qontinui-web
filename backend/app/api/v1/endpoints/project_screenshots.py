@@ -25,6 +25,7 @@ from app.schemas.project_assets import (
     ProjectScreenshotListResponse,
     ProjectScreenshotUpdate,
 )
+from app.services.project_file_references import other_configurations_naming
 from app.services.project_screenshot_service import project_screenshot_service
 from app.utils.permission_utils import check_project_permission
 
@@ -249,15 +250,17 @@ async def delete_screenshot(
     if not screenshot:
         raise not_found_error("Screenshot", "screenshot")
 
-    # Without the row nothing names the file, so a failed delete keeps both.
-    if not project_screenshot_service.delete_from_storage(screenshot.s3_key):
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="The screenshot could not be deleted from storage. Try again.",
+    # A file another project names stays stored, and so stays counted.
+    if screenshot.s3_key not in await other_configurations_naming(db, UUID(project_id)):
+        # Without the row nothing names the file, so a failed delete keeps both.
+        if not project_screenshot_service.delete_from_storage(screenshot.s3_key):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The screenshot could not be deleted from storage. Try again.",
+            )
+        await project_screenshot_service.delete_storage_record(
+            db, screenshot.s3_key, screenshot.user_id
         )
-    await project_screenshot_service.delete_storage_record(
-        db, screenshot.s3_key, screenshot.user_id
-    )
     await project_screenshot_repository.delete_screenshot(db, screenshot)
 
 
@@ -277,6 +280,7 @@ async def batch_delete_screenshots(
     deleted_count = 0
     failed_ids = []
     errors = []
+    in_use = await other_configurations_naming(db, UUID(project_id))
 
     for screenshot_id in delete_data.screenshot_ids:
         try:
@@ -288,15 +292,18 @@ async def batch_delete_screenshots(
                 errors.append(f"Screenshot {screenshot_id} not found")
                 continue
 
-            if not project_screenshot_service.delete_from_storage(screenshot.s3_key):
-                failed_ids.append(screenshot_id)
-                errors.append(
-                    f"Screenshot {screenshot_id} could not be deleted from storage"
+            if screenshot.s3_key not in in_use:
+                if not project_screenshot_service.delete_from_storage(
+                    screenshot.s3_key
+                ):
+                    failed_ids.append(screenshot_id)
+                    errors.append(
+                        f"Screenshot {screenshot_id} could not be deleted from storage"
+                    )
+                    continue
+                await project_screenshot_service.delete_storage_record(
+                    db, screenshot.s3_key, screenshot.user_id
                 )
-                continue
-            await project_screenshot_service.delete_storage_record(
-                db, screenshot.s3_key, screenshot.user_id
-            )
             await db.delete(screenshot)
             deleted_count += 1
         except Exception as e:
