@@ -1,10 +1,8 @@
-import asyncio
 from typing import Any
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,14 +18,10 @@ from app.crud.project import (
 )
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.models.organization import PermissionLevel
-from app.models.project_assets import ProjectImage, ProjectScreenshot
-from app.models.storage_usage import StorageUsage
 from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
-from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
-from app.services.project_file_references import other_configurations_naming
-from app.services.storage_service import StorageService
+from app.services.project_file_references import delete_stored_files, files_going_with
 from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
 
@@ -481,49 +475,6 @@ async def update_existing_project(
         )
 
 
-def _is_project_key(key: object, project_id: UUID) -> bool:
-    """Whether ``key`` names a file uploaded to this project.
-
-    Uploads are stored at ``<kind>/<user id>/<project id>/...``. The key comes from
-    ``configuration``, which clients write, so without this check a project could
-    name, and its delete remove, another project's files.
-    """
-    if not isinstance(key, str) or len(segments := key.split("/")) < 3:
-        return False
-    # Parsed, because an upload keys the id as its URL spelled it.
-    try:
-        return UUID(segments[2]) == project_id
-    except ValueError:
-        return False
-
-
-async def _recorded_files(db: AsyncSession, project_id: UUID) -> dict[str, UUID]:
-    """The files the project's image and screenshot rows name, with their uploader.
-
-    The rows go with the project, so nothing names these files afterwards.
-    """
-    images = await db.execute(
-        select(
-            ProjectImage.user_id,
-            ProjectImage.s3_key,
-            ProjectImage.thumbnail_s3_key,
-            ProjectImage.mask_s3_key,
-        ).where(ProjectImage.project_id == project_id)
-    )
-    screenshots = await db.execute(
-        select(ProjectScreenshot.user_id, ProjectScreenshot.s3_key).where(
-            ProjectScreenshot.project_id == project_id
-        )
-    )
-    rows: list[tuple[Any, ...]] = [tuple(r) for r in [*images, *screenshots]]
-    return {
-        key: uploader
-        for uploader, *keys in rows
-        for key in keys
-        if _is_project_key(key, project_id)
-    }
-
-
 @router.delete(
     "/{project_id}",
     status_code=status.HTTP_200_OK,
@@ -619,45 +570,13 @@ async def delete_existing_project(
         db, project_id, user_id, "project_delete_blocked_by_lock"
     )
 
-    # Read the keys before the row goes, and lock it first: an upload's row needs
-    # the project's, so none can be added between this read and the delete.
+    # Read the files before the rows go, and lock the project first.
     locked = await lock_project(db, project_id)
     if locked is None:
         raise not_found_error("Project", "project")
-    # ``configuration`` is unvalidated JSON, so a malformed ``images`` must not
-    # raise once the delete has committed.
-    config: dict[str, Any] = dict(locked.configuration) if locked.configuration else {}
-    images = config.get("images")
-    listed_keys = [
-        image["s3_key"]
-        for image in (images if isinstance(images, list) else [])
-        if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
-    ]
-    # Each file once, the ones ``configuration`` lists first, with the user whose
-    # usage row it is: the uploader, or the caller when no row names the file.
-    s3_keys = dict.fromkeys(listed_keys, user_id) | await _recorded_files(
-        db, project_id
-    )
+    files = await files_going_with(db, [locked], listed_for=user_id)
 
-    in_use = await other_configurations_naming(db, project_id)
-    for key in [key for key in s3_keys if key in in_use]:
-        del s3_keys[key]
-    # A file another project names stays stored, and so stays counted: its usage
-    # row must not go with this project. Read from the usage rows, as the image
-    # may have been deleted from this project before.
-    counted = await db.scalars(
-        select(StorageUsage.file_path).where(StorageUsage.project_id == project_id)
-    )
-    await db.execute(
-        update(StorageUsage)
-        .where(
-            StorageUsage.project_id == project_id,
-            StorageUsage.file_path.in_([path for path in counted if path in in_use]),
-        )
-        .values(project_id=None)
-    )
-
-    # The row goes first: a refused delete must not leave a project whose images
+    # The row goes first: a refused delete must not leave a project whose files
     # are already gone.
     try:
         success = await delete_project(db, project_id=project_id)
@@ -673,27 +592,12 @@ async def delete_existing_project(
             detail="Failed to delete project",
         )
 
-    # Delete all images from S3
-    deleted_count = 0
-    for s3_key, uploader_id in s3_keys.items():
-        try:
-            # The backends report a failed delete by returning False.
-            if not await asyncio.to_thread(object_storage.delete_file, s3_key):
-                logger.error(
-                    "image_deletion_failed", s3_key=s3_key, error="not deleted"
-                )
-                continue
-            # Update storage tracking
-            await StorageService.delete_file_record(db, s3_key, uploader_id)
-            deleted_count += 1
-        except Exception as e:
-            logger.error("image_deletion_failed", s3_key=s3_key, error=str(e))
-            # A failed statement aborts the transaction; clear it so the
-            # next image can still be deleted.
-            await db.rollback()
-
+    deleted_count = await delete_stored_files(db, files)
     logger.info(
-        "project_images_deleted", project_id=project_id, deleted_count=deleted_count
+        "project_files_deleted",
+        project_id=project_id,
+        deleted_count=deleted_count,
+        kept_count=len(files) - deleted_count,
     )
 
     return {"message": "Project deleted successfully"}

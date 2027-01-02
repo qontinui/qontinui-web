@@ -50,6 +50,7 @@ from app.schemas.user import (
 from app.services.avatar_service import avatar_service
 from app.services.coord_operator_activation import apply_activation_transition
 from app.services.storage_service import StorageService
+from app.services.user_file_cleanup import collect_user_files, delete_user_files
 from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 
 logger = structlog.get_logger(__name__)
@@ -353,6 +354,7 @@ async def delete_user_by_id(
             action="delete_account",
             request=request,
         )
+        files = await collect_user_files(db, user_id)
         success = await delete_user(db, user_id=user_id)
     except IntegrityError as e:
         await db.rollback()
@@ -365,6 +367,7 @@ async def delete_user_by_id(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
         )
+    await delete_user_files(db, user_id, files)
 
     return {"message": "User deleted successfully"}
 

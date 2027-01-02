@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from app.models.capture import CaptureScreenshot, CaptureSession
 from app.models.storage_usage import StorageUsage
 from app.schemas.capture import CaptureSessionCreate, CaptureSessionUpdate
-from app.services.object_storage import object_storage
+from app.services.project_file_references import capture_screenshot_keys, delete_files
 
 logger = structlog.get_logger(__name__)
 
@@ -209,22 +209,13 @@ class SessionRepository:
         )
         screenshots = result.scalars().all()
 
-        # The storage keys of its images. Only this session's own objects: a URL
-        # that names any other key is left alone.
-        keys: list[str] = []
-        for screenshot in screenshots:
-            for url in (screenshot.image_url, screenshot.thumbnail_url):
-                if not url:
-                    continue
-                key = object_storage.backend.key_from_object_url(url)
-                if key is None or not key.startswith(f"capture/{session_id}/"):
-                    logger.warning(
-                        "screenshot_file_not_this_sessions",
-                        session_id=str(session_id),
-                        screenshot_id=str(screenshot.id),
-                    )
-                elif key not in keys:
-                    keys.append(key)
+        keys = list(
+            dict.fromkeys(
+                key
+                for screenshot in screenshots
+                for key in capture_screenshot_keys(session_id, screenshot)
+            )
+        )
 
         # Delete session (cascade will handle related records), and stop
         # counting its files towards the user's storage
@@ -237,17 +228,8 @@ class SessionRepository:
         await db.commit()
 
         # The files go last: a failure above must not leave rows whose images
-        # are gone. One that cannot be deleted does not stop the others.
-        for key in keys:
-            try:
-                deleted = object_storage.delete_file(key)
-            except Exception:
-                logger.warning(
-                    "failed_to_delete_screenshot_file", key=key, exc_info=True
-                )
-            else:
-                if not deleted:
-                    logger.warning("failed_to_delete_screenshot_file", key=key)
+        # are gone.
+        await delete_files(keys)
 
         logger.info(
             "capture_session_deleted",

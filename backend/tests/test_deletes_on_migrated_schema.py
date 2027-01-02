@@ -14,7 +14,7 @@ The CI shard splitter reads that name to weigh this file as a migration test.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
@@ -32,7 +32,6 @@ from app.api.deps import (
     get_current_active_user_async,
     get_current_superuser_async,
 )
-from app.api.v1.endpoints import projects as projects_endpoint
 from app.api.v1.endpoints import users as users_endpoint
 from app.crud import project as project_crud
 from app.crud.user import delete_user
@@ -72,6 +71,7 @@ from app.models.workflow_variable import (
 )
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
+from app.services import project_file_references
 from app.services.execution_run_service import ExecutionRunService
 from app.services.storage_service import StorageService
 
@@ -608,7 +608,7 @@ class _RecordingStorage:
 @pytest.fixture
 def storage(monkeypatch: pytest.MonkeyPatch) -> _RecordingStorage:
     recording = _RecordingStorage()
-    monkeypatch.setattr(projects_endpoint, "object_storage", recording)
+    monkeypatch.setattr(project_file_references, "object_storage", recording)
     return recording
 
 
@@ -672,7 +672,7 @@ async def test_project_endpoint_deletes_the_images_after_the_row(
     assert response.status_code == 200, response.text
     assert not await _exists(session_factory, Project, project.id)
     # One failed image does not stop the next.
-    assert storage.deleted == ["a", "b"]
+    assert sorted(storage.deleted) == ["a", "b"]
 
 
 @pytest.mark.asyncio
@@ -710,18 +710,18 @@ async def test_no_upload_lands_between_the_key_read_and_the_delete(
     """An image row added there would go with the project and leave its file."""
     owner = await _add_user(session_factory)
     project = await _add_project(session_factory, owner)
-    read_files = projects_endpoint._recorded_files
+    read_files = project_file_references._files_of_projects
     refused: list[str] = []
 
     async def _read_then_upload(
-        db: AsyncSession, project_id: uuid.UUID
-    ) -> dict[str, uuid.UUID]:
-        files = await read_files(db, project_id)
+        db: AsyncSession, project_ids: Sequence[uuid.UUID]
+    ) -> project_file_references.StoredFiles:
+        files = await read_files(db, project_ids)
         async with session_factory() as other:
             await other.execute(text("SET LOCAL lock_timeout = '200ms'"))
             other.add(
                 ProjectImage(
-                    project_id=project_id,
+                    project_id=project.id,
                     user_id=owner.id,
                     name="late",
                     s3_key=_key(project, "late"),
@@ -737,7 +737,9 @@ async def test_no_upload_lands_between_the_key_read_and_the_delete(
                 refused.append(str(e.orig))
         return files
 
-    monkeypatch.setattr(projects_endpoint, "_recorded_files", _read_then_upload)
+    monkeypatch.setattr(
+        project_file_references, "_files_of_projects", _read_then_upload
+    )
 
     response = await _delete_over_http(
         session_factory, f"/api/v1/projects/{project.id}", owner
@@ -783,7 +785,7 @@ async def test_a_failed_storage_record_does_not_block_the_next_image(
     )
 
     assert response.status_code == 200, response.text
-    assert storage.deleted == ["bad-sql", "b"]
+    assert sorted(storage.deleted) == ["b", "bad-sql"]
     assert not await _exists(session_factory, StorageUsage, records["b"].id)
     # The file is still there, so its record stays.
     assert await _exists(session_factory, StorageUsage, records["denied"].id)

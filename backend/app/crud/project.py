@@ -148,6 +148,22 @@ async def update_project(
     return project
 
 
+def delete_project_directory(project_id: UUID) -> None:
+    """Delete a deleted project's directory. A failure is logged, not raised."""
+    try:
+        ProjectDirectoryManager().delete_project_directory(project_id)
+        logger.info(
+            "project_directory_deleted_with_project",
+            project_id=project_id,
+        )
+    except Exception as e:
+        logger.error(
+            "project_directory_deletion_failed",
+            project_id=project_id,
+            error=str(e),
+        )
+
+
 async def delete_project(db: AsyncSession, project_id: UUID) -> bool:
     project = await get_project(db, project_id)
     if project:
@@ -161,21 +177,7 @@ async def delete_project(db: AsyncSession, project_id: UUID) -> bool:
         await db.delete(project)
         await db.commit()
 
-        # Delete project directory
-        try:
-            directory_manager = ProjectDirectoryManager()
-            directory_manager.delete_project_directory(project_id)
-            logger.info(
-                "project_directory_deleted_with_project",
-                project_id=project_id,
-            )
-        except Exception as e:
-            # Log error but don't fail project deletion
-            logger.error(
-                "project_directory_deletion_failed",
-                project_id=project_id,
-                error=str(e),
-            )
+        delete_project_directory(project_id)
 
         return True
     return False
