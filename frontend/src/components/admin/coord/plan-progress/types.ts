@@ -39,6 +39,8 @@ export type {
   PhaseLeft,
   PlanProgressAnswer,
   PlanRow,
+  PlansProgressAnswer,
+  PlansView,
   PullRequestRef,
   PullRequestState,
   ServedPlanWait,

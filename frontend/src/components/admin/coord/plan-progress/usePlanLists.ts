@@ -1,0 +1,129 @@
+"use client";
+
+/** What the page "Subprojects" reads about plans, each part on its own. */
+
+import { useMemo } from "react";
+import { httpStatusOf } from "@/components/admin/coord/httpStatus";
+import type { CoordPlanRow } from "@/components/admin/coord/planStatus";
+import { COORD_DASHBOARD_POLL_OPTIONS as ONCE } from "@/components/operations/coordPollError";
+import { fetchPlansProgress } from "@/lib/api/operations/coordPlanProgress";
+import { fetchPlans, planRowsOf } from "@/lib/api/operations/coordPlans";
+import { fetchProjectState } from "@/lib/api/operations/projectState";
+import { oldestStopped } from "./oldestStopped";
+import type { PlanListId } from "./planLists";
+import { readPlansByName } from "./planRows";
+import type { StoppedReading } from "./stoppedStrip";
+import type { PlanRow, PlansProgressAnswer, PlansView } from "./types";
+import { useSlot, type SlotReading } from "./useSlot";
+import { msOf } from "./words";
+
+export const LISTS_EVERY_MS = 120_000;
+/** Many more than have ever stopped. Without them the sections cannot be
+ *  counted. */
+const MOST_ROWS = 2_000;
+
+type Served<T> = T | "not_served";
+
+async function readView(view: PlansView): Promise<Served<PlansProgressAnswer>> {
+  try {
+    return await fetchPlansProgress({ view, limit: MOST_ROWS }, ONCE);
+  } catch (err) {
+    if (httpStatusOf(err) === 404) return "not_served";
+    throw err;
+  }
+}
+
+async function readStopped(): Promise<StoppedReading> {
+  const answer = await readView("stopped");
+  if (answer !== "not_served") return { kind: "read", answer };
+  const oldest = oldestStopped(await fetchProjectState(ONCE));
+  if (oldest === null) throw new Error("Coord could not count the plans.");
+  return { kind: "oldest", oldest };
+}
+
+const readNeedsYou = () => readView("needs_operator");
+const readEndsAfterWait = () => readView("ends_without_restart");
+
+export interface BlockedPlan {
+  unit: CoordPlanRow;
+  /** Null when coord's own list does not hold it. */
+  row: PlanRow | null;
+}
+
+export interface BlockedPlans {
+  plans: BlockedPlan[];
+  /** How many more are blocked of which nobody knows whether something starts
+   *  them. */
+  unknown: number;
+  /** False when that is so for all of them. */
+  startsKnown: boolean;
+}
+
+/** The plans marked as blocked that nothing is set to start, the newest change
+ *  first. */
+async function readBlocked(): Promise<BlockedPlans> {
+  const query = new URLSearchParams({ status: "blocked", limit: "500" });
+  const units = planRowsOf(await fetchPlans(query, ONCE));
+  const { plans, served } = await readPlansByName(
+    units.map((u) => u.slug),
+    ONCE
+  );
+  if (!served)
+    return {
+      plans: units.map((unit) => ({ unit, row: null })),
+      unknown: 0,
+      startsKnown: false,
+    };
+  const found: BlockedPlan[] = [];
+  let unknown = 0;
+  for (const unit of units) {
+    const plan = plans.get(unit.slug);
+    if (plan?.state !== "read") unknown += 1;
+    else if (!plan.row.starts_next) found.push({ unit, row: plan.row });
+  }
+  const changed = ({ row }: BlockedPlan) => msOf(row?.last_change.at) ?? 0;
+  found.sort((a, b) => changed(b) - changed(a));
+  return { plans: found, unknown, startsKnown: true };
+}
+
+const stillReading = (reading: StoppedReading) =>
+  reading.kind === "read" && reading.answer.progress_known.reading;
+
+export interface PlanLists {
+  stopped: SlotReading<StoppedReading>;
+  needsYou: SlotReading<Served<PlansProgressAnswer>>;
+  endsAfterWait: SlotReading<Served<PlansProgressAnswer>>;
+  blocked: SlotReading<BlockedPlans>;
+  refresh(): Promise<unknown>;
+}
+
+/** `wants` says whether a list is on the screen; the stopped plans are always
+ *  read, because the tabs count them. */
+export function usePlanLists(wants: (list: PlanListId) => boolean): PlanLists {
+  const stopped = useSlot(readStopped, LISTS_EVERY_MS, stillReading);
+  const needsYou = useSlot(
+    wants("needs_you") ? readNeedsYou : null,
+    LISTS_EVERY_MS
+  );
+  const endsAfterWait = useSlot(
+    wants("ends_after_wait") ? readEndsAfterWait : null,
+    LISTS_EVERY_MS
+  );
+  const blocked = useSlot(
+    wants("blocked") ? readBlocked : null,
+    LISTS_EVERY_MS
+  );
+  return useMemo(
+    () => ({
+      stopped,
+      needsYou,
+      endsAfterWait,
+      blocked,
+      refresh: () =>
+        Promise.all(
+          [stopped, needsYou, endsAfterWait, blocked].map((s) => s.refresh())
+        ),
+    }),
+    [stopped, needsYou, endsAfterWait, blocked]
+  );
+}

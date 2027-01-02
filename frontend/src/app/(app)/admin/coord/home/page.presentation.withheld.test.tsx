@@ -257,7 +257,7 @@ describe("a work unit's link, whose URL carries its slug", () => {
       within(own).getByRole("link", { name: "2026-10-01-acme-rollout" })
     ).toHaveAttribute(
       "href",
-      "/admin/coord/work-units/2026-10-01-acme-rollout"
+      "/admin/coord/subprojects/2026-10-01-acme-rollout"
     );
   });
 });

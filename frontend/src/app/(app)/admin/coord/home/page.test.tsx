@@ -12,7 +12,7 @@
  *   never on coord's current `not_implemented`, never on `could_not_read`;
  * - the word "stalled" never reaches the screen, even with a repo's named
  *   units expanded;
- * - named units link to `/admin/coord/work-units/[slug]`;
+ * - named units link to their plan's page, `/admin/coord/subprojects/[slug]`;
  * - a failed poll after a good one keeps the render and says it is stale.
  */
 
@@ -79,7 +79,6 @@ import {
   gatesOverview,
   pendingQuestions,
   resetSupplements,
-  stalledSubprojects,
 } from "./__fixtures__/supplementReads";
 import CoordHomePage from "./page";
 
@@ -227,7 +226,7 @@ describe("/admin/coord/home", () => {
     vi.useRealTimers();
   });
 
-  it("reads the project-state proxy once, and beside it only the machine roster, the two queue lists and the stalled-subproject count", async () => {
+  it("reads the project-state proxy once, and beside it only the machine roster and the two queue lists", async () => {
     await renderWith(doorBody());
     expect(httpFetch.mock.calls.map((c) => c[0])).toEqual([
       "/api/v1/operations/project-state",
@@ -236,54 +235,33 @@ describe("/admin/coord/home", () => {
     expect(fleetHealth).toHaveBeenCalledTimes(1);
     expect(pendingQuestions).toHaveBeenCalledTimes(1);
     expect(gatesOverview).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(stalledSubprojects).toHaveBeenCalledTimes(1));
   });
 
-  describe("the stalled-subprojects line (plan 2026-11-08 subprojects, F3)", () => {
-    it("reads coord's count of stalled subprojects and links to that list", async () => {
-      stalledSubprojects.mockImplementation(async () => ({
-        items: [],
-        next_cursor: null,
-        truncated: false,
-        total: 3,
-        unattached_units: { count: 0, by_class: {} },
-        generated_at: new Date().toISOString(),
-      }));
-      await renderWith(doorBody());
-      const line = screen.getByTestId("coord-home.stalled-subprojects");
-      await waitFor(() =>
-        expect(
-          within(line).getByTestId("coord-home.stalled-subprojects.count")
-        ).toHaveTextContent("3")
-      );
-      expect(
-        within(line).getByRole("link", {
-          name: "Subprojects with nothing moving them",
-        })
-      ).toHaveAttribute("href", "/admin/coord/subprojects?tab=stalled");
-    });
+  it("leads from the plans without a recorded change to all stopped ones", async () => {
+    await renderWith(doorBody());
+    const block = screen.getByTestId("coord-home.on-track.no-recorded-change");
+    expect(
+      within(block).getByRole("link", { name: "See the stopped plan" })
+    ).toHaveAttribute("href", "/admin/coord/subprojects?show=stopped");
+  });
 
-    it("is a dash, never a zero, until coord answers", async () => {
-      stalledSubprojects.mockImplementation(() => new Promise(() => {}));
-      await renderWith(doorBody());
-      expect(
-        screen.getByTestId("coord-home.stalled-subprojects.count")
-      ).toHaveTextContent("–");
+  it("does not lead to the stopped plans when there is none", async () => {
+    const body = doorBody();
+    const classes = { ...CLASSES, stalled: 0 };
+    const groups = body.on_track.groups.map((group) => ({
+      ...group,
+      classes,
+      named: { ...group.named, stalled: { units: [], omitted: 0 } },
+    }));
+    const totals = { row_count: 11, classes };
+    await renderWith({
+      ...body,
+      on_track: { ...body.on_track, totals, groups },
     });
-
-    it("names a pending migration instead of claiming none", async () => {
-      stalledSubprojects.mockRejectedValue(
-        new Error(
-          'GET /api/v1/operations/subprojects?status=open&headline=stalled&limit=1 failed: 503 - {"error":"schema_migration_pending"}'
-        )
-      );
-      await renderWith(doorBody());
-      const line = screen.getByTestId("coord-home.stalled-subprojects");
-      await waitFor(() => expect(line).toHaveTextContent(/not migrated yet/));
-      expect(
-        within(line).getByTestId("coord-home.stalled-subprojects.count")
-      ).toHaveTextContent("–");
-    });
+    const block = screen.getByTestId("coord-home.on-track.no-recorded-change");
+    expect(
+      within(block).queryByRole("link", { name: /stopped plan/ })
+    ).toBeNull();
   });
 
   it("renders every region with its ui-bridge id and testid", async () => {
@@ -498,7 +476,7 @@ describe("/admin/coord/home", () => {
     const link = within(onTrack).getByText("An old plan");
     expect(link.closest("a")).toHaveAttribute(
       "href",
-      "/admin/coord/work-units/2026-09-01-old-plan"
+      "/admin/coord/subprojects/2026-09-01-old-plan"
     );
     // …and with coord's exclusion reason that names the class expanded too.
     const dnk = screen.getByTestId("coord-home.does-not-know");

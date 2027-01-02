@@ -40,13 +40,6 @@
  * withheld otherwise — and answering a decision is the operator's alone.
  * Nothing new is fetched. Style guide §3.14 records it; in operator mode the
  * page is unchanged.
- *
- * ## Subprojects (plan `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled` F3)
- *
- * One operator-only line under the strip: how many subprojects have nothing
- * moving them, linking to the list (`_components/StalledSubprojectsLine`). It
- * reads coord's count itself, on this page's cadence, and mounts inside
- * `OperatorOnly`, so presentation mode neither shows it nor reads it.
  */
 
 import { useCallback, useMemo, useState } from "react";
@@ -85,7 +78,6 @@ import {
   supplementSource,
 } from "./_lib/homeSupplements";
 import { KeptReadingNotice, PageProvenance } from "./_components/HomeLens";
-import { StalledSubprojectsLine } from "./_components/StalledSubprojectsLine";
 import {
   CorrectSection,
   DegradingSection,
@@ -293,12 +285,8 @@ export default function CoordHomePage() {
       <OnTrackSection
         onTrack={shown.onTrack}
         links={
-          // Operator mode only, and the subprojects line has its own read
-          // (plan 2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled
-          // F3): none of these pages is presentation-ready, so while
-          // presenting neither the lines nor that read exist.
+          // Operator mode only: none of these pages is presentation-ready.
           <OperatorOnly>
-            <StalledSubprojectsLine />
             <p className="m-0 text-sm text-muted-foreground">
               Finished work:{" "}
               <Link href="/admin/coord/lands" className="underline">

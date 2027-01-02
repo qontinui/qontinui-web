@@ -14,15 +14,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  FilterTabs,
   HealthStrip,
+  PageTabs,
   RecordList,
   RecordRow,
   RefreshButton,
@@ -59,7 +52,6 @@ import {
   isSessionTab,
   itemOfArtifact,
   libraryIsStale,
-  parsePageTab,
   sessionLabel,
   sessionTabItems,
   type PlanListItem,
@@ -364,11 +356,10 @@ export function PlanListView({
       id: "overview" as const,
       label: "Overview",
       title: "A few plans of each group.",
+      uncounted: true,
     },
     ...listTabs,
   ];
-
-  const tabNote = listTabs.find((t) => t.id === pageTab)?.countNote ?? null;
 
   const headline = describeWorkHeadline(live, {
     // The group on the overview polls; the totals do not.
@@ -443,39 +434,13 @@ export function PlanListView({
         />
       </div>
 
-      <FilterTabs
+      <PageTabs
         tabs={tabs}
         active={pageTab}
         onChange={onTab}
+        label="Which plans"
         testIdPrefix="coord-plans-tab"
-        className="hidden flex-wrap items-center gap-1.5 sm:flex [&_[data-testid=coord-plans-tab-overview]>span]:hidden"
       />
-      <div className="sm:hidden">
-        <Select
-          value={pageTab}
-          onValueChange={(v) => onTab(parsePageTab(v, ""))}
-        >
-          <SelectTrigger
-            className="w-full"
-            aria-label="Which plans"
-            data-testid="coord-plans-tab-select"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {tabs.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                {t.label}
-                {"count" in t &&
-                  ` (${t.count ?? "–"}${t.countIsFloor && t.count !== null ? "+" : ""}${t.countNote && t.count !== null ? "*" : ""})`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {tabNote && (
-          <p className="mt-1 text-xs text-muted-foreground">* {tabNote}</p>
-        )}
-      </div>
 
       {overview && live.state !== "failed" && (
         <PlanGroup

@@ -20,6 +20,7 @@
  * | `RecordList` | R2, R5 — one open at a time, honest empty state |
  * | `RecordDetail` | R5 — detail expands in place, fixed section order |
  * | `FilterTabs` | R6 — live counts, and `–`-not-`0` for an unfetched one |
+ * | `PageTabs` | R6 — the tabs of a whole page; one select on a phone |
  * | `FilterChips` | R6 — the same strip where the filter is MULTI-select |
  * | `CollapsiblePanel` | R7 — collapses, keeps its signal, unmounts children |
  * | `SearchBox` | §6.4 — one search box: applies once typing settles, follows the address |
@@ -87,6 +88,7 @@ export type {
 
 export { FilterTabs } from "./FilterTabs";
 export type { FilterTab, FilterTabsProps } from "./FilterTabs";
+export { PageTabs } from "./PageTabs";
 
 export { FilterChips } from "./FilterChips";
 export type { FilterChipOption, FilterChipsProps } from "./FilterChips";

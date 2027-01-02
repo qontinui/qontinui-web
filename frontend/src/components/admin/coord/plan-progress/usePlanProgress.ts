@@ -34,17 +34,11 @@ import {
   type PlanRecord,
   type WorkingNow,
 } from "./types";
+import { partOf, WAITING, type Slot } from "./useSlot";
 
 export const PLAN_POLL_MS = 60_000;
 /** The most gates coord returns at once. */
 const MOST_GATES = 500;
-
-/** One read: its last good answer, and whether the newest try failed. */
-interface Slot<T> {
-  value: T | null;
-  at: number | null;
-  failed: boolean;
-}
 
 interface Reads {
   record: Slot<PlanDeliveryResponse | "no_such_plan">;
@@ -54,8 +48,6 @@ interface Reads {
   questions: ReadonlyMap<string, Part<AskedQuestion>>;
   now: number;
 }
-
-const WAITING: Slot<never> = { value: null, at: null, failed: false };
 
 const nothingRead = (): Reads => ({
   record: WAITING,
@@ -67,11 +59,6 @@ const nothingRead = (): Reads => ({
 });
 
 export type SlotKey = "record" | "gates" | "answer" | "workingNow";
-
-function partOf<T>(slot: Slot<T>): Part<T> {
-  if (slot.value !== null) return read(slot.value);
-  return slot.failed ? NOT_READ : READING;
-}
 
 async function readRecord(
   slug: string

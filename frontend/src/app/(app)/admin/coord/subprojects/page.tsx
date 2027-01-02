@@ -1,581 +1,214 @@
 "use client";
 
 /**
- * /admin/coord/subprojects — every subproject of the tenant, and which have
- * stopped.
+ * /admin/coord/subprojects: the plans that wait for the operator, the plans
+ * that have stopped with what each of them is missing, and the groups of
+ * sessions. One plan or one group has a page of its own under `[id]`.
  *
- * Plan `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`
- * Phase 6 (D12). A subproject groups the sessions, gates, work units and PRs
- * of one piece of work; coord computes whether anything is still moving it
- * (D1, D6) and caches that verdict, with its `as_of`, for this list. The page
- * composes the console primitives only (style guide §6.4; §3.16 records what
- * it adds):
- *
- * - **R1** — a `HealthStrip` over the counts the tabs show: red when anything
- *   needs you or is stalled, amber when a count is stale, failed or not taken
- *   or a verdict is unknown, green only on a measured zero.
- * - **R6** — `FilterTabs` with live counts — Open · Needs you · Stalled ·
- *   Working · Waiting · Done · All — each coord's own count for its view, `–`
- *   until read. Open (the default) is every open subproject that is not done.
- *   One-offs, scheduled and merged subprojects are listed under All only; a
- *   tab says how many of its rows it folded there.
- * - **R2/R4/R5** — one `RecordRow` per subproject: sessions live/total · title
- *   · headline badge · top reason · last activity and the verdict's as-of.
- *   The row expands in place and carries "Open subproject ↗" (the detail page
- *   is a workspace: actions, history).
- * - **R3** — colours only through `subprojectStatus.ts`'s registered palette.
- * - **Topic** (topics plan D9) — each row names its topic from the list's own
- *   `topic` field, read beside the response's `topics_status`: a topic's
- *   title, "no topic" (`null` under `ok`), or `–` when unknown (`null` under
- *   `unavailable:<reason>`, or a coord that sends no `topics_status`) — never
- *   "no topic" on a guess. "Group by topic" groups this page's rows by topic,
- *   with "No topic" last; while topics are unknown it is disabled and its
- *   title names why. No per-topic read is made.
- *
- * A read that never answered is UNKNOWN with its reason — a pending migration
- * (`schema_migration_pending`) and an undeployed door are said as what they
- * are — never an empty list.
+ * The address holds the view: nothing for the overview, `?show=` for one list
+ * of plans, `?tab=` for the groups, `?q=` for a search.
  */
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { useSearchParams } from "next/navigation";
 import {
-  FilterTabs,
-  HealthStrip,
-  RecordDetail,
-  RecordList,
-  RecordRow,
+  useClock,
+  ROWS_TICK_MS,
+} from "@/app/(app)/admin/coord/_shared/agoClock";
+import { useBlockReasons } from "@/app/(app)/admin/coord/work-units/useWorkUnits";
+import {
+  PageTabs,
   RefreshButton,
-  RowTime,
-  StatusBadge,
-  type HealthBadge,
+  SearchBox,
+  type FilterTab,
 } from "@/components/console";
+import { planListContents } from "@/components/admin/coord/plan-progress/planListContents";
 import {
-  SUBPROJECT_HEADLINE_PALETTE,
-  SUBPROJECT_TABS,
-  SUBPROJECT_TAB_LABEL,
-  countNoteOf,
-  countText,
-  deriveSubprojectStatus,
-  deriveSubprojectsHealth,
-  describeEmptyView,
-  foldedReason,
-  groupByTopic,
-  ofCountWords,
-  projectStateWords,
-  readFailureWords,
-  rowTopicOf,
-  rowTopicWords,
-  sessionsText,
-  sessionsTitle,
-  tabOf,
-  type CountReading,
-  type RowTopic,
-  type SubprojectTab,
-  type TopicsAvailability,
-} from "@/components/admin/coord/subprojects/subprojectStatus";
-import type { SubprojectSummary } from "@/lib/api/operations/coordSubprojects";
-import { useSubprojectsList } from "./_hooks/useSubprojectsList";
+  PLAN_LIST_WORDS,
+  planListOf,
+  type PlanListId,
+} from "@/components/admin/coord/plan-progress/planLists";
+import {
+  LISTS_EVERY_MS,
+  usePlanLists,
+} from "@/components/admin/coord/plan-progress/usePlanLists";
+import { useSlot } from "@/components/admin/coord/plan-progress/useSlot";
+import { viewQuery } from "@/components/admin/coord/subprojects/subprojectStatus";
+import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
+import { fetchSubprojects } from "@/lib/api/operations/coordSubprojects";
+import {
+  FoundPlans,
+  OnePlanList,
+  PlansOverview,
+  shownFirst,
+} from "./_components/PlanLists";
+import { PlansStrip } from "./_components/PlansStrip";
+import { SessionGroups } from "./_components/SessionGroups";
 
-/** The group-by-topic toggle's title: what it does, or why it is off. */
-function groupToggleTitle(topics: TopicsAvailability, on: boolean): string {
-  if (topics.state !== "ok")
-    return `Group by topic is off: topic data unknown — ${topics.reason}`;
-  return on
-    ? "Showing this page's subprojects grouped by topic."
-    : "Group this page's subprojects by topic.";
+/** A list of plans, the overview of them, or the groups of sessions. */
+type View = PlanListId | "overview" | "groups";
+
+/** How many groups of sessions are stalled; null when coord did not count. */
+async function readStalledGroups(): Promise<number | null> {
+  const page = await fetchSubprojects(
+    viewQuery("stalled", 1),
+    COORD_DASHBOARD_POLL_OPTIONS
+  );
+  return page.total ?? null;
 }
 
-/** The tabs whose rows leave one-offs, scheduled and merged ones to All. */
-function foldsIntoAll(tab: SubprojectTab): boolean {
-  return tab !== "all";
-}
-
-function badgeTone(r: CountReading, loud: "attention" | "waiting") {
-  return r.value !== null && r.value > 0 ? loud : "muted";
+/** The view and the search stand in the address, so that a link, a reload and
+ *  the Back button mean what they say. Next follows `replaceState`. */
+function writeAddress(change: (params: URLSearchParams) => void) {
+  const url = new URL(window.location.href);
+  change(url.searchParams);
+  window.history.replaceState(null, "", url);
 }
 
 export default function CoordSubprojectsPage() {
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-  const tab = tabOf(searchParams?.get("tab"));
-  const [query, setQuery] = useState("");
-  const [groupOn, setGroupOn] = useState(false);
-  // One open row across every topic group (R5), and kept across a toggle.
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
-  const list = useSubprojectsList(tab);
+  const params = useSearchParams();
+  const view: View = params.has("tab")
+    ? "groups"
+    : (planListOf(params.get("show")) ?? "overview");
+  const words = view === "groups" ? "" : (params.get("q") ?? "").trim();
+  // Choosing a tab drops a search that was typed but not yet applied.
+  const [chosen, setChosen] = useState(0);
+  const now = useClock(ROWS_TICK_MS);
 
-  const setTab = useCallback(
-    (next: SubprojectTab) => {
-      const params = new URLSearchParams(searchParams?.toString() ?? "");
-      // Open is the default, so it needs no parameter; every other view —
-      // All included — is named in the URL, so it can be linked.
-      if (next === "open") params.delete("tab");
-      else params.set("tab", next);
-      const qs = params.toString();
-      router.replace(qs ? `${pathname}?${qs}` : (pathname ?? ""), {
-        scroll: false,
-      });
-    },
-    [router, pathname, searchParams]
+  const wants = useCallback(
+    (list: PlanListId) => view === "overview" || view === list,
+    [view]
+  );
+  const lists = usePlanLists(wants);
+  const groups = useSlot(readStalledGroups, LISTS_EVERY_MS);
+  const { blocked } = lists;
+  // Each reason is a read of its own: only those that can be on the screen.
+  const shownBlocked = useMemo(() => {
+    const { plans = [], startsKnown = false } = blocked.value ?? {};
+    const units = plans.map((plan) => plan.unit);
+    return view === "overview" && (words === "" || startsKnown)
+      ? units.slice(0, shownFirst("blocked") + 1)
+      : units;
+  }, [blocked.value, view, words]);
+  const reasons = useBlockReasons(shownBlocked, blocked.at);
+  const contents = useMemo(
+    () => planListContents(lists, reasons, now),
+    [lists, reasons, now]
   );
 
-  const health = useMemo(
-    () => deriveSubprojectsHealth(list.counts),
-    [list.counts]
-  );
+  const show = useCallback((next: string) => {
+    setChosen((n) => n + 1);
+    writeAddress((address) => {
+      for (const key of ["tab", "show", "q"]) address.delete(key);
+      if (next === "groups") address.set("tab", "stalled");
+      else if (next !== "overview") address.set("show", next);
+    });
+  }, []);
+  const search = useCallback((next: string) => {
+    writeAddress((address) => {
+      if (next === "") address.delete("q");
+      else address.set("q", next);
+    });
+  }, []);
 
-  const { rows } = list;
-  const needle = query.trim();
-  const { shown, matched, folded } = useMemo(() => {
-    const lower = needle.toLowerCase();
-    const matches = (s: SubprojectSummary) =>
-      lower === "" ||
-      s.title.toLowerCase().includes(lower) ||
-      s.slug.toLowerCase().includes(lower) ||
-      (s.goal ?? "").toLowerCase().includes(lower);
-    const hit = rows.items.filter(matches);
-    if (!foldsIntoAll(tab))
-      return { shown: hit, matched: hit.length, folded: 0 };
-    const kept = hit.filter((s) => foldedReason(s) === null);
+  const tabOf = (list: PlanListId): FilterTab<string> => {
+    const { total, atLeast } = contents.of(list);
     return {
-      shown: kept,
-      matched: hit.length,
-      folded: hit.length - kept.length,
+      id: list,
+      label: PLAN_LIST_WORDS[list].title,
+      count: total,
+      countIsFloor: atLeast,
     };
-  }, [rows.items, needle, tab]);
-
-  const badges: HealthBadge[] = [
+  };
+  const counted =
+    lists.stopped.value?.kind === "read"
+      ? lists.stopped.value.answer.counts.needs_operator
+      : null;
+  // While the list is read, the number is that of its rows. Elsewhere it is
+  // coord's count, because the list that was read before grows old.
+  const needs = wants("needs_you")
+    ? (contents.of("needs_you").total ?? counted)
+    : counted;
+  const tabs: FilterTab<string>[] = [
+    { id: "overview", label: "Overview", uncounted: true },
+    { ...tabOf("needs_you"), count: needs },
+    tabOf("stopped"),
+    // A list that was opened from its section has a tab while it is open.
+    ...(view === "overview" ||
+    view === "groups" ||
+    view === "needs_you" ||
+    view === "stopped"
+      ? []
+      : [tabOf(view)]),
     {
-      key: "needs_you",
-      label: `needs you ${countText(list.counts.needs_you.value)}`,
-      tone: badgeTone(list.counts.needs_you, "attention"),
-      onClick: () => setTab("needs_you"),
-      navigationOnly: true,
-      "data-testid": "coord-subprojects-strip-needs-you",
-    },
-    {
-      key: "stalled",
-      label: `stalled ${countText(list.counts.stalled.value)}`,
-      tone: badgeTone(list.counts.stalled, "attention"),
-      onClick: () => setTab("stalled"),
-      navigationOnly: true,
-      "data-testid": "coord-subprojects-strip-stalled",
-    },
-    {
-      key: "unknown",
-      label: `unknown ${countText(list.counts.unknown.value)}`,
-      tone: badgeTone(list.counts.unknown, "waiting"),
-      title:
-        "Open subprojects whose verdict coord has not computed, or could not read.",
-      "data-testid": "coord-subprojects-strip-unknown",
+      id: "groups",
+      label: "Session groups",
+      count: groups.value === null ? null : `${groups.value} stalled`,
     },
   ];
-
-  const tabs = SUBPROJECT_TABS.map((t) => ({
-    id: t,
-    label: SUBPROJECT_TAB_LABEL[t],
-    count: list.counts[t].value,
-    // A kept or failed count says so on its tab (R6), not only on the strip.
-    countNote: countNoteOf(list.counts[t]),
-    attention:
-      (t === "needs_you" || t === "stalled") && (list.counts[t].value ?? 0) > 0,
-    testId: `coord-subprojects-tab-${t}`,
-  }));
-
-  const emptyText = describeEmptyView({
-    tab,
-    loaded: rows.loaded,
-    failure: rows.failure,
-    stale: rows.stale,
-    query: needle,
-    loadedRows: rows.items.length,
-    matched,
-    folded,
-    more: rows.more,
-  });
-
-  const unattached = list.unattached;
-
-  // Grouping needs every row's topic known: under unknown it stays off,
-  // whatever the toggle was, rather than filing every row as "no topic".
-  const topics = rows.topics;
-  const canGroup = topics.state === "ok";
-  const grouped = groupOn && canGroup;
-  const groups = useMemo(
-    () => (grouped ? groupByTopic(shown, topics) : []),
-    [grouped, shown, topics]
+  const pageTabs = (
+    <PageTabs
+      tabs={tabs}
+      active={view}
+      onChange={show}
+      label="What to show"
+      testIdPrefix="coord-subprojects-view"
+    />
   );
-  const toggleTitle = groupToggleTitle(topics, grouped);
 
+  if (view === "groups") return <SessionGroups pageTabs={pageTabs} />;
+
+  const searched =
+    view === "overview"
+      ? [lists.stopped, lists.needsYou, lists.endsAfterWait, blocked]
+      : [];
   return (
     <div
-      className="p-3 sm:p-6 space-y-4 overflow-x-auto"
-      data-testid="coord-subprojects-page"
+      className="space-y-4 p-3 sm:p-6"
+      data-testid="coord-subprojects-plans"
       data-ui-bridge-id="coord-subprojects"
     >
-      <div className="flex items-start gap-2">
-        <HealthStrip
-          className="flex-1"
-          level={health.level}
-          headline={health.headline}
-          detail={health.detail}
-          badges={badges}
-          data-testid="coord-subprojects-strip"
+      <PlansStrip slot={lists.stopped} needs={needs} now={now} />
+      <div className="flex items-center gap-2">
+        <SearchBox
+          key={chosen}
+          applied={words}
+          onSearch={search}
+          placeholder="Search plans"
+          label="Search the plans on this page"
+          data-testid="coord-subprojects-plans-search"
         />
+        <Link
+          href="/admin/coord/plans"
+          className="shrink-0 text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          All plans
+        </Link>
         <RefreshButton
-          onRefresh={list.refresh}
-          label="Re-read subprojects"
-          title="Re-reads every count and this view's first page; the page also re-reads its rows every minute and its counts every two."
-          data-testid="coord-subprojects-refresh"
+          onRefresh={lists.refresh}
+          label="Read the plans again"
+          title="Reads these plans again. The page also does so by itself every two minutes."
+          data-testid="coord-subprojects-plans-refresh"
         />
       </div>
-
-      <p
-        className="m-0 text-xs text-muted-foreground"
-        data-testid="coord-subprojects-unattached"
-      >
-        Work units that belong to no subproject:{" "}
-        <span className="font-mono text-foreground">
-          {countText(unattached.value)}
-        </span>
-        {unattached.failure
-          ? unattached.value !== null
-            ? ` — the last good count; the latest read failed (${readFailureWords(unattached.failure)}).`
-            : ` — could not be read (${readFailureWords(unattached.failure)}).`
-          : unattached.value === null
-            ? unattached.answered
-              ? " — coord did not count them (unknown, not zero)."
-              : " — not read yet."
-            : list.unattachedByClass &&
-                Object.keys(list.unattachedByClass).length > 0
-              ? ` (${Object.entries(list.unattachedByClass)
-                  .map(([cls, n]) => `${projectStateWords(cls)} ${n}`)
-                  .join(", ")})`
-              : ""}
-      </p>
-
-      {/* Group by topic (topics plan D9): groups the loaded rows by the
-          topic coord's list serves on each row — no per-topic read. While
-          the rows' topics are unknown it is disabled and says why, rather
-          than grouping on a guess. */}
-      <span
-        className="inline-flex"
-        title={toggleTitle}
-        data-testid="coord-subprojects-group-by-topic-wrap"
-      >
-        <Button
-          variant={grouped ? "secondary" : "outline"}
-          size="sm"
-          disabled={!canGroup}
-          aria-pressed={grouped}
-          aria-describedby="coord-subprojects-group-by-topic-why"
-          onClick={() => setGroupOn((on) => !on)}
-          data-testid="coord-subprojects-group-by-topic"
-        >
-          Group by topic
-        </Button>
-        <span id="coord-subprojects-group-by-topic-why" className="sr-only">
-          {toggleTitle}
-        </span>
-      </span>
-
-      <FilterTabs
-        tabs={tabs}
-        active={tab}
-        onChange={setTab}
-        testIdPrefix="coord-subprojects-filter"
-        query={query}
-        onQueryChange={setQuery}
-        queryPlaceholder="Filter this page by title…"
-        queryTestId="coord-subprojects-search"
-      />
-
-      {rows.stale && rows.failure && (
-        <p
-          className="m-0 text-xs text-amber-200"
-          role="status"
-          data-testid="coord-subprojects-rows-stale"
-        >
-          The latest read of this view failed — {readFailureWords(rows.failure)}
-          . The rows below are from the last read that answered
-          {rows.asOf ? (
-            <>
-              {" "}
-              (<RowTime at={rows.asOf} verb="Read" />)
-            </>
-          ) : null}
-          .
-        </p>
-      )}
-
-      {grouped && shown.length > 0 ? (
-        <div className="space-y-4" data-testid="coord-subprojects-topic-groups">
-          {groups.map((g) => (
-            <section
-              key={g.key}
-              className="space-y-1"
-              data-testid="coord-subprojects-topic-group"
-              data-topic-group={g.key}
-            >
-              <h3 className="m-0 text-xs font-medium text-muted-foreground">
-                <span data-testid="coord-subprojects-topic-group-label">
-                  {g.label}
-                </span>{" "}
-                <span className="font-mono">({g.items.length})</span>
-                {g.topic && (
-                  <>
-                    {" "}
-                    <Link
-                      href={`/admin/coord/topics/${encodeURIComponent(g.topic.id)}`}
-                      className="underline underline-offset-2 hover:text-foreground"
-                    >
-                      Open topic ↗
-                    </Link>
-                  </>
-                )}
-              </h3>
-              <RecordList<SubprojectSummary>
-                items={g.items}
-                itemKey={(s) => s.id}
-                expandedKey={expandedKey}
-                onExpandedKeyChange={setExpandedKey}
-                loaded
-                empty={null}
-                renderRow={(s, ctx) => (
-                  <SubprojectRow s={s} topic={rowTopicOf(s, topics)} {...ctx} />
-                )}
-              />
-            </section>
-          ))}
-        </div>
-      ) : (
-        <RecordList<SubprojectSummary>
-          items={shown}
-          itemKey={(s) => s.id}
-          expandedKey={expandedKey}
-          onExpandedKeyChange={setExpandedKey}
-          loaded={rows.loaded || rows.failure !== null}
-          empty={
-            <p
-              className="m-0 text-sm text-muted-foreground"
-              data-testid="coord-subprojects-empty"
-            >
-              {emptyText}
-            </p>
+      {pageTabs}
+      {words !== "" ? (
+        <FoundPlans
+          key={`${view}:${words}`}
+          words={words}
+          lines={view === "overview" ? contents.all() : contents.of(view).lines}
+          complete={
+            view === "overview"
+              ? searched.every((slot) => slot.value !== null)
+              : contents.of(view).state === "read"
           }
-          renderRow={(s, ctx) => (
-            <SubprojectRow s={s} topic={rowTopicOf(s, topics)} {...ctx} />
-          )}
         />
-      )}
-
-      {folded > 0 && shown.length > 0 && (
-        <p
-          className="m-0 text-xs text-muted-foreground"
-          data-testid="coord-subprojects-folded"
-        >
-          {folded} more on this page {folded === 1 ? "is" : "are"} a one-off,
-          scheduled or merged subproject, listed under{" "}
-          <button
-            type="button"
-            className="underline underline-offset-2 hover:text-foreground"
-            onClick={() => setTab("all")}
-          >
-            All
-          </button>
-          .
-        </p>
-      )}
-
-      {rows.loaded && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span data-testid="coord-subprojects-page-count">
-            {rows.items.length} loaded
-            {ofCountWords(list.counts[tab])}
-            {rows.more ? "; more are available" : ""}.
-          </span>
-          {rows.pages > 1 && (
-            <span data-testid="coord-subprojects-rows-paused">
-              These rows are as of{" "}
-              <RowTime
-                at={rows.asOf}
-                verb="Read"
-                absent={{
-                  label: "an unknown time",
-                  title: "coord did not date the first page.",
-                }}
-              />
-              ; with more than one page loaded the rows are not re-read every
-              minute — Refresh starts again from the first page.
-            </span>
-          )}
-          {rows.more && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void list.loadMore()}
-              disabled={list.loadingMore}
-              data-testid="coord-subprojects-load-more"
-            >
-              {list.loadingMore ? "Loading…" : "Load more"}
-            </Button>
-          )}
-          {list.loadMoreFailure && (
-            <span
-              className="text-destructive"
-              role="status"
-              data-testid="coord-subprojects-load-more-failed"
-            >
-              Loading more failed — {readFailureWords(list.loadMoreFailure)}.
-              The rows above are unaffected.
-            </span>
-          )}
-        </div>
+      ) : view === "overview" ? (
+        <PlansOverview contents={contents} now={now} />
+      ) : (
+        <OnePlanList key={view} list={view} contents={contents} now={now} />
       )}
     </div>
-  );
-}
-
-function SubprojectRow({
-  s,
-  topic,
-  expanded,
-  onToggle,
-  rowKey,
-}: {
-  s: SubprojectSummary;
-  topic: RowTopic;
-  expanded: boolean;
-  onToggle: () => void;
-  rowKey: string;
-}) {
-  const status = deriveSubprojectStatus(s);
-  const folded = foldedReason(s);
-  const title = s.title || s.slug;
-  const topicWords = rowTopicWords(topic);
-  return (
-    <RecordRow
-      rowKey={rowKey}
-      identity={
-        <span
-          title={sessionsTitle(s.sessions)}
-          data-testid="coord-subproject-row-sessions"
-        >
-          {sessionsText(s.sessions)}
-        </span>
-      }
-      // The label truncates; its title carries the whole of it (R2).
-      label={<span title={title}>{title}</span>}
-      status={
-        <StatusBadge status={status} palette={SUBPROJECT_HEADLINE_PALETTE} />
-      }
-      reason={status.reason}
-      attention={status.attention}
-      time={
-        <span className="flex items-center gap-1.5">
-          {/* The Topic column: a topic, "no topic", or `–` when unknown. */}
-          <span
-            className="font-mono text-xs text-muted-foreground"
-            title={topicWords.title}
-            data-topic-kind={topic.kind}
-            data-testid="coord-subproject-row-topic"
-          >
-            {topicWords.text}
-          </span>
-          <RowTime
-            at={s.last_activity_at}
-            verb="Last activity"
-            absent={{
-              label: "no activity",
-              title: "coord reports no member activity for this subproject.",
-            }}
-          />
-          <RowTime
-            at={s.verdict_as_of}
-            verb="Verdict computed"
-            prefix="verdict "
-            absent={{
-              label: "no verdict",
-              title:
-                "coord's reconciler has not computed a verdict for this subproject yet.",
-            }}
-          />
-        </span>
-      }
-      expanded={expanded}
-      onToggle={onToggle}
-      data-testid="coord-subproject-row"
-    >
-      <RecordDetail
-        why={
-          <>
-            <p className="m-0 text-[13px] text-foreground/85">
-              {status.label}
-              {status.reason ? ` — ${status.reason}` : ""}
-              {s.reasons_count > 1
-                ? ` (and ${s.reasons_count - 1} more reason${s.reasons_count === 2 ? "" : "s"})`
-                : ""}
-            </p>
-            {s.goal && (
-              <p className="m-0 text-xs text-muted-foreground">
-                Goal: {s.goal}
-              </p>
-            )}
-            {folded && (
-              <p className="m-0 text-xs text-muted-foreground">
-                Listed under All only: {folded}.
-              </p>
-            )}
-          </>
-        }
-        actions={
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href={`/admin/coord/subprojects/${encodeURIComponent(s.id)}`}
-              className="text-xs underline underline-offset-2 hover:text-foreground"
-              data-testid="coord-subproject-open"
-            >
-              Open subproject ↗
-            </Link>
-            {topic.kind === "topic" && (
-              <Link
-                href={`/admin/coord/topics/${encodeURIComponent(topic.topic.id)}`}
-                className="text-xs underline underline-offset-2 hover:text-foreground"
-                data-testid="coord-subproject-open-topic"
-              >
-                Open topic ↗
-              </Link>
-            )}
-          </div>
-        }
-        history={
-          <p className="m-0 text-xs text-muted-foreground">
-            Founded <RowTime at={s.created_at} verb="Founded" /> · updated{" "}
-            <RowTime at={s.updated_at} verb="Updated" />
-            {s.closed_at ? (
-              <>
-                {" "}
-                · closed <RowTime at={s.closed_at} verb="Closed" />
-              </>
-            ) : null}{" "}
-            · work units {countText(s.work_units.open)} open of{" "}
-            {countText(s.work_units.total)}
-          </p>
-        }
-        raw={
-          <p className="m-0 font-mono text-[10px] text-muted-foreground/60 break-all">
-            id {s.id} · slug {s.slug} · origin {s.origin} · status {s.status}
-            {s.root_agent_session_id
-              ? ` · root session ${s.root_agent_session_id}`
-              : ""}
-            {s.merged_into ? ` · merged into ${s.merged_into}` : ""}
-          </p>
-        }
-      />
-    </RecordRow>
   );
 }

@@ -20,16 +20,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  FilterTabs,
   HealthStrip,
   NAVIGATION_ONLY_PROPS,
+  PageTabs,
   RecordList,
   RecordRow,
   RefreshButton,
@@ -44,7 +37,6 @@ import {
   TOPIC_HEADLINE_PALETTE,
   TOPIC_TABS,
   TOPIC_TAB_LABEL,
-  countText,
   deriveTopicStatus,
   describeEmptyTopics,
   inTopicTab,
@@ -181,14 +173,13 @@ export default function CoordTopicsPage() {
     countIsFloor: floor,
     countNote,
     attention: (t === "needs_you" || t === "stalled") && (counts[t] ?? 0) > 0,
-    testId: `coord-topics-tab-${t}`,
   }));
   const tabs = [
     {
       id: "overview" as const,
       label: "Overview",
       title: "The most pressing topics of each state.",
-      testId: "coord-topics-tab-overview",
+      uncounted: true,
     },
     ...stateTabs,
   ];
@@ -269,34 +260,13 @@ export default function CoordTopicsPage() {
         />
       </div>
 
-      <FilterTabs
+      <PageTabs
         tabs={tabs}
         active={page}
         onChange={onTab}
-        testIdPrefix="coord-topics-filter"
-        className="hidden flex-wrap items-center gap-1.5 sm:flex [&_[data-testid=coord-topics-tab-overview]>span]:hidden"
+        label="Which topics"
+        testIdPrefix="coord-topics-tab"
       />
-      <div className="sm:hidden">
-        <Select value={page} onValueChange={(v) => onTab(pageTabOf(v, ""))}>
-          <SelectTrigger
-            {...NAVIGATION_ONLY_PROPS}
-            className="w-full"
-            aria-label="Which topics"
-            data-testid="coord-topics-tab-select"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {tabs.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                {t.label}
-                {"count" in t &&
-                  ` (${countText(t.count)}${floor && t.count !== null ? "+" : ""})`}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
 
       {notReady && (
         <p

@@ -3,9 +3,15 @@
  * an answer, an error status, or no answer yet.
  */
 
-import type { PlanProgressAnswer } from "@/lib/api/operations/coordPlanProgress";
-import { record, SLUG } from "./testData";
-import type { GateRow, PlanProgressInput } from "./types";
+import { listOf, record, SLUG } from "./testData";
+import type {
+  GateRow,
+  PlanProgressAnswer,
+  PlanProgressInput,
+  PlanRow,
+  PlansProgressAnswer,
+  PlansView,
+} from "./types";
 
 /** The read stays open. */
 export const WAITS = "waits for ever";
@@ -27,6 +33,16 @@ export interface TestServer {
   questions: Record<string, Answer<Record<string, unknown>>>;
   /** The plan's text; null when the library holds none. */
   text: Answer<string | null>;
+  /** Coord's lists of plans; a view that is missing answers 404. */
+  lists: Partial<Record<PlansView, Answer<PlansProgressAnswer>>>;
+  /** The plans that coord's list knows by name; null answers 404. */
+  byName: Answer<PlanRow[] | null>;
+  /** The plans with the status "blocked". */
+  blocked: Answer<Record<string, unknown>[]>;
+  /** The own answers of other plans than `SLUG`. */
+  others: Record<string, Answer<Record<string, unknown>>>;
+  /** What Home reads. */
+  projectState: Answer<unknown>;
   /** Every address that was asked for, in order. */
   asked: string[];
 }
@@ -65,6 +81,11 @@ export function testServer(more: Partial<TestServer> = {}): TestServer {
     liveSessions: [],
     questions: {},
     text: null,
+    lists: {},
+    byName: null,
+    blocked: [],
+    others: {},
+    projectState: new Fails(404),
     asked: [],
     ...more,
   };
@@ -72,11 +93,29 @@ export function testServer(more: Partial<TestServer> = {}): TestServer {
 
 const DOCUMENT_ID = "10000000-0000-4000-8000-000000000001";
 
+function listFor(s: TestServer, asked: URLSearchParams): unknown {
+  const view = asked.get("view") as PlansView | null;
+  if (view !== null) return s.lists[view] ?? new Fails(404);
+  if (s.byName === null) return new Fails(404);
+  if (!Array.isArray(s.byName)) return s.byName;
+  const slugs = asked.get("slugs")?.split(",") ?? [];
+  const found = s.byName.filter((row) => slugs.includes(row.slug));
+  return {
+    ...listOf("stopped", found),
+    view: null,
+    not_found: slugs.filter((slug) => !found.some((r) => r.slug === slug)),
+  };
+}
+
 function answerTo(s: TestServer, url: URL): unknown {
   const path = url.pathname.replace("/api/v1/", "");
   const named = (slug: string) => path === `operations/plans/${slug}`;
   if (named(SLUG)) return s.plan;
   if (path === `operations/plans/${SLUG}/progress`) return s.progress;
+  if (path === "operations/plans/progress") return listFor(s, url.searchParams);
+  if (path === "operations/project-state") return s.projectState;
+  const other = s.others[path.replace("operations/plans/", "")];
+  if (other !== undefined) return other;
   if (path === "operations/gates/list")
     return s.gates instanceof Fails || s.gates === WAITS
       ? s.gates
@@ -84,6 +123,8 @@ function answerTo(s: TestServer, url: URL): unknown {
           ...s.gates,
           gates: s.gates.gates.map((g) => ({ work_unit_slug: SLUG, ...g })),
         };
+  if (path === "operations/plans" && url.searchParams.has("status"))
+    return Array.isArray(s.blocked) ? { work_units: s.blocked } : s.blocked;
   if (path === "operations/plans")
     return Array.isArray(s.liveSessions)
       ? { work_units: [{ slug: SLUG, live_sessions: s.liveSessions }] }

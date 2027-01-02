@@ -64,6 +64,8 @@ export interface FilterTab<Id extends string> {
    * both). It renders verbatim; `–` stays the only spelling of unknown.
    */
   count?: number | string | null;
+  /** The view counts nothing, like an overview: neither a number nor `–`. */
+  uncounted?: boolean;
   /**
    * The sentence the count slot has no room for, as the tab's `title` — e.g.
    * a floor of zero, which the slot shows as a bare `0` and whose title says
@@ -107,12 +109,12 @@ export interface FilterTabsProps<Id extends string> {
 }
 
 /** R6's unfetched-count rule, in one place; a floor reads `N+`. */
-function renderCount(
+export function countText(
   count: number | string | null | undefined,
   isFloor?: boolean
-): ReactNode {
+): string {
   if (count == null) return "–";
-  return isFloor ? `${count}+` : count;
+  return `${count}${isFloor ? "+" : ""}`;
 }
 
 export function FilterTabs<Id extends string>({
@@ -146,17 +148,19 @@ export function FilterTabs<Id extends string>({
           }
         >
           {tab.label}
-          <span
-            className={`font-mono text-[11px] ${
-              tab.attention ? "text-red-300" : "text-muted-foreground"
-            }`}
-            title={tab.countNote ?? undefined}
-          >
-            {renderCount(tab.count, tab.countIsFloor)}
-            {tab.countNote && tab.count != null ? (
-              <span aria-hidden="true">*</span>
-            ) : null}
-          </span>
+          {!tab.uncounted && (
+            <span
+              className={`font-mono text-[11px] ${
+                tab.attention ? "text-red-300" : "text-muted-foreground"
+              }`}
+              title={tab.countNote ?? undefined}
+            >
+              {countText(tab.count, tab.countIsFloor)}
+              {tab.countNote && tab.count != null ? (
+                <span aria-hidden="true">*</span>
+              ) : null}
+            </span>
+          )}
           {tab.countNote ? (
             <span className="sr-only"> ({tab.countNote})</span>
           ) : null}

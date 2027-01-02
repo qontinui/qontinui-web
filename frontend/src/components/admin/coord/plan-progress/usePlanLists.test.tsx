@@ -1,0 +1,93 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlanListId } from "./planLists";
+import { listOf, row } from "./testData";
+import { httpClientOf, testServer } from "./testServer";
+import { SLOT_TICK_MS } from "./useSlot";
+
+let server = testServer();
+vi.mock("@/services/service-factory", async () => ({
+  httpClient: httpClientOf(() => server),
+}));
+
+import { usePlanLists } from "./usePlanLists";
+
+const pass = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+const reads = (part: string) =>
+  server.asked.filter((address) => address.includes(part)).length;
+const PARTS = [
+  "view=stopped",
+  "view=needs_operator",
+  "view=ends_without_restart",
+  "status=blocked",
+];
+
+const stopped = (reading: boolean) =>
+  listOf("stopped", [row()], {
+    progress_known: { plans: 1, known: reading ? 0 : 1, reading },
+  });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  server = testServer({
+    lists: {
+      stopped: stopped(false),
+      needs_operator: listOf("needs_operator", []),
+      ends_without_restart: listOf("ends_without_restart", []),
+    },
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the lists of plans", () => {
+  it("are read when they are shown; the stopped plans always", async () => {
+    const wanted = (shown: PlanListId[]) => (list: PlanListId) =>
+      shown.includes(list);
+    const { rerender } = renderHook(
+      ({ shown }) => usePlanLists(wanted(shown)),
+      { initialProps: { shown: ["blocked"] as PlanListId[] } }
+    );
+    await pass(0);
+    expect(PARTS.map(reads)).toEqual([1, 0, 0, 1]);
+    rerender({ shown: ["needs_you"] });
+    await pass(0);
+    expect(PARTS.map(reads)).toEqual([1, 1, 0, 1]);
+    rerender({ shown: ["ends_after_wait"] });
+    await pass(0);
+    expect(PARTS.map(reads)).toEqual([1, 1, 1, 1]);
+  });
+
+  it("are all read again on a press", async () => {
+    const { result } = renderHook(() => usePlanLists(() => true));
+    await pass(0);
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(PARTS.map(reads)).toEqual([2, 2, 2, 2]);
+  });
+
+  it("are asked for again soon while coord still reads how far the plans are", async () => {
+    server.lists.stopped = stopped(true);
+    renderHook(() => usePlanLists(() => false));
+    await pass(SLOT_TICK_MS);
+    expect(reads("view=stopped")).toBe(2);
+    server.lists.stopped = stopped(false);
+    await pass(SLOT_TICK_MS);
+    await pass(SLOT_TICK_MS);
+    expect(reads("view=stopped")).toBe(3);
+  });
+
+  it("have no number when Home's answer has none", async () => {
+    server = testServer({ projectState: { on_track: { state: "error" } } });
+    const { result } = renderHook(() => usePlanLists(() => false));
+    await pass(0);
+    expect(reads("project-state")).toBe(1);
+    expect(result.current.stopped).toMatchObject({ value: null, failed: true });
+  });
+});

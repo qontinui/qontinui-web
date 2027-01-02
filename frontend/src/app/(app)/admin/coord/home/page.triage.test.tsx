@@ -248,10 +248,17 @@ describe("/admin/coord/home for the operator, at production size", () => {
       "Unit 9"
     );
     expect(within(block).getAllByRole("listitem")).toHaveLength(5);
+    const all = () =>
+      within(block).getByRole("link", { name: /^See all \d+ stopped plans$/ });
+    expect(all()).toHaveAttribute(
+      "href",
+      "/admin/coord/subprojects?show=stopped"
+    );
     fireEvent.click(
       screen.getByTestId("coord-home.on-track.no-recorded-change.by-repository")
     );
     expect(within(block).getAllByRole("listitem")).toHaveLength(10);
     expect(block).toHaveTextContent("and 9 more not named here");
+    expect(all()).toBeVisible();
   });
 });

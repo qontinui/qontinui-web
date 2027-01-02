@@ -13,6 +13,8 @@ import {
   type PlanProgressInput,
   type PlanRecord,
   type PlanRow,
+  type PlansProgressAnswer,
+  type PlansView,
 } from "./types";
 import { DAY } from "./words";
 
@@ -207,6 +209,36 @@ export function row(more: Partial<PlanRow> = {}): PlanRow {
     pull_request_open: false,
     asks: [],
     document_status: null,
+    ...more,
+  };
+}
+
+/** One answer of coord's list. */
+export function listOf(
+  view: PlansView,
+  plans: PlanRow[],
+  more: Partial<PlansProgressAnswer> = {}
+): PlansProgressAnswer {
+  const n = plans.length;
+  return {
+    generated_at: daysAgo(0),
+    view,
+    counts: {
+      stopped: 0,
+      ends_without_restart: 0,
+      needs_operator: 0,
+      [view]: n,
+    },
+    groups: null,
+    rule: "A plan has stopped when nothing changed on it for 14 days.",
+    progress_known: { plans: n, known: n, reading: false },
+    left_out: null,
+    total: n,
+    shown: n,
+    truncated: false,
+    not_found: null,
+    plans,
+    document_status_read: true,
     ...more,
   };
 }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { phaseLeftOf, readPlanRow } from "./readPlanRow";
+import {
+  missingWords,
+  phaseLeftOf,
+  phasesMark,
+  readPlanRow,
+} from "./readPlanRow";
 import { ask, daysAgo, NOW, row } from "./testData";
 import type { PlanRow } from "./types";
 
@@ -104,6 +109,15 @@ describe("the state of a plan in a list", () => {
     });
   });
 
+  it("claims no number of phases when coord could read only a part of them", () => {
+    const state = stateOf({
+      group: "could_not_read",
+      phases: phases({ partial: true }),
+    });
+    expect(state.kind).toBe("not_known");
+    expect(JSON.stringify(state)).not.toContain("1 of 4");
+  });
+
   it("is not stopped while nobody knows whether a session works on it", () => {
     expect(stateOf({ working_now: null }).kind).toBe("not_known");
   });
@@ -129,5 +143,97 @@ describe("a phase that is left", () => {
     [{ number: 7, label: null, name: null }, "7", ""],
   ])("%j", (left, number, name) => {
     expect(phaseLeftOf(left)).toEqual({ number, name });
+  });
+});
+
+describe("what a plan in a list is missing", () => {
+  const four = { number: 4, label: null, name: "Phase 4 — The last part" };
+  const two = { number: 2, label: null, name: "Phase 2 — The second part" };
+
+  it.each<[string, Partial<PlanRow>, string | null, string]>([
+    [
+      "one phase",
+      { phases: phases({ confirmed: 3, left_count: 1, left: [four] }) },
+      "3 of 4 phases",
+      "Phase 4: The last part",
+    ],
+    [
+      "several phases",
+      { phases: phases({ left_count: 3, left: [two, four] }) },
+      "1 of 4 phases",
+      "Phase 2: The second part, and 2 more",
+    ],
+    [
+      "a phase without a name",
+      {
+        phases: phases({
+          confirmed: 3,
+          left_count: 1,
+          left: [{ number: 4, label: null, name: null }],
+        }),
+      },
+      "3 of 4 phases",
+      "Phase 4",
+    ],
+    [
+      "phases that coord does not name",
+      { phases: phases({ left_count: 3, left: [] }) },
+      "1 of 4 phases",
+      "3 phases",
+    ],
+    [
+      "nothing",
+      { phases: phases({ confirmed: 4, left_count: 0 }) },
+      "4 of 4 phases",
+      "Every phase is confirmed",
+    ],
+    [
+      "the only phase",
+      {
+        phases: phases({
+          declared: 1,
+          confirmed: 0,
+          left_count: 1,
+          left: [{ number: 1, label: null, name: "Phase 1: All of it" }],
+        }),
+      },
+      "0 of 1 phase",
+      "Phase 1: All of it",
+    ],
+  ])("%s", (_name, more, mark, words) => {
+    expect(phasesMark(row(more))).toBe(mark);
+    expect(missingWords(row(more))).toBe(words);
+  });
+
+  it.each<[number | null, string]>([
+    [0, "Names no phases. No pull request landed"],
+    [1, "Names no phases. 1 pull request landed"],
+    [3, "Names no phases. 3 pull requests landed"],
+  ])("a plan without phases and %s landed", (pull_requests_landed, words) => {
+    const none = row({
+      group: "no_phases",
+      phases: phases({ declared: 0, confirmed: 0, left_count: 0 }),
+      pull_requests_landed,
+    });
+    expect(phasesMark(none)).toBeNull();
+    expect(missingWords(none)).toBe(words);
+  });
+
+  it.each<[Partial<PlanRow>, string]>([
+    [
+      { progress: "not_read_yet", phases: null },
+      "Coord is still reading how far it got",
+    ],
+    [
+      { progress: "could_not_read", phases: null },
+      "How far it got could not be read",
+    ],
+    [
+      { progress: "could_not_read", phases: phases({ partial: true }) },
+      "How far it got could not be read",
+    ],
+  ])("is not known: %j", (more, words) => {
+    expect(phasesMark(row(more))).toBeNull();
+    expect(missingWords(row(more))).toBe(words);
   });
 });

@@ -1,7 +1,7 @@
 /**
- * From one row of coord's list to the state of that plan, for its line on the
- * page of a group. A row says less than the plan's own page reads, so its
- * sentences name fewer things. The rules are the same ones.
+ * From one row of coord's list to the state of that plan, for its line in a
+ * list. A row says less than the plan's own page reads, so its sentences name
+ * fewer things. The rules are the same ones.
  */
 
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
@@ -13,7 +13,7 @@ import { lastChangeWords, type PlanFacts } from "./planFacts";
 import { planStateOf, type PlanState } from "./planState";
 import { documentSays, statusKindOf } from "./statusWords";
 import type { PhaseLeft, PlanRow } from "./types";
-import { msOf, withoutMarks } from "./words";
+import { counted, msOf, withoutMarks } from "./words";
 
 /** "3" and "the name" of "Phase 3 — the name". */
 export function phaseLeftOf(p: PhaseLeft): PhaseRef {
@@ -24,7 +24,13 @@ export function phaseLeftOf(p: PhaseLeft): PhaseRef {
   };
 }
 
-function confirmedOf(phases: PlanRow["phases"]): ConfirmedPhases | null {
+/** The phases of a plan, or null when coord did not read all of them. */
+function phasesOf({ phases }: PlanRow): NonNullable<PlanRow["phases"]> | null {
+  return phases === null || phases.partial ? null : phases;
+}
+
+function confirmedOf(row: PlanRow): ConfirmedPhases | null {
+  const phases = phasesOf(row);
   if (phases === null) return null;
   return {
     declared: phases.declared,
@@ -34,26 +40,27 @@ function confirmedOf(phases: PlanRow["phases"]): ConfirmedPhases | null {
   };
 }
 
+/** "2 things"; null for a plan that waits for nothing. */
+export function waitsFor(row: PlanRow): string | null {
+  const n = row.waits_count;
+  if (n > 0) return n === 1 ? "one thing" : `${n} things`;
+  return row.class === "blocked_on_dependency" ? "another plan" : null;
+}
+
 function outlookOfRow(row: PlanRow): Outlook {
   const n = row.waits_count;
-  const waits = `It waits for ${n === 1 ? "one thing" : `${n} things`}.`;
+  const waits = waitsFor(row);
   if (row.starts_next)
     return {
       kind: "will_start",
-      sentence: `A session is set to start.${n > 0 ? ` ${waits}` : ""}`,
+      sentence: `A session is set to start.${n > 0 ? ` It waits for ${waits}.` : ""}`,
     };
-  if (n > 0)
-    return {
-      kind: "waits_only",
-      sentence: `${waits} After ${n === 1 ? "that" : "them"}, nothing is set to start.`,
-    };
-  return row.class === "blocked_on_dependency"
-    ? {
+  return waits === null
+    ? { kind: "none" }
+    : {
         kind: "waits_only",
-        sentence:
-          "It waits for another plan. After that, nothing is set to start.",
-      }
-    : { kind: "none" };
+        sentence: `It waits for ${waits}. After ${n > 1 ? "them" : "that"}, nothing is set to start.`,
+      };
 }
 
 function workingOf(working: PlanRow["working_now"]): PlanFacts["working"] {
@@ -62,7 +69,7 @@ function workingOf(working: PlanRow["working_now"]): PlanFacts["working"] {
 }
 
 export function factsOfRow(row: PlanRow, now: number): PlanFacts {
-  const confirmed = confirmedOf(row.phases);
+  const confirmed = confirmedOf(row);
   const open = row.pull_request_open;
   return {
     now,
@@ -109,4 +116,38 @@ export function readPlanRow(row: PlanRow, now: number): PlanRowReading {
     title: withoutMarks(planTitle(row.title, row.slug)),
     state: planStateOf(factsOfRow(row, now)),
   };
+}
+
+/** "3 of 4 phases"; null for a plan that names none or was not read. */
+export function phasesMark(row: PlanRow): string | null {
+  const phases = phasesOf(row);
+  return phases === null || phases.declared === 0
+    ? null
+    : `${phases.confirmed} of ${counted(phases.declared, "phase")}`;
+}
+
+/** "Phase 4: The last part". */
+export function phaseWords(left: PhaseLeft): string {
+  const { number, name } = phaseLeftOf(left);
+  return name ? `Phase ${number}: ${name}` : `Phase ${number}`;
+}
+
+export const landedWords = (row: PlanRow): string =>
+  row.pull_requests_landed
+    ? `${counted(row.pull_requests_landed, "pull request")} landed`
+    : "No pull request landed";
+
+/** What is not confirmed, the first of it by name. */
+export function missingWords(row: PlanRow): string {
+  if (row.progress === "not_read_yet")
+    return "Coord is still reading how far it got";
+  const phases = phasesOf(row);
+  if (phases === null) return "How far it got could not be read";
+  const { declared, left, left_count } = phases;
+  if (declared === 0) return `Names no phases. ${landedWords(row)}`;
+  if (left_count === 0) return "Every phase is confirmed";
+  const [first] = left;
+  if (first === undefined) return counted(left_count, "phase");
+  const named = phaseWords(first);
+  return left_count === 1 ? named : `${named}, and ${left_count - 1} more`;
 }

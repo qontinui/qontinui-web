@@ -29,7 +29,6 @@ import {
   deriveSubprojectsHealth,
   deriveVerdictStatus,
   describeEmptyView,
-  describeStalledLine,
   facetQuery,
   failedCount,
   foldedReason,
@@ -1364,77 +1363,6 @@ describe("the list's health strip (R1, R6)", () => {
     expect(
       deriveSubprojectsHealth({ ...ALL_ZERO, unknown: v(null) }).level
     ).toBe("amber");
-  });
-});
-
-describe("the home count line", () => {
-  it("is a dash until a read answers, with the failure's reason", () => {
-    expect(
-      describeStalledLine({
-        count: null,
-        loaded: false,
-        stale: false,
-        failure: null,
-      })
-    ).toEqual({ value: "–", note: null });
-    expect(
-      describeStalledLine({
-        count: null,
-        loaded: false,
-        stale: false,
-        failure: { kind: "migration_pending" },
-      })
-    ).toEqual({
-      value: "–",
-      note: "coord's subproject tables are not migrated yet (schema_migration_pending) — unknown, not zero",
-    });
-  });
-
-  it("keeps a count across a failed read and says it is the last good one", () => {
-    const line = describeStalledLine({
-      count: 2,
-      loaded: true,
-      stale: true,
-      failure: { kind: "unreachable", status: 504, detail: "" },
-    });
-    expect(line.value).toBe("2");
-    expect(line.note).toMatch(/^as of the last good read; the latest failed/);
-  });
-
-  it("says a kept count is stale even when no failure reason is held", () => {
-    expect(
-      describeStalledLine({
-        count: 2,
-        loaded: true,
-        stale: true,
-        failure: null,
-      })
-    ).toEqual({
-      value: "2",
-      note: "as of the last good read; the latest read did not refresh it",
-    });
-  });
-
-  it("reads an uncounted answer as unknown, not zero", () => {
-    expect(
-      describeStalledLine({
-        count: null,
-        loaded: true,
-        stale: false,
-        failure: null,
-      })
-    ).toEqual({
-      value: "–",
-      note: "coord answered without counting them — unknown, not zero",
-    });
-    expect(
-      describeStalledLine({
-        count: 0,
-        loaded: true,
-        stale: false,
-        failure: null,
-      })
-    ).toEqual({ value: "0", note: null });
   });
 });
 

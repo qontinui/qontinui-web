@@ -1,12 +1,9 @@
 /**
- * `/admin/coord/subprojects` — the list says which subprojects have stopped,
- * counts every view from coord's own totals, and never renders an unanswered
- * read as an empty list (plan
- * `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`
- * Phase 6, D12; style guide R1, R2, R5, R6).
+ * `/admin/coord/subprojects`: what waits for the operator, which plans have
+ * stopped and what they are missing, and the way to the groups of sessions.
+ * The groups themselves are tested in `_components/SessionGroups.test.tsx`.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
   fireEvent,
@@ -15,1028 +12,919 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { AnchorHTMLAttributes } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ask,
+  daysAgo,
+  listOf,
+  NOW,
+  row,
+} from "@/components/admin/coord/plan-progress/testData";
+import {
+  Fails,
+  httpClientOf,
+  testServer,
+  WAITS,
+} from "@/components/admin/coord/plan-progress/testServer";
 import type {
-  SubprojectListResponse,
-  SubprojectSummary,
-} from "@/lib/api/operations/coordSubprojects";
+  PlanRow,
+  StoppedGroup,
+} from "@/components/admin/coord/plan-progress/types";
+
+let server = testServer();
+vi.mock("@/services/service-factory", async () => ({
+  httpClient: httpClientOf(() => server),
+}));
 
 const fetchSubprojects = vi.fn();
 vi.mock("@/lib/api/operations/coordSubprojects", () => ({
   fetchSubprojects: (...args: unknown[]) => fetchSubprojects(...args),
 }));
 
-let mockTab: string | null = null;
-const replace = vi.fn();
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(mockTab ? { tab: mockTab } : {}),
-  useRouter: () => ({ replace, push: vi.fn() }),
-  usePathname: () => "/admin/coord/subprojects",
-}));
-
+// Next follows `history`: whoever reads the address renders again.
+const address = vi.hoisted(() => new EventTarget());
+vi.mock("next/navigation", async () => {
+  const { useMemo, useSyncExternalStore } = await import("react");
+  const follow = (onChange: () => void) => {
+    address.addEventListener("change", onChange);
+    return () => address.removeEventListener("change", onChange);
+  };
+  return {
+    useSearchParams: () => {
+      const search = useSyncExternalStore(follow, () => window.location.search);
+      return useMemo(() => new URLSearchParams(search), [search]);
+    },
+    useRouter: () => ({
+      replace: (to: string) => window.history.replaceState(null, "", to),
+    }),
+    usePathname: () => "/admin/coord/subprojects",
+  };
+});
+for (const name of ["pushState", "replaceState"] as const) {
+  const original = window.history[name].bind(window.history);
+  window.history[name] = (...args) => {
+    original(...args);
+    address.dispatchEvent(new Event("change"));
+  };
+}
 vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    ...rest
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
+  default: ({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a
+      href={href}
+      {...rest}
+      onClick={(e) => {
+        e.preventDefault();
+        window.history.pushState(null, "", href);
+      }}
+    />
   ),
 }));
 
 import CoordSubprojectsPage from "./page";
-import {
-  SUBPROJECTS_COUNTS_POLL_MS,
-  SUBPROJECTS_ROWS_POLL_MS,
-} from "./_hooks/useSubprojectsList";
 
-function summary(over: Partial<SubprojectSummary> = {}): SubprojectSummary {
-  return {
-    id: "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
-    slug: "dashboards",
-    title: "dashboards-and-presentation",
-    title_source: "root_session",
-    goal: null,
-    origin: "operator_prompt",
-    status: "open",
-    merged_into: null,
-    root_agent_session_id: null,
-    created_at: "2026-11-01T00:00:00Z",
-    updated_at: "2026-11-08T00:00:00Z",
-    closed_at: null,
-    headline: "stalled",
-    top_reason: {
-      kind: "gate_dependency_unowned",
-      summary: "Waiting on qontinui-runner#2569, whose author session closed",
-      refs: [],
-      detail: null,
-    },
-    reasons_count: 2,
-    sessions: { live: 0, total: 3 },
-    work_units: { total: 2, open: 1 },
-    last_activity_at: "2026-11-08T00:00:00Z",
-    verdict_as_of: "2026-11-08T15:00:00Z",
-    ...over,
-  };
-}
+const PAGE = "/admin/coord/subprojects";
 
-function page(
-  items: SubprojectSummary[],
-  total: number | null
-): SubprojectListResponse {
-  return {
-    items,
-    next_cursor: null,
-    truncated: false,
-    total,
-    unattached_units: { count: 4, by_class: { stalled: 1, not_started: 3 } },
-    generated_at: "2026-11-08T15:01:00Z",
-  };
-}
+const left = (names: string[], confirmed: number): PlanRow["phases"] => ({
+  read_at: daysAgo(0),
+  declared: confirmed + names.length,
+  confirmed,
+  left_count: names.length,
+  left: names.slice(0, 3).map((name, i) => ({
+    number: confirmed + i + 1,
+    label: null,
+    name: `Phase ${confirmed + i + 1}: ${name}`,
+  })),
+  partial: false,
+});
 
-const NOT_DONE = [
-  "needs_you",
-  "stalled",
-  "working",
-  "waiting",
-  "unknown",
-] as const;
-
-/** coord's `counts` facet over `totals` (a missing headline counts 0). */
-function facetOf(totals: Partial<Record<string, number | null>>) {
-  const n = (k: string) => totals[k] ?? 0;
-  return {
-    by_headline: {
-      needs_you: n("needs_you"),
-      stalled: n("stalled"),
-      working: n("working"),
-      waiting: n("waiting"),
-      done: n("done"),
-      unknown: n("unknown"),
-    },
-    folded: { one_off: 0, scheduled: 0, merged: 0 },
-    as_of: "2026-11-08T15:00:00Z",
-  };
-}
-
-/**
- * Answer each read by its filter. A `limit=1` read with no headline is a
- * SCOPE read and carries the `counts` facet (unless `facet: false`, an older
- * coord); a `limit=1` read with a headline is that view's own count; any
- * other read is rows — `rows[view]` for the first page, with
- * `cursors[view]` as its next cursor, and `rows["<view>@<cursor>"]` for the
- * page after it. Open's one read (`exclude_headline=done`) is the `open`
- * view; `refuseExclude` answers it as a coord without the parameter does —
- * `400 {"error": "unknown_query_parameter", "unknown": ["exclude_headline"]}` —
- * in the shape the browser receives it. In production that is `"flat"`: the
- * backend's `error_handler` spreads coord's fields onto the top level of its
- * envelope, beside its own `message`, `timestamp` and `path`. `"nested"` is
- * the same object under `detail`, as an app without that handler serves it.
- */
-function route(
-  totals: Partial<Record<string, number | null>>,
-  rows: Partial<Record<string, SubprojectSummary[]>> = {},
-  opts: {
-    facet?: boolean;
-    cursors?: Partial<Record<string, string>>;
-    refuseExclude?: "flat" | "nested";
-    /** The rows reads' `topics_status`; absent (an older coord) when unset. */
-    topicsStatus?: string;
-  } = {}
-) {
-  const topics =
-    opts.topicsStatus === undefined ? {} : { topics_status: opts.topicsStatus };
-  fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-    const headline = query.get("headline");
-    const excludesDone = query.get("exclude_headline") === "done";
-    if (excludesDone && opts.refuseExclude) {
-      const refusal = {
-        error: "unknown_query_parameter",
-        unknown: ["exclude_headline"],
-      };
-      const body =
-        opts.refuseExclude === "flat"
-          ? {
-              ...refusal,
-              message: "unknown_query_parameter",
-              timestamp: 1_799_000_000,
-              path: `http://localhost/api/v1/operations/subprojects?${query.toString()}`,
-            }
-          : { detail: refusal };
-      throw new Error(
-        `GET /api/v1/operations/subprojects?${query.toString()} failed: 400 - ${JSON.stringify(body)}`
-      );
-    }
-    if (query.get("limit") === "1") {
-      if (headline !== null) return page([], totals[headline] ?? 0);
-      const scopeTotal =
-        query.get("status") === "all"
-          ? (totals.all ?? 0)
-          : NOT_DONE.reduce((sum, h) => sum + (totals[h] ?? 0), 0);
-      return opts.facet === false
-        ? page([], scopeTotal)
-        : { ...page([], scopeTotal), counts: facetOf(totals) };
-    }
-    const view = headline ?? (excludesDone ? "open" : "all");
-    const cursor = query.get("cursor");
-    if (cursor)
-      return {
-        ...page(rows[`${view}@${cursor}`] ?? [], totals[view] ?? 0),
-        ...topics,
-      };
-    return {
-      ...page(rows[view] ?? [], totals[view] ?? 0),
-      next_cursor: opts.cursors?.[view] ?? null,
-      ...topics,
-    };
-  });
-}
-
-function queries(): string[] {
-  return fetchSubprojects.mock.calls.map((c) =>
-    (c[0] as URLSearchParams).toString()
+function some(
+  n: number,
+  name: string,
+  group: StoppedGroup,
+  more: Partial<PlanRow> = {}
+): PlanRow[] {
+  return Array.from({ length: n }, (_, i) =>
+    row({
+      slug: `${name}-${i + 1}`,
+      title: `Plan: ${name} ${i + 1}`,
+      group,
+      ...more,
+    })
   );
 }
 
-function tabCount(tab: string): HTMLElement {
-  return screen.getByTestId(`coord-subprojects-tab-${tab}`);
-}
+const UNREAD = { phases: null, pull_requests_landed: null };
 
-/** A tab's count note: its count's hover title (`null` when current). */
-function noteOf(tab: string): string | null {
-  return tabCount(tab).querySelector("[title]")?.getAttribute("title") ?? null;
-}
+/** Every section once: 18 plans. */
+const STOPPED = [
+  ...some(7, "Nearly", "one_phase_left", { phases: left(["The proof"], 3) }),
+  ...some(4, "Halfway", "several_phases_left"),
+  ...some(1, "Untouched", "nothing_confirmed", {
+    phases: left(["The start", "The rest"], 0),
+  }),
+  ...some(1, "Loose", "no_phases", { phases: left([], 0) }),
+  ...some(1, "Dark", "could_not_read", {
+    ...UNREAD,
+    progress: "could_not_read",
+  }),
+  ...some(2, "Done", "only_needs_closing", { phases: left([], 4) }),
+  ...some(2, "Claimed", "one_phase_left", {
+    document_status: "SHIPPED 2026-12-01",
+  }),
+];
 
-const CALM = {
-  needs_you: 0,
-  stalled: 0,
-  working: 1,
-  waiting: 2,
-  done: 5,
-  all: 8,
-  unknown: 0,
+const asking = (slug: string, days: number, more: Partial<PlanRow> = {}) =>
+  row({
+    slug,
+    title: `Plan: ${slug}`,
+    group: null,
+    class: "waiting_on_gate",
+    asks: [
+      ask({ text: `May ${slug} go on?`, gate_id: slug, since: daysAgo(days) }),
+    ],
+    ...more,
+  });
+const ASKING = [
+  asking("First", 9, {
+    asks: [
+      ask({
+        kind: "question",
+        text: "Which of the two?",
+        question_id: "q-1",
+        since: daysAgo(9),
+      }),
+      ask({ since: daysAgo(1) }),
+    ],
+  }),
+  asking("Second", 6),
+  asking("Third", 5),
+  asking("Fourth", 4),
+  asking("Fifth", 3),
+];
+
+const counts = {
+  stopped: STOPPED.length,
+  ends_without_restart: 1,
+  needs_operator: ASKING.length,
 };
 
-describe("/admin/coord/subprojects", () => {
-  beforeEach(() => {
-    fetchSubprojects.mockReset();
-    replace.mockReset();
-    mockTab = null;
+/** Coord serves its lists, and every one of them holds plans. */
+function full() {
+  return testServer({
+    lists: {
+      stopped: listOf("stopped", STOPPED, { counts }),
+      needs_operator: listOf("needs_operator", ASKING, { counts }),
+      ends_without_restart: listOf(
+        "ends_without_restart",
+        [
+          row({
+            slug: "later",
+            title: "Plan: Later",
+            group: null,
+            class: "waiting_on_gate",
+            waits_count: 2,
+          }),
+        ],
+        { counts, left_out: 3 }
+      ),
+    },
+    blocked: [
+      { slug: "stuck", title: "Plan: Stuck", status: "blocked" },
+      { slug: "resumes", title: "Plan: Resumes", status: "blocked" },
+      { slug: "lost", title: "Plan: Lost", status: "blocked" },
+    ],
+    byName: [
+      row({
+        slug: "stuck",
+        title: "Plan: Stuck",
+        status: "blocked",
+        class: "blocked",
+        group: null,
+      }),
+      row({
+        slug: "resumes",
+        starts_next: true,
+        status: "blocked",
+        class: "blocked",
+        group: null,
+      }),
+    ],
+    others: {
+      stuck: {
+        work_unit: { slug: "stuck" },
+        recent_history: [
+          {
+            to_status: "blocked",
+            reason: "The old runner cannot be reached from here.",
+            transitioned_at: daysAgo(3),
+          },
+        ],
+      },
+    },
+  });
+}
+
+async function open(at = "") {
+  window.history.replaceState(null, "", `${PAGE}${at}`);
+  const view = render(<CoordSubprojectsPage />);
+  await waitFor(() =>
+    expect(strip()).not.toHaveTextContent("Reading which plans")
+  );
+  return view;
+}
+
+const strip = () => screen.getByTestId("coord-subprojects-plans-strip");
+const page = () => screen.getByTestId("coord-subprojects-plans");
+const refresh = () =>
+  act(async () => {
+    fireEvent.click(screen.getByTestId("coord-subprojects-plans-refresh"));
+  });
+const section = (list: string) => screen.findByTestId(`coord-plans-${list}`);
+const sections = () =>
+  [...document.querySelectorAll("section[data-testid^=coord-plans-]")].map(
+    (s) => s.getAttribute("data-testid")?.replace("coord-plans-", "")
+  );
+const linesIn = (node: HTMLElement) =>
+  within(node).queryAllByTestId("coord-plan-line");
+const tab = (view: string) =>
+  screen.getByTestId(`coord-subprojects-view-${view}`);
+const pressed = () =>
+  [...document.querySelectorAll("[data-testid^=coord-subprojects-view-]")]
+    .filter((b) => b.getAttribute("aria-pressed") === "true")
+    .map((b) => b.textContent);
+const search = (words: string) =>
+  fireEvent.change(screen.getByTestId("coord-subprojects-plans-search"), {
+    target: { value: words },
+  });
+const askedFor = (part: string) =>
+  server.asked.filter((url) => url.includes(part)).length;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  server = full();
+  fetchSubprojects.mockReset();
+  fetchSubprojects.mockResolvedValue({ items: [], total: 12 });
+});
+
+describe("the overview", () => {
+  it("says how many plans wait for him and how many have stopped", async () => {
+    await open();
+    expect(strip()).toHaveAttribute("data-health-level", "red");
+    expect(strip()).toHaveTextContent(
+      "5 plans wait for you. 18 have stopped, and nothing is set to start them."
+    );
+    expect(strip()).toHaveTextContent(
+      "4 of them may be finished: 2 only need closing, and 2 say so in their own text."
+    );
+    expect(strip()).toHaveTextContent(
+      "What 1 of them is missing could not be read."
+    );
+    expect(strip()).toHaveTextContent("Read just now.");
+    expect(pressed()).toEqual(["Overview"]);
+    expect(tab("needs_you")).toHaveTextContent("Need you5");
+    expect(tab("stopped")).toHaveTextContent("Stopped18");
+    expect(tab("groups")).toHaveTextContent("Session groups12 stalled");
   });
 
-  it("opens on Open with a red strip and live tab counts when anything is stalled", async () => {
-    route({ ...CALM, stalled: 2, needs_you: 1 }, { open: [summary()] });
-    render(<CoordSubprojectsPage />);
-    const strip = await screen.findByTestId("coord-subprojects-strip");
-    await waitFor(() =>
-      expect(strip).toHaveTextContent("1 needs you · 2 stalled")
-    );
-    expect(within(tabCount("stalled")).getByText("2")).toBeInTheDocument();
-    // Open is every headline but done: 1 + 2 + 1 + 2 + 0.
-    expect(within(tabCount("open")).getByText("6")).toBeInTheDocument();
-    // Open is the default view: no tab parameter reads it, in ONE read.
-    await waitFor(() =>
-      expect(queries()).toContain("status=open&exclude_headline=done&limit=100")
-    );
-    expect(
-      screen.getByTestId("coord-subprojects-unattached")
-    ).toHaveTextContent(
-      "Work units that belong to no subproject: 4 (stalled 1, not started 3)"
-    );
-    expect(
-      await screen.findByTestId("coord-subproject-row")
-    ).toBeInTheDocument();
-  });
-
-  it("reads every count from coord's facet in two reads, and Open's rows in ONE", async () => {
-    route({ ...CALM, stalled: 2 });
-    render(<CoordSubprojectsPage />);
-    await waitFor(() =>
-      expect(within(tabCount("stalled")).getByText("2")).toBeInTheDocument()
-    );
-    expect(
-      queries()
-        .filter((q) => q.endsWith("limit=1"))
-        .sort()
-    ).toEqual(["status=all&limit=1", "status=open&limit=1"]);
-    expect(queries().filter((q) => q.endsWith("limit=100"))).toEqual([
-      "status=open&exclude_headline=done&limit=100",
+  it("starts with what waits for him, and then the plans by what they miss", async () => {
+    await open();
+    await section("ends_after_wait");
+    await section("blocked");
+    await section("needs_you");
+    expect(sections()).toEqual([
+      "needs_you",
+      "blocked",
+      "one_left",
+      "several_left",
+      "none_confirmed",
+      "no_phases",
+      "could_not_read",
+      "needs_closing",
+      "say_finished",
+      "ends_after_wait",
     ]);
-    expect(within(tabCount("open")).getByText("5")).toBeInTheDocument();
-    expect(within(tabCount("done")).getByText("5")).toBeInTheDocument();
-    expect(within(tabCount("all")).getByText("8")).toBeInTheDocument();
   });
 
-  it.each(["flat", "nested"] as const)(
-    "reads Open per headline when coord refuses exclude_headline as unknown (%s body) — and keeps doing so",
-    async (shape) => {
-      route(
-        CALM,
+  it("shows the first plans of a section and leads to all of them", async () => {
+    await open();
+    const nearly = await section("one_left");
+    expect(linesIn(nearly)).toHaveLength(5);
+    expect(nearly).toHaveTextContent(
+      "It may be done: a check or a decision leaves no pull request."
+    );
+    fireEvent.click(
+      within(nearly).getByRole("link", {
+        name: "See all 7: One phase not confirmed",
+      })
+    );
+    expect(window.location.search).toBe("?show=one_left");
+    expect(sections()).toEqual(["one_left"]);
+    expect(linesIn(await section("one_left"))).toHaveLength(7);
+    expect(pressed()).toEqual(["One phase not confirmed7"]);
+  });
+
+  it("does not hide one plan alone behind a link", async () => {
+    await open();
+    const halfway = await section("several_left");
+    expect(linesIn(halfway)).toHaveLength(4);
+    expect(within(halfway).queryByRole("link")).toBeNull();
+  });
+
+  it("has as many plans in its sections as have stopped", async () => {
+    await open();
+    await section("say_finished");
+    const held = sections().filter(
+      (id) => !["needs_you", "blocked", "ends_after_wait"].includes(id ?? "")
+    );
+    let sum = 0;
+    for (const id of held) {
+      const node = await section(id ?? "");
+      const all = within(node).queryByText(/^See all/);
+      sum += all
+        ? Number(all.textContent?.replace("See all ", ""))
+        : linesIn(node).length;
+    }
+    expect(sum).toBe(18);
+  });
+
+  it("opens a line in place: how the plan stands, what is missing, its page", async () => {
+    await open();
+    const [line] = linesIn(await section("one_left"));
+    expect(line).toHaveTextContent("Nearly 1");
+    expect(line).toHaveTextContent("3 of 4 phases");
+    expect(line).toHaveTextContent("Phase 4: The proof");
+    expect(line).toHaveTextContent("changed 28d ago");
+    fireEvent.click(within(line!).getByRole("button"));
+    expect(line).toHaveTextContent(
+      "Nothing has changed for 28 days, and nothing is set to start it."
+    );
+    expect(line).toHaveTextContent("Repository: qontinui-coord");
+    expect(within(line!).getByRole("link")).toHaveAttribute(
+      "href",
+      "/admin/coord/subprojects/Nearly-1"
+    );
+  });
+
+  it("names several missing phases one by one, and a single one only once", async () => {
+    await open();
+    const [nearly] = linesIn(await section("one_left"));
+    fireEvent.click(within(nearly!).getByRole("button"));
+    expect(nearly).toHaveTextContent("Missing: phase 4, The proof.");
+    expect(nearly).not.toHaveTextContent("Not confirmed:");
+    const [halfway] = linesIn(await section("several_left"));
+    fireEvent.click(within(halfway!).getByRole("button"));
+    expect(halfway).toHaveTextContent("Not confirmed:");
+    expect(within(halfway!).getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("explains on a press what stopped means, in coord's words", async () => {
+    await open();
+    expect(screen.queryByTestId("coord-subprojects-stopped-rule")).toBeNull();
+    fireEvent.click(screen.getByText("What does “stopped” mean?"));
+    expect(
+      screen.getByTestId("coord-subprojects-stopped-rule")
+    ).toHaveTextContent(
+      "A plan has stopped when nothing changed on it for 14 days."
+    );
+  });
+
+  it("is calm when nothing waits and nothing stopped", async () => {
+    const none = { stopped: 0, ends_without_restart: 0, needs_operator: 0 };
+    server = testServer({
+      lists: {
+        stopped: listOf("stopped", [], { counts: none }),
+        needs_operator: listOf("needs_operator", [], { counts: none }),
+        ends_without_restart: listOf("ends_without_restart", [], {
+          counts: none,
+        }),
+      },
+      byName: [],
+    });
+    await open();
+    await waitFor(() => expect(sections()).toEqual([]));
+    expect(strip()).toHaveAttribute("data-health-level", "neutral");
+    expect(strip()).toHaveTextContent(
+      "No plan waits for you, and none has stopped."
+    );
+  });
+});
+
+describe("the plans that wait for him", () => {
+  it("say what they ask, for how long, and lead to exactly that", async () => {
+    await open();
+    const entries = within(await section("needs_you")).getAllByTestId(
+      "coord-plan-needs-you"
+    );
+    expect(entries).toHaveLength(3);
+    const [first, second] = entries;
+    expect(first).toHaveTextContent("Which of the two?");
+    expect(first).toHaveTextContent("waiting for 9 days · 1 more");
+    expect(
+      within(first!)
+        .getAllByRole("link")
+        .map((a) => [a.textContent, a.getAttribute("href")])
+    ).toEqual([
+      ["First", "/admin/coord/subprojects/First"],
+      ["Answer", "/admin/coord/questions/q-1"],
+    ]);
+    expect(
+      within(second!).getByRole("link", { name: "Open the approval" })
+    ).toHaveAttribute("href", "/admin/coord/gates?gate=Second");
+  });
+
+  it("have a list of their own", async () => {
+    await open("?show=needs_you");
+    const list = await section("needs_you");
+    await waitFor(() =>
+      expect(within(list).getAllByTestId("coord-plan-needs-you")).toHaveLength(
+        5
+      )
+    );
+    expect(pressed()).toEqual(["Need you5"]);
+  });
+});
+
+describe("a question to him", () => {
+  it("is shown without what stands around it", async () => {
+    const around = "The disk of that computer is full again. ".repeat(12);
+    server.lists.needs_operator = listOf("needs_operator", [
+      asking("First", 9, {
+        asks: [ask({ text: `May the old logs be deleted? ${around}` })],
+      }),
+    ]);
+    await open();
+    const list = await section("needs_you");
+    expect(list).toHaveTextContent("May the old logs be deleted?");
+    expect(list).not.toHaveTextContent("is full again");
+  });
+});
+
+describe("how many plans wait for him", () => {
+  it("is the number of those shown, also when coord counted earlier", async () => {
+    server.lists.stopped = listOf("stopped", STOPPED, {
+      counts: { ...counts, needs_operator: 3 },
+    });
+    await open();
+    await section("needs_you");
+    await waitFor(() =>
+      expect(tab("needs_you")).toHaveTextContent("Need you5")
+    );
+    expect(strip()).toHaveTextContent("5 plans wait for you.");
+  });
+
+  it("is taken from the newest answer that says it", async () => {
+    await open();
+    await section("needs_you");
+    await waitFor(() =>
+      expect(tab("needs_you")).toHaveTextContent("Need you5")
+    );
+    fireEvent.click(tab("stopped"));
+    server.lists.stopped = listOf("stopped", STOPPED, {
+      counts: { ...counts, needs_operator: 3 },
+    });
+    await refresh();
+    await waitFor(() =>
+      expect(tab("needs_you")).toHaveTextContent("Need you3")
+    );
+    expect(strip()).toHaveTextContent("3 plans wait for you.");
+  });
+});
+
+describe("the blocked plans", () => {
+  it("are those that nothing is set to start, each with its reason", async () => {
+    await open();
+    const blocked = await section("blocked");
+    await waitFor(() =>
+      expect(blocked).toHaveTextContent(
+        "Coord's note: “The old runner cannot be reached from here.”"
+      )
+    );
+    expect(linesIn(blocked)).toHaveLength(1);
+    expect(blocked).toHaveTextContent("Stuck");
+    expect(blocked).toHaveTextContent("blocked 3d ago");
+    expect(blocked).toHaveTextContent(
+      "For 1 more blocked plan it is not known whether something is set to start it."
+    );
+  });
+});
+
+describe("the order of the blocked plans", () => {
+  it("is the newest change first, and each of the first has its reason", async () => {
+    const names = ["a", "b", "c", "d", "e", "f"];
+    server.blocked = names.map((slug) => ({ slug, status: "blocked" }));
+    server.byName = names.map((slug, i) =>
+      row({
+        slug,
+        title: `Plan: ${slug}`,
+        group: null,
+        class: "blocked",
+        status: "blocked",
+        last_change: { at: daysAgo(20 - i), kind: "status" },
+      })
+    );
+    server.others = Object.fromEntries(
+      names.map((slug) => [
+        slug,
         {
-          stalled: [summary({ title: "a-stalled-one" })],
-          waiting: [
-            summary({
-              id: "22222222-2222-4222-8222-222222222222",
-              headline: "waiting",
-              title: "a-waiting-one",
-            }),
+          work_unit: { slug },
+          recent_history: [
+            { to_status: "blocked", reason: `Because of ${slug}` },
           ],
         },
-        { refuseExclude: shape }
-      );
-      render(<CoordSubprojectsPage />);
-      expect(await screen.findByText("a-stalled-one")).toBeInTheDocument();
-      expect(screen.getByText("a-waiting-one")).toBeInTheDocument();
-      // The refused parameter is not a failure of the view.
-      expect(
-        screen.queryByTestId("coord-subprojects-rows-stale")
-      ).not.toBeInTheDocument();
-      const before = queries().filter((q) =>
-        q.includes("exclude_headline")
-      ).length;
-      expect(before).toBe(1);
-      fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
-      await waitFor(() =>
-        expect(
-          queries().filter(
-            (q) => q === "status=open&headline=stalled&limit=100"
-          )
-        ).toHaveLength(2)
-      );
-      expect(
-        queries().filter((q) => q.includes("exclude_headline"))
-      ).toHaveLength(before);
-    }
-  );
-
-  it("reads Open per headline when coord IGNORED exclude_headline — a done row in its answer proves it", async () => {
-    route(CALM, {
-      // What a coord that ignored the parameter answers: every open subproject.
-      open: [
-        summary({ title: "still-open" }),
-        summary({
-          id: "33333333-3333-4333-8333-333333333333",
-          headline: "done",
-          title: "already-done",
-        }),
-      ],
-      stalled: [summary({ title: "still-open" })],
-    });
-    render(<CoordSubprojectsPage />);
-    expect(await screen.findByText("still-open")).toBeInTheDocument();
-    expect(screen.queryByText("already-done")).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(queries()).toContain("status=open&headline=stalled&limit=100")
-    );
-    // Once fallen back, a refresh does not try the ignored parameter again.
-    const tried = queries().filter((q) =>
-      q.includes("exclude_headline")
-    ).length;
-    fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
-    await waitFor(() =>
-      expect(
-        queries().filter((q) => q === "status=open&headline=stalled&limit=100")
-      ).toHaveLength(2)
-    );
-    expect(
-      queries().filter((q) => q.includes("exclude_headline"))
-    ).toHaveLength(tried);
-  });
-
-  it("never renders an all-done first page from a coord that ignored the parameter as 'nothing open'", async () => {
-    const done = (id: string, title: string) =>
-      summary({ id, title, headline: "done", top_reason: null });
-    route(CALM, {
-      open: [
-        done("11111111-1111-4111-8111-111111111111", "done-one"),
-        done("22222222-2222-4222-8222-222222222222", "done-two"),
-      ],
-      waiting: [
-        summary({
-          id: "44444444-4444-4444-8444-444444444444",
-          headline: "waiting",
-          title: "an-open-one",
-        }),
-      ],
-    });
-    render(<CoordSubprojectsPage />);
-    expect(await screen.findByText("an-open-one")).toBeInTheDocument();
-    expect(screen.queryByText("done-one")).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("coord-subprojects-empty")
-    ).not.toBeInTheDocument();
-  });
-
-  it("starts Open again per headline when a LATER page shows coord ignored the parameter", async () => {
-    route(
-      CALM,
-      {
-        open: [summary({ title: "page-one" })],
-        "open@c2": [
-          summary({
-            id: "55555555-5555-4555-8555-555555555555",
-            headline: "done",
-            title: "a-done-one",
-          }),
-        ],
-        stalled: [summary({ title: "per-headline-row" })],
-      },
-      { cursors: { open: "c2" } }
-    );
-    render(<CoordSubprojectsPage />);
-    await screen.findByText("page-one");
-    fireEvent.click(screen.getByTestId("coord-subprojects-load-more"));
-    // The pages read through the ignored parameter are no view of Open:
-    // it starts again, per headline, from the first page.
-    expect(await screen.findByText("per-headline-row")).toBeInTheDocument();
-    expect(screen.queryByText("a-done-one")).not.toBeInTheDocument();
-    expect(screen.queryByText("page-one")).not.toBeInTheDocument();
-    expect(
-      screen.queryByTestId("coord-subprojects-rows-paused")
-    ).not.toBeInTheDocument();
-  });
-
-  it("keeps a tab chosen since when Open's later page proves the parameter was ignored", async () => {
-    route(
-      CALM,
-      {
-        open: [summary({ title: "open-page-one" })],
-        stalled: [summary({ title: "per-headline-open-row" })],
-        waiting: [
-          summary({
-            id: "66666666-6666-4666-8666-666666666666",
-            headline: "waiting",
-            title: "a-waiting-row",
-          }),
-        ],
-      },
-      { cursors: { open: "c2" } }
-    );
-    const answered = fetchSubprojects.getMockImplementation();
-    let answerPageTwo: (() => void) | undefined;
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.get("cursor") === "c2")
-        return new Promise((resolve) => {
-          answerPageTwo = () =>
-            resolve(
-              page(
-                [
-                  summary({
-                    id: "77777777-7777-4777-8777-777777777777",
-                    headline: "done",
-                    title: "a-done-row",
-                  }),
-                ],
-                0
-              )
-            );
-        });
-      return answered?.(query);
-    });
-    const { rerender } = render(<CoordSubprojectsPage />);
-    await screen.findByText("open-page-one");
-    fireEvent.click(screen.getByTestId("coord-subprojects-load-more"));
-    await waitFor(() => expect(answerPageTwo).toBeDefined());
-    // The operator moves to Waiting while Open's next page is out.
-    mockTab = "waiting";
-    rerender(<CoordSubprojectsPage />);
-    expect(await screen.findByText("a-waiting-row")).toBeInTheDocument();
-    // Open's page answers with a done row: Open is re-read per headline — as
-    // Load more's own, older read, so it cannot replace Waiting's rows.
-    await act(async () => {
-      answerPageTwo?.();
-    });
-    await waitFor(() =>
-      expect(queries()).toContain("status=open&headline=stalled&limit=100")
-    );
-    // Let those reads answer and settle before looking: the claim is about
-    // what their settling does (nothing, here), not about a moment before it.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(screen.getByText("a-waiting-row")).toBeInTheDocument();
-    expect(screen.queryByText("per-headline-open-row")).not.toBeInTheDocument();
-    expect(screen.queryByText("a-done-row")).not.toBeInTheDocument();
-  });
-
-  it("calls a refusal of some OTHER parameter a failed read, not a reason to fall back", async () => {
-    route(CALM, { open: [summary()] });
-    const answered = fetchSubprojects.getMockImplementation();
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.get("exclude_headline") === "done")
-        throw new Error(
-          `GET /api/v1/operations/subprojects?${query.toString()} failed: 400 - {"detail":{"error":"unknown_query_parameter","unknown":["origin"]}}`
-        );
-      return answered?.(query);
-    });
-    render(<CoordSubprojectsPage />);
-    await waitFor(() =>
-      expect(screen.getByTestId("coord-subprojects-empty")).toHaveTextContent(
-        /^Whether any subproject is in this view is unknown/
-      )
-    );
-    expect(queries()).not.toContain("status=open&headline=stalled&limit=100");
-  });
-
-  it("lists a stalled one-session subproject with no work units under Stalled AND Open — never folded", async () => {
-    const lone = summary({
-      title: "a-lone-stall",
-      headline: "stalled",
-      sessions: { live: 0, total: 1 },
-      work_units: { total: 0, open: 0 },
-    });
-    route({ ...CALM, stalled: 1 }, { open: [lone], stalled: [lone] });
-    const { rerender } = render(<CoordSubprojectsPage />);
-    expect(await screen.findByText("a-lone-stall")).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("coord-subprojects-folded")
-    ).not.toBeInTheDocument();
-    mockTab = "stalled";
-    rerender(<CoordSubprojectsPage />);
-    await waitFor(() =>
-      expect(queries()).toContain("status=open&headline=stalled&limit=100")
-    );
-    expect(await screen.findByText("a-lone-stall")).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("coord-subprojects-folded")
-    ).not.toBeInTheDocument();
-  });
-
-  it("says a count is stale on its tab, the strip and the 'of M' line when its read fails after a success", async () => {
-    mockTab = "all";
-    route(CALM, { all: [summary({ title: "row-under-all" })] });
-    render(<CoordSubprojectsPage />);
-    await screen.findByText("row-under-all");
-    await waitFor(() =>
-      expect(within(tabCount("all")).getByText("8")).toBeInTheDocument()
-    );
-    expect(noteOf("all")).toBeNull();
-    expect(
-      screen.getByTestId("coord-subprojects-page-count")
-    ).toHaveTextContent("1 loaded of 8.");
-    const answered = fetchSubprojects.getMockImplementation();
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.toString() === "status=all&limit=1")
-        throw new TypeError("Failed to fetch");
-      return answered?.(query);
-    });
-    fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
-    await waitFor(() =>
-      expect(noteOf("all")).toEqual(
-        "the last good count; the latest read failed (coord did not answer (Failed to fetch))"
-      )
-    );
-    // The number is kept, and starred.
-    expect(tabCount("all").textContent).toContain("8*");
-    expect(tabCount("done").textContent).toContain("5*");
-    // The views the strip's own sentence does not cover are named on it.
-    expect(screen.getByTestId("coord-subprojects-strip")).toHaveTextContent(
-      "Done and All are the last good counts — the latest read failed (coord did not answer (Failed to fetch))."
-    );
-    expect(
-      screen.getByTestId("coord-subprojects-page-count")
-    ).toHaveTextContent(
-      "1 loaded of 8 (the last good count; its latest read failed)."
-    );
-    // The open scope still answered: its tabs carry nothing.
-    expect(noteOf("open")).toBeNull();
-  });
-
-  it("applies an older count read that answers after a newer one failed — and calls it stale", async () => {
-    mockTab = "all";
-    const pending: Array<(n: number) => void> = [];
-    route(CALM, { all: [] });
-    const answered = fetchSubprojects.getMockImplementation();
-    let allScopeReads = 0;
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.toString() === "status=all&limit=1") {
-        allScopeReads += 1;
-        if (allScopeReads === 1)
-          // The first (mount) read hangs until the test releases it.
-          return new Promise((resolve) => {
-            pending.push((n) => resolve({ ...page([], n), counts: null }));
-          });
-        throw new TypeError("Failed to fetch");
-      }
-      return answered?.(query);
-    });
-    render(<CoordSubprojectsPage />);
-    await waitFor(() => expect(allScopeReads).toBe(1));
-    // A newer read fails while the first is still out.
-    fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
-    await waitFor(() => expect(allScopeReads).toBe(2));
-    await waitFor(() =>
-      expect(noteOf("all")).toEqual(expect.stringMatching(/^could not be read/))
-    );
-    // The older read now answers: its number is real — applied, and stale.
-    await act(async () => {
-      pending[0]?.(12);
-    });
-    await waitFor(() =>
-      expect(within(tabCount("all")).getByText(/12/)).toBeInTheDocument()
-    );
-    expect(tabCount("all").textContent).toContain("12*");
-    expect(noteOf("all")).toEqual(
-      expect.stringMatching(/^the last good count; the latest read failed/)
-    );
-  });
-
-  it("ignores an older count read that fails after a newer one answered", async () => {
-    mockTab = "all";
-    const pending: Array<() => void> = [];
-    route(CALM, { all: [] });
-    const answered = fetchSubprojects.getMockImplementation();
-    let allScopeReads = 0;
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.toString() === "status=all&limit=1") {
-        allScopeReads += 1;
-        if (allScopeReads === 1)
-          return new Promise((_, reject) => {
-            pending.push(() => reject(new TypeError("Failed to fetch")));
-          });
-      }
-      return answered?.(query);
-    });
-    render(<CoordSubprojectsPage />);
-    await waitFor(() => expect(allScopeReads).toBe(1));
-    fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
-    await waitFor(() =>
-      expect(within(tabCount("all")).getByText("8")).toBeInTheDocument()
-    );
-    await act(async () => {
-      pending[0]?.();
-    });
-    // The superseded failure changes nothing: current, unstarred.
-    expect(noteOf("all")).toBeNull();
-    expect(tabCount("all").textContent).not.toContain("*");
-  });
-
-  it("falls back to one count read per view when coord sends no facet", async () => {
-    route({ ...CALM, stalled: 2 }, {}, { facet: false });
-    render(<CoordSubprojectsPage />);
-    await waitFor(() =>
-      expect(within(tabCount("stalled")).getByText("2")).toBeInTheDocument()
-    );
-    expect(queries().filter((q) => q.endsWith("limit=1"))).toEqual(
-      expect.arrayContaining([
-        "status=open&limit=1",
-        "status=all&limit=1",
-        "status=open&headline=needs_you&limit=1",
-        "status=open&headline=stalled&limit=1",
-        "status=open&headline=working&limit=1",
-        "status=open&headline=waiting&limit=1",
-        "status=open&headline=unknown&limit=1",
-        "status=all&headline=done&limit=1",
       ])
     );
-    // Open is the sum of its five views' own counts: 0 + 2 + 1 + 2 + 0.
+    await open();
+    await waitFor(async () =>
+      expect(
+        linesIn(await section("blocked")).map(
+          (line) => line.textContent?.match(/Because of \w/)?.[0]
+        )
+      ).toEqual(["Because of f", "Because of e", "Because of d"])
+    );
+    // Each reason is a read of its own: one more than is shown, not all.
+    expect(names.filter((n) => askedFor(`plans/${n}`) > 0)).toEqual([
+      "c",
+      "d",
+      "e",
+      "f",
+    ]);
+  });
+});
+
+describe("one list", () => {
+  it("shows fifty plans first and more on a press", async () => {
+    const many = some(75, "Many", "one_phase_left");
+    server.lists.stopped = listOf("stopped", many);
+    await open("?show=stopped");
+    const list = await section("stopped");
+    expect(linesIn(list)).toHaveLength(50);
+    expect(list).toHaveTextContent("50 of 75 plans shown");
+    fireEvent.click(within(list).getByText("Show 20 more"));
+    expect(linesIn(list)).toHaveLength(70);
+    expect(list).toHaveTextContent("70 of 75 plans shown");
+  });
+
+  it("says so when it holds no plan any more", async () => {
+    await open("?show=still_reading");
+    expect(await section("still_reading")).toHaveTextContent(
+      "No plan is in this list now."
+    );
+  });
+
+  it("names the plans that coord leaves out of it", async () => {
+    await open("?show=ends_after_wait");
     await waitFor(() =>
-      expect(within(tabCount("open")).getByText("5")).toBeInTheDocument()
-    );
-    expect(within(tabCount("all")).getByText("8")).toBeInTheDocument();
-  });
-
-  it("words a per-view count that failed as a failed read, never as 'not taken'", async () => {
-    route(CALM, {}, { facet: false });
-    const answered = fetchSubprojects.getMockImplementation();
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.get("headline") === "stalled" && query.get("limit") === "1")
-        throw new TypeError("Failed to fetch");
-      return answered?.(query);
-    });
-    render(<CoordSubprojectsPage />);
-    const strip = screen.getByTestId("coord-subprojects-strip");
-    await waitFor(() =>
-      expect(strip).toHaveTextContent(/the stalled count could not be read/)
-    );
-    expect(strip).toHaveAttribute("data-health-level", "amber");
-    expect(within(tabCount("stalled")).getByText("–")).toBeInTheDocument();
-  });
-
-  it("re-reads the counts less often than the rows", () => {
-    expect(SUBPROJECTS_COUNTS_POLL_MS).toBeGreaterThan(
-      SUBPROJECTS_ROWS_POLL_MS
-    );
-  });
-
-  it("renders one line per subproject: sessions, title, headline, reason, times", async () => {
-    route(CALM, { open: [summary()] });
-    render(<CoordSubprojectsPage />);
-    const row = await screen.findByTestId("coord-subproject-row");
-    expect(row).toHaveTextContent("0/3");
-    expect(row).toHaveTextContent("dashboards-and-presentation");
-    expect(row).toHaveTextContent("Stalled");
-    expect(row).toHaveTextContent("Waiting on qontinui-runner#2569");
-    expect(row.querySelector("[data-status-kind]")).toHaveAttribute(
-      "data-status-kind",
-      "stalled"
-    );
-    // A label that may truncate carries its full text as a tooltip.
-    expect(
-      within(row).getByTitle("dashboards-and-presentation")
-    ).toBeInTheDocument();
-  });
-
-  it("expands a row in place with the way into the subproject's page", async () => {
-    route(CALM, { open: [summary()] });
-    render(<CoordSubprojectsPage />);
-    const row = await screen.findByTestId("coord-subproject-row");
-    // The testid is on the row's wrapper; the line itself is the toggle.
-    fireEvent.click(row.querySelector("[data-console-row]") as HTMLElement);
-    expect(await screen.findByTestId("coord-subproject-open")).toHaveAttribute(
-      "href",
-      "/admin/coord/subprojects/6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
-    );
-  });
-
-  const TOPIC_A = {
-    id: "0b7e5c1a-2d3f-4e5a-8b6c-7d8e9f0a1b2c",
-    slug: "subproject-topics",
-    title: "Subproject topics",
-  };
-  const TOPIC_B = {
-    id: "1c8f6d2b-3e4a-4f5b-9c7d-8e9f0a1b2c3d",
-    slug: "dashboards",
-    title: "Dashboards",
-  };
-
-  it("names a row's topic from the list when coord says topics are ok, and groups by it", async () => {
-    route(
-      CALM,
-      {
-        open: [
-          summary({ id: "a", title: "row-a", topic: TOPIC_A }),
-          summary({ id: "b", title: "row-b", topic: TOPIC_B }),
-          summary({ id: "c", title: "row-c", topic: TOPIC_A }),
-        ],
-      },
-      { topicsStatus: "ok" }
-    );
-    render(<CoordSubprojectsPage />);
-    await screen.findByText("row-a");
-    const cells = screen.getAllByTestId("coord-subproject-row-topic");
-    expect(cells[0]).toHaveTextContent("topic Subproject topics");
-    expect(cells[0]).toHaveAttribute("data-topic-kind", "topic");
-    const toggle = screen.getByTestId("coord-subprojects-group-by-topic");
-    expect(toggle).toBeEnabled();
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    const groups = screen.getAllByTestId("coord-subprojects-topic-group");
-    expect(
-      groups.map(
-        (g) =>
-          within(g).getByTestId("coord-subprojects-topic-group-label")
-            .textContent
+      expect(
+        screen.getByTestId("coord-plans-ends_after_wait")
+      ).toHaveTextContent(
+        "3 more plans may belong here: whether a pull request of them is open is not known."
       )
-    ).toEqual(["Dashboards", "Subproject topics"]);
-    expect(
-      within(groups[1]!).getAllByTestId("coord-subproject-row")
-    ).toHaveLength(2);
-    // One row is open at a time across groups (R5).
-    const rowsShown = screen.getAllByTestId("coord-subproject-row");
-    const lineOf = (r: HTMLElement) =>
-      r.querySelector("[data-console-row]") as HTMLElement;
-    fireEvent.click(lineOf(rowsShown[0]!));
-    fireEvent.click(lineOf(rowsShown[1]!));
-    expect(screen.getAllByTestId("coord-subproject-open")).toHaveLength(1);
-    // Grouping is built from the rows already read: no per-topic read.
-    expect(queries().every((q) => !q.includes("topic"))).toBe(true);
-  });
-
-  it("calls topic: null under ok 'no topic', and groups those rows last under No topic", async () => {
-    route(
-      CALM,
-      {
-        open: [
-          summary({ id: "a", title: "row-a", topic: null }),
-          summary({ id: "b", title: "row-b", topic: TOPIC_B }),
-        ],
-      },
-      { topicsStatus: "ok" }
     );
-    render(<CoordSubprojectsPage />);
-    await screen.findByText("row-a");
-    const cells = screen.getAllByTestId("coord-subproject-row-topic");
-    expect(cells[0]).toHaveTextContent("no topic");
-    expect(cells[0]).toHaveAttribute("data-topic-kind", "none");
-    fireEvent.click(screen.getByTestId("coord-subprojects-group-by-topic"));
-    const labels = screen
-      .getAllByTestId("coord-subprojects-topic-group-label")
-      .map((l) => l.textContent);
-    expect(labels).toEqual(["Dashboards", "No topic"]);
   });
 
-  it.each([
-    [
-      "coord could not read topics",
-      { topicsStatus: "unavailable:schema_migration_pending" },
-      /coord could not read topics \(schema_migration_pending\)/,
-    ],
-    [
-      "an older coord sends no topics_status",
-      {},
-      /this coord does not serve topic data/,
-    ],
-  ])(
-    "renders topic: null as unknown, never 'no topic', and keeps grouping off when %s",
-    async (_label, opts, reason) => {
-      route(
-        CALM,
-        { open: [summary({ topic: null })] },
-        opts as { topicsStatus?: string }
-      );
-      render(<CoordSubprojectsPage />);
-      const topicCell = await screen.findByTestId("coord-subproject-row-topic");
-      expect(topicCell).toHaveTextContent("topic –");
-      expect(topicCell).not.toHaveTextContent("no topic");
-      expect(topicCell).toHaveAttribute("data-topic-kind", "unknown");
-      expect(topicCell.getAttribute("title")).toMatch(reason);
-      const toggle = screen.getByTestId("coord-subprojects-group-by-topic");
-      expect(toggle).toBeDisabled();
-      expect(
-        screen
-          .getByTestId("coord-subprojects-group-by-topic-wrap")
-          .getAttribute("title")
-      ).toMatch(reason);
-      expect(
-        screen.queryByTestId("coord-subprojects-topic-groups")
-      ).not.toBeInTheDocument();
+  it("is left for another one by a press on its tab", async () => {
+    await open("?show=one_left&q=Nearly");
+    fireEvent.click(tab("stopped"));
+    expect(window.location.search).toBe("?show=stopped");
+    fireEvent.click(tab("overview"));
+    expect(window.location.search).toBe("");
+  });
+});
+
+describe("a search", () => {
+  it("finds plans of every list and says how each stands", async () => {
+    await open();
+    await section("ends_after_wait");
+    search("nearly 1");
+    const found = await screen.findByTestId("coord-plans-found");
+    expect(window.location.search).toBe("?q=nearly+1");
+    expect(found).toHaveTextContent("1 plan found.");
+    expect(linesIn(found)[0]).toHaveTextContent("Stopped");
+    search("later");
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-plans-found")).toHaveTextContent(
+        "Waits, then stops"
+      )
+    );
+    expect(sections()).toEqual(["found"]);
+  });
+
+  it("offers the same words on the page of all plans when it finds none", async () => {
+    await open("?q=no+such%20plan");
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-plans-found")).toHaveTextContent(
+        "No plan on this page has these words."
+      )
+    );
+    expect(
+      screen.getByRole("link", { name: "Search all plans for “no such plan”" })
+    ).toHaveAttribute("href", "/admin/coord/plans?q=no%20such%20plan");
+  });
+
+  it("does not say that there is none while a part was not read", async () => {
+    server.lists.needs_operator = new Fails(502);
+    await open("?q=cats");
+    expect(screen.getByTestId("coord-plans-found")).toHaveTextContent(
+      "No plan that was read so far has these words."
+    );
+  });
+
+  it("does not say so about one list either before it was read", async () => {
+    server.lists.needs_operator = WAITS;
+    await open("?show=needs_you&q=zebra");
+    expect(await screen.findByTestId("coord-plans-found")).toHaveTextContent(
+      "No plan that was read so far has these words."
+    );
+  });
+
+  it("is dropped by a press on a tab, also before it was applied", async () => {
+    await open();
+    search("nearly");
+    fireEvent.click(tab("stopped"));
+    await act(() => new Promise((done) => setTimeout(done, 400)));
+    expect(window.location.search).toBe("?show=stopped");
+    expect(screen.getByTestId("coord-subprojects-plans-search")).toHaveValue(
+      ""
+    );
+  });
+
+  it("stays inside the list that is open", async () => {
+    await open("?show=several_left&q=1");
+    const found = screen.getByTestId("coord-plans-found");
+    expect(found).toHaveTextContent("1 plan found.");
+    expect(found).toHaveTextContent("Halfway 1");
+  });
+});
+
+describe("a part that could not be read", () => {
+  it("says so and leaves the others", async () => {
+    server.lists.needs_operator = new Fails(502);
+    server.blocked = new Fails(500);
+    await open();
+    await waitFor(async () =>
+      expect(await section("needs_you")).toHaveTextContent(
+        "This list could not be read."
+      )
+    );
+    expect(await section("blocked")).toHaveTextContent(
+      "This list could not be read."
+    );
+    expect(linesIn(await section("one_left"))).toHaveLength(5);
+    // Coord counted them in the other answer.
+    expect(tab("needs_you")).toHaveTextContent("Need you5");
+  });
+
+  it("is not taken for an empty list of stopped plans", async () => {
+    server.lists.stopped = new Fails(500);
+    await open();
+    await waitFor(() =>
+      expect(strip()).toHaveAttribute("data-health-level", "amber")
+    );
+    expect(strip()).toHaveTextContent(
+      "How many plans have stopped is not known: the list could not be read."
+    );
+    expect(tab("stopped")).toHaveTextContent("Stopped–");
+    expect(await section("stopped")).toHaveTextContent(
+      "This list could not be read."
+    );
+    expect(await section("needs_you")).toHaveTextContent("Which of the two?");
+  });
+
+  it("keeps the last good answer when a refresh fails, and says so", async () => {
+    await open();
+    server.lists.stopped = new Fails(502);
+    await refresh();
+    expect(strip()).toHaveTextContent(
+      "This may be out of date: the last refresh failed. It was read at 12:00."
+    );
+    expect(linesIn(await section("one_left"))).toHaveLength(5);
+  });
+
+  it.each(["", "?show=stopped", "?show=one_left"])(
+    "says only once that the stopped plans may be out of date (%s)",
+    async (query) => {
+      await open(query);
+      server.lists.stopped = new Fails(502);
+      await refresh();
+      expect(strip()).toHaveTextContent("This may be out of date");
+      expect(page().textContent?.match(/out of date/g)).toHaveLength(1);
     }
   );
 
-  it("dashes every count before any read answers, and never claims an empty list", async () => {
-    fetchSubprojects.mockReturnValue(new Promise(() => {}));
-    render(<CoordSubprojectsPage />);
-    expect(screen.getByTestId("coord-subprojects-strip")).toHaveAttribute(
-      "data-health-level",
-      "amber"
-    );
-    expect(within(tabCount("stalled")).getByText("–")).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("coord-subprojects-empty")
-    ).not.toBeInTheDocument();
+  it("says beside another list that it may be out of date", async () => {
+    await open();
+    await section("blocked");
+    server.lists.needs_operator = new Fails(502);
+    server.lists.ends_without_restart = new Fails(502);
+    server.blocked = new Fails(502);
+    await refresh();
+    for (const list of ["needs_you", "blocked", "ends_after_wait"]) {
+      const late = await section(list);
+      expect(late).toHaveTextContent("This may be out of date.");
+      expect(late).toHaveTextContent(/See all|ago|waiting for/);
+    }
+    expect(strip()).not.toHaveTextContent("out of date");
   });
 
-  it("says a pending migration is unknown, never 'no subprojects'", async () => {
-    fetchSubprojects.mockRejectedValue(
-      new Error(
-        'GET /api/v1/operations/subprojects failed: 503 - {"error":"schema_migration_pending"}'
-      )
+  it("cannot tell which say they are finished without the plan library", async () => {
+    server.lists.stopped = listOf(
+      "stopped",
+      STOPPED.map((r) => ({ ...r, document_status: null })),
+      { counts, document_status_read: false }
     );
-    render(<CoordSubprojectsPage />);
-    const strip = screen.getByTestId("coord-subprojects-strip");
-    await waitFor(() => expect(strip).toHaveTextContent(/not migrated/));
-    expect(strip).toHaveAttribute("data-health-level", "amber");
-    const empty = await screen.findByTestId("coord-subprojects-empty");
-    expect(empty).toHaveTextContent(/is unknown/);
-    expect(empty).not.toHaveTextContent(/^No subproject/);
-    expect(within(tabCount("all")).getByText("–")).toBeInTheDocument();
-  });
-
-  it("calls a failed read under a newly chosen tab unknown, and never shows another tab's rows", async () => {
-    route(CALM, {
-      open: [summary({ headline: "waiting", title: "an-open-row" })],
-    });
-    const { rerender } = render(<CoordSubprojectsPage />);
-    await screen.findByText("an-open-row");
-    const answered = fetchSubprojects.getMockImplementation();
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.get("headline") === "stalled" && query.get("limit") !== "1")
-        throw new TypeError("Failed to fetch");
-      return answered?.(query);
-    });
-    mockTab = "stalled";
-    rerender(<CoordSubprojectsPage />);
-    await waitFor(() =>
-      expect(screen.getByTestId("coord-subprojects-empty")).toHaveTextContent(
-        /^Whether any subproject is in this view is unknown/
-      )
-    );
-    expect(screen.queryByText("an-open-row")).not.toBeInTheDocument();
-    // Nothing of THIS view was ever read, so there is nothing to call stale.
-    expect(
-      screen.queryByTestId("coord-subprojects-rows-stale")
-    ).not.toBeInTheDocument();
-  });
-
-  it("folds one-offs out of Done into All, and says how many it folded", async () => {
-    mockTab = "done";
-    const oneOff = summary({
-      id: "11111111-1111-4111-8111-111111111111",
-      title: "a-quick-question",
-      headline: "done",
-      top_reason: null,
-      sessions: { live: 0, total: 1 },
-      work_units: { total: 0, open: 0 },
-    });
-    const real = summary({
-      id: "22222222-2222-4222-8222-222222222222",
-      title: "shipped-feature",
-      headline: "done",
-      top_reason: null,
-    });
-    route({ ...CALM, done: 2 }, { done: [oneOff, real] });
-    render(<CoordSubprojectsPage />);
-    await screen.findByText("shipped-feature");
-    expect(screen.queryByText("a-quick-question")).not.toBeInTheDocument();
-    expect(screen.getByTestId("coord-subprojects-folded")).toHaveTextContent(
-      "1 more on this page is a one-off, scheduled or merged subproject, listed under All."
+    await open();
+    await section("one_left");
+    expect(sections()).not.toContain("say_finished");
+    expect(strip()).toHaveTextContent(
+      "Plans that say they are finished could not be told apart."
     );
   });
+});
 
-  it("says a Done page made only of one-offs is listed under All, never 'No subproject is done'", async () => {
-    mockTab = "done";
-    const oneOff = (id: string, title: string) =>
-      summary({
-        id,
-        title,
-        headline: "done",
-        top_reason: null,
-        sessions: { live: 0, total: 1 },
-        work_units: { total: 0, open: 0 },
-      });
-    route(
-      { ...CALM, done: 40 },
+describe("while coord still reads how far the plans are", () => {
+  it("shows its numbers as the least, and its own section for the rest", async () => {
+    server.lists.stopped = listOf(
+      "stopped",
+      [
+        ...STOPPED,
+        ...some(2, "Pending", "not_read_yet", {
+          ...UNREAD,
+          progress: "not_read_yet",
+        }),
+      ],
       {
-        done: [
-          oneOff("11111111-1111-4111-8111-111111111111", "q-one"),
-          oneOff("22222222-2222-4222-8222-222222222222", "q-two"),
-        ],
-      },
-      { cursors: { done: "c2" } }
-    );
-    render(<CoordSubprojectsPage />);
-    await waitFor(() =>
-      expect(screen.getByTestId("coord-subprojects-empty")).toHaveTextContent(
-        "The 2 subprojects on this page in this view are one-off, scheduled or merged, listed under All. More may be on the next page: Load more."
-      )
-    );
-    expect(screen.getByTestId("coord-subprojects-empty")).not.toHaveTextContent(
-      /No subproject/
-    );
-    expect(
-      screen.getByTestId("coord-subprojects-load-more")
-    ).toBeInTheDocument();
-  });
-
-  it("after Load more, dates the rows and says their minute refresh is paused", async () => {
-    mockTab = "stalled";
-    route(
-      { ...CALM, stalled: 2 },
-      {
-        stalled: [summary({ title: "first-page" })],
-        "stalled@c2": [
-          summary({
-            id: "33333333-3333-4333-8333-333333333333",
-            title: "second-page",
-          }),
-        ],
-      },
-      { cursors: { stalled: "c2" } }
-    );
-    render(<CoordSubprojectsPage />);
-    await screen.findByText("first-page");
-    expect(
-      screen.queryByTestId("coord-subprojects-rows-paused")
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("coord-subprojects-load-more"));
-    await screen.findByText("second-page");
-    const paused = screen.getByTestId("coord-subprojects-rows-paused");
-    expect(paused).toHaveTextContent(/^These rows are as of/);
-    expect(paused).toHaveTextContent(/not re-read every minute/);
-    expect(
-      screen.getByTestId("coord-subprojects-page-count")
-    ).toHaveTextContent("2 loaded of 2.");
-    expect(queries()).toContain(
-      "status=open&headline=stalled&limit=100&cursor=c2"
-    );
-  });
-
-  it("keeps a failed Load more with its own tab, never showing it under another", async () => {
-    mockTab = "stalled";
-    route(
-      { ...CALM, stalled: 2 },
-      {
-        stalled: [summary({ title: "first-page" })],
-        waiting: [
-          summary({
-            id: "44444444-4444-4444-8444-444444444444",
-            headline: "waiting",
-            title: "a-waiting-row",
-          }),
-        ],
-      },
-      { cursors: { stalled: "c2" } }
-    );
-    const answered = fetchSubprojects.getMockImplementation();
-    const failNextPage: Array<() => void> = [];
-    fetchSubprojects.mockImplementation(async (query: URLSearchParams) => {
-      if (query.get("cursor") === "c2")
-        return new Promise((_, reject) => {
-          failNextPage.push(() => reject(new TypeError("Failed to fetch")));
-        });
-      return answered?.(query);
-    });
-    const { rerender } = render(<CoordSubprojectsPage />);
-    await screen.findByText("first-page");
-    fireEvent.click(screen.getByTestId("coord-subprojects-load-more"));
-    await waitFor(() => expect(failNextPage).toHaveLength(1));
-    // The operator moves on while Stalled's next page is still out...
-    mockTab = "waiting";
-    rerender(<CoordSubprojectsPage />);
-    await screen.findByText("a-waiting-row");
-    // ...and it fails there: Stalled's failure, not Waiting's.
-    await act(async () => {
-      failNextPage[0]?.();
-    });
-    expect(
-      screen.queryByTestId("coord-subprojects-load-more-failed")
-    ).not.toBeInTheDocument();
-    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
-  });
-
-  it("switches views through the URL: Open needs no parameter, every other view is named", async () => {
-    mockTab = "stalled";
-    route(CALM);
-    render(<CoordSubprojectsPage />);
-    fireEvent.click(await screen.findByTestId("coord-subprojects-tab-all"));
-    expect(replace).toHaveBeenLastCalledWith(
-      "/admin/coord/subprojects?tab=all",
-      {
-        scroll: false,
+        counts: { ...counts, stopped: 20 },
+        progress_known: { plans: 20, known: 18, reading: true },
       }
     );
-    fireEvent.click(screen.getByTestId("coord-subprojects-tab-waiting"));
-    expect(replace).toHaveBeenLastCalledWith(
-      "/admin/coord/subprojects?tab=waiting",
-      { scroll: false }
+    await open();
+    expect(strip()).toHaveTextContent(
+      "Coord is still reading how far 2 of them are. This page asks again every 30 seconds."
     );
-    fireEvent.click(screen.getByTestId("coord-subprojects-tab-open"));
-    expect(replace).toHaveBeenLastCalledWith("/admin/coord/subprojects", {
-      scroll: false,
+    expect(await section("one_left")).toHaveTextContent("See all 7+");
+    expect(linesIn(await section("still_reading"))).toHaveLength(2);
+  });
+
+  it("has no number before the first answer", async () => {
+    server.lists.stopped = WAITS;
+    server.lists.needs_operator = WAITS;
+    fetchSubprojects.mockReturnValue(new Promise(() => {}));
+    window.history.replaceState(null, "", PAGE);
+    render(<CoordSubprojectsPage />);
+    expect(strip()).toHaveAttribute("data-health-level", "neutral");
+    expect(strip()).toHaveTextContent("Reading which plans have stopped…");
+    for (const view of ["needs_you", "stopped", "groups"])
+      expect(tab(view)).toHaveTextContent(/–$/);
+  });
+});
+
+describe("where coord answers its lists with a 404", () => {
+  const unit = (slug: string, days: number) => ({
+    slug,
+    title: `Plan: ${slug}`,
+    last_recorded_change_at: daysAgo(days),
+  });
+  beforeEach(() => {
+    server = testServer({
+      projectState: {
+        on_track: {
+          state: "read",
+          totals: { classes: { stalled: 523 } },
+          groups: [
+            {
+              key: "qontinui-web",
+              kind: "repo",
+              classes: {},
+              named: {
+                stalled: {
+                  units: [unit("old", 60), unit("older", 70)],
+                  omitted: 9,
+                },
+                waiting_on_gate: null,
+              },
+            },
+            {
+              key: null,
+              kind: "unattributed_repo",
+              classes: {},
+              named: {
+                stalled: { units: [unit("lonely", 80)], omitted: 0 },
+              },
+            },
+          ],
+        },
+      },
+      blocked: [{ slug: "stuck", title: "Plan: Stuck", status: "blocked" }],
     });
   });
 
-  it("keeps a view's rows across a failed refresh and says they are the last good read", async () => {
-    route(CALM, { open: [summary()] });
-    render(<CoordSubprojectsPage />);
-    await screen.findByTestId("coord-subproject-row");
-    fetchSubprojects.mockRejectedValue(new TypeError("Failed to fetch"));
-    fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
-    expect(
-      await screen.findByTestId("coord-subprojects-rows-stale")
-    ).toHaveTextContent(/latest read of this view failed/);
-    expect(screen.getByTestId("coord-subproject-row")).toBeInTheDocument();
+  it("shows the oldest of each repository and says what they are", async () => {
+    await open();
+    expect(strip()).toHaveTextContent(
+      "523 plans have stopped, and nothing is set to start them."
+    );
+    expect(strip()).toHaveTextContent(
+      "How many plans wait for you is not known here. Look at Gates and Questions."
+    );
+    await section("blocked");
+    expect(sections()).toEqual(["blocked", "stopped"]);
+    const stopped = await section("stopped");
+    expect(stopped).toHaveTextContent("The oldest change comes first.");
+    expect(stopped).toHaveTextContent(
+      "3 of 523 shown: the 2 oldest of each repository. They are the oldest, not the most important."
+    );
+    expect(linesIn(stopped).map((l) => l.textContent)).toEqual([
+      "Lonelychanged 80d ago",
+      "Olderqontinui-webchanged 70d ago",
+      "Oldqontinui-webchanged 60d ago",
+    ]);
+    expect(tab("needs_you")).toHaveTextContent("Need you–");
+    const blocked = await section("blocked");
+    expect(blocked).toHaveTextContent(
+      "Whether something is set to start them is not known here."
+    );
+    expect(blocked).not.toHaveTextContent("nothing is set to start");
+  });
+
+  it("says only once that they may be out of date", async () => {
+    await open();
+    await section("stopped");
+    server.projectState = new Fails(502);
+    await refresh();
+    expect(strip()).toHaveTextContent("This may be out of date");
+    expect(page().textContent?.match(/out of date/g)).toHaveLength(1);
+  });
+
+  it("finds a blocked plan by its reason, also one that is not shown", async () => {
+    const names = ["a", "b", "c", "d", "e", "f"];
+    server.blocked = names.map((slug) => ({ slug, status: "blocked" }));
+    server.others = {
+      f: {
+        work_unit: { slug: "f" },
+        recent_history: [{ to_status: "blocked", reason: "The zebra is ill" }],
+      },
+    };
+    await open();
+    await section("blocked");
+    search("zebra");
+    const found = await screen.findByTestId("coord-plans-found");
+    await waitFor(() => expect(found).toHaveTextContent("1 plan found."));
+  });
+
+  it("says where to look for what waits for him", async () => {
+    await open("?show=needs_you");
+    const list = await section("needs_you");
     await waitFor(() =>
-      expect(screen.getByTestId("coord-subprojects-strip")).toHaveAttribute(
-        "data-health-level",
-        "amber"
+      expect(list).toHaveTextContent(
+        "Which plans belong here is not known yet. Look at Gates and Questions."
       )
     );
+  });
+});
+
+describe("the session groups", () => {
+  it("open with those that have stopped", async () => {
+    await open();
+    fireEvent.click(tab("groups"));
+    expect(window.location.search).toBe("?tab=stalled");
+    expect(await screen.findByTestId("coord-subprojects-strip")).toBeVisible();
+    expect(screen.getByTestId("coord-subprojects-tab-stalled")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(pressed()).toEqual(["Session groups12 stalled"]);
+    fireEvent.click(tab("overview"));
+    expect(window.location.search).toBe("");
+    expect(strip()).toBeVisible();
+  });
+
+  it.each(["open", "needs_you", "done", "all"])(
+    "keep the address ?tab=%s",
+    async (view) => {
+      window.history.replaceState(null, "", `${PAGE}?tab=${view}`);
+      render(<CoordSubprojectsPage />);
+      expect(
+        await screen.findByTestId(`coord-subprojects-tab-${view}`)
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByTestId("coord-subprojects-plans")).toBeNull();
+    }
+  );
+
+  it("have no number when coord did not count them", async () => {
+    fetchSubprojects.mockResolvedValue({ items: [] });
+    await open();
+    await waitFor(() => expect(fetchSubprojects).toHaveBeenCalled());
+    await act(async () => {});
+    expect(tab("groups")).toHaveTextContent(/^Session groups–$/);
+  });
+
+  it("ask for no list of plans but the one that is counted", async () => {
+    window.history.replaceState(null, "", `${PAGE}?tab=all`);
+    render(<CoordSubprojectsPage />);
+    await waitFor(() => expect(tab("stopped")).toHaveTextContent("18"));
+    expect(askedFor("view=stopped")).toBe(1);
+    expect(askedFor("view=needs_operator")).toBe(0);
+    expect(askedFor("status=blocked")).toBe(0);
   });
 });

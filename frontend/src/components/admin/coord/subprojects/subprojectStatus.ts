@@ -1714,56 +1714,6 @@ function chipWordsOf(chip: SubprojectChip): Omit<SubprojectChipWords, "stale"> {
   }
 }
 
-// ─────────────────────────────── the home count line ─────────────────────
-
-export interface StalledLineInput {
-  /** coord's `total` for `headline=stalled`, or `null` when not counted. */
-  count: number | null;
-  loaded: boolean;
-  /** A newer read finished without replacing the count. */
-  stale: boolean;
-  /** The latest failure, when the latest read failed. */
-  failure: SubprojectReadFailure | null;
-}
-
-/**
- * `/admin/coord/home`'s one line (F3): how many subprojects have nothing
- * moving them. A dash until a read answers (R6); a kept count after a failed
- * read says it is the last good one — with the reason when there is one, and
- * still as stale when there is none (a newer read that delivered nothing is a
- * read that did not refresh it); a pending migration or an undeployed door is
- * said as what it is.
- */
-export function describeStalledLine(input: StalledLineInput): {
-  value: string;
-  note: string | null;
-} {
-  if (!input.loaded) {
-    return {
-      value: "–",
-      note: input.failure
-        ? `${readFailureWords(input.failure)} — unknown, not zero`
-        : null,
-    };
-  }
-  const value = countText(input.count);
-  if (input.stale || input.failure) {
-    return {
-      value,
-      note: input.failure
-        ? `as of the last good read; the latest failed — ${readFailureWords(input.failure)}`
-        : "as of the last good read; the latest read did not refresh it",
-    };
-  }
-  if (input.count === null) {
-    return {
-      value,
-      note: "coord answered without counting them — unknown, not zero",
-    };
-  }
-  return { value, note: null };
-}
-
 // ─────────────────────────────── topics (topics plan D9) ─────────────────
 
 /**

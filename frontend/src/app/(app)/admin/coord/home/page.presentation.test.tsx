@@ -110,10 +110,7 @@ import {
   PROJECT_STATE_ROUTE_UNAVAILABLE_TEXT,
 } from "@/components/admin/coord/coordHomeStatus";
 import { HOME_REFRESH_ACTION, HOME_REFRESH_ID } from "./_components/HomeLens";
-import {
-  resetSupplements,
-  stalledSubprojects,
-} from "./__fixtures__/supplementReads";
+import { resetSupplements } from "./__fixtures__/supplementReads";
 
 /**
  * The transport `fetchProjectState` reads through. Every answer is a FRESH
@@ -286,17 +283,12 @@ function noChangeGroup(text: string): HTMLElement {
 describe("/admin/coord/home?present=1 — safe to show an outsider", () => {
   beforeEach(resetEnvironment);
 
-  it("never READS the operator-only stalled-subprojects count, let alone shows it", async () => {
+  it("has no link to the stopped plans, whose page is not ready to be presented", async () => {
     await renderPresenting(fullBody());
-    // The page has settled (its project state landed); the line's read would
-    // have gone out on mount with the others.
-    await waitFor(() =>
-      expect(screen.queryByTestId("coord-home.unread")).not.toBeInTheDocument()
+    const block = await screen.findByTestId(
+      "coord-home.on-track.no-recorded-change"
     );
-    expect(stalledSubprojects).not.toHaveBeenCalled();
-    expect(
-      screen.queryByTestId("coord-home.stalled-subprojects")
-    ).not.toBeInTheDocument();
+    expect(block).not.toHaveTextContent("See all");
   });
 
   it("over every carrier: no write control, no cost, no identity, every caption — behind every disclosure", async () => {

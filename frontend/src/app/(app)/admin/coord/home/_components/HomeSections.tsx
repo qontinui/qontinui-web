@@ -104,6 +104,8 @@ import {
   useSubjectText,
 } from "./HomeLens";
 import { plainCleanupQuestion } from "../../gates/approvals";
+import { planHref } from "@/components/admin/coord/plan-progress/links";
+import { planListHref } from "@/components/admin/coord/plan-progress/planLists";
 import { FoldButton, useFold } from "./HomeFold";
 import { WaitingQuestions } from "./WaitingQuestions";
 import {
@@ -1666,8 +1668,8 @@ type UnitRepos = Readonly<
  * URL carries the slug, so a unit is linked only when its name AND its slug
  * clear the scope: a slug can name a client under a title that does not. A
  * unit that fails is not even handed to `LensLink`, which renders plain text
- * today (the unit's page is not presentation-ready) and would render an anchor
- * carrying the slug the day `/admin/coord/work-units/[slug]` is registered.
+ * today (the plan's page is not presentation-ready) and would render an anchor
+ * carrying the slug the day `/admin/coord/subprojects/[id]` is registered.
  * The page tests pin that by asking for neither an anchor nor a
  * `data-lens-link` (which `LensLink` puts on both of its arms), so the guard
  * is not dormant until then.
@@ -1713,7 +1715,7 @@ function NamedUnitItem({
       />
       {linkable ? (
         <LensLink
-          href={`/admin/coord/work-units/${encodeURIComponent(u.slug)}`}
+          href={planHref(u.slug)}
           className="truncate underline underline-offset-2"
           textClassName="truncate"
           title={title}
@@ -1972,6 +1974,22 @@ function GroupNamedNoChange({
   );
 }
 
+/** The way from the few plans named here to all of them. */
+function AllStoppedLink({ count }: { count: number | null }) {
+  const opens = useLinkOpens();
+  const href = planListHref("stopped");
+  if (count === 0 || !opens(href)) return null;
+  return (
+    <p className="m-0">
+      <LensLink href={href} className="underline">
+        {count === 1
+          ? "See the stopped plan"
+          : `See all ${count === null ? "" : `${count} `}stopped plans`}
+      </LensLink>
+    </p>
+  );
+}
+
 /**
  * The named units with no recorded change in the stall window, per
  * repository group, VISIBLE on first load (q7; R7 — the signal does not
@@ -2083,6 +2101,7 @@ function NamedNoChangeBlock({
           />
         ))
       )}
+      <AllStoppedLink count={totalCount} />
     </div>
   );
 }

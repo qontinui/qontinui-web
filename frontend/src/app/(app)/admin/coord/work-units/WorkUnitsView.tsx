@@ -20,8 +20,8 @@ import {
 } from "@/components/ui/select";
 import {
   BackendErrorMessage,
-  FilterTabs,
   HealthStrip,
+  PageTabs,
   RecordList,
   RefreshButton,
   SearchBox,
@@ -63,7 +63,6 @@ import {
   describeUnitsHeadline,
   groupRows,
   handedOverPr,
-  parseUnitTab,
   planUnknownCount,
   shortRepo,
   tallyOf,
@@ -400,7 +399,7 @@ export function WorkUnitsView({
     .join(" · ");
 
   const tabs = UNIT_TABS.map((t) => {
-    if (t.id === "overview") return t;
+    if (t.id === "overview") return { ...t, uncounted: true };
     const c =
       t.id === "all"
         ? { n: tallyOf(tally, "any"), floor: false }
@@ -457,15 +456,12 @@ export function WorkUnitsView({
           data-testid="coord-work-units-refresh"
         />
       </div>
-      <div className="sm:hidden">
-        <TabSelect tabs={tabs} tab={tab} onTab={onTab} />
-      </div>
-      <FilterTabs
+      <PageTabs
         tabs={tabs}
         active={tab}
         onChange={onTab}
+        label="Which work units"
         testIdPrefix="coord-work-units-tab"
-        className="hidden flex-wrap items-center gap-1.5 sm:flex [&_[data-testid=coord-work-units-tab-overview]>span]:hidden"
       />
 
       {overview && (
@@ -538,41 +534,5 @@ export function WorkUnitsView({
         />
       )}
     </div>
-  );
-}
-
-function TabSelect({
-  tabs,
-  tab,
-  onTab,
-}: {
-  tabs: readonly {
-    id: UnitTab;
-    label: string;
-    count?: number | null;
-    countIsFloor?: boolean;
-  }[];
-  tab: UnitTab;
-  onTab: (tab: UnitTab) => void;
-}) {
-  return (
-    <Select value={tab} onValueChange={(v) => onTab(parseUnitTab(v))}>
-      <SelectTrigger
-        className="w-full"
-        aria-label="Which work units"
-        data-testid="coord-work-units-tab-select"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {tabs.map((t) => (
-          <SelectItem key={t.id} value={t.id}>
-            {t.label}
-            {t.id !== "overview" &&
-              ` (${t.count ?? "–"}${t.countIsFloor ? "+" : ""})`}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 }
