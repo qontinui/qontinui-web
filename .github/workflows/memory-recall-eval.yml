@@ -197,7 +197,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           set -o pipefail
-          curl -fsSL https://install.python-poetry.org | python3 -P -
+          curl -fsSL https://install.python-poetry.org | python3 -P - --version 2.5.3
           echo "$HOME/.local/bin" >> $GITHUB_PATH
 
       - name: Install dependencies

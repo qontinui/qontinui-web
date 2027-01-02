@@ -180,7 +180,7 @@ jobs:
           git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
           bash trusted/.github/scripts/cloud-control-pin.sh --pin-file work/frontend/cloud-control.pin --clone qontinui-cloud-control
 
-      # Pinned, where backend-ci.yml installs whatever is latest. 2.5.3 is what
+      # Pinned to the release backend-ci.yml installs. 2.5.3 is also what
       # backend/Dockerfile installs backend/poetry.lock with, and pyproject.toml
       # refuses anything below 2.4 (the repo-root poetry.lock is a different
       # project).

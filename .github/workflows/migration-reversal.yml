@@ -273,7 +273,7 @@ jobs:
       - name: Install dependencies
         run: |
           cd backend
-          pip install poetry
+          pip install poetry==2.5.3
           poetry install
 
       - name: Install postgresql-client
@@ -1212,7 +1212,7 @@ jobs:
         if: env.MRT_DOC_ONLY != '1'
         run: |
           cd backend
-          pip install poetry
+          pip install poetry==2.5.3
           poetry install
 
       # Condition (c), first half. The revision ids the BASE already defines,
