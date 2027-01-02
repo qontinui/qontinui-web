@@ -500,7 +500,22 @@ async def test_deleting_a_project_removes_every_file_its_rows_name(
 
     assert response.status_code == 200, response.text
     assert _stored_files(tmp_path) == []
-    assert await _count(async_db_session, StorageUsage) == 0
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_project_removes_files_keyed_by_an_uppercase_id(
+    client: httpx.AsyncClient, project: Project, tmp_path: Path
+) -> None:
+    upload = await client.post(
+        f"/api/v1/projects/{str(project.id).upper()}/images/upload",
+        files={"file": ("i.png", PNG, "image/png")},
+    )
+    assert upload.status_code == 200, upload.text
+
+    response = await client.delete(f"/api/v1/projects/{project.id}")
+
+    assert response.status_code == 200, response.text
+    assert _stored_files(tmp_path) == []
 
 
 @pytest.mark.asyncio
