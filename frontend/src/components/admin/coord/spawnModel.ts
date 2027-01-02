@@ -331,7 +331,7 @@ export function parsePlanPhase(phase: string): number | undefined {
 export function buildSpawnRequestBody(input: {
   /** Optional — omitted from the body when blank (an unanchored spawn). */
   workUnitSlug?: string;
-  /** Optional free text; only its leading integer reaches the wire. */
+  /** Optional free text; only a number that clearly is the phase reaches the wire. */
   phase?: string;
   /** `""` (or blank) = automatic placement: the key is OMITTED and coord
    *  picks. Anything else is the pin. */
