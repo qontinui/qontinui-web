@@ -93293,6 +93293,14 @@ export interface operations {
                 work_unit_slug?: string | null;
                 /** @description Exact match on the artifact's own slug (see the list route). */
                 slug?: string | null;
+                /** @description Exact match on the artifact's coord tenant; narrows within your organization, never widens access (see the list route). */
+                tenant_id?: string | null;
+                /** @description Exact match on how the tenant was established (see the list route). */
+                tenant_source?: ("declared" | "derived_repo" | "derived_sole_binding" | "ambiguous" | "unknown") | null;
+                /** @description Exact member of intent_refs[] (see the list route). */
+                intent_ref?: string | null;
+                /** @description Exact match on a specification artifact's stable ID (see the list route). */
+                spec_ref?: string | null;
                 /** @description Hard bound on archived artifacts. When it truncates, the response says so in the `X-Bounded-Read` header and `manifest.json` (the shared bounded-read keys: `truncated`, `bound_kind`, `enumerate_via`, ...) — a silently short export is indistinguishable from a short corpus. */
                 limit?: number;
             };

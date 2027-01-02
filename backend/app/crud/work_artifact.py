@@ -996,7 +996,11 @@ async def list_for_export(
     q: str | None = None,
     since: datetime | None = None,
     work_unit_slug: str | None = None,
+    intent_ref: str | None = None,
     slug: str | None = None,
+    spec_ref: str | None = None,
+    tenant_id: UUID | None = None,
+    tenant_source: str | None = None,
     limit: int,
 ) -> tuple[list[WorkArtifact], bool]:
     """Rows for a bulk export, plus whether ``limit`` truncated the result.
@@ -1022,7 +1026,11 @@ async def list_for_export(
         q=q,
         since=since,
         work_unit_slug=work_unit_slug,
+        intent_ref=intent_ref,
         slug=slug,
+        spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
     )
     # Fetch one MORE than asked for: the presence of row limit+1 is what proves
     # truncation. A separate COUNT would race the SELECT on a live corpus.

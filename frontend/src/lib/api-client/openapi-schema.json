@@ -134683,6 +134683,86 @@
             }
           },
           {
+            "description": "Exact match on the artifact's coord tenant; narrows within your organization, never widens access (see the list route).",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact match on the artifact's coord tenant; narrows within your organization, never widens access (see the list route).",
+              "title": "Tenant Id"
+            }
+          },
+          {
+            "description": "Exact match on how the tenant was established (see the list route).",
+            "in": "query",
+            "name": "tenant_source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "declared",
+                    "derived_repo",
+                    "derived_sole_binding",
+                    "ambiguous",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact match on how the tenant was established (see the list route).",
+              "title": "Tenant Source"
+            }
+          },
+          {
+            "description": "Exact member of intent_refs[] (see the list route).",
+            "in": "query",
+            "name": "intent_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact member of intent_refs[] (see the list route).",
+              "title": "Intent Ref"
+            }
+          },
+          {
+            "description": "Exact match on a specification artifact's stable ID (see the list route).",
+            "in": "query",
+            "name": "spec_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact match on a specification artifact's stable ID (see the list route).",
+              "title": "Spec Ref"
+            }
+          },
+          {
             "description": "Hard bound on archived artifacts. When it truncates, the response says so in the `X-Bounded-Read` header and `manifest.json` (the shared bounded-read keys: `truncated`, `bound_kind`, `enumerate_via`, ...) \u2014 a silently short export is indistinguishable from a short corpus.",
             "in": "query",
             "name": "limit",

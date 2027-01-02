@@ -878,6 +878,24 @@ async def export_corpus(
     slug: str | None = Query(
         None, description="Exact match on the artifact's own slug (see the list route)."
     ),
+    tenant_id: UUID | None = Query(
+        None,
+        description="Exact match on the artifact's coord tenant; narrows within "
+        "your organization, never widens access (see the list route).",
+    ),
+    tenant_source: ArtifactTenantSource | None = Query(
+        None,
+        description="Exact match on how the tenant was established (see the list "
+        "route).",
+    ),
+    intent_ref: str | None = Query(
+        None, description="Exact member of intent_refs[] (see the list route)."
+    ),
+    spec_ref: str | None = Query(
+        None,
+        description="Exact match on a specification artifact's stable ID (see the "
+        "list route).",
+    ),
     limit: int = Query(
         _EXPORT_MAX_ARTIFACTS,
         ge=1,
@@ -935,7 +953,11 @@ async def export_corpus(
         q=q,
         since=since,
         work_unit_slug=work_unit_slug,
+        intent_ref=intent_ref,
         slug=slug,
+        spec_ref=spec_ref,
+        tenant_id=tenant_id,
+        tenant_source=tenant_source,
         limit=limit,
     )
     meta = _corpus_export_meta(

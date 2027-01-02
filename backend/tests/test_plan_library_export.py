@@ -341,6 +341,78 @@ class TestBulkExport:
         assert any(prompt_slug in n for n in names)
         assert not any(plan_slug in n for n in names)
 
+    @pytest.mark.parametrize(
+        "filter_name", ["tenant_id", "tenant_source", "intent_ref", "spec_ref"]
+    )
+    async def test_export_takes_the_list_filters(
+        self,
+        async_db_session: AsyncSession,
+        client: httpx.AsyncClient,
+        filter_name: str,
+    ) -> None:
+        """Each filter exports exactly the rows the list shows for it.
+
+        The other organization's row carries the same values, so a filter that
+        reached past the caller's organization would archive it too.
+        """
+        tenant, intent = uuid4(), f"success_metric/{_slug('wanted')}"
+
+        async def make(org_id: UUID | None, tenant_id: UUID, source: str, ref: str):
+            row, _, _ = await crud.upsert_artifact(
+                async_db_session,
+                org_id=org_id,
+                user_id=None,
+                kind="requirement",
+                slug=_slug("list-filters"),
+                title="A requirement",
+                status="",
+                body="a requirement\n",
+                source_path=None,
+                source_repo=None,
+                work_unit_slug=None,
+                repos=[],
+                intent_refs=[ref],
+                authored_at=None,
+                captured_by="agent",
+                change_description=None,
+                tenant_id=tenant_id,
+                tenant_source=source,
+            )
+            await async_db_session.commit()
+            return row
+
+        wanted = await make(None, tenant, "declared", intent)
+        await make(None, uuid4(), "derived_repo", "success_metric/other")
+        foreign = await make(uuid4(), tenant, "declared", intent)
+        assert foreign.spec_ref == wanted.spec_ref
+
+        params = {
+            "tenant_id": str(tenant),
+            "tenant_source": "declared",
+            "intent_ref": intent,
+            "spec_ref": wanted.spec_ref,
+        }
+        query = {filter_name: params[filter_name]}
+        listed = await client.get(API_PREFIX, params=query)
+        assert listed.status_code == 200, listed.text
+        exported = await client.get(f"{API_PREFIX}/export", params=query)
+        assert exported.status_code == 200, exported.text
+
+        manifest = json.loads(_open_archive(exported.content).read("manifest.json"))
+        archived = [a["id"] for a in manifest["artifacts"]]
+        assert archived == [item["id"] for item in listed.json()["items"]]
+        assert archived == [str(wanted.id)]
+
+    @pytest.mark.parametrize("filter_name", ["tenant_id", "tenant_source"])
+    async def test_export_refuses_a_bad_filter_value_as_the_list_does(
+        self, client: httpx.AsyncClient, filter_name: str
+    ) -> None:
+        query = {filter_name: "not-a-value"}
+        listed = await client.get(API_PREFIX, params=query)
+        exported = await client.get(f"{API_PREFIX}/export", params=query)
+        assert listed.status_code == exported.status_code == 422
+        assert exported.json() == listed.json()
+
     async def test_other_orgs_artifacts_are_not_archived(
         self, async_db_session: AsyncSession, client: httpx.AsyncClient
     ) -> None:
