@@ -519,14 +519,22 @@ async def test_deleting_a_project_removes_files_keyed_by_an_uppercase_id(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "spell", [str, lambda i: str(i).upper(), lambda i: i.hex], ids=["own", "up", "hex"]
+)
 async def test_deleting_a_project_keeps_a_file_another_project_names(
     client: httpx.AsyncClient,
     async_db_session: AsyncSession,
     project: Project,
     test_user: User,
     tmp_path: Path,
+    spell: Callable[[UUID], str],
 ) -> None:
-    assert (await _upload(client, project.id)).status_code == 200
+    upload = await client.post(
+        f"/api/v1/projects/{spell(project.id)}/images/upload",
+        files={"file": ("i.png", PNG, "image/png")},
+    )
+    assert upload.status_code == 200, upload.text
     thumbnail_key = (
         await async_db_session.execute(select(ProjectImage.thumbnail_s3_key))
     ).scalar_one()
