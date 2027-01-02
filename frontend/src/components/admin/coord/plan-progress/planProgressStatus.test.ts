@@ -19,8 +19,8 @@ const waitOf = (more: Parameters<typeof gate>[0] = {}): Wait => {
   if (!wait) throw new Error("the gate is no wait");
   return wait;
 };
-const mark = (wait: Wait, asksHim = false, planCannotGoOn = false) =>
-  waitStatus(wait, { asksHim, planCannotGoOn });
+const mark = (wait: Wait, asksYou = false, planCannotGoOn = false) =>
+  waitStatus(wait, { asksYou, planCannotGoOn });
 
 describe("the mark of a wait", () => {
   it("is none for an ordinary one", () => {

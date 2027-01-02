@@ -106,9 +106,9 @@ function Without({
   list: PlanListId;
   state: ListContents["state"];
 }) {
-  const ofHim = list === "needs_you";
+  const ofYou = list === "needs_you";
   if (state === "read")
-    return ofHim
+    return ofYou
       ? "No plan waits for you."
       : list === "stopped"
         ? "No plan has stopped."
@@ -117,7 +117,7 @@ function Without({
     state === "not_read"
       ? "This list could not be read. The page tries again every 30 seconds."
       : "Which plans belong here is not known yet.";
-  return ofHim ? (
+  return ofYou ? (
     <>
       {words} <GatesAndQuestions />
     </>
@@ -235,7 +235,7 @@ export function OnePlanList({
   now: number;
 }) {
   const held = contents.of(list);
-  const ofHim = list === "needs_you";
+  const ofYou = list === "needs_you";
   const lines = useShown(held.lines, MOST_LINES, "plans");
   const entries = useShown(contents.needsYou, MOST_ENTRIES, "plans");
   const { state, says, note, late } = held;
@@ -248,7 +248,7 @@ export function OnePlanList({
         {note && <p className={SMALL}>{note}</p>}
         <Late list={list} late={late} />
       </div>
-      {ofHim && entries.shown.length > 0 ? (
+      {ofYou && entries.shown.length > 0 ? (
         <Entries rows={entries.shown} now={now} />
       ) : (
         <Lines
@@ -261,7 +261,7 @@ export function OnePlanList({
           }
         />
       )}
-      {ofHim ? entries.more : lines.more}
+      {ofYou ? entries.more : lines.more}
     </section>
   );
 }

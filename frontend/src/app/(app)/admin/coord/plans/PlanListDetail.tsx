@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ExternalLink, History, Play } from "lucide-react";
+import { ExternalLink, History, ListChecks, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RecordDetail, relativeTime } from "@/components/console";
 import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadge";
@@ -226,7 +226,10 @@ export function PlanListDetail({
                 </Link>
               </Button>
               <Button asChild size="sm" variant="outline">
-                <HowFarLink slug={item.slug} />
+                <HowFarLink
+                  slug={item.slug}
+                  icon={<ListChecks className="size-3.5" aria-hidden />}
+                />
               </Button>
             </>
           )}

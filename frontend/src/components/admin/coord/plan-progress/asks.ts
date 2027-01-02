@@ -1,6 +1,6 @@
 /**
- * What a plan asks the operator: open approvals that only he may give, and
- * open questions addressed to him.
+ * What a plan asks the operator: open approvals that only they may give, and
+ * open questions addressed to them.
  */
 
 import { isByHandJob } from "@/app/(app)/admin/coord/gates/byHand";
@@ -45,7 +45,7 @@ export function waitOfAsk(a: Ask, waits: WaitReading | null): Wait | undefined {
   );
 }
 
-/** What one gate asks him; null when it asks nothing, or somebody else. */
+/** What one gate asks the operator; null when it asks nothing, or somebody else. */
 function askOfGate(
   g: GateRow,
   questions: PlanProgressInput["questions"]
@@ -70,12 +70,12 @@ function askOfGate(
     : null;
 }
 
-/** Whether a question of this plan is his is known only from its own record. */
+/** Whether a question of this plan is for the operator is known only from its own record. */
 export const questionsInReading = (input: PlanProgressInput): boolean =>
   !servedPart(input.answer, "decisions") &&
   [...input.questions.values()].some((q) => q.state === "reading");
 
-/** What he is asked, and what follows. */
+/** What the operator is asked, and what follows. */
 export interface AskReading {
   ask: Ask;
   open: OpenAsk;
@@ -87,7 +87,7 @@ export function readAsks(
   waits: WaitReading | null
 ): AskReading[] | null {
   // Until coord serves them they are read from the gates. Branch clean-ups
-  // ask him too, but not about this plan, so they are no wait of it.
+  // ask the operator too, but not about this plan, so they are no wait of it.
   const served = servedPart(input.answer, "decisions");
   if (questionsInReading(input)) return null;
   const asks =

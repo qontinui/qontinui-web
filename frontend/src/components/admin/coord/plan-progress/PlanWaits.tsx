@@ -114,14 +114,14 @@ function WaitRow({
 }: {
   wait: Wait;
   starts: readonly Start[];
-  /** What it asks the operator, when it is his to end. */
+  /** What it asks, when only the operator can end it. */
   ask: AskReading | null;
   planCannotGoOn: boolean;
   now: number;
   expanded: boolean;
   onToggle: () => void;
 }) {
-  const status = waitStatus(wait, { asksHim: ask !== null, planCannotGoOn });
+  const status = waitStatus(wait, { asksYou: ask !== null, planCannotGoOn });
   const follows = followsWords(wait, starts);
   const sentences = [
     ...wait.explain,

@@ -180,7 +180,7 @@ interface PhaseSources {
   waits: WaitReading | null;
   gates: readonly GateRow[] | null;
   pullRequests: readonly PlanPullRequest[] | null;
-  asksHim: (wait: Wait) => boolean;
+  asksYou: (wait: Wait) => boolean;
 }
 
 function lineOf(
@@ -217,12 +217,12 @@ function lineOf(
       first ? `more is planned: ${afterWhen(first.line)}` : CONFIRMED_BY[by],
       { explain: [`Confirmed: ${CONFIRMED_BY[by]}.`] }
     );
-  const his = waits.find(s.asksHim);
-  if (his)
+  const yours = waits.find(s.asksYou);
+  if (yours)
     return line(
       "needs_you",
-      his.kind === "question" ? "waits for your answer" : "waits for you",
-      { since: his.since }
+      yours.kind === "question" ? "waits for your answer" : "waits for you",
+      { since: yours.since }
     );
   if (first)
     return line("waiting", first.line, {

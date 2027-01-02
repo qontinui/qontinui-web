@@ -142,18 +142,18 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const pullRequests = readPullRequests(input);
   const sessions = readSessions(input);
   const asks = readAsks(input, inOrder);
-  const his = new Set(
+  const yours = new Set(
     asks?.flatMap(({ ask }) => waitOfAsk(ask, inOrder) ?? [])
   );
   const waits = inOrder && {
     ...inOrder,
-    waits: [...his, ...inOrder.waits.filter((w) => !his.has(w))],
+    waits: [...yours, ...inOrder.waits.filter((w) => !yours.has(w))],
   };
   const phases = readPhases(record?.unit.metadata, proof, {
     waits,
     gates: gates?.rows ?? null,
     pullRequests,
-    asksHim: (w) => his.has(w),
+    asksYou: (w) => yours.has(w),
   });
   const working =
     servedPart(input.answer, "working_now")?.items ?? valueOf(input.workingNow);

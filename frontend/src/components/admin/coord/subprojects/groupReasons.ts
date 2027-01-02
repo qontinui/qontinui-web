@@ -94,7 +94,7 @@ export function reasonSentence({ kind, summary }: SubprojectReason): string {
 
 const QUESTION = /^an operator question is waiting:\s*/;
 
-/** What the verdict says waits for him: open questions and approvals. */
+/** What the verdict says waits for the operator: open questions and approvals. */
 export function asksInVerdict(detail: SubprojectDetailResponse): Ask[] {
   return (detail.verdict?.reasons ?? [])
     .filter((r) => r.kind === "needs_operator")

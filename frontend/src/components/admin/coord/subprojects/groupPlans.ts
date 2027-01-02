@@ -297,7 +297,7 @@ function planOf(
   return unreadPlan(unit, named === undefined ? "reading" : "not_known");
 }
 
-/** The longest wait for him first, else the newest change first. */
+/** The longest wait for the operator first, else the newest change first. */
 function byUrgency(a: GroupPlan, b: GroupPlan): number {
   const rank = URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind);
   if (rank !== 0) return rank;
@@ -366,16 +366,16 @@ function lineOfPlans(
 ): GroupLine {
   const all = plans.length;
   const [only] = loose;
-  const asksHim =
+  const asksYou =
     only === undefined
       ? null
       : loose.length === 1
         ? ASKS_ONE[only.ask.kind]
         : `${loose.length} things wait for you.`;
   const first = (rest: string[], tone: Tone, line: string): GroupLine =>
-    asksHim === null
+    asksYou === null
       ? { tone, headline: line, detail: rest }
-      : { tone: "red", headline: asksHim, detail: [line, ...rest] };
+      : { tone: "red", headline: asksYou, detail: [line, ...rest] };
 
   if (reading === "reading")
     return first([], "grey", `Reading how far ${plansWords(all)} got…`);
@@ -399,10 +399,10 @@ function lineOfPlans(
     top.kind === "not_known" && "The page asks again every minute.",
   ].filter((s): s is string => !!s);
 
-  if (top.kind !== "needs_you" && asksHim !== null)
+  if (top.kind !== "needs_you" && asksYou !== null)
     return {
       tone: "red",
-      headline: asksHim,
+      headline: asksYou,
       detail: [
         all === 1 || top.kind === "not_known"
           ? headlineOf(top, all)

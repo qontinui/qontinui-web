@@ -1980,16 +1980,16 @@ shipped silently:
 composes `HealthStrip`, `SearchBox`, `PageTabs`, `RefreshButton` and
 `RecordList`/`RecordRow`/`RecordDetail`. The line on top says how many plans
 wait for the operator and how many have stopped, and each number leads to its
-list. Under "Overview" stand first the plans that wait for him, then those that
+list. Under "Overview" stand first the plans that wait for the operator, then those that
 are blocked, then the stopped ones by what they are missing. The address holds
 the view: `?show=` a list of plans, `?tab=` the session groups, `?q=` a search.
 
 | Pattern | Where | What it is | Why it is not an existing rule |
 | --- | --- | --- | --- |
 | **One list in sections that add up** | `plan-progress/stoppedPlans.ts`, `planLists.ts` | The stopped plans are one list of coord, divided by what each plan is missing. Each section has one sentence, a few lines and "See all N", and the sections together hold as many plans as the line on top counts. A plan that is in no known group is in "Could not be read", never left out. | R6 counts separate views. Here the views are parts of one number, so a plan that is in none or in two of them would make that number wrong. |
-| **A section opens as a list with a tab of its own** | `subprojects/page.tsx`, `PageTabs` | "See all N" opens the whole list under its own tab, which is there only while it is open. So ten lists need no ten tabs, and the operator still sees where he is. | R6 has one tab for each view. |
+| **A section opens as a list with a tab of its own** | `subprojects/page.tsx`, `PageTabs` | "See all N" opens the whole list under its own tab, which is there only while it is open. So ten lists need no ten tabs, and the operator still sees where they are. | R6 has one tab for each view. |
 | **No red mark on a line when the whole list is red** | `plan-progress/PlanListLine.tsx` | A line in such a list has no state badge and no red edge: all of them would carry it. Where a search puts plans of several lists together, each line has the badge of its state. | R4 accents a row that differs from its neighbours. |
-| **What is asked stands in the list, with its button** | `plan-progress/NeedsYou.tsx` | A plan that waits for the operator shows the question in its own words, how long it waits, and a button to exactly that question. | R2 is one line for a record. This record is a request, and he can answer it only when he can read it. |
+| **What is asked stands in the list, with its button** | `plan-progress/NeedsYou.tsx` | A plan that waits for the operator shows the question in its own words, how long it waits, and a button to exactly that question. | R2 is one line for a record. This record is a request, and they can answer it only when they can read it. |
 
 **The page of one plan.** `/admin/coord/subprojects/<a plan's name>` answers
 how far that plan got, what it waits for and whether it goes on by itself

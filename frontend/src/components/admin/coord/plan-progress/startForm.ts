@@ -2,7 +2,7 @@
  * What the form "Start a session" opens with when it is opened from a plan's
  * page: what to do, the plan, how it stands, and the phases that nothing
  * confirms. The operator reads and changes the text in the form; nothing is
- * sent before he presses its button.
+ * sent before its button is pressed.
  */
 
 import {

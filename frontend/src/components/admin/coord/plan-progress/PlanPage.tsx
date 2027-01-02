@@ -65,7 +65,7 @@ function StateLine({ reading }: { reading: PlanReading }) {
 }
 
 /** The one thing only the operator can do, and what coord recommends. */
-function AskOfHim({ asks }: { asks: readonly AskReading[] }) {
+function AskOfYou({ asks }: { asks: readonly AskReading[] }) {
   const [first] = asks;
   if (first === undefined) return null;
   const { question_id } = first.ask;
@@ -223,7 +223,7 @@ export function PlanPage({ slug }: { slug: string }) {
   const { state, asks, waits, sessions } = progress;
   const summary =
     document.state === "loaded" ? summaryOf(document.detail.body) : null;
-  const waitsForHim = state.kind === "needs_you" && asks !== null;
+  const waitsForYou = state.kind === "needs_you" && asks !== null;
   const awaits = (...parts: SlotKey[]) =>
     parts.some((part) => reading.onTheWay.has(part));
   // Without coord's answer only the sessions that gates started are known.
@@ -280,7 +280,7 @@ export function PlanPage({ slug }: { slug: string }) {
         {!unknown && (
           <div className="order-3 col-span-full space-y-3 @min-[45rem]/plan-page:order-none">
             <StateLine reading={reading} />
-            {waitsForHim && <AskOfHim asks={asks} />}
+            {waitsForYou && <AskOfYou asks={asks} />}
           </div>
         )}
       </div>

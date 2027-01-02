@@ -13,7 +13,7 @@ export const planSearchHref = at("/admin/coord/plans?q=");
 export const gateHref = at("/admin/coord/gates?gate=");
 const questionHref = at("/admin/coord/questions/");
 
-/** Where the operator ends one of his own waits. */
+/** Where the operator ends a wait that only they can end. */
 export const askHref = (ask: Pick<Ask, "question_id" | "gate_id">): string =>
   ask.question_id === null
     ? gateHref(ask.gate_id ?? "")

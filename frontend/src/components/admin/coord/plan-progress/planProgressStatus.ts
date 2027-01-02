@@ -144,7 +144,7 @@ const MARK_LABEL: Record<WaitMark, string> = {
 /** The mark on a wait's line, or null for an ordinary wait. */
 export function waitStatus(
   wait: Wait,
-  { asksHim, planCannotGoOn }: { asksHim: boolean; planCannotGoOn: boolean }
+  { asksYou, planCannotGoOn }: { asksYou: boolean; planCannotGoOn: boolean }
 ): RowStatus<WaitMark> | null {
   const mark = (kind: WaitMark, reason: string): RowStatus<WaitMark> => ({
     kind,
@@ -152,7 +152,7 @@ export function waitStatus(
     reason,
     attention: PLAN_WAIT_ATTENTION_BY_MARK[kind],
   });
-  if (asksHim) return mark("needs_you", "only you can end this wait");
+  if (asksYou) return mark("needs_you", "only you can end this wait");
   if (wait.impossible !== null)
     return mark(planCannotGoOn ? "dead_end" : "cannot_happen", wait.impossible);
   if (wait.notChecked !== null) return mark("not_checked", wait.notChecked);
