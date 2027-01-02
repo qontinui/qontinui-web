@@ -449,16 +449,16 @@ def test_the_purge_deletes_and_commits_one_batch_at_a_time() -> None:
         # transaction.
         _exec(
             engine,
-            "CREATE TABLE public.purge_batches "
+            "CREATE TABLE coord.test_purge_batches "
             "(id bigserial PRIMARY KEY, deleted bigint, xid bigint)",
         )
         _exec(
             engine,
             """
-            CREATE FUNCTION public.record_purge_batch() RETURNS trigger
+            CREATE FUNCTION coord.test_record_purge_batch() RETURNS trigger
             LANGUAGE plpgsql AS $fn$
             BEGIN
-                INSERT INTO public.purge_batches (deleted, xid)
+                INSERT INTO coord.test_purge_batches (deleted, xid)
                 SELECT count(*), txid_current() FROM gone;
                 RETURN NULL;
             END
@@ -469,7 +469,7 @@ def test_the_purge_deletes_and_commits_one_batch_at_a_time() -> None:
             engine,
             "CREATE TRIGGER record_purge_batch AFTER DELETE ON coord.agent_logs "
             "REFERENCING OLD TABLE AS gone FOR EACH STATEMENT "
-            "EXECUTE FUNCTION public.record_purge_batch()",
+            "EXECUTE FUNCTION coord.test_record_purge_batch()",
         )
 
         _call(
@@ -478,7 +478,7 @@ def test_the_purge_deletes_and_commits_one_batch_at_a_time() -> None:
             {"t": tenant, "s": slug},
         )
         batches = _exec(
-            engine, "SELECT deleted, xid FROM public.purge_batches ORDER BY id"
+            engine, "SELECT deleted, xid FROM coord.test_purge_batches ORDER BY id"
         ).fetchall()
         assert [b[0] for b in batches] == [3, 3, 1]
         assert len({b[1] for b in batches}) == 3
