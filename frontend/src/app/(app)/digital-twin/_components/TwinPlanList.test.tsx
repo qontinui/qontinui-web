@@ -82,13 +82,11 @@ describe("TwinPlanList — operator mode", () => {
     expect(link).toHaveTextContent("Title of 2026-10-01-live-plan");
   });
 
-  it("shows coord's unrecognised status and its phase verbatim, as the console does", () => {
-    const odd = unit("2026-10-02-odd", "waiting-on-partner-a", BARE, {
-      current_phase: "2",
-    });
+  it("shows coord's unrecognised status verbatim, as the console does", () => {
+    const odd = unit("2026-10-02-odd", "waiting-on-partner-a", BARE);
     render(<TwinPlanList plans={[plan(odd)]} complete />);
     const badge = within(onlyPlan()).getByText("waiting-on-partner-a");
-    expect(badge).toHaveAttribute("title", "waiting-on-partner-a — phase 2");
+    expect(badge).toHaveAttribute("title", "waiting-on-partner-a");
   });
 
   it("keeps finished plans in a collapsed panel, counted", () => {
@@ -220,10 +218,8 @@ describe("TwinPlanList — presentation mode, as the tenant's scope decides", ()
     }
   });
 
-  it("never shows coord's opaque status text or its free-text phase", () => {
-    const odd = unit("2026-10-04-odd-status", "waiting-on-partner-a", OWN, {
-      current_phase: "2 — cut over for Partner A",
-    });
+  it("never shows coord's opaque status text", () => {
+    const odd = unit("2026-10-04-odd-status", "waiting-on-partner-a", OWN);
     const view = renderInPresentationMode(
       <TwinPlanList plans={[plan(odd)]} complete />,
       { scope: READY }
@@ -231,7 +227,7 @@ describe("TwinPlanList — presentation mode, as the tenant's scope decides", ()
     const item = onlyPlan();
     const badge = within(item).getByText("Status unknown");
     expect(badge).toHaveAttribute("title", "Status unknown");
-    expect(document.body.innerHTML).not.toMatch(/waiting-on|partner a/i);
+    expect(document.body.innerHTML).not.toMatch(/waiting-on|partner-a/i);
     expectPresentationSafe(view);
   });
 

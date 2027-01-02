@@ -290,9 +290,8 @@ export function planProgress(
  * write anything there (`waiting-on-<client>`). So a recognised status keeps
  * its word, or the plain one `words` has for it; an unrecognised one says its
  * progress class instead ("Status unknown", or "Shipped or closed" for a
- * terminal spelling such as `landed`);
- * and the free-text phase (`current_phase`, the badge's reason) is dropped.
- * The tone — the badge's colour — stays the console's own reading.
+ * terminal spelling such as `landed`). The tone — the badge's colour — stays
+ * the console's own reading.
  */
 export function presentedPlanStatus(
   unit: Pick<CoordPlanRow, "status">,

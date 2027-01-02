@@ -668,3 +668,21 @@ describe("PlanRow spawn guard (Phase 3)", () => {
     }
   });
 });
+
+/**
+ * coord serves no `current_phase` on a work unit. A row that carries one anyway
+ * must not show it — neither on the line nor in a `title`.
+ */
+describe("PlanRow ignores a field coord never serves", () => {
+  it("renders the expanded row without a stray `current_phase`", () => {
+    const stray = {
+      slug: "2026-08-16-a-plan",
+      status: "in_progress",
+      current_phase: "stray-7",
+    };
+    renderRow(stray, true);
+    expect(screen.getByTestId("coord-plan-card")).toHaveTextContent("a-plan");
+    expect(screen.getByTestId("coord-plan-card-spawn-btn")).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain("stray-7");
+  });
+});

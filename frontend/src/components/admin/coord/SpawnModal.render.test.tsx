@@ -76,12 +76,7 @@ const DEVICE = "eb2155ed-4152-4a91-be82-5d4346f717fc";
 
 function renderModal() {
   return render(
-    <SpawnModal
-      open
-      onClose={() => {}}
-      planSlug="2026-08-25-example-plan"
-      initialPhase="1"
-    />
+    <SpawnModal open onClose={() => {}} planSlug="2026-08-25-example-plan" />
   );
 }
 
@@ -469,6 +464,29 @@ describe("SpawnModal unanchored spawn", () => {
       (screen.getByTestId("coord-spawn-plan-slug") as HTMLInputElement).value
     ).toBe("2026-08-25-example-plan");
     expect(screen.queryByTestId("coord-spawn-unanchored-notice")).toBeNull();
+  });
+
+  it("starts the phase empty and sends the number the operator types", async () => {
+    fetchMock.mockResolvedValue(rosterOf([]));
+    const user = userEvent.setup();
+
+    renderModal();
+    await pasteDeviceId(
+      user,
+      await screen.findByTestId("coord-spawn-device-input"),
+      DEVICE
+    );
+    const phase = screen.getByTestId("coord-spawn-phase") as HTMLInputElement;
+    expect(phase.value).toBe("");
+    await user.type(phase, "Phase 4");
+    await fillNonDeviceRequirements(user);
+    await user.click(screen.getByTestId("coord-spawn-submit"));
+
+    const spawn = fetchMock.mock.calls.find(([url]: [unknown]) =>
+      String(url).includes("/agents/spawn")
+    );
+    expect(spawn).toBeTruthy();
+    expect(JSON.parse(String(spawn![1].body)).plan_phase).toBe(4);
   });
 });
 
@@ -991,7 +1009,6 @@ describe("SpawnModal body guard", () => {
         open
         onClose={() => {}}
         planSlug="2026-09-01-example-plan"
-        initialPhase="1"
         {...(workUnit ? { workUnit } : {})}
       />
     );

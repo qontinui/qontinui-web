@@ -12,8 +12,7 @@
  *     `2026-08-25-general-purpose-session-spawn-machine-account-prompt`
  *     Phase 1.
  *  2. **Spawn from plan** (anchored) — the per-row button below, which
- *     opens the same modal pre-seeded with that plan's slug +
- *     current_phase.
+ *     opens the same modal pre-seeded with that plan's slug.
  *
  * Plan `2026-05-19-coordinator-production-readiness.md` Phase 4 (Wave 4)
  * built the anchored half; the plan list below mirrors
@@ -374,7 +373,6 @@ export default function CoordSpawnPage() {
           // backend predating the fields carries none of them, and the modal
           // then behaves exactly as it did before.
           workUnit={spawnTarget}
-          initialPhase={spawnTarget.current_phase ?? ""}
         />
       )}
 

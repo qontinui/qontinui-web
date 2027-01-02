@@ -14,8 +14,8 @@
  * Three notes, each of which is a decision rather than an accident.
  *
  * 1. **R2/R5** — the old row was `p-3` with a stacked title line under the
- *    slug line. Slug + status + phase are now one `px-3 py-2` line and the
- *    title moved into the detail panel.
+ *    slug line. Slug + status are now one `px-3 py-2` line and the title
+ *    moved into the detail panel.
  * 2. **D1** — the per-row `detail ↗` `<Link>` moved into the detail's actions
  *    slot as "Open full page", keeping its `coord-spawn-plan-detail-link`
  *    testid. It could not stay on the line: `<RecordRow>` renders the whole
@@ -108,9 +108,6 @@ export function SpawnPlanRow({
             </span>
           }
           status={<StatusBadge status={status} palette={PLAN_STATUS_PALETTE} />}
-          reason={
-            plan.current_phase ? `phase ${plan.current_phase}` : undefined
-          }
           // Same chain as `<PlanRow>` (shipped → authored → ingested) so the
           // two lists agree on what a plan's time means; `updated_at` is a
           // scanner touch and is not a plan event. See `planRowTime`.
@@ -148,7 +145,6 @@ export function SpawnPlanRow({
               <div className="font-mono text-[10px] text-muted-foreground/60 break-all">
                 work_unit slug: {plan.slug}
                 {plan.status ? ` · coord status: ${plan.status}` : ""}
-                {plan.current_phase ? ` · phase: ${plan.current_phase}` : ""}
               </div>
             }
           />

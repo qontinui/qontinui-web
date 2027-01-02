@@ -65,7 +65,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ExternalLink, Rocket } from "lucide-react";
 import { RecordDetail, RecordRow } from "@/components/console";
@@ -233,7 +232,6 @@ export function PlanRow({
           )}
         </>
       }
-      reason={plan.current_phase ? `phase ${plan.current_phase}` : undefined}
       time={<RowTime at={at} verb={verb} absent={PLAN_TIME_ABSENT} />}
     >
       <RecordDetail
@@ -347,11 +345,6 @@ export function PlanRow({
               >
                 Cancel
               </Button>
-            )}
-            {plan.current_phase && (
-              <Badge variant="outline" className="text-xs">
-                phase: {plan.current_phase}
-              </Badge>
             )}
           </div>
         }

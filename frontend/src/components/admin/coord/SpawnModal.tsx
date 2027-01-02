@@ -168,8 +168,6 @@ export interface SpawnModalProps {
    * unanchored spawn simply omits it.
    */
   workUnit?: SpawnBodySubject & Pick<CoordPlanRow, "title">;
-  /** Plan phase pre-seed; the user can override before submitting. */
-  initialPhase?: string;
   /** Called after a successful spawn with the coord response body. */
   onSuccess?: (agent: { agent_id?: string; [k: string]: unknown }) => void;
 }
@@ -179,7 +177,6 @@ export function SpawnModal({
   onClose,
   planSlug = "",
   workUnit,
-  initialPhase,
   onSuccess,
 }: SpawnModalProps) {
   /** An unanchored spawn is one with no work-unit slug. It is a normal
@@ -216,7 +213,7 @@ export function SpawnModal({
     [bodyConfirm, workUnit?.has_body, workUnit?.body_unknown_reason]
   );
 
-  const [phase, setPhase] = useState(initialPhase ?? "");
+  const [phase, setPhase] = useState("");
   const [deviceId, setDeviceId] = useState("");
   const [selectedRepos, setSelectedRepos] = useState<string[]>([]);
   const [otherRepos, setOtherRepos] = useState("");
@@ -268,7 +265,7 @@ export function SpawnModal({
   // the previous one.
   useEffect(() => {
     if (!open) return;
-    setPhase(initialPhase ?? "");
+    setPhase("");
     setDeviceId("");
     resetRoster();
     setSelectedRepos([]);
@@ -292,7 +289,7 @@ export function SpawnModal({
     setBodyAcknowledged(false);
     setRefusal(null);
     setSubmitting(false);
-  }, [open, initialPhase, bodyRisk, planSlug, workUnitTitle, resetRoster]);
+  }, [open, bodyRisk, planSlug, workUnitTitle, resetRoster]);
 
   const toggleRepo = useCallback((repo: string) => {
     setSelectedRepos((prev) =>

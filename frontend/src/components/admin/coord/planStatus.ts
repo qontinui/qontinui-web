@@ -74,7 +74,6 @@ export interface CoordPlanRow {
   slug: string;
   title?: string;
   status?: string;
-  current_phase?: string | null;
   /**
    * coord `work_units.authored_at` — when the plan was WRITTEN: what the
    * writing caller supplied, which for a plan file is the `YYYY-MM-DD` prefix
@@ -345,13 +344,12 @@ export const PLAN_STATUS_PALETTE: StatusPalette<PlanStatusTone> = {
  * verbatim), so nothing is lost by keying the colour on the tone.
  */
 export function derivePlanStatus(
-  plan: Pick<CoordPlanRow, "status" | "current_phase">
+  plan: Pick<CoordPlanRow, "status">
 ): RowStatus<PlanStatusTone> {
   const tag = describePlanStatus(plan.status);
   return {
     kind: tag.tone,
     label: tag.label,
-    reason: plan.current_phase ? `phase ${plan.current_phase}` : undefined,
     attention: PLAN_ATTENTION_BY_TONE[tag.tone],
   };
 }

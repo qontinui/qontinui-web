@@ -279,16 +279,14 @@ describe("planProgress", () => {
 });
 
 describe("presentedPlanStatus — the words presentation mode may show", () => {
-  it("keeps a recognised status's word and colour, and drops the free-text phase", () => {
+  it("keeps a recognised status's word and colour", () => {
     const row: CoordPlanRow = {
       slug: "a",
       status: "in_progress",
-      current_phase: "2 — cut over for Partner A",
     };
     expect(presentedPlanStatus(row)).toEqual({
       kind: "active",
       label: "In progress",
-      reason: undefined,
       attention: "none",
     });
   });

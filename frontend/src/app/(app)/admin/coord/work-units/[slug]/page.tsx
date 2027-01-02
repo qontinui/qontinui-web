@@ -30,10 +30,10 @@
  *     `2026-11-25-overview-timeline-and-milestones-derive-from-coord`)
  *
  * Work-units have no markdown body, so the plan-only body surfaces are
- * dropped. They DO carry `current_phase`, a derived `first_shipped_at` (the
- * first transition into `shipped` — there is no `shipped_at`; a field by that
- * name sat on `CoordPlanRow` for months with nothing serving it) and a
- * nullable `authored_at` (plan
+ * dropped. They DO carry a derived `first_shipped_at` (the first transition
+ * into `shipped` — there is no `shipped_at`; a field by that name sat on
+ * `CoordPlanRow` for months with nothing serving it) and a nullable
+ * `authored_at` (plan
  * `2026-09-02-coord-work-units-carry-no-authoring-date`). The meta strip
  * shows `authored` beside `updated` — the EFFECTIVE date `planAuthoredAt`
  * derives (slug prefix, then coord's column) — and says "not recorded" when

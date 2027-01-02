@@ -1000,7 +1000,7 @@ function UnitRow({
   rowKey: string;
   onMove: (preset: MemberPreset) => void;
 }) {
-  const status = derivePlanStatus({ status: unit.status, current_phase: null });
+  const status = derivePlanStatus({ status: unit.status });
   const label = unit.title || unit.slug;
   return (
     <RecordRow

@@ -52,7 +52,6 @@ test.describe("Admin - Coord spawn-from-plan", () => {
             {
               slug: "2026-05-19-coordinator-production-readiness",
               status: "in_progress",
-              current_phase: "Phase 4",
               title: "Coord production readiness",
             },
           ],
@@ -135,7 +134,6 @@ test.describe("Admin - Coord spawn-from-plan", () => {
             {
               slug: "2026-05-19-coordinator-production-readiness",
               status: "in_progress",
-              current_phase: "Phase 4",
               title: "Coord production readiness",
             },
           ],
@@ -200,9 +198,9 @@ test.describe("Admin - Coord spawn-from-plan", () => {
     await page.getByTestId("coord-spawn-row-button").first().click();
     await expect(page.getByTestId("coord-spawn-modal")).toBeVisible();
 
-    // Fill all required fields. Phase is pre-seeded; device requires a
-    // dropdown selection; repos requires at least one checkbox; intent
-    // + initial-prompt are free-text.
+    // Fill all required fields. Phase is optional and starts empty;
+    // device requires a dropdown selection; repos requires at least one
+    // checkbox; intent + initial-prompt are free-text.
     await page.getByTestId("coord-spawn-device-select").click();
     await page.getByRole("option", { name: /test-host/ }).click();
 

@@ -1,20 +1,17 @@
 /**
  * `/admin/coord/work-units/[slug]` — a failed read is not a verdict about the
- * corpus, and the phase the deriver was already asking for reaches it.
+ * corpus.
  *
  * Post-merge follow-up to Phase 3 Wave 3 (qontinui-web#1035). Wave 3 gave this
  * route the shared status derivation and the `RecordList` history panel; what
  * it did not carry over was R6's clause that "not fetched" includes "fetched
- * and FAILED". Three consequences, pinned here:
+ * and FAILED". Two consequences, pinned here:
  *
  *  - coord unreachable rendered the assertive "Plan <slug> not found." — a
  *    claim about whether the work unit EXISTS, made from a read that answered
  *    nothing;
  *  - the history endpoint failed into a bare `catch {}`, so the panel showed a
- *    `0` badge and "No status history yet." for a read that never landed;
- *  - the page's own `CoordWorkUnit` omitted `current_phase`, so
- *    `derivePlanStatus`'s "phase N" subtitle could never appear here even
- *    though `/plans` and `/spawn` show it for the same record.
+ *    `0` badge and "No status history yet." for a read that never landed.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -208,26 +205,5 @@ describe("CoordPlanDetailPage — a failed read is not an absence", () => {
       await screen.findByTestId("coord-plan-detail-missing")
     ).toHaveTextContent(/not found/i);
     expect(screen.queryByText("The first plan")).not.toBeInTheDocument();
-  });
-
-  it("shows the phase, which the page's own type used to throw away", async () => {
-    routeGets({
-      detail: {
-        work_unit: { slug: SLUG, status: "in_progress", current_phase: "3" },
-      },
-      history: { history: [] },
-    });
-    render(<CoordPlanDetailPage />);
-
-    // `derivePlanStatus` reads `current_phase` and nothing else for its
-    // `reason`; dropping the field from `CoordWorkUnit` disarmed it silently,
-    // with every test green.
-    //
-    // `<StatusBadge>` puts `reason` in the `title` (`statusRow.tsx:231,248`),
-    // not in the text, so this asserts where the string actually lands — a
-    // `toHaveTextContent` here would fail against a working badge.
-    const meta = await screen.findByTestId("coord-plan-meta");
-    const badge = meta.querySelector("[data-status-kind]");
-    expect(badge).toHaveAttribute("title", expect.stringContaining("phase 3"));
   });
 });

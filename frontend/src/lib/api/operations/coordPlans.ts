@@ -114,15 +114,6 @@ export interface CoordWorkUnit {
   title?: string | null;
   status?: string;
   /**
-   * coord `work_units.current_phase`. Omitted from this interface until
-   * 2026-08-29, which silently disarmed `derivePlanStatus`'s `reason` — it
-   * reads exactly this field, so the badge could never produce its "phase N"
-   * subtitle here even though `/work-units` and `/spawn` show it for the same work
-   * unit. The deriver was doing its job; it was being handed a type that had
-   * thrown the input away.
-   */
-  current_phase?: string | null;
-  /**
    * coord `work_units.authored_at` — the authoring date coord holds, NULL when
    * it holds none (an undated slug, a coord predating the column, or a unit
    * created through the MCP upsert door by a caller that omitted it). Read
