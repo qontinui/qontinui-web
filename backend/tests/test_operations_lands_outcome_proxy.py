@@ -11,7 +11,7 @@ ones that would go on the wire.
 
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
@@ -19,7 +19,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-OPS = "app.api.v1.endpoints.operations"
+from tests._ops_patch import patch_ops
+
 URL = "/api/v1/operations/lands/outcome"
 BODY = {"repo": "qontinui/qontinui-web", "pr_number": 412, "outcome": "failed"}
 RECORDED = {
@@ -53,8 +54,8 @@ def _post(answer, *, headers=None, body=None):
     app.include_router(router, prefix="/api/v1/operations")
     identity = AsyncMock(return_value=SimpleNamespace(home_tenant_id=uuid4()))
     with (
-        patch(f"{OPS}.get_coord_identity", identity),
-        patch(f"{OPS}.httpx.AsyncClient", client),
+        patch_ops("get_coord_identity", identity),
+        patch_ops("httpx.AsyncClient", client),
     ):
         resp = TestClient(app).post(
             URL,
