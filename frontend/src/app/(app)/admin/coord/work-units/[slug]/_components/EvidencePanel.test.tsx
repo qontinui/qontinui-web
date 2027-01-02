@@ -177,6 +177,31 @@ describe("EvidencePanel", () => {
     ).toHaveTextContent("1 · AlphaCould not be read");
   });
 
+  it.each([
+    [
+      "the plan's entry is no list",
+      { phases: { 1: "x" } },
+      { phases_delivered: [] },
+    ],
+    [
+      "coord says so",
+      {},
+      {
+        phases_delivered: [],
+        evidence_gaps: ["UNREADABLE PHASE DECLARATION: not a list"],
+      },
+    ],
+  ])("does not say so either when %s", async (_name, metadata, delivery) => {
+    httpGet.mockResolvedValue({ ...UNIT, delivery });
+    render(<EvidencePanel slug={SLUG} metadata={metadata} />);
+    open();
+    expect(
+      await screen.findByTestId("coord-plan-evidence-no-phases")
+    ).toHaveTextContent(
+      /^Which phases this work unit has could not be read\.$/
+    );
+  });
+
   it("says that there are none when coord answers so", async () => {
     httpGet.mockResolvedValue({ ...UNIT, delivery: { phases_delivered: [] } });
     render(<EvidencePanel slug={SLUG} metadata={{}} />);

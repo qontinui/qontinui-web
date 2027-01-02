@@ -54,6 +54,7 @@ import {
   type HealthBadge,
 } from "@/components/console";
 import { countText } from "@/components/console/FilterTabs";
+import { RawTexts } from "@/components/admin/coord/plan-progress/planPageParts";
 import {
   SUBPROJECT_HEADLINE_PALETTE,
   SUBPROJECT_TABS,
@@ -279,13 +280,13 @@ export function SessionGroups({
       </span>
 
       {rows.stale && rows.failure && (
-        <p
-          className="m-0 text-xs text-amber-200"
+        <div
+          className="text-xs text-amber-200"
           role="status"
           data-testid="coord-subprojects-rows-stale"
         >
-          The latest read of this view failed — {readFailureWords(rows.failure)}
-          . The rows below are from the last read that answered
+          The latest read of this view failed. The rows below are from the last
+          read that answered
           {rows.asOf ? (
             <>
               {" "}
@@ -293,7 +294,8 @@ export function SessionGroups({
             </>
           ) : null}
           .
-        </p>
+          <RawTexts texts={[readFailureWords(rows.failure)]} />
+        </div>
       )}
 
       {grouped && shown.length > 0 ? (
@@ -409,14 +411,14 @@ export function SessionGroups({
             </Button>
           )}
           {list.loadMoreFailure && (
-            <span
+            <div
               className="text-destructive"
               role="status"
               data-testid="coord-subprojects-load-more-failed"
             >
-              Loading more failed — {readFailureWords(list.loadMoreFailure)}.
-              The rows above are unaffected.
-            </span>
+              Loading more failed. The rows above are unaffected.
+              <RawTexts texts={[readFailureWords(list.loadMoreFailure)]} />
+            </div>
           )}
         </div>
       )}

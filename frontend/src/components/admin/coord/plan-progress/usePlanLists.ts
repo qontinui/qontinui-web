@@ -18,8 +18,8 @@ import { useSlot, type SlotReading } from "./useSlot";
 import { msOf } from "./words";
 
 export const LISTS_EVERY_MS = 120_000;
-/** More than three times the 597 that had stopped on 2 January 2027. Without
- *  all of them the sections cannot be counted. */
+/** Far more than are expected to have stopped. Without all of them the
+ *  sections cannot be counted. */
 const MOST_ROWS = 2_000;
 const MOST_BLOCKED = 500;
 

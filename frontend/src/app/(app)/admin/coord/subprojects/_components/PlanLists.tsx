@@ -161,7 +161,11 @@ function Section({
           {all && (
             <Link
               href={planListHref(list)}
-              onClick={onSeeAll}
+              onClick={(e) => {
+                // With a key held the list opens elsewhere, and this page stays.
+                if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey))
+                  onSeeAll();
+              }}
               className="shrink-0 text-xs text-primary underline-offset-4 hover:underline"
               aria-label={`See all ${lines.length}${atLeast ? "+" : ""}: ${title}`}
             >

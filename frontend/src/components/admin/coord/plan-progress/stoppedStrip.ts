@@ -8,6 +8,7 @@ import {
   type StoppedSectionId,
 } from "./stoppedPlans";
 import type { PlansProgressAnswer } from "./types";
+import { counted } from "./words";
 
 export type StoppedReading =
   | { kind: "reading" }
@@ -153,18 +154,36 @@ export function stoppedStrip(
     ? reading.answer.counts.needs_operator
     : null,
   /** Something on this view is old or could not be read. */
-  { old = false, unread = false } = {}
+  {
+    old = false,
+    unread = false,
+    /** How many blocked plans nothing is set to start; 0 when not known. */
+    blocked = 0,
+  } = {}
 ): StoppedStrip {
   const strip = stripOf(reading, needs);
+  const calm = strip.level === "neutral" && reading.kind !== "reading";
   return {
     ...strip,
+    // A blocked plan is red on its own page too: nothing will move it.
     level:
-      strip.level === "neutral" && reading.kind !== "reading" && (old || unread)
-        ? "amber"
-        : strip.level,
-    detail: unread
-      ? [...strip.detail, ["A list on this page could not be read."]]
-      : strip.detail,
+      blocked > 0 && strip.level !== "red"
+        ? "red"
+        : calm && (old || unread)
+          ? "amber"
+          : strip.level,
+    detail: [
+      ...(blocked > 0
+        ? [
+            [
+              to("blocked", counted(blocked, "plan")),
+              ` ${blocked === 1 ? "is" : "are"} blocked, and nothing is set to start ${blocked === 1 ? "it" : "them"}.`,
+            ],
+          ]
+        : []),
+      ...strip.detail,
+      ...(unread ? [["A list on this page could not be read."]] : []),
+    ],
   };
 }
 

@@ -16,8 +16,22 @@ const MOST_ASKED = 220;
 
 export function NeedsYouEntry({ row, now }: { row: PlanRow; now: number }) {
   const asks = asksOf(row);
-  if (asks === null) return null;
   const { title } = readPlanRow(row, now);
+  // Coord counts it, so it must be seen.
+  if (asks === null)
+    return (
+      <li className="px-3 py-2" data-testid="coord-plan-needs-you">
+        <Link
+          href={planHref(row.slug)}
+          className="text-sm font-semibold underline-offset-2 [overflow-wrap:anywhere] hover:underline"
+        >
+          {title}
+        </Link>
+        <p className="text-sm text-foreground/90">
+          What it asks could not be read.
+        </p>
+      </li>
+    );
   return (
     <AskEntry
       plan={{ slug: row.slug, title }}

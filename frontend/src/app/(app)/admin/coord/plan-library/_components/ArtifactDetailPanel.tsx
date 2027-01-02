@@ -751,7 +751,7 @@ export function ArtifactDetailPanel({
            the head digest is what an export is verified against
            (`X-Content-Sha256`). Neither was on this surface at all before. */
         detail ? (
-          <div className="break-all font-mono text-[11px] text-muted-foreground/60">
+          <div className="break-all font-mono text-[11px] text-muted-foreground">
             artifact_id: {detail.id} · kind: {detail.kind} · head sha256:{" "}
             {detail.content_sha256}
           </div>

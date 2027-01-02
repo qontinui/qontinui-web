@@ -55,6 +55,18 @@ describe("how many plans a list has", () => {
     expect(of("stopped")).toMatchObject({ total: 2, atLeast: false });
   });
 
+  it("is the least for plans that wait, when the answer leaves some out", () => {
+    const { of } = contents({
+      endsAfterWait: slot(
+        listOf("ends_without_restart", [row()], { left_out: 3 })
+      ),
+    });
+    expect(of("ends_after_wait")).toMatchObject({
+      total: 1,
+      atLeast: true,
+    });
+  });
+
   it("is exact when everything was read", () => {
     const { of } = contents(stopped());
     expect(of("one_left")).toMatchObject({ total: 1, atLeast: false });

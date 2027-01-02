@@ -9,7 +9,7 @@
  * of plans, `?tab=` for the groups, `?q=` for a search.
  */
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -33,7 +33,10 @@ import {
   LISTS_EVERY_MS,
   usePlanLists,
 } from "@/components/admin/coord/plan-progress/usePlanLists";
-import { useSlot } from "@/components/admin/coord/plan-progress/useSlot";
+import {
+  SLOT_TICK_MS,
+  useSlot,
+} from "@/components/admin/coord/plan-progress/useSlot";
 import { viewQuery } from "@/components/admin/coord/subprojects/subprojectStatus";
 import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollError";
 import { fetchSubprojects } from "@/lib/api/operations/coordSubprojects";
@@ -68,8 +71,37 @@ function writeAddress(
 ) {
   const url = new URL(window.location.href);
   change(url.searchParams);
+  // A press on the tab that is open is no step of its own.
+  if (url.href === window.location.href) return;
   window.history[how](null, "", url);
 }
+
+const TABS = "coord-subprojects-view";
+
+/** The plans and the session groups have their tabs in different places, so a
+ *  press that leads from one to the other takes the pressed tab away. Then the
+ *  same tab in the new place has the keyboard. */
+function useFocusOnTab(view: View): () => void {
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    for (const name of [view, "select"]) {
+      if (document.activeElement !== document.body) return;
+      // On a phone the tabs are one select; what is hidden takes no focus.
+      document
+        .querySelector<HTMLElement>(`[data-testid="${TABS}-${name}"]`)
+        ?.focus();
+    }
+  }, [view]);
+  return useCallback(() => {
+    pressed.current = true;
+  }, []);
+}
+
+/** So old the rows of a list can be while the list is read: then they, and not
+ *  coord's count, say how many there are. */
+const ROWS_HOLD = LISTS_EVERY_MS + SLOT_TICK_MS;
 
 export default function CoordSubprojectsPage() {
   const params = useSearchParams();
@@ -93,6 +125,7 @@ export default function CoordSubprojectsPage() {
   const shownBlocked = useMemo(() => {
     const units = (blocked.value?.plans ?? []).map((plan) => plan.unit);
     if (view === "blocked") return units;
+    if (view !== "overview") return [];
     return words === "" ? units.slice(0, shownFirst("blocked") + 1) : units;
   }, [blocked.value, view, words]);
   const reasons = useBlockReasons(shownBlocked, blocked.at);
@@ -101,14 +134,20 @@ export default function CoordSubprojectsPage() {
     [lists, reasons, now]
   );
 
-  const show = useCallback((next: string) => {
-    setChosen((n) => n + 1);
-    writeAddress("pushState", (address) => {
-      for (const key of ["tab", "show", "q"]) address.delete(key);
-      if (next === "groups") address.set("tab", "stalled");
-      else if (next !== "overview") address.set("show", next);
-    });
-  }, []);
+  const keepFocus = useFocusOnTab(view);
+  const show = useCallback(
+    (next: string) => {
+      setChosen((n) => n + 1);
+      if (next === view && words === "") return;
+      keepFocus();
+      writeAddress("pushState", (address) => {
+        for (const key of ["tab", "show", "q"]) address.delete(key);
+        if (next === "groups") address.set("tab", "stalled");
+        else if (next !== "overview") address.set("show", next);
+      });
+    },
+    [view, words, keepFocus]
+  );
   const search = useCallback((next: string) => {
     writeAddress("replaceState", (address) => {
       if (next === "") address.delete("q");
@@ -121,10 +160,11 @@ export default function CoordSubprojectsPage() {
     openedByLink.current = true;
   }, []);
 
+  const EARLIER = "From an earlier read: the last refresh failed.";
   /** What the number of a tab does not say by itself. */
   const noteOn = (late: boolean): string | null =>
     late
-      ? "From an earlier read: the last refresh failed."
+      ? EARLIER
       : words !== ""
         ? "All plans of the list, not only those that were found."
         : null;
@@ -149,14 +189,23 @@ export default function CoordSubprojectsPage() {
   const rowsHold =
     wants("needs_you") &&
     ofRows.total !== null &&
-    (!ofRows.late || counted === null || lists.stopped.failed);
+    (counted === null ||
+      lists.stopped.failed ||
+      (!ofRows.late &&
+        (lists.stopped.at ?? 0) - (lists.needsYou.at ?? 0) <= ROWS_HOLD));
   const needs = rowsHold ? ofRows.total : counted;
-  const tabsWith = (stalled: number | null): FilterTab<string>[] => [
+  const tabsWith = (
+    stalled: number | null,
+    late: boolean
+  ): FilterTab<string>[] => [
     { id: "overview", label: "Overview", uncounted: true },
     {
       ...tabOf("needs_you"),
       count: needs,
-      countNote: noteOn(rowsHold ? ofRows.late : lists.stopped.failed),
+      countNote:
+        needs === null
+          ? null
+          : noteOn(rowsHold ? ofRows.late : lists.stopped.failed),
       attention: (needs ?? 0) > 0,
     },
     tabOf("stopped"),
@@ -171,22 +220,27 @@ export default function CoordSubprojectsPage() {
       id: "groups",
       label: "Session groups",
       count: stalled === null ? null : `${stalled} stalled`,
+      countNote: late && stalled !== null ? EARLIER : null,
     },
   ];
-  const pageTabs = (stalled: number | null) => (
+  const pageTabs = (stalled: number | null, late: boolean) => (
     <PageTabs
-      tabs={tabsWith(stalled)}
+      tabs={tabsWith(stalled, late)}
       active={view}
       onChange={show}
       label="What to show"
-      testIdPrefix="coord-subprojects-view"
+      testIdPrefix={TABS}
     />
   );
 
   if (view === "groups")
     return (
       <SessionGroups
-        pageTabs={(stalled) => pageTabs(stalled ?? groups.value)}
+        pageTabs={(stalled) =>
+          stalled === null
+            ? pageTabs(groups.value, groups.failed)
+            : pageTabs(stalled, false)
+        }
       />
     );
 
@@ -194,6 +248,10 @@ export default function CoordSubprojectsPage() {
     view === "overview"
       ? [lists.stopped, lists.needsYou, lists.endsAfterWait, blocked]
       : [];
+  // A search looks through the reasons of the blocked plans too.
+  const everyReasonRead = (blocked.value?.plans ?? []).every(
+    ({ unit }) => typeof reasons.get(unit.slug) === "object"
+  );
   const onThisView: PlanListId[] =
     view === "overview" ? ["needs_you", "blocked", "ends_after_wait"] : [view];
   const unread =
@@ -209,6 +267,7 @@ export default function CoordSubprojectsPage() {
         slot={lists.stopped}
         needs={needs}
         unread={unread}
+        blocked={blocked.value?.startsKnown ? blocked.value.plans.length : 0}
         now={now}
       />
       <div className="flex items-center gap-2">
@@ -227,13 +286,13 @@ export default function CoordSubprojectsPage() {
           All plans
         </Link>
         <RefreshButton
-          onRefresh={lists.refresh}
+          onRefresh={() => Promise.all([lists.refresh(), groups.refresh()])}
           label="Read the plans again"
           title="Reads these plans again. The page also does so by itself every two minutes."
           data-testid="coord-subprojects-plans-refresh"
         />
       </div>
-      {pageTabs(groups.value)}
+      {pageTabs(groups.value, groups.failed)}
       {words !== "" ? (
         <FoundPlans
           key={`${view}:${words}`}
@@ -242,8 +301,9 @@ export default function CoordSubprojectsPage() {
           asking={view === "needs_you" ? contents.needsYou : null}
           complete={
             view === "overview"
-              ? searched.every((slot) => slot.value !== null)
-              : contents.of(view).state === "read"
+              ? searched.every((slot) => slot.value !== null) && everyReasonRead
+              : contents.of(view).state === "read" &&
+                (view !== "blocked" || everyReasonRead)
           }
           // Of the stopped plans the coloured line says it.
           late={onThisView.some(

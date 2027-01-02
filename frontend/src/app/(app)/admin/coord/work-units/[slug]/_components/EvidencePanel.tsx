@@ -36,6 +36,7 @@ import {
   type PlanDeliveryResponse,
 } from "@/lib/api/operations/coordPlans";
 import {
+  allAreKnown,
   phaseProofs,
   recordedProofWasRead,
   type PhaseProof,
@@ -199,7 +200,7 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
                     className="py-1 italic text-muted-foreground"
                     data-testid="coord-plan-evidence-no-phases"
                   >
-                    {delivery === null
+                    {!allAreKnown(metadata ?? {}, delivery)
                       ? "Which phases this work unit has could not be read."
                       : "This work unit names no phases, so there is nothing to attest. Enter them in the Schedule panel first."}
                   </td>

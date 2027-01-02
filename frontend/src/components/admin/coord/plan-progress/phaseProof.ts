@@ -125,7 +125,11 @@ export interface ConfirmedPhases {
 }
 
 /** False when the plan may name more phases than coord could read. */
-function allAreKnown(metadata: Metadata, proof: DeliveryView): boolean {
+export function allAreKnown(
+  metadata: Metadata,
+  proof: DeliveryView | null
+): boolean {
+  if (proof === null) return false;
   if (proof.phases_complete_scope === true) return true;
   if (hasGap(proof, /UNREADABLE PHASE DECLARATION|MALFORMED PHASE KEY/))
     return false;

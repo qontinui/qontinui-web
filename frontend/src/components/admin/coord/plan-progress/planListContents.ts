@@ -133,7 +133,7 @@ export function planListContents(
       late: slot.failed,
       lines: plans.map((row) => planLine(list, row, now)),
       total: total ?? plans.length,
-      atLeast: truncated,
+      atLeast: truncated || (left_out ?? 0) > 0,
       note: left_out ? mayBelongHere(left_out) : null,
     };
   }

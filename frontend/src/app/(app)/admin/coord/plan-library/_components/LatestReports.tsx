@@ -3,7 +3,7 @@
 /**
  * The newest of each regular report, on top of the library: what it says in
  * one line, which day it is about, whether it is late, and the text one press
- * away. `latestReports.ts` says which reports and why they are read by name.
+ * away. `regularReports.ts` says which reports and why they are read by name.
  */
 
 import { useState } from "react";

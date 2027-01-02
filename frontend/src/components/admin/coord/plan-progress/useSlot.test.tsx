@@ -37,6 +37,24 @@ describe("a read that keeps its last answer", () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it("waits while nobody looks, and reads when somebody does again", async () => {
+    const seen = vi.spyOn(document, "visibilityState", "get");
+    try {
+      const ask = vi.fn(async () => "one");
+      renderHook(() => useSlot(ask, FIVE_TICKS));
+      await pass(0);
+      seen.mockReturnValue("hidden");
+      await pass(4 * FIVE_TICKS);
+      expect(ask).toHaveBeenCalledTimes(1);
+      seen.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await pass(0);
+      expect(ask).toHaveBeenCalledTimes(2);
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
   it("counts from the start of a read, so that a slow one misses no tick", async () => {
     const ask = vi.fn(
       () => new Promise<string>((done) => setTimeout(() => done("one"), 500))

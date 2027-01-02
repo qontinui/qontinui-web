@@ -1034,6 +1034,12 @@ describe("/admin/coord/subprojects", () => {
     expect(
       await screen.findByTestId("coord-subprojects-rows-stale")
     ).toHaveTextContent(/latest read of this view failed/);
+    // What the browser says is for somebody who looks for the cause.
+    expect(
+      screen
+        .getByTestId("coord-subprojects-rows-stale")
+        .querySelector("details")
+    ).toHaveTextContent("Failed to fetch");
     expect(screen.getByTestId("coord-subproject-row")).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByTestId("coord-subprojects-strip")).toHaveAttribute(

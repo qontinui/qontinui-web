@@ -333,6 +333,14 @@ describe("the overview", () => {
     expect(pressed()).toEqual(["One phase not confirmed7"]);
   });
 
+  it("stays where it is when a list is opened in another tab", async () => {
+    await open();
+    const link = await screen.findByRole("link", { name: /^See all 7: / });
+    fireEvent.click(link, { ctrlKey: true });
+    fireEvent.click(tab("stopped"));
+    expect(await section("stopped")).not.toHaveFocus();
+  });
+
   it("does not hide one plan alone behind a link", async () => {
     await open();
     const halfway = await section("several_left");
@@ -420,6 +428,24 @@ describe("the overview", () => {
       server.lists[list as "stopped"] = new Fails(502);
     await refresh();
     expect(strip()).toHaveAttribute("data-health-level", "amber");
+  });
+
+  it("is not calm over a blocked plan that nothing starts", async () => {
+    const none = { stopped: 0, ends_without_restart: 0, needs_operator: 0 };
+    server.lists = {
+      stopped: listOf("stopped", [], { counts: none }),
+      needs_operator: listOf("needs_operator", [], { counts: none }),
+      ends_without_restart: listOf("ends_without_restart", [], {
+        counts: none,
+      }),
+    };
+    await open();
+    await waitFor(() =>
+      expect(strip()).toHaveTextContent(
+        "1 plan is blocked, and nothing is set to start it."
+      )
+    );
+    expect(strip()).toHaveAttribute("data-health-level", "red");
   });
 });
 
@@ -517,6 +543,42 @@ describe("how many plans wait for him", () => {
       expect(tab("needs_you")).toHaveTextContent("Need you3")
     );
     expect(strip()).toHaveTextContent("3 plans wait for you.");
+  });
+
+  it("is coord's newer count until rows that are an hour old were read again", async () => {
+    await open();
+    await section("needs_you");
+    await waitFor(() =>
+      expect(tab("needs_you")).toHaveTextContent("Need you5")
+    );
+    fireEvent.click(tab("stopped"));
+    vi.setSystemTime(NOW + 3_600_000);
+    server.lists.stopped = listOf("stopped", STOPPED, {
+      counts: { ...counts, needs_operator: 3 },
+    });
+    await refresh();
+    server.lists.needs_operator = WAITS;
+    fireEvent.click(tab("overview"));
+    await section("needs_you");
+    expect(tab("needs_you")).toHaveTextContent("Need you3");
+  });
+
+  it("says nothing of an earlier read when there was none", async () => {
+    server.lists.stopped = new Fails(502);
+    server.lists.needs_operator = new Fails(502);
+    await open();
+    expect(tab("needs_you")).toHaveTextContent(/^Need you–$/);
+  });
+
+  it("holds a plan whose question could not be read", async () => {
+    server.lists.needs_operator = listOf(
+      "needs_operator",
+      [asking("Silent", 2, { asks: null })],
+      { counts }
+    );
+    await open();
+    const silent = await screen.findByTestId("coord-plan-needs-you");
+    expect(silent).toHaveTextContent("SilentWhat it asks could not be read.");
   });
 });
 
@@ -650,6 +712,13 @@ describe("one list", () => {
     await screen.findByTestId("coord-plans-found");
     expect(window.location.search).toBe("?show=stopped&q=nearly");
     expect(window.history.length).toBe(steps + 1);
+  });
+
+  it("is no second step when its tab is pressed again", async () => {
+    await open("?show=stopped");
+    const steps = window.history.length;
+    fireEvent.click(tab("stopped"));
+    expect(window.history.length).toBe(steps);
   });
 
   it("is left for another one by a press on its tab", async () => {
@@ -973,6 +1042,7 @@ describe("where coord answers its lists with a 404", () => {
       "Whether something is set to start them is not known here."
     );
     expect(blocked).not.toHaveTextContent("nothing is set to start");
+    expect(strip()).not.toHaveTextContent("blocked");
   });
 
   it("says only once that they may be out of date", async () => {
@@ -997,7 +1067,10 @@ describe("where coord answers its lists with a 404", () => {
     await section("blocked");
     search("zebra");
     const found = await screen.findByTestId("coord-plans-found");
-    await waitFor(() => expect(found).toHaveTextContent("1 plan found."));
+    // The reasons of the others could not be read, so there may be more.
+    await waitFor(() =>
+      expect(found).toHaveTextContent("1 plan found so far.")
+    );
   });
 
   it("says where to look for what waits for him", async () => {
@@ -1012,6 +1085,31 @@ describe("where coord answers its lists with a 404", () => {
 });
 
 describe("the session groups", () => {
+  it("keep the keyboard on the pressed tab, there and back", async () => {
+    await open();
+    tab("groups").focus();
+    fireEvent.click(tab("groups"));
+    await screen.findByTestId("coord-subprojects-strip");
+    expect(tab("groups")).toHaveFocus();
+    tab("overview").focus();
+    fireEvent.click(tab("overview"));
+    expect(strip()).toBeVisible();
+    expect(tab("overview")).toHaveFocus();
+  });
+
+  it("are counted again by the refresh button, and a kept number says so", async () => {
+    await open();
+    await waitFor(() => expect(tab("groups")).toHaveTextContent("12 stalled"));
+    const before = fetchSubprojects.mock.calls.length;
+    fetchSubprojects.mockRejectedValue(new TypeError("Failed to fetch"));
+    await refresh();
+    expect(fetchSubprojects.mock.calls.length).toBeGreaterThan(before);
+    expect(tab("groups")).toHaveTextContent("12 stalled");
+    expect(tab("groups")).toHaveTextContent(
+      "From an earlier read: the last refresh failed."
+    );
+  });
+
   it("open with those that have stopped", async () => {
     await open();
     fireEvent.click(tab("groups"));
@@ -1077,5 +1175,23 @@ describe("the session groups", () => {
     await refresh();
     await refresh();
     expect(reads()).toBe(before);
+  });
+
+  it("read none for a search in another list either", async () => {
+    server.blocked = ["a", "b", "c", "d", "e", "f"].map((slug) => ({
+      slug,
+      status: "blocked",
+    }));
+    server.byName = ["a", "b", "c", "d", "e", "f"].map((slug) =>
+      row({ slug, status: "blocked", group: null })
+    );
+    await open();
+    await section("blocked");
+    await waitFor(() => expect(askedFor("plans/a")).toBeGreaterThan(0));
+    fireEvent.click(tab("stopped"));
+    search("nearly");
+    await screen.findByTestId("coord-plans-found");
+    await act(async () => {});
+    expect(askedFor("plans/f")).toBe(0);
   });
 });

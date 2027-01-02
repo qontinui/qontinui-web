@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useGuardedPoll,
   type ReadGuard,
@@ -49,8 +49,11 @@ export function useSlot<T>(
   const startedAt = useRef(0);
 
   const readNow = useCallback(
-    ({ trigger }: ReadGuard): Promise<void> => {
+    ({ trigger }: Pick<ReadGuard, "trigger">): Promise<void> => {
       if (readOne === null) return Promise.resolve();
+      // Nobody looks. It is read when somebody does again, see below.
+      if (trigger === "poll" && document.visibilityState === "hidden")
+        return Promise.resolve();
       if (trigger !== "refresh" && asked.current === readOne) {
         if (running.current !== null) return running.current;
         const { value, at, failed } = last.current;
@@ -80,6 +83,12 @@ export function useSlot<T>(
     },
     [readOne, everyMs, again]
   );
+
+  useEffect(() => {
+    const onShown = () => void readNow({ trigger: "poll" });
+    document.addEventListener("visibilitychange", onShown);
+    return () => document.removeEventListener("visibilitychange", onShown);
+  }, [readNow]);
 
   const { refresh } = useGuardedPoll({
     read: readNow,

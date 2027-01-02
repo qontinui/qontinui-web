@@ -290,8 +290,7 @@ class TestWhatIsRefusedBeforeCoordIsAsked:
     ) -> None:
         """A slash, ``?``, ``#`` and ``..`` would make it another path at coord.
 
-        A space would not. ``PlanSlug`` refuses it all the same, here as on
-        ``GET /plans/{slug}``.
+        A space would not. ``PlanSlug`` refuses it all the same.
         """
         got = _get(production_app, f"/{name}/progress", _answer(_one(A_PLAN)))
         # With a slash in it the path is another one, which does not exist.
