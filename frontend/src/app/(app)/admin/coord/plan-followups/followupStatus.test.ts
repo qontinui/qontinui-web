@@ -6,6 +6,7 @@ import {
   daysInState,
   deriveFollowupHealth,
   formatAnchor,
+  groupByOrigin,
   isStuck,
   parseSize,
   parseView,
@@ -58,8 +59,11 @@ describe("deriveFollowupHealth", () => {
       fixing: page([fixing(1)]),
     });
     expect(h.headline).toBe("2,030 follow-ups nobody has picked up");
-    expect(h.detail).toBe("The oldest has waited 12 days. 1 being fixed.");
-    expect(h.level).toBe("green");
+    expect(h.detail).toBe(
+      "The oldest has waited 12 days. 1 being fixed. No schedule picks them up; a session that changes the same file may fix a small one."
+    );
+    // Deferred work that moves is information, not "all is well".
+    expect(h.level).toBe("neutral");
   });
 
   it("is amber, never red, when the oldest has waited over a month", () => {
@@ -114,6 +118,34 @@ describe("deriveFollowupHealth", () => {
     expect(health({}, { loaded: false }).headline).toBe(
       "Reading the follow-ups…"
     );
+  });
+});
+
+describe("groupByOrigin", () => {
+  it("puts what one plan left together, where its first one stood", () => {
+    const groups = groupByOrigin([
+      row({ edge_id: "1", from_id: "a" }),
+      row({ edge_id: "2", from_id: "b" }),
+      row({ edge_id: "3", from_id: "a" }),
+    ]);
+    expect(groups.map((g) => g.items.map((f) => f.edge_id))).toEqual([
+      ["1", "3"],
+      ["2"],
+    ]);
+  });
+
+  it("moves no row when the order matters, and joins neighbours only", () => {
+    const groups = groupByOrigin(
+      ["a", "a", "b", "a"].map((from_id, i) =>
+        row({ edge_id: String(i), from_id })
+      ),
+      true
+    );
+    expect(groups.map((g) => g.items.map((f) => f.edge_id))).toEqual([
+      ["0", "1"],
+      ["2"],
+      ["3"],
+    ]);
   });
 });
 

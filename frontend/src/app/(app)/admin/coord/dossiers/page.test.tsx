@@ -194,8 +194,16 @@ describe("CoordDossiersPage", () => {
     expect(screen.getByTestId("coord-dossiers-tab-all")).toHaveTextContent(
       "All3"
     );
-    // Nothing was dropped, so there is no tab for it.
-    expect(screen.queryByTestId("coord-dossiers-tab-dropped")).toBeNull();
+    expect(screen.getByTestId("coord-dossiers-health")).toHaveAttribute(
+      "data-health-level",
+      "amber"
+    );
+    // The search stands above the tabs.
+    expect(
+      screen
+        .getByTestId("coord-dossiers-q")
+        .compareDocumentPosition(screen.getByTestId("coord-dossiers-tab-none"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     // The sessions are read only for the tab that shows them.
     expect(liveWork.reads).toBe(0);
   });
@@ -237,12 +245,12 @@ describe("CoordDossiersPage", () => {
     const [first, second] = await rowsShown();
 
     expect(first).toHaveTextContent(
-      "27×Worktree sibling build dependency builds fail when a neighbour moves"
+      "seen 27 timesWorktree sibling build dependency builds fail when a neighbour moves"
     );
     expect(first).toHaveTextContent("ready to fix");
     expect(first).toHaveTextContent("seen 3d ago");
     // UNKNOWN is said, never defaulted to 0.
-    expect(second).toHaveTextContent("?×Other");
+    expect(second).toHaveTextContent("count unknownOther");
     expect(second).toHaveTextContent("date unknown");
     // The tab says it; the rows do not repeat it.
     expect(within(first!).queryByText("no fix planned")).toBeNull();
@@ -274,6 +282,17 @@ describe("CoordDossiersPage", () => {
     await waitFor(() =>
       expect(lastQuery().getAll("remediation_state")).toEqual(["none"])
     );
+  });
+
+  it("every tab is there when coord counted nothing", async () => {
+    serve(page([dossier()], { facets: null }));
+    render(<CoordDossiersPage />);
+    await rowsShown();
+    for (const id of ["none", "dropped", "all"]) {
+      expect(screen.getByTestId(`coord-dossiers-tab-${id}`)).toHaveTextContent(
+        "–"
+      );
+    }
   });
 
   it("the tab counts stay while another tab loads", async () => {

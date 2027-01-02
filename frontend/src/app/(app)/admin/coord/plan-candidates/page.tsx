@@ -6,20 +6,12 @@
  * opened row is the one `/admin/coord/plans` uses.
  */
 
-import {
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -32,6 +24,7 @@ import {
   RecordList,
   RecordRow,
   RefreshButton,
+  SearchBox,
   relativeTime,
 } from "@/components/console";
 import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadge";
@@ -43,6 +36,7 @@ import {
 } from "@/components/admin/coord/planDifficulty";
 import {
   describePlanStatus,
+  PLAN_IDENTITY_ABSENT,
   planIdentity,
 } from "@/components/admin/coord/planStatus";
 import { SpawnModal } from "@/components/admin/coord/SpawnModal";
@@ -202,16 +196,15 @@ function PlanRow({
   onStart: (target: StartTarget) => void;
 }) {
   const { item } = plan;
-  const date = planIdentity(item.slug, item.authoredAt);
+  const day = planIdentity(item.slug, item.authoredAt);
+  const written =
+    day === PLAN_IDENTITY_ABSENT ? "date unknown" : `written ${day}`;
   const note = rowNote(plan, prerequisites, started);
   const cell = difficultyCell(difficulty, item.slug);
   const [repo, ...otherRepos] = plan.repos;
   return (
     <RecordRow
       data-testid="coord-candidate-row"
-      // On a narrow row the date moves under the title, which needs the width.
-      className="@max-[45rem]/record-row:[&>[data-console-row]>[data-slot=badge]:first-child]:hidden"
-      identity={date}
       label={
         <>
           <span
@@ -221,7 +214,7 @@ function PlanRow({
             {item.title}
           </span>
           <span className="block truncate text-xs text-muted-foreground @min-[45rem]/record-row:hidden">
-            {note ? `${note.text} · ${date}` : date}
+            {note ? `${note.text} · ${written}` : written}
           </span>
         </>
       }
@@ -253,6 +246,11 @@ function PlanRow({
           )}
         </>
       }
+      time={
+        <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground @min-[45rem]/record-row:inline">
+          {written}
+        </span>
+      }
       expanded={expanded}
       onToggle={onToggle}
     >
@@ -267,8 +265,13 @@ function PlanRow({
   );
 }
 
+/**
+ * Information only, unless a part could not be read: a plan that can start owes
+ * the operator nothing. Sessions start plans too, when a wait they set for one
+ * ends; coord does not say for which, so neither does this line.
+ */
 function headlineOf(ready: ReadyState): {
-  level: "green" | "amber";
+  level: "neutral" | "amber";
   headline: string;
   detail?: string;
 } {
@@ -287,6 +290,9 @@ function headlineOf(ready: ReadyState): {
   const unread = startable.filter((p) => p.item.work.kind === "unknown").length;
   const floor = ready.complete ? "" : "at least ";
   const parts: string[] = [];
+  if (startable.length > 0) {
+    parts.push("agents start some by themselves, which ones is not known here");
+  }
   if (waiting.length > 0) {
     parts.push(`${floor}${waiting.length} more name another plan first`);
   }
@@ -298,7 +304,10 @@ function headlineOf(ready: ReadyState): {
   if (ready.refreshFailed) parts.push("the last refresh failed");
   const n = startable.length;
   return {
-    level: ready.refreshFailed || unread > 0 ? "amber" : "green",
+    level:
+      ready.refreshFailed || unread > 0 || !ready.complete
+        ? "amber"
+        : "neutral",
     headline:
       n === 0 && ready.complete
         ? "No checked plan is ready to start"
@@ -327,22 +336,9 @@ function PlanCandidates() {
   const params = useSearchParams();
   const repo = params.get("repo");
   const difficultyFilter = parseDifficulty(params.get("difficulty"));
-  /** Typed text filters at once; the address follows it a moment later. */
-  const addressQ = params.get("q") ?? "";
-  const [q, setQ] = useState(addressQ);
-  /** Texts this page wrote that the address has not shown yet. */
-  const written = useRef<string[]>([]);
-  useEffect(() => {
-    const at = written.current.lastIndexOf(addressQ);
-    if (at >= 0) written.current.splice(0, at + 1);
-    // Not ours: a link or the browser's Back changed the address.
-    else {
-      written.current = [];
-      setQ((was) => (was.trim() === addressQ ? was : addressQ));
-    }
-  }, [addressQ]);
+  const q = (params.get("q") ?? "").trim();
   const filter: ReadyFilter = useMemo(
-    () => ({ q: q.trim(), repo, difficulty: difficultyFilter }),
+    () => ({ q, repo, difficulty: difficultyFilter }),
     [q, repo, difficultyFilter]
   );
   const filtered =
@@ -370,14 +366,12 @@ function PlanCandidates() {
           ? plans.waiting.flatMap((p) => p.dependsOn)
           : NO_SLUGS,
       [waitingOpen, plans]
-    )
+    ),
+    // Every new try to read the list asks again what comes first.
+    ready.state === "loaded" ? ready.triedAt : 0
   );
   const actions = useArtifactDocument(refreshReady);
-  const resetPrerequisites = prerequisites.reset;
-  const refresh = useCallback(() => {
-    resetPrerequisites();
-    return Promise.all([refreshReady(), refreshDifficulty()]);
-  }, [refreshReady, refreshDifficulty, resetPrerequisites]);
+  const refresh = () => Promise.all([refreshReady(), refreshDifficulty()]);
 
   const all = useMemo(
     () =>
@@ -395,13 +389,15 @@ function PlanCandidates() {
   const taken = match(plans?.taken);
   const goals = all.filter((p) => p.goal !== null).length;
 
-  const change = (next: Partial<ReadyFilter>) => {
-    setFirstShown(FIRST_SHOWN);
-    setRestShown(REST_SHOWN);
-    const to = { ...filter, ...next };
-    if (to.q !== filter.q) written.current.push(to.q);
-    writeUrl(to);
-  };
+  const change = useCallback(
+    (next: Partial<ReadyFilter>) => {
+      setFirstShown(FIRST_SHOWN);
+      setRestShown(REST_SHOWN);
+      writeUrl({ ...filter, ...next });
+    },
+    [filter]
+  );
+  const onSearch = useCallback((text: string) => change({ q: text }), [change]);
 
   const list = (
     items: readonly ReadyPlan[],
@@ -436,8 +432,8 @@ function PlanCandidates() {
           onClick={more}
           data-testid={`${testId}-more`}
         >
-          Show {Math.min(MORE, items.length - shown)} more of{" "}
-          {items.length - shown}
+          Show {Math.min(MORE, items.length - shown)} more
+          {items.length - shown > MORE && ` of ${items.length - shown}`}
         </Button>
       )}
     </>
@@ -489,24 +485,14 @@ function PlanCandidates() {
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-0 flex-1 basis-40">
-          <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            className="pl-8"
-            placeholder="Search plans"
-            aria-label="Search ready plans"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              change({ q: e.target.value.trim() });
-            }}
-            data-testid="coord-candidates-search"
-          />
-        </div>
+        <SearchBox
+          applied={q}
+          onSearch={onSearch}
+          placeholder="Search plans"
+          label="Search ready plans"
+          className="basis-40"
+          data-testid="coord-candidates-search"
+        />
         <Button
           type="button"
           variant="outline"
@@ -648,10 +634,7 @@ function PlanCandidates() {
               variant="link"
               size="sm"
               className="h-auto p-0"
-              onClick={() => {
-                setQ("");
-                change({ q: "", repo: null, difficulty: "any" });
-              }}
+              onClick={() => change({ q: "", repo: null, difficulty: "any" })}
             >
               Clear the filters
             </Button>

@@ -31,7 +31,7 @@ import {
   type OpenFollowup,
 } from "./followupStatus";
 import { daysText, followupInstructions, followupTitle } from "./followupText";
-import { setFollowupResolution } from "./useFollowups";
+import { dismissFollowup, reopenFollowup } from "./useFollowups";
 
 const CLOSED_LABELS: Partial<Record<FollowupState, string>> = {
   fixed: "Fixed",
@@ -45,7 +45,11 @@ export interface FollowupRowActions {
   /** Open the form for a new session, filled in with these instructions. */
   onStart: (followup: OpenFollowup) => void;
   /** It was closed without a fix, or put back under Not picked up. */
-  onChanged: (followup: OpenFollowup, to: "dismissed" | "open") => void;
+  onChanged: (
+    followup: OpenFollowup,
+    to: "dismissed" | "open",
+    reason: string
+  ) => void;
 }
 
 /** `owner/name#n` as its GitHub page, or `null` when it is not one. */
@@ -219,10 +223,19 @@ function Actions({
     }
   };
   const change = async (to: "dismissed" | "open", reason: string) => {
-    await setFollowupResolution(f.edge_id, to, reason);
+    try {
+      if (to === "dismissed") await dismissFollowup(f, reason);
+      else await reopenFollowup(f, { ...f, state }, reason);
+    } catch (e) {
+      // The form says so too, but the row may be closed or gone by now.
+      toast.error(
+        `Not saved: ${followupTitle(f.note)}. ${e instanceof Error ? e.message : String(e)}`
+      );
+      throw e;
+    }
     // The row stays on screen if the next read fails: do not leave the form.
     setAsking(false);
-    onChanged(f, to);
+    onChanged(f, to, reason);
   };
 
   if (asking) {
@@ -247,6 +260,7 @@ function Actions({
   }
 
   const closed = state !== "open" && state !== "fixing";
+  const inFix = state === "fixing" && !isStuck(f);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -254,12 +268,14 @@ function Actions({
           <>
             <Button
               size="sm"
+              // While its pull request may still land, that is the next step.
+              variant={inFix ? "outline" : "default"}
               onClick={() => onStart(f)}
               title="Opens the form for a new session with the instructions filled in. Nothing starts until you press Start there."
               data-testid="coord-followup-start"
             >
               <Play className="size-3.5" aria-hidden />
-              Start a session…
+              {inFix ? "Start a session anyway…" : "Start a session…"}
             </Button>
             <Button
               {...NAVIGATION_ONLY_PROPS}
@@ -347,7 +363,7 @@ function Origin({ followup: f }: { followup: OpenFollowup }) {
       )}
       {anchors.length === 0 && (f.state ?? "open") === "open" && (
         <p data-testid="coord-followup-unanchored">
-          It names no file, so the automatic clean-up skips it
+          It names no file, so no session comes across it by changing that file
           {f.unanchored_reason ? `: ${f.unanchored_reason}` : "."}
         </p>
       )}
@@ -355,26 +371,22 @@ function Origin({ followup: f }: { followup: OpenFollowup }) {
   );
 }
 
-/** The chip at the front: how long it waits, how long it is being fixed, or
- *  the day it was closed. */
-function rowDate(f: OpenFollowup): { text: string; title: string } {
+/** How long it is being fixed, or when it was closed. How long an open one
+ *  waits stands once, above the follow-ups of its plan. */
+function rowTime(f: OpenFollowup): string | null {
   const state = f.state ?? "open";
-  if (state === "open") {
-    return {
-      text: daysText(f.age_days) ?? "age unknown",
-      title: "How long it has waited",
-    };
-  }
+  if (state === "open") return null;
   if (state === "fixing") {
-    return {
-      text: daysText(daysInState(f)) ?? "age unknown",
-      title: "How long it has been in a pull request",
-    };
+    const days = daysInState(f);
+    return days === null
+      ? "in a fix, time unknown"
+      : days < 1
+        ? "in a fix since today"
+        : `in a fix for ${daysText(days)}`;
   }
-  return {
-    text: f.resolved_at?.slice(0, 10) ?? "date unknown",
-    title: "The day it was closed",
-  };
+  return f.resolved_at
+    ? `closed ${relativeTime(f.resolved_at)}`
+    : "closed, date unknown";
 }
 
 /** The repositories it is about, by short name. */
@@ -403,7 +415,7 @@ export function FollowupRow({
   started: boolean;
   onToggle: () => void;
 } & FollowupRowActions) {
-  const date = rowDate(f);
+  const time = rowTime(f);
   const title = followupTitle(f.note);
   const pr = f.state === "fixing" ? (f.resolution_pr ?? null) : null;
   const repo = pr ? null : repoText(f);
@@ -411,15 +423,7 @@ export function FollowupRow({
   return (
     <RecordRow
       data-testid="coord-followup"
-      identity={<span title={date.title}>{date.text}</span>}
       label={<span title={title}>{title}</span>}
-      // A row with a pull request or an outcome needs that width for its title.
-      reason={
-        (f.state ?? "open") === "open"
-          ? planTitle(f.from_title, f.from_slug)
-          : undefined
-      }
-      reasonTestId="coord-followup-from"
       status={
         <>
           {repo && (
@@ -460,6 +464,17 @@ export function FollowupRow({
             </Badge>
           )}
         </>
+      }
+      time={
+        time !== null && (
+          <span
+            className="shrink-0 text-xs tabular-nums text-muted-foreground"
+            title={f.resolved_at ? absoluteTime(f.resolved_at) : undefined}
+            data-testid="coord-followup-time"
+          >
+            {time}
+          </span>
+        )
       }
       expanded={expanded}
       onToggle={onToggle}

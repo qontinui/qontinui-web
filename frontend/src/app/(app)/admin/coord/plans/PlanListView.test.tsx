@@ -551,6 +551,9 @@ describe("an opened row", () => {
     expect(spawnProps.mock.lastCall?.[0]).toMatchObject({
       planSlug: "2026-12-30-stopped",
       workUnit: { has_body: true, status: "in_progress" },
+      instructions: expect.stringMatching(
+        /Plan: 2026-12-30-stopped\n[\s\S]*Find out first what is already built/
+      ),
     });
   });
 
@@ -614,6 +617,20 @@ describe("an opened row", () => {
       expect(screen.queryByText("Title 2026-12-30-stopped")).toBeNull()
     );
     expect(screen.getByTestId("spawn-modal")).toBeInTheDocument();
+  });
+
+  it("asks for a check first when a session starts on a draft", async () => {
+    const user = userEvent.setup();
+    render(<CoordPlansPage />);
+    await user.click(await screen.findByText("2027-01-01-new"));
+    await user.click(await screen.findByTestId("coord-plan-start-session"));
+    expect(spawnProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        instructions: expect.stringMatching(
+          /2027-01-01-new[\s\S]*Check it against the current code before you build/
+        ),
+      })
+    );
   });
 
   it("goes back to every plan when the address loses its tab", async () => {

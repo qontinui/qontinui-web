@@ -211,6 +211,7 @@ function DossiersPage() {
   const [loaded, setLoaded] = useState(false);
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [error, setError] = useState<BackendErrorReading | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [moreError, setMoreError] = useState<BackendErrorReading | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [live, setLive] = useState<LiveState | null>(null);
@@ -247,6 +248,7 @@ function DossiersPage() {
         counts: body.facets?.readiness ?? null,
       });
       setLoaded(!body.unavailable);
+      if (!body.unavailable) setReadAt(Date.now());
       // A link to one dossier opens it, rather than landing on a closed row.
       const named =
         slug === null ? undefined : head.find((r) => r.slug?.trim() === slug);
@@ -343,7 +345,7 @@ function DossiersPage() {
   });
   const shipped = tabCount(counts, dossierTab("shipped"));
   const ready = readinessCounts?.[READY] ?? 0;
-  const calm = headline.level === "green" && !narrowed;
+  const counted = loaded && !failed && counts !== null && !narrowed;
 
   const visible = rows.slice(0, limit);
   const waiting = rows.length - visible.length;
@@ -368,9 +370,9 @@ function DossiersPage() {
         level={headline.level}
         headline={headline.headline}
         detail={
-          calm && (ready > 0 || (shipped ?? 0) > 0) ? (
+          loaded && readAt !== null ? (
             <span className="flex flex-wrap gap-x-4 gap-y-1">
-              {view.tab === "none" && ready > 0 && (
+              {counted && view.tab === "none" && ready > 0 && (
                 <Button
                   {...NAVIGATION_ONLY_PROPS}
                   type="button"
@@ -383,22 +385,33 @@ function DossiersPage() {
                   {ready} ready to fix
                 </Button>
               )}
-              {days !== null && view.tab !== "shipped" && !!shipped && (
-                <Button
-                  {...NAVIGATION_ONLY_PROPS}
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  className="h-auto whitespace-normal p-0 text-left text-xs"
-                  onClick={() =>
-                    onView({ tab: "shipped", sort: null, order: null })
-                  }
-                  title="Each was last seen in this time. The fix may have shipped after that."
-                  data-testid="coord-dossiers-see-shipped"
-                >
-                  {shipped} also seen that have a shipped fix
-                </Button>
-              )}
+              {counted &&
+                days !== null &&
+                view.tab !== "shipped" &&
+                !!shipped && (
+                  <Button
+                    {...NAVIGATION_ONLY_PROPS}
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto whitespace-normal p-0 text-left text-xs"
+                    onClick={() =>
+                      onView({ tab: "shipped", sort: null, order: null })
+                    }
+                    title="Each was last seen in this time. The fix may have shipped after that."
+                    data-testid="coord-dossiers-see-shipped"
+                  >
+                    {shipped} also seen that have a shipped fix
+                  </Button>
+                )}
+              {/* The list is read on demand, so an age would stand still. */}
+              <span>
+                read at{" "}
+                {new Date(readAt).toLocaleTimeString("en-GB", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
             </span>
           ) : undefined
         }

@@ -124,12 +124,23 @@ const defaultStore = (qs: URLSearchParams): OpenFollowupResponse => {
   return page([row()], { total: 2030, truncated: true, next_cursor: "c2" });
 };
 const queries = () =>
-  get.mock.calls.map(([url]) => new URL(String(url), "http://x").searchParams);
+  get.mock.calls
+    .filter(([url]) => String(url).includes("/followups?"))
+    .map(([url]) => new URL(String(url), "http://x").searchParams);
+/** What the follow-up is when it is put back, by the record of its plan. */
+let now: object | Error;
 
 beforeEach(() => {
   vi.clearAllMocks();
   store = defaultStore;
+  now = { state: "dismissed" };
   get.mockImplementation(async (url: string) => {
+    if (!url.includes("/followups?")) {
+      if (now instanceof Error) throw now;
+      return {
+        edges: ["e1", "old"].map((id) => ({ id, followup: now })),
+      };
+    }
     const answer = store(new URL(url, "http://x").searchParams);
     if (answer instanceof Error) throw answer;
     return answer;
@@ -149,16 +160,18 @@ async function openFirst(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("the list", () => {
-  it("shows a readable line with its age, repository and plan, and the whole note when opened", async () => {
+  it("shows a readable line with its repository, under its plan with its age, and the whole note when opened", async () => {
     const user = userEvent.setup();
     render(<CoordPlanFollowupsPage />);
     const first = await (await list()).findByTestId("coord-followup");
-    expect(first).toHaveTextContent("31 days");
     expect(first).toHaveTextContent(
       "The list door answers 504 on 5 of 8 reads"
     );
     expect(first).not.toHaveTextContent("This plan makes no backend change");
-    expect(first).toHaveTextContent("The plans page reads the wrong store");
+    const group = (await list()).getByTestId("coord-followup-group");
+    expect(within(group).getByRole("heading")).toHaveTextContent(
+      "The plans page reads the wrong store · waiting 31 days"
+    );
     expect(within(first).getByTestId("coord-followup-repo")).toHaveTextContent(
       "widgets"
     );
@@ -168,6 +181,81 @@ describe("the list", () => {
     expect(detail.getByTestId("coord-followup-note").textContent).toBe(
       LONG_NOTE
     );
+  });
+
+  it("says what a plan was about once, over all it left, with one row open at a time", async () => {
+    const user = userEvent.setup();
+    store = (qs) =>
+      qs.get("state") === "open" && !qs.has("size_class")
+        ? page([
+            row({ age_days: 40 }),
+            row({ edge_id: "e2", from_id: "a2", from_title: "Another plan" }),
+            row({ edge_id: "e3", note: "The second thing it left undone." }),
+          ])
+        : defaultStore(qs);
+    render(<CoordPlanFollowupsPage />);
+    const main = await list();
+    const [first, second] = await main.findAllByTestId("coord-followup-group");
+    expect(within(first!).getByRole("heading")).toHaveTextContent(
+      "Left by: The plans page reads the wrong store · 2 here · waiting 31 to 40 days"
+    );
+    expect(within(first!).getAllByTestId("coord-followup")).toHaveLength(2);
+    for (const group of [first!, second!]) {
+      const opened = within(group).getAllByTestId("coord-followup")[0]!;
+      await user.click(within(opened).getByRole("button"));
+    }
+    expect(main.getAllByTestId("coord-followup-detail")).toHaveLength(1);
+  });
+
+  it("keeps a reason being typed when the row above it leaves", async () => {
+    const user = userEvent.setup();
+    const second = row({
+      edge_id: "e2",
+      note: "The second thing left undone.",
+    });
+    let rows = [row(), second];
+    store = (qs) =>
+      qs.get("state") === "open" && !qs.has("size_class")
+        ? page(rows)
+        : defaultStore(qs);
+    render(<CoordPlanFollowupsPage />);
+    const shown = await (await list()).findAllByTestId("coord-followup");
+    await user.click(within(shown[1]!).getByRole("button"));
+    await user.click(within(shown[1]!).getByTestId("coord-followup-dismiss"));
+    await user.type(screen.getByTestId("coord-followup-reason"), "not needed");
+    rows = [second];
+    await user.click(screen.getByTestId("coord-followups-refresh"));
+    await waitFor(async () =>
+      expect((await list()).getAllByTestId("coord-followup")).toHaveLength(1)
+    );
+    expect(screen.getByTestId("coord-followup-reason")).toHaveValue(
+      "not needed"
+    );
+  });
+
+  it("asks anew on a later refresh, past a request that hangs", async () => {
+    const user = userEvent.setup();
+    const time = vi.spyOn(Date, "now");
+    const start = Date.now();
+    const hung: ((v: unknown) => void)[] = [];
+    get.mockImplementation(() => new Promise((resolve) => hung.push(resolve)));
+    render(<CoordPlanFollowupsPage />);
+    await waitFor(() => expect(queries().length).toBeGreaterThan(5));
+    const before = queries().length;
+    time.mockReturnValue(start + 5_000);
+    await user.click(screen.getByTestId("coord-followups-refresh"));
+    await waitFor(() => expect(queries().length).toBeGreaterThan(before));
+    time.mockRestore();
+    await act(async () => hung.forEach((end) => end(page([]))));
+  });
+
+  it("asks the same question once per visit", async () => {
+    render(<CoordPlanFollowupsPage />);
+    await (await list()).findByTestId("coord-followup");
+    await waitFor(() => expect(queries().length).toBeGreaterThan(5));
+    const asked = queries().map(String);
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(asked).toHaveLength(7);
   });
 
   it("links the plan and each file", async () => {
@@ -203,7 +291,7 @@ describe("the list", () => {
     render(<CoordPlanFollowupsPage />);
     const detail = await openFirst(user);
     expect(detail.getByTestId("coord-followup-unanchored")).toHaveTextContent(
-      "It names no file, so the automatic clean-up skips it: a process finding"
+      "It names no file, so no session comes across it by changing that file: a process finding"
     );
   });
 
@@ -307,8 +395,8 @@ describe("being fixed", () => {
     window.history.replaceState(null, "", "?tab=fixing");
     render(<CoordPlanFollowupsPage />);
     const rows = await (await list()).findAllByTestId("coord-followup");
-    expect(rows[0]).toHaveTextContent("20 days");
-    expect(rows[1]).toHaveTextContent("2 days");
+    expect(rows[0]).toHaveTextContent("in a fix for 20 days");
+    expect(rows[1]).toHaveTextContent("in a fix for 2 days");
     const detail = await openFirst(user);
     expect(detail.getByTestId("coord-followup-fixing")).toHaveTextContent(
       "Being fixed in widgets #1234, for 20 days. It has not landed"
@@ -319,8 +407,47 @@ describe("being fixed", () => {
     );
   });
 
+  it("keeps that order when one plan left both an old and a new one", async () => {
+    window.history.replaceState(null, "", "?tab=fixing");
+    store = (qs) =>
+      qs.get("state") === "fixing"
+        ? page([
+            fixing("new", 1),
+            { ...fixing("mid", 15), from_id: "a2" },
+            fixing("old", 20),
+          ])
+        : defaultStore(qs);
+    render(<CoordPlanFollowupsPage />);
+    const rows = await (await list()).findAllByTestId("coord-followup");
+    expect(
+      rows.map((r) => /in a fix for \d+ days?/.exec(r.textContent ?? "")?.[0])
+    ).toEqual([
+      "in a fix for 20 days",
+      "in a fix for 15 days",
+      "in a fix for 1 day",
+    ]);
+  });
+
+  it("lets the pull request do it while it may still land", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "?tab=fixing");
+    render(<CoordPlanFollowupsPage />);
+    const [stuck, fresh] = await (
+      await list()
+    ).findAllByTestId("coord-followup");
+    await user.click(within(stuck!).getByRole("button"));
+    expect(
+      within(stuck!).getByTestId("coord-followup-start")
+    ).toHaveTextContent(/^Start a session…$/);
+    await user.click(within(fresh!).getByRole("button"));
+    expect(
+      within(fresh!).getByTestId("coord-followup-start")
+    ).toHaveTextContent("Start a session anyway…");
+  });
+
   it("puts one back with a reason", async () => {
     const user = userEvent.setup();
+    now = { state: "fixing", resolution_pr: "acme/widgets#1234" };
     window.history.replaceState(null, "", "?tab=fixing");
     render(<CoordPlanFollowupsPage />);
     const detail = await openFirst(user);
@@ -395,7 +522,7 @@ describe("closed", () => {
       "Already fixed by commit 0026623608b1"
     );
     expect(screen.getByTestId("coord-followups-list")).toHaveTextContent(
-      "In the order they were recorded"
+      "By the plan that left them, in the order they were recorded"
     );
   });
 
@@ -466,6 +593,45 @@ describe("closing without a fix", () => {
     expect(post.mock.calls[1]?.[1]).toMatchObject({ resolution: "open" });
     await waitFor(() =>
       expect(screen.queryByTestId("coord-followups-change")).toBeNull()
+    );
+  });
+
+  it.each([
+    [
+      { state: "fixing", resolution_pr: "acme/widgets#9" },
+      "acme/widgets#9 is fixing it now",
+    ],
+    [{ state: "claimed" }, "a plan has taken it over"],
+    [
+      { state: "dismissed", resolution_note: "somebody else's reason" },
+      "it has been closed in another way since",
+    ],
+    [new Error("503"), "could not be read, so nothing was changed"],
+  ])(
+    "is not undone when it is no longer what was closed: %o",
+    async (is, why) => {
+      const user = userEvent.setup();
+      render(<CoordPlanFollowupsPage />);
+      await close(user, "stale");
+      now = is;
+      await user.click(await screen.findByTestId("coord-followups-undo"));
+      await waitFor(() =>
+        expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining(why))
+      );
+      expect(post).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("says so in a message too when a save fails after the row is gone", async () => {
+    const user = userEvent.setup();
+    let fail = (_: Error) => {};
+    post.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    render(<CoordPlanFollowupsPage />);
+    await close(user, "stale");
+    await user.click(screen.getByTestId("coord-followups-view-fixing"));
+    await act(async () => fail(new Error("503")));
+    expect(toasts.error).toHaveBeenCalledWith(
+      "Not saved: The list door answers 504 on 5 of 8 reads. 503"
     );
   });
 

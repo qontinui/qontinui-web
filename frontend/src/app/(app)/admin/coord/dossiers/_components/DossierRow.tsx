@@ -94,10 +94,13 @@ export function DossierRow({
   return (
     <RecordRow
       data-testid="coord-dossier-row"
+      // On a phone the name has its own line and the explanation two below it:
+      // the label sets its own limit.
+      className="@max-[36rem]/record-row:[&>[data-console-row]>span:not([data-slot=badge])]:line-clamp-none"
       identity={
         <span
           className="tabular-nums"
-          title={`${countSentence(dossier.recurrence_count)}.`}
+          title={`${countSentence(dossier.recurrence_count)}, since it was first seen.`}
           data-testid={`coord-dossier-count-${dossier.finding_id}`}
         >
           {countMark(dossier.recurrence_count)}
@@ -105,9 +108,11 @@ export function DossierRow({
       }
       label={
         <span title={sentence ? `${name}: ${sentence}` : name}>
-          <span className="font-medium">{name}</span>
+          <span className="font-medium @max-[36rem]/record-row:block">
+            {name}
+          </span>
           {sentence && (
-            <span className="text-muted-foreground @max-[36rem]/record-row:hidden">
+            <span className="text-muted-foreground @max-[36rem]/record-row:line-clamp-2">
               {" "}
               {sentence}
             </span>
@@ -288,7 +293,9 @@ function DossierDetail({
                 data-testid="coord-dossier-start"
               >
                 <Play className="size-3.5" aria-hidden />
-                {plans.length > 0 ? "Start another fix…" : "Start a fix…"}
+                {fixUnknown || started
+                  ? "Start a session anyway…"
+                  : "Start a session…"}
               </Button>
             )}
             {slug && (

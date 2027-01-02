@@ -1,12 +1,12 @@
 "use client";
 
 /**
- * What the list shows: the tabs, then one line with search, how far back, the
- * order, and the rarer filters behind a press.
+ * What the list shows: the search, the tabs, then one line with how far back,
+ * the order, and the rarer filters behind a press.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import { useCallback, useId, useState, type ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,6 +20,7 @@ import {
   FilterChips,
   FilterTabs,
   NAVIGATION_ONLY_PROPS,
+  SearchBox,
 } from "@/components/console";
 import type { DossierSort } from "@/lib/api/operations/coordDossiers";
 import {
@@ -101,71 +102,6 @@ export function sortOf(view: DossierView): {
 
 type Counts = Record<string, number> | null;
 
-const DEBOUNCE_MS = 300;
-
-function SearchBox({
-  applied,
-  onSearch,
-}: {
-  applied: string;
-  onSearch: (q: string) => void;
-}) {
-  const [typed, setTyped] = useState(applied);
-  const last = useRef(applied);
-  const input = useRef<HTMLInputElement>(null);
-  // The address changed without this box (back button, "clear"): follow it,
-  // unless there is an edit in the box that was not applied yet.
-  useEffect(() => {
-    const before = last.current;
-    last.current = applied;
-    if (applied !== before)
-      setTyped((now) => (now.trim() === before ? applied : now));
-  }, [applied]);
-  useEffect(() => {
-    const next = typed.trim();
-    if (next === applied) return;
-    const timer = setTimeout(() => onSearch(next), DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [typed, applied, onSearch]);
-
-  return (
-    <div className="relative min-w-[180px] flex-1 basis-full sm:basis-0">
-      <Search
-        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-        aria-hidden
-      />
-      <Input
-        {...NAVIGATION_ONLY_PROPS}
-        ref={input}
-        className="h-8 pl-8 pr-8"
-        placeholder="Search the name or what is wrong"
-        aria-label="Search recurring problems"
-        value={typed}
-        onChange={(e) => setTyped(e.target.value)}
-        data-testid="coord-dossiers-q"
-      />
-      {typed !== "" && (
-        <Button
-          {...NAVIGATION_ONLY_PROPS}
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="absolute right-0.5 top-1/2 h-7 -translate-y-1/2 px-2"
-          onClick={() => {
-            setTyped("");
-            onSearch("");
-            // This button goes away: the focus goes to the box.
-            input.current?.focus();
-          }}
-          aria-label="Clear search"
-        >
-          <X className="size-3.5" aria-hidden />
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function Range({
   label,
   invalid = false,
@@ -216,8 +152,8 @@ export function DossierFilters({
     label: t.label,
     title: t.title,
     count: tabCount(counts, t),
-    // Nothing was ever dropped, on most days: the tab appears when it has any.
-  })).filter((t) => t.id !== "dropped" || t.count || view.tab === "dropped");
+  }));
+  const onSearch = useCallback((q: string) => onView({ q }), [onView]);
   const onTab = (tab: DossierTabId) => onView({ tab, sort: null, order: null });
 
   const { sort, order } = sortOf(view);
@@ -266,6 +202,16 @@ export function DossierFilters({
 
   return (
     <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <SearchBox
+          applied={view.q}
+          onSearch={onSearch}
+          placeholder="Search problems"
+          label="Search recurring problems"
+          data-testid="coord-dossiers-q"
+        />
+        {refresh}
+      </div>
       <FilterTabs
         tabs={tabs}
         active={view.tab}
@@ -297,7 +243,6 @@ export function DossierFilters({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBox applied={view.q} onSearch={(q) => onView({ q })} />
         <Select
           value={view.seen}
           onValueChange={(v) => {
@@ -389,7 +334,6 @@ export function DossierFilters({
             <span className="font-mono text-[11px]">{extraCount}</span>
           )}
         </Button>
-        {refresh}
       </div>
 
       {open && (

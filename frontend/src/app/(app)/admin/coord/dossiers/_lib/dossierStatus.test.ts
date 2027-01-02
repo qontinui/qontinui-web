@@ -105,8 +105,8 @@ describe("dossierStatus", () => {
       "fixed, not checked yet"
     );
     expect(readinessLabel("a_new_word")).toBe("a new word");
-    expect(countMark(null)).toBe("?×");
-    expect(countMark(0)).toBe("0×");
+    expect(countMark(null)).toBe("count unknown");
+    expect(countMark(0)).toBe("seen 0 times");
     expect(countSentence(null)).toMatch(/not recorded/);
     expect(countSentence(1)).toBe("Counted 1 time, by hand");
     expect(dayText(null)).toBeNull();
@@ -231,7 +231,7 @@ describe("dossierStatus", () => {
 
     it("counts what nobody fixes, and says over which days", () => {
       expect(deriveDossiersHeadline(base)).toEqual({
-        level: "green",
+        level: "amber",
         headline:
           "2 recurring problems seen in the last 14 days have no fix planned",
       });
@@ -242,9 +242,12 @@ describe("dossierStatus", () => {
 
     it("none without a fix, and none at all, are different lines", () => {
       const noNone = { ...counts, none: 0 };
-      expect(
-        deriveDossiersHeadline({ ...base, counts: noNone }).headline
-      ).toMatch(/^Every recurring problem/);
+      expect(deriveDossiersHeadline({ ...base, counts: noNone })).toMatchObject(
+        {
+          level: "green",
+          headline: expect.stringMatching(/^Every recurring problem/),
+        }
+      );
       expect(
         deriveDossiersHeadline({ ...base, counts: { ...noNone, shipped: 0 } })
           .headline
@@ -261,8 +264,16 @@ describe("dossierStatus", () => {
       });
       expect(
         deriveDossiersHeadline({ ...base, counts: { ...noNone, closed: 2 } })
-          .headline
-      ).toMatch(/2 of them dropped/);
+      ).toMatchObject({
+        level: "neutral",
+        headline: expect.stringMatching(/2 of them dropped/),
+      });
+    });
+
+    it("a search result is information only", () => {
+      expect(
+        deriveDossiersHeadline({ ...base, narrowed: { count: 4 } }).level
+      ).toBe("neutral");
     });
 
     it("every shape of not knowing is amber", () => {

@@ -19,7 +19,6 @@ import {
 import {
   FilterTabs,
   HealthStrip,
-  RecordList,
   RefreshButton,
   relativeTime,
   type RecordListRenderContext,
@@ -29,13 +28,16 @@ import {
   useCursorPager,
 } from "@/components/admin/coord/cursorPager";
 import { SpawnModal } from "@/components/admin/coord/SpawnModal";
+import { FollowupGroups } from "./FollowupGroups";
 import { FollowupRow } from "./FollowupRow";
 import {
+  BIG_SHOWN,
   FIXING_LIMIT,
   FOLLOWUP_SIZES,
   FOLLOWUP_SIZE_LABELS,
   FOLLOWUP_VIEWS,
   FOLLOWUP_VIEW_LABELS,
+  PAGE_SIZE,
   byTimeInFix,
   deriveFollowupHealth,
   formatCount,
@@ -49,16 +51,13 @@ import {
 } from "./followupStatus";
 import { followupInstructions, followupTitle } from "./followupText";
 import {
-  setFollowupResolution,
+  reopenFollowup,
   useFollowupOverview,
   useFollowupPage,
   useRepoNames,
   useSizeCounts,
 } from "./useFollowups";
 
-const PAGE_SIZE = 25;
-/** How many of the big ones the first screen names before "See all". */
-const BIG_SHOWN = 3;
 /** Radix keeps the empty string for "nothing chosen". */
 const ANY = "any";
 
@@ -94,6 +93,7 @@ interface LastChange {
   followup: OpenFollowup;
   title: string;
   to: "dismissed" | "open";
+  reason: string;
 }
 
 export function FollowupListView({ view, size, repo }: FollowupFilters) {
@@ -156,16 +156,20 @@ export function FollowupListView({ view, size, repo }: FollowupFilters) {
   const go = (next: Partial<FollowupFilters>) =>
     writeUrl({ view, size, repo, ...next });
 
-  const onChanged = (followup: OpenFollowup, to: "dismissed" | "open") => {
-    setChange({ followup, title: followupTitle(followup.note), to });
+  const onChanged = (
+    followup: OpenFollowup,
+    to: "dismissed" | "open",
+    reason: string
+  ) => {
+    setChange({ followup, title: followupTitle(followup.note), to, reason });
     void latestRefresh.current();
   };
   const undo = async (undone: LastChange) => {
     setUndoing(true);
     try {
-      await setFollowupResolution(
-        undone.followup.edge_id,
-        "open",
+      await reopenFollowup(
+        undone.followup,
+        { state: "dismissed", resolution_note: undone.reason },
         "Closed by mistake: undone on the follow-ups page."
       );
       // Another one may have been closed meanwhile: keep its way back.
@@ -388,9 +392,9 @@ export function FollowupListView({ view, size, repo }: FollowupFilters) {
               </Button>
             )}
           </div>
-          <RecordList
+          <FollowupGroups
             items={big.data?.items ?? []}
-            itemKey={(f) => f.edge_id}
+            waiting
             renderRow={(f, ctx) => renderRow(f, ctx, false)}
           />
         </section>
@@ -411,7 +415,9 @@ export function FollowupListView({ view, size, repo }: FollowupFilters) {
       <section className="space-y-2" data-testid="coord-followups-list">
         {order !== null && (
           <h2 className="text-sm font-semibold">
-            {firstScreen ? `All follow-ups, ${order.toLowerCase()}` : order}
+            {view === "fixing"
+              ? order
+              : `${firstScreen ? "All follow-ups by" : "By"} the plan that left them, ${order.toLowerCase()}`}
           </h2>
         )}
         {page.failed && (
@@ -425,11 +431,12 @@ export function FollowupListView({ view, size, repo }: FollowupFilters) {
               : "The last refresh failed. This list may be out of date."}
           </p>
         )}
-        <RecordList
+        <FollowupGroups
           // A new tab, filter or page is a new list: nothing stays open.
           key={`${question}:${pager.pageIndex}`}
           items={items}
-          itemKey={(f) => f.edge_id}
+          waiting={view === "open"}
+          keepOrder={view === "fixing"}
           loaded={data !== null || page.failed}
           skeletonRows={8}
           empty={

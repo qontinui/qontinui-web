@@ -21,7 +21,7 @@
  */
 
 import type { Attention } from "@/components/console/attention";
-import type { HealthStripLevel } from "@/components/console/HealthStrip";
+import type { HealthStripProps } from "@/components/console/HealthStrip";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import { INERT, UNKNOWN_AMBER } from "@/components/console/statusRow";
 import type { DossierSort } from "@/lib/api/operations/coordDossiers";
@@ -410,11 +410,11 @@ export function dossierName(row: Pick<CoordDossierRow, "slug" | "title">): {
   };
 }
 
-/** `704×`; `?×` when the dossier gives no count. */
+/** `seen 704 times`: the tag at the front says what the number counts. */
 export function countMark(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value)
-    ? `${value}×`
-    : "?×";
+    ? `seen ${value} ${value === 1 ? "time" : "times"}`
+    : "count unknown";
 }
 
 /** The count in a sentence. `null` is UNKNOWN, never `0`. */
@@ -544,7 +544,9 @@ function problems(n: number): string {
 
 /**
  * The headline. A count nobody read is never a zero, and every shape of
- * not-knowing is amber. `counts` are over the whole window, not the search.
+ * not-knowing is amber. So is a problem that keeps coming back while nobody
+ * plans a fix: it stands still. A search result is information only.
+ * `counts` are over the whole window, not the search.
  */
 export function deriveDossiersHeadline(input: {
   failed: boolean;
@@ -558,7 +560,7 @@ export function deriveDossiersHeadline(input: {
   days: number | null;
   /** Set while a search or a filter is in force: how many match it. */
   narrowed?: { count: number | null } | null;
-}): { level: HealthStripLevel; headline: string } {
+}): { level: HealthStripProps["level"]; headline: string } {
   if (input.unavailable || (input.failed && !input.held)) {
     return { level: "amber", headline: "Recurring problems could not be read" };
   }
@@ -576,7 +578,7 @@ export function deriveDossiersHeadline(input: {
     return n === null
       ? { level: "amber", headline: "How many problems match is not known" }
       : {
-          level: "green",
+          level: "neutral",
           headline: `${problems(n)} ${n === 1 ? "matches" : "match"}`,
         };
   }
@@ -598,7 +600,7 @@ export function deriveDossiersHeadline(input: {
   }
   const dropped = tabCount(input.counts, dossierTab("dropped")) ?? 0;
   return {
-    level: "green",
+    level: none > 0 ? "amber" : dropped > 0 ? "neutral" : "green",
     headline:
       tabCount(input.counts, dossierTab("all")) === 0
         ? `No recurring problem was${seen || " recorded"}`

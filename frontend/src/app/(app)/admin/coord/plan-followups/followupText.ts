@@ -52,6 +52,21 @@ export function daysText(days: number | null | undefined): string | null {
   return whole === 1 ? "1 day" : `${whole.toLocaleString("en-US")} days`;
 }
 
+/** "waiting 74 days", "waiting 71 to 74 days"; an unknown age is said. */
+export function waitingText(followups: readonly OpenFollowup[]): string {
+  const ages = followups
+    .map((f) => f.age_days)
+    .filter((d): d is number => typeof d === "number" && !Number.isNaN(d))
+    .map(Math.floor);
+  if (ages.length < followups.length) return "waiting for an unknown time";
+  const least = Math.min(...ages);
+  const most = Math.max(...ages);
+  if (most < 1) return "left today";
+  return least === most
+    ? `waiting ${daysText(most)}`
+    : `waiting ${Math.max(0, least).toLocaleString("en-US")} to ${daysText(most)}`;
+}
+
 /** What to give a session so that it can do the work and record the outcome. */
 export function followupInstructions(followup: OpenFollowup): string {
   const { note, from_title, from_slug } = followup;

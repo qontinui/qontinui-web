@@ -129,8 +129,14 @@ describe("what to start next", () => {
     await open();
     expect(headline()).toHaveTextContent("2 checked plans are ready to start");
     expect(headline()).toHaveTextContent("1 more name another plan first");
+    // Nothing waits for the operator: information only.
+    expect(headline()).toHaveTextContent(
+      "agents start some by themselves, which ones is not known here"
+    );
+    expect(headline()).toHaveAttribute("data-health-level", "neutral");
     const [first] = rowsIn("coord-candidates-first");
-    expect(first).toHaveTextContent("Title of 2026-12-01-goal");
+    expect(first).toHaveTextContent(/^Title of 2026-12-01-goal/);
+    expect(first).toHaveTextContent("written 2026-12-01");
     expect(first).toHaveTextContent("Goal: Trust instruments");
     expect(rowsIn("coord-candidates-rest")).toHaveLength(1);
   });
@@ -169,7 +175,7 @@ describe("what to start next", () => {
     );
     await open();
     expect(rowsIn("coord-candidates-rest")).toHaveLength(10);
-    await userEvent.click(screen.getByText("Show 2 more of 2"));
+    await userEvent.click(screen.getByText("Show 2 more"));
     expect(rowsIn("coord-candidates-rest")).toHaveLength(12);
   });
 });
@@ -230,15 +236,76 @@ describe("a plan that names another first", () => {
   });
 });
 
+describe("what comes first is asked again", () => {
+  const waiting = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      unit(`2026-12-02-w${i}`, { depends_on: [`2026-09-01-before${i}`] })
+    );
+  const lookups = () => asked.filter((u) => u.includes("2026-09-01-before"));
+
+  it("when the list was read again, and the old answer stays meanwhile", async () => {
+    serve(waiting(1));
+    answer.plan = () => ({ work_unit: { status: "in_progress" } });
+    await open();
+    await userEvent.click(screen.getByText("Check if those are done"));
+    await screen.findByText("Waits for 1 plan", { selector: "span.truncate" });
+
+    let finish = (_: unknown) => {};
+    answer.plan = () => new Promise((resolve) => (finish = resolve));
+    await userEvent.click(screen.getByTestId("coord-candidates-refresh"));
+    await waitFor(() => expect(lookups()).toHaveLength(2));
+    expect(screen.getByTestId("coord-candidate-note")).toHaveTextContent(
+      "Waits for 1 plan"
+    );
+    await act(async () => finish({ work_unit: { status: "shipped" } }));
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-candidate-note")).toHaveTextContent(
+        "Nothing in the way any more"
+      )
+    );
+  });
+
+  it("starting with those a cut short round left out", async () => {
+    serve(waiting(6));
+    const finish: ((v: unknown) => void)[] = [];
+    answer.plan = () => new Promise((resolve) => finish.push(resolve));
+    await open();
+    await userEvent.click(screen.getByText("Check if those are done"));
+    await waitFor(() => expect(lookups()).toHaveLength(4));
+    // One is answered, so the fifth is asked; then the list is read again.
+    await act(async () => finish[0]!({ work_unit: { status: "shipped" } }));
+    await waitFor(() => expect(lookups()).toHaveLength(5));
+    await userEvent.click(screen.getByTestId("coord-candidates-refresh"));
+    await waitFor(() => expect(lookups()).toHaveLength(9));
+    expect(lookups().slice(5).join()).not.toContain("before0");
+  });
+
+  it("but not once the page is left", async () => {
+    serve(waiting(6));
+    const finish: ((v: unknown) => void)[] = [];
+    answer.plan = () => new Promise((resolve) => finish.push(resolve));
+    const { unmount } = render(<CoordPlanCandidatesPage />);
+    await userEvent.click(await screen.findByText("Check if those are done"));
+    await waitFor(() => expect(lookups()).toHaveLength(4));
+    unmount();
+    await act(async () =>
+      finish.forEach((f) => f({ work_unit: { status: "shipped" } }))
+    );
+    expect(lookups()).toHaveLength(4);
+  });
+});
+
 describe("filters", () => {
   it("narrow the list, stay in the address, and can be cleared", async () => {
     serve([unit("2026-12-02-apple"), unit("2026-12-01-pear")]);
     await open();
     await userEvent.type(screen.getByTestId("coord-candidates-search"), "pear");
-    expect(screen.getAllByTestId("coord-candidate-row")).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.getAllByTestId("coord-candidate-row")).toHaveLength(1)
+    );
     expect(window.location.search).toBe("?q=pear");
     await userEvent.type(screen.getByTestId("coord-candidates-search"), "x");
-    expect(screen.getByTestId("coord-candidates-empty")).toBeInTheDocument();
+    await screen.findByTestId("coord-candidates-empty");
     await userEvent.click(screen.getByText("Clear the filters"));
     expect(screen.getAllByTestId("coord-candidate-row")).toHaveLength(2);
     expect(window.location.search).toBe("");
@@ -262,6 +329,7 @@ describe("filters", () => {
     await open();
     const box = screen.getByTestId("coord-candidates-search");
     await userEvent.type(box, "pear");
+    await waitFor(() => expect(window.location.search).toBe("?q=pear"));
     act(() =>
       window.history.replaceState(null, "", "/admin/coord/plan-candidates")
     );

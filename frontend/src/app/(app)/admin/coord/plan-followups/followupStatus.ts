@@ -174,6 +174,10 @@ export function isOldestFirst(res: OpenFollowupResponse): boolean {
 const STUCK_FIX_DAYS = 7;
 /** Past this, waiting is no longer normal turnover. */
 const LONG_WAIT_DAYS = 30;
+/** Rows of one page of the list. */
+export const PAGE_SIZE = 25;
+/** How many of the big ones the first screen names before "See all". */
+export const BIG_SHOWN = 3;
 /** Read whole, in one page: the route allows 200, and there are about 25. */
 export const FIXING_LIMIT = 100;
 
@@ -186,6 +190,38 @@ export function byTimeInFix(a: OpenFollowup, b: OpenFollowup): number {
   return (daysInState(b) ?? -1) - (daysInState(a) ?? -1);
 }
 
+/** Follow-ups one plan left behind, in the order of the list. */
+export interface FollowupGroup {
+  /** Stays when a row leaves, so that a form open in another row stays too. */
+  key: string;
+  /** The plan, or other record, they come from. */
+  from: Pick<
+    OpenFollowup,
+    "from_id" | "from_kind" | "from_slug" | "from_title"
+  >;
+  items: OpenFollowup[];
+}
+
+/** What one plan left stands together, where its first one stood. `keepOrder`
+ *  joins only neighbours, so a plan may come twice and no row moves. */
+export function groupByOrigin(
+  items: readonly OpenFollowup[],
+  keepOrder = false
+): FollowupGroup[] {
+  const groups: FollowupGroup[] = [];
+  for (const f of items) {
+    const group = (keepOrder ? groups.slice(-1) : groups).find(
+      (g) => g.from.from_id === f.from_id
+    );
+    if (group) group.items.push(f);
+    else {
+      const nth = groups.filter((g) => g.from.from_id === f.from_id).length;
+      groups.push({ key: `${f.from_id}:${nth}`, from: f, items: [f] });
+    }
+  }
+  return groups;
+}
+
 /** The unfiltered first page of each view; `null` where none was ever read. */
 export type FollowupOverview = Record<
   FollowupView,
@@ -193,7 +229,7 @@ export type FollowupOverview = Record<
 >;
 
 export interface FollowupHealth {
-  level: "green" | "amber";
+  level: "green" | "neutral" | "amber";
   headline: string;
   detail?: string;
 }
@@ -250,12 +286,25 @@ export function deriveFollowupHealth(
         : `${formatCount(inFix)} being fixed.`
     );
   }
+  if (waiting !== null && waiting > 0) {
+    // No schedule works through the list (plan
+    // 2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down,
+    // Phase 9 is not built); a session folds in small ones on files it changes.
+    details.push(
+      "No schedule picks them up; a session that changes the same file may fix a small one."
+    );
+  }
   if (failed && (open !== null || fixing !== null)) {
     details.push("The last refresh failed: this may be out of date.");
   }
 
   return {
-    level: failed || late || waiting === null ? "amber" : "green",
+    level:
+      failed || late || waiting === null
+        ? "amber"
+        : waiting > 0
+          ? "neutral"
+          : "green",
     headline:
       waiting === null
         ? "How many follow-ups are waiting could not be read"

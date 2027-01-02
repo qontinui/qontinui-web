@@ -71,6 +71,8 @@ export type ReadyState =
       /** Did both lists end? If not, every count is a floor. */
       complete: boolean;
       readAt: number;
+      /** When the last try ended, read or not. */
+      triedAt: number;
       refreshFailed: boolean;
     };
 
@@ -89,13 +91,14 @@ export function useReadyPlans(): {
           plans: deriveReadyPlans(lists.flatMap((l) => l.rows)),
           complete: lists.every((l) => l.complete),
           readAt: Date.now(),
+          triedAt: Date.now(),
           refreshFailed: false,
         });
       } catch {
         if (!isCurrentQuestion()) return;
         setReady((was) =>
           was.state === "loaded"
-            ? { ...was, refreshFailed: true }
+            ? { ...was, triedAt: Date.now(), refreshFailed: true }
             : { state: "failed" }
         );
       }
@@ -110,25 +113,33 @@ export function useReadyPlans(): {
 const LOOKUPS_AT_ONCE = 4;
 
 /**
- * The status of each named plan, looked up once. `reset` forgets them, so the
- * next render asks again.
+ * The status of each named plan, asked once per `round`. A new round asks all of
+ * them again, and the last answer stays until the new one arrives. Nothing more
+ * is asked once the page is left or the names are no longer wanted. The ones asked
+ * longest ago go first, so a round cut short by the next one leaves none out.
  */
-export function usePrerequisites(slugs: readonly string[]): {
-  index: PrerequisiteIndex;
-  reset: () => void;
-} {
+export function usePrerequisites(
+  slugs: readonly string[],
+  round: number
+): { index: PrerequisiteIndex } {
   const [index, setIndex] = useState<PrerequisiteIndex>(new Map());
-  const [round, setRound] = useState(0);
-  const asked = useRef(new Set<string>());
-  const current = useRef(0);
+  /** The round each name was last answered in. */
+  const answered = useRef(new Map<string, number>());
   const key = useMemo(() => [...new Set(slugs)].sort().join("\n"), [slugs]);
 
   useEffect(() => {
-    const mine = current.current;
-    const queue = key.split("\n").filter((s) => s && !asked.current.has(s));
-    for (const slug of queue) asked.current.add(slug);
+    let wanted = true;
+    const queue = key
+      .split("\n")
+      .filter((s) => s && answered.current.get(s) !== round)
+      .sort(
+        (a, b) =>
+          (answered.current.get(a) ?? 0) - (answered.current.get(b) ?? 0)
+      );
     const worker = async () => {
-      for (let slug = queue.shift(); slug; slug = queue.shift()) {
+      while (wanted) {
+        const slug = queue.shift();
+        if (slug === undefined) return;
         let found: PrerequisiteStatus = null;
         try {
           const body = await fetchPlan(slug, COORD_DASHBOARD_POLL_OPTIONS);
@@ -137,19 +148,16 @@ export function usePrerequisites(slugs: readonly string[]): {
         } catch {
           // Unread: the row says so, never "free".
         }
-        if (mine !== current.current) return;
-        const name = slug;
-        setIndex((was) => new Map(was).set(name, found));
+        if (!wanted) return;
+        answered.current.set(slug, round);
+        setIndex((was) => new Map(was).set(slug, found));
       }
     };
     for (let i = 0; i < LOOKUPS_AT_ONCE; i += 1) void worker();
+    return () => {
+      wanted = false;
+    };
   }, [key, round]);
 
-  const reset = useCallback(() => {
-    current.current += 1;
-    asked.current.clear();
-    setIndex(new Map());
-    setRound((r) => r + 1);
-  }, []);
-  return { index, reset };
+  return { index };
 }
