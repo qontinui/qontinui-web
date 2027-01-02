@@ -10,6 +10,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { refuseInProduction } from "../_dev-only";
 
 interface PageElement {
   tag: string;
@@ -51,6 +52,9 @@ function evictOldest(): void {
 }
 
 export async function POST(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   try {
     const body = await request.json();
     const url = String(body?.url ?? "");
@@ -101,6 +105,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   const key = request.nextUrl.searchParams.get("key");
   const url = request.nextUrl.searchParams.get("url");
   const wantPng = request.nextUrl.searchParams.get("format") === "png";

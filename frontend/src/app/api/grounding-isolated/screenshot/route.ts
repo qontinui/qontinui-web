@@ -12,6 +12,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { refuseInProduction } from "../_dev-only";
 
 interface StoredScreenshot {
   sampleIndex: number;
@@ -43,6 +44,9 @@ function evictOldest(): void {
 }
 
 export async function POST(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   try {
     const ct = request.headers.get("content-type") ?? "";
     let png: Buffer;
@@ -101,6 +105,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  const refused = refuseInProduction();
+  if (refused) return refused;
+
   const raw = request.nextUrl.searchParams.get("sampleIndex");
   if (raw === null) {
     return NextResponse.json({
