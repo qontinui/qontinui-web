@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.crud.project import delete_project_directory
+from app.models.organization import Organization
 from app.models.project import Project
 from app.models.shared_file import SharedFile
 from app.models.user import User
@@ -44,12 +45,20 @@ class UserFiles:
 async def collect_user_files(db: AsyncSession, user_id: UUID) -> UserFiles:
     """Read where the user's files are, and hold the user until the commit.
 
-    A row that names a file refers to the user or to a project, so with both held
-    none can be added between this read and the delete.
+    See ``files_going_with`` for what holding the user and the projects prevents.
     """
     avatar_url = await db.scalar(
         select(User.avatar_url).where(User.id == user_id).with_for_update()  # type: ignore[call-overload]
     )
+    # An organization refuses the delete of its owner. Held, it still will after
+    # this read, so there is nothing to look for.
+    if await db.scalar(
+        select(Organization.id)
+        .where(Organization.owner_id == user_id)
+        .limit(1)
+        .with_for_update()
+    ):
+        return UserFiles(stored={}, project_ids=[], shared_paths=[], avatar_url=None)
     projects = (
         await db.scalars(
             select(Project)

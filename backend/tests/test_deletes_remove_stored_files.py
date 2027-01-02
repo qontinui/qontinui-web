@@ -24,14 +24,16 @@ from app.models.execution_screenshot import (
 from app.models.organization import Organization
 from app.models.project import Project
 from app.models.project_assets import ProjectImage, ProjectScreenshot
+from app.models.project_version import ProjectVersion
 from app.models.shared_file import SharedFile
 from app.models.storage_usage import StorageUsage
 from app.models.template_candidate import TemplateCandidate
-from app.models.training_job import TrainingJob
+from app.models.training_job import TrainingJob, TrainingJobStatus
 from app.models.user import User
 from app.services import avatar_service as avatar_module
 from app.services import project_file_references
 from app.services.project_file_references import delete_files
+from app.worker.tasks import _tasks_module
 from tests.test_deletes_on_migrated_schema import (
     SessionFactory,
     _add,
@@ -213,6 +215,15 @@ async def _list_image(factory: SessionFactory, project: Project, key: str) -> No
         await db.commit()
 
 
+def _version(project: Project, *keys: str) -> ProjectVersion:
+    images = [{"s3_key": key} for key in keys]
+    return ProjectVersion(
+        project_id=project.id,
+        version_number=1,
+        snapshot={"configuration": {"images": images}},
+    )
+
+
 def _block_project(project: Project, owner: User) -> AIPromptTemplate:
     """A row whose foreign key refuses the delete."""
     return AIPromptTemplate(
@@ -342,6 +353,59 @@ async def test_a_file_another_projects_row_names_stays(
 
     assert response.status_code == 200, response.text
     assert storage.files == {shared}
+
+
+@pytest.mark.asyncio
+async def test_a_file_another_projects_saved_version_lists_stays(
+    session_factory: SessionFactory, storage: _Storage
+) -> None:
+    """Restoring the version brings the key back."""
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    other = await _add_project(session_factory, owner)
+    files = await _images(session_factory, project, owner)
+    saved = min(files)
+    await _add(session_factory, _version(other, saved), _version(project, *files))
+    storage.files = set(files)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/projects/{project.id}", owner
+    )
+
+    assert response.status_code == 200, response.text
+    assert storage.files == {saved}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_a_model_trained_for_a_deleted_job_is_removed(
+    session_factory: SessionFactory, storage: _Storage, deleted: bool
+) -> None:
+    owner = await _add_user(session_factory)
+    project = await _add_project(session_factory, owner)
+    job_id = uuid.uuid4()
+    if not deleted:
+        await _add(
+            session_factory,
+            TrainingJob(id=job_id, project_id=project.id, model_type="detection"),
+        )
+    model = f"models/{project.id}/{job_id}/best.pt"
+    storage.files = {model}
+
+    async with session_factory() as db:
+        await _tasks_module._record_training_result(
+            db,
+            job_id,
+            status=TrainingJobStatus.COMPLETED.value,
+            error=None,
+            storage_key=model,
+            presigned_url=None,
+        )
+
+    assert storage.files == (set() if deleted else {model})
+    async with session_factory() as db:
+        job = await db.get(TrainingJob, job_id)
+        assert (job and job.output_path) == (None if deleted else model)
 
 
 @pytest.mark.asyncio
@@ -496,6 +560,26 @@ async def test_a_file_the_remaining_project_lists_outlives_its_uploader(
 
     assert response.status_code == 200, response.text
     assert storage.files == {listed}
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_remaining_projects_saved_version_lists_stays(
+    session_factory: SessionFactory, storage: _Storage
+) -> None:
+    admin = await _add_user(session_factory)
+    target = await _add_user(session_factory)
+    project = await _add_project(session_factory, admin)
+    files = await _images(session_factory, project, target)
+    saved = min(files)
+    await _add(session_factory, _version(project, saved))
+    storage.files = set(files)
+
+    response = await _delete_over_http(
+        session_factory, f"/api/v1/users/{target.id}", admin
+    )
+
+    assert response.status_code == 200, response.text
+    assert storage.files == {saved}
 
 
 @pytest.mark.asyncio

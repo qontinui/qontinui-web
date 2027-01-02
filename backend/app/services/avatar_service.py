@@ -1,3 +1,4 @@
+import asyncio
 import io
 import os
 import uuid
@@ -239,7 +240,9 @@ class AvatarService:
                     storage_key = f"{parts[-2]}/{parts[-1]}"
 
                     # Delete from object storage
-                    success = object_storage.delete_file(storage_key)
+                    success = await asyncio.to_thread(
+                        object_storage.delete_file, storage_key
+                    )
 
                     # Remove from storage tracking if db session provided
                     if db and user_id and success:

@@ -28,6 +28,7 @@ from app.models.execution_run import ExecutionRun
 from app.models.execution_screenshot import ExecutionScreenshot
 from app.models.project import Project
 from app.models.project_assets import ProjectImage, ProjectScreenshot
+from app.models.project_version import ProjectVersion
 from app.models.storage_usage import StorageUsage
 from app.models.template_candidate import TemplateCandidate
 from app.models.training_job import TrainingJob
@@ -75,7 +76,8 @@ async def flush_row_or_delete_files(db: AsyncSession, *keys: str | None) -> None
 
 
 async def other_configurations_naming(db: AsyncSession, project_id: UUID) -> str:
-    """The text of every other ``configuration`` that mentions ``project_id``.
+    """The text of every other project's ``configuration``, saved versions
+    included, that mentions ``project_id``.
 
     A key of this project's that appears in it is still in use.
     """
@@ -91,24 +93,32 @@ async def _configurations_naming(
 ) -> str:
     """The text of the configurations that mention one of ``project_ids``, and
     ``without_project`` also those that name a file whose key has no project id.
+
+    Saved versions count: restoring one brings its keys back.
     """
-    text = cast(Project.configuration, String)
-    # A key spells the id as its upload URL did: any case, hyphens or not.
-    plain = func.replace(func.lower(text), "-", "")
-    mentions = [plain.contains(project_id.hex) for project_id in project_ids]
-    if without_project:
-        mentions.append(text.regexp_match(_KEY_WITHOUT_PROJECT))
-    if not mentions:
-        return ""
-    configurations = await db.execute(
-        select(Project.configuration).where(
-            Project.id.not_in(list(leaving_out)), or_(*mentions)
-        )
-    )
-    return "".join(
-        json.dumps(configuration, ensure_ascii=False)
-        for configuration in configurations.scalars()
-    )
+    # One pattern for all the ids: a configuration is then converted once.
+    ids = "|".join(project_id.hex for project_id in project_ids)
+    left_out = list(leaving_out)
+    found: list[str] = []
+    for column, project in (
+        (Project.configuration, Project.id),
+        (ProjectVersion.snapshot, ProjectVersion.project_id),
+    ):
+        text = cast(column, String)
+        mentions = []
+        if ids:
+            # A key spells the id as its upload URL did: any case, hyphens or not.
+            plain = func.replace(func.lower(text), "-", "")
+            mentions.append(plain.regexp_match(ids))
+        if without_project:
+            mentions.append(text.regexp_match(_KEY_WITHOUT_PROJECT))
+        if not mentions:
+            continue
+        for configuration in await db.scalars(
+            select(column).where(project.not_in(left_out), or_(*mentions))
+        ):
+            found.append(json.dumps(configuration, ensure_ascii=False))
+    return "".join(found)
 
 
 def _as_id(text: str) -> UUID | None:
@@ -289,9 +299,10 @@ async def _files_of_projects(
     ):
         uncounted += _candidate_keys(candidate)
     for job_id, project_id, key in await db.execute(
-        select(TrainingJob.id, TrainingJob.project_id, TrainingJob.output_path).where(
-            TrainingJob.project_id.in_(project_ids)
-        )
+        # Held: a job that ends meanwhile waits, and then finds its row gone.
+        select(TrainingJob.id, TrainingJob.project_id, TrainingJob.output_path)
+        .where(TrainingJob.project_id.in_(project_ids))
+        .with_for_update()
     ):
         uncounted += _under(f"models/{project_id}/{job_id}/", key)
     return files | dict.fromkeys(uncounted)
@@ -354,8 +365,10 @@ async def files_going_with(
 ) -> StoredFiles:
     """The files to delete once these projects, and this user, are deleted.
 
-    Lock the projects, and the user, first: a row that names a file needs one of
-    them, so none can be added between this read and the delete.
+    Lock the projects, and the user, first. Most rows that name a file need one of
+    them, and the rest need a session, run or job that is held here, so none can be
+    added between this read and the delete. Automation sessions are not held:
+    nothing in this service adds their screenshots.
 
     A file that another project's ``configuration`` or another row still names is
     left out. It stays stored and so stays counted: its usage row is detached here

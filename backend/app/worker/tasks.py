@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger(__name__)
 
@@ -431,26 +432,14 @@ async def run_training_job_task(
     # Step 3: Final DB write — terminal status + outputs.
     # ------------------------------------------------------------------
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(TrainingJob).where(TrainingJob.id == job_uuid))
-        job = result.scalar_one_or_none()
-        if job is not None:
-            job.status = final_status  # type: ignore[assignment]
-            job.completed_at = datetime.now(UTC)  # type: ignore[assignment]
-            if final_status == TrainingJobStatus.COMPLETED.value:
-                job.progress = 100  # type: ignore[assignment]
-                if output_storage_key:
-                    job.output_path = output_storage_key  # type: ignore[assignment]
-                if output_presigned_url:
-                    job.model_url = output_presigned_url  # type: ignore[assignment]
-                # ``metrics`` is left as-is for now; parsing
-                # trainer-specific metric blobs (mAP, val_loss, ...)
-                # belongs in a follow-up that knows the trainer's
-                # output format.
-                if job.metrics is None:
-                    job.metrics = {}  # type: ignore[assignment]
-            elif final_status == TrainingJobStatus.FAILED.value and final_error:
-                job.error = final_error  # type: ignore[assignment]
-            await db.commit()
+        await _record_training_result(
+            db,
+            job_uuid,
+            status=final_status,
+            error=final_error,
+            storage_key=output_storage_key,
+            presigned_url=output_presigned_url,
+        )
 
     logger.info(
         "training_job_task_finished",
@@ -458,6 +447,53 @@ async def run_training_job_task(
         status=final_status,
     )
     return {"status": final_status, "job_id": job_id}
+
+
+async def _record_training_result(
+    db: AsyncSession,
+    job_id: UUID,
+    *,
+    status: str,
+    error: str | None,
+    storage_key: str | None,
+    presigned_url: str | None,
+) -> None:
+    """Write how the job ended; if its row is gone, delete the model it uploaded.
+
+    The row goes with its project, and that delete removes only the files that
+    rows still name.
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.models.training_job import TrainingJob, TrainingJobStatus
+    from app.services.project_file_references import delete_files
+
+    job = await db.scalar(
+        select(TrainingJob).where(TrainingJob.id == job_id).with_for_update()
+    )
+    if job is None:
+        logger.warning("training_job_deleted_while_running", job_id=str(job_id))
+        if storage_key:
+            await delete_files([storage_key])
+        return
+    job.status = status  # type: ignore[assignment]
+    job.completed_at = datetime.now(UTC)  # type: ignore[assignment]
+    if status == TrainingJobStatus.COMPLETED.value:
+        job.progress = 100  # type: ignore[assignment]
+        if storage_key:
+            job.output_path = storage_key  # type: ignore[assignment]
+        if presigned_url:
+            job.model_url = presigned_url  # type: ignore[assignment]
+        # ``metrics`` is left as-is for now; parsing trainer-specific metric
+        # blobs (mAP, val_loss, ...) belongs in a follow-up that knows the
+        # trainer's output format.
+        if job.metrics is None:
+            job.metrics = {}  # type: ignore[assignment]
+    elif status == TrainingJobStatus.FAILED.value and error:
+        job.error = error  # type: ignore[assignment]
+    await db.commit()
 
 
 def _build_training_command(
