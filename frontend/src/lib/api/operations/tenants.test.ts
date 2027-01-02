@@ -22,7 +22,11 @@ const {
   tenantsListRefusal,
 } = await import("./tenants");
 const { isTenantsListUnauthorized } = await import("./tenantsListFailure");
-const { REQUEST_TIMEOUT_MESSAGE } = await import("@/services/http-client");
+const {
+  ACTIVE_TENANT_HEADER,
+  ACTIVE_TENANT_STORAGE_KEY,
+  REQUEST_TIMEOUT_MESSAGE,
+} = await import("@/services/http-client");
 const { NON_IDEMPOTENT_POST_NO_RETRY_STATUSES } = await import("./sessions");
 
 function json(body: unknown, status = 200): Response {
@@ -32,6 +36,7 @@ function json(body: unknown, status = 200): Response {
 describe("tenants client", () => {
   afterEach(() => {
     fetchMock.mockReset();
+    localStorage.clear();
   });
 
   it("listTenants GETs /tenants, declared idempotent", async () => {
@@ -208,6 +213,77 @@ describe("tenants client", () => {
       await expect(list()).rejects.toThrow("it has no repos array");
       fetchMock.mockResolvedValueOnce(json({ repos: [row] }));
       await expect(list()).resolves.toEqual([row]);
+    });
+
+    const select = (tenant: string) =>
+      localStorage.setItem(ACTIVE_TENANT_STORAGE_KEY, tenant);
+    const other = { ...row, repo: "p/s" };
+
+    it("keeps one list per tenant selection, and pins the tenant it asks for", async () => {
+      const list = await freshList();
+      fetchMock
+        .mockResolvedValueOnce(json({ repos: [row] }))
+        .mockResolvedValueOnce(json({ repos: [other] }));
+      select("tenant-a");
+      await expect(list()).resolves.toEqual([row]);
+      // The `/sessions` switcher changes the selection without a reload.
+      select("tenant-b");
+      await expect(list()).resolves.toEqual([other]);
+      select("tenant-a");
+      await expect(list()).resolves.toEqual([row]);
+      expect(fetchMock.mock.calls.map(([, init]) => init.headers)).toEqual([
+        { [ACTIVE_TENANT_HEADER]: "tenant-a" },
+        { [ACTIVE_TENANT_HEADER]: "tenant-b" },
+      ]);
+    });
+
+    it("never hands a switched selection the read still in flight, nor lets that read evict its list", async () => {
+      const list = await freshList();
+      let settleA: (res: Response) => void = () => {};
+      fetchMock
+        .mockReturnValueOnce(
+          new Promise<Response>((resolve) => {
+            settleA = resolve;
+          })
+        )
+        .mockResolvedValueOnce(json({ repos: [other] }));
+      select("tenant-a");
+      const slow = list();
+      select("tenant-b");
+      await expect(list()).resolves.toEqual([other]);
+      settleA(json({ repos: [row] }));
+      await expect(slow).resolves.toEqual([row]);
+      await expect(list()).resolves.toEqual([other]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not cache a read made with no selection once one exists", async () => {
+      const list = await freshList();
+      let settle: (res: Response) => void = () => {};
+      fetchMock
+        .mockReturnValueOnce(
+          new Promise<Response>((resolve) => {
+            settle = resolve;
+          })
+        )
+        .mockResolvedValueOnce(json({ repos: [other] }));
+      const unselected = list();
+      select("tenant-a");
+      settle(json({ repos: [row] }));
+      await unselected;
+      localStorage.removeItem(ACTIVE_TENANT_STORAGE_KEY);
+      await expect(list()).resolves.toEqual([other]);
+    });
+
+    it("reads an empty selection as none", async () => {
+      const list = await freshList();
+      fetchMock.mockResolvedValueOnce(json({ repos: [row] }));
+      select("");
+      await expect(list()).resolves.toEqual([row]);
+      localStorage.removeItem(ACTIVE_TENANT_STORAGE_KEY);
+      await expect(list()).resolves.toEqual([row]);
+      expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("headers");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 });

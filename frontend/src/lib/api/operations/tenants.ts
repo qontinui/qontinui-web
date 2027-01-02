@@ -29,6 +29,10 @@ import type {
   TenantRenameRequest,
   TenantRenameResponse,
 } from "@/components/sessions/types";
+import {
+  ACTIVE_TENANT_HEADER,
+  readActiveTenantId,
+} from "@/services/http-client";
 import { httpClient } from "@/services/service-factory";
 import { parseRegisteredRepos } from "./registeredRepos";
 import { OPERATIONS_BASE } from "./base";
@@ -399,22 +403,47 @@ export async function renameTenant(
 
 // ---- Registered repos (module-level cache) --------------------------------
 
-let _repoCache: { repos: RegisteredRepo[]; fetchedAt: number } | null = null;
-let _repoInflight: Promise<RegisteredRepo[]> | null = null;
+interface RepoCacheEntry {
+  repos: RegisteredRepo[];
+  fetchedAt: number;
+}
+
+/**
+ * One entry per tenant selection, because the list is the selected tenant's
+ * own. The sidebar's project switch reloads the page, but the `/sessions`
+ * `TenantSwitcher` changes the selection in place, so this module outlives it.
+ */
+const _repoCache = new Map<string | null, RepoCacheEntry>();
+const _repoInflight = new Map<string | null, Promise<RegisteredRepo[]>>();
 const REPO_CACHE_TTL_MS = 30_000;
+
+/** The stored selection; an empty one is none, as it is for `HttpClient`. */
+function selectedTenant(): string | null {
+  return readActiveTenantId() || null;
+}
 
 export async function listRegisteredRepos(
   signal?: AbortSignal
 ): Promise<RegisteredRepo[]> {
-  if (_repoCache && Date.now() - _repoCache.fetchedAt < REPO_CACHE_TTL_MS) {
-    return _repoCache.repos;
+  const tenant = selectedTenant();
+  const cached = _repoCache.get(tenant);
+  if (cached && Date.now() - cached.fetchedAt < REPO_CACHE_TTL_MS) {
+    return cached.repos;
   }
-  if (_repoInflight) return _repoInflight;
+  const pending = _repoInflight.get(tenant);
+  if (pending) return pending;
 
-  _repoInflight = (async () => {
+  const read = (async () => {
     try {
       const url = `${OPERATIONS_BASE}/repos`;
-      const res = await httpClient.fetch(url, { signal, idempotent: true });
+      const res = await httpClient.fetch(url, {
+        signal,
+        idempotent: true,
+        // Pinned, so a retry sent after a switch still asks for this tenant.
+        ...(tenant === null
+          ? {}
+          : { headers: { [ACTIVE_TENANT_HEADER]: tenant } }),
+      });
       if (!res.ok) {
         throw new SessionsApiError(
           `GET ${url} failed: ${res.status}`,
@@ -422,12 +451,16 @@ export async function listRegisteredRepos(
         );
       }
       const { repos } = parseRegisteredRepos(await res.json(), `GET ${url}`);
-      _repoCache = { repos, fetchedAt: Date.now() };
+      // No selection cannot be pinned: a retry may have carried one made since.
+      if (tenant !== null || selectedTenant() === null) {
+        _repoCache.set(tenant, { repos, fetchedAt: Date.now() });
+      }
       return repos;
     } finally {
-      _repoInflight = null;
+      _repoInflight.delete(tenant);
     }
   })();
+  _repoInflight.set(tenant, read);
 
-  return _repoInflight;
+  return read;
 }
