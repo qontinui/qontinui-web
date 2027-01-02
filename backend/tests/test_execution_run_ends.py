@@ -312,6 +312,40 @@ async def test_a_foreign_run_id_is_refused_without_saying_whose_it_is(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("limit", "bound"),
+    [
+        (2**31, "less than or equal to 2147483647"),
+        (0, "greater than or equal to 1"),
+        (-1, "greater than or equal to 1"),
+    ],
+)
+async def test_a_limit_outside_its_range_is_refused(
+    api: Api, project: Project, limit: int, bound: str
+) -> None:
+    refused = await api.start(_start(project, max_duration_seconds=limit))
+
+    assert refused.status_code == 422, refused.text
+    assert "max_duration_seconds" in refused.text
+    assert bound in refused.text
+    async with api.factory() as db:
+        runs = await db.scalars(
+            select(ExecutionRun.id).where(ExecutionRun.project_id == project.id)
+        )
+        assert runs.all() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [1, 2**31 - 1, None])
+async def test_a_limit_inside_its_range_is_kept(
+    api: Api, project: Project, limit: int | None
+) -> None:
+    run_id = await api.started(project, max_duration_seconds=limit)
+
+    assert (await api.stored(run_id)).max_duration_seconds == limit
+
+
+@pytest.mark.asyncio
 async def test_an_old_start_without_the_new_fields_makes_a_run_each_time(
     api: Api, project: Project
 ) -> None:

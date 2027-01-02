@@ -25029,13 +25029,15 @@
           "max_duration_seconds": {
             "anyOf": [
               {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
                 "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Maximum run duration in seconds",
+            "description": "Maximum run duration in seconds, from 1 to 2147483647",
             "title": "Max Duration Seconds"
           },
           "project_id": {

@@ -17,7 +17,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus
-from app.services.execution_run_service import ENDED_BY_WEB, MAX_DURATION_SECONDS
+from app.schemas.execution import MAX_DURATION_SECONDS
+from app.services.execution_run_service import ENDED_BY_WEB
 
 logger = structlog.get_logger(__name__)
 

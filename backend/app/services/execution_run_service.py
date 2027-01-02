@@ -53,15 +53,16 @@ from app.models.action_execution import (
 from app.models.execution_run import ExecutionRun, ExecutionRunStatus, ExecutionRunType
 from app.repositories.action_execution import ActionExecutionRepository
 from app.repositories.execution_run import ExecutionRunRepository
-from app.schemas.execution import ExecutionRunEnd, ExecutionRunStart
+from app.schemas.execution import (
+    MAX_DURATION_SECONDS,
+    ExecutionRunEnd,
+    ExecutionRunStart,
+)
 
 logger = structlog.get_logger(__name__)
 
 # In a run's ``configuration`` while its end is the web's own and not its runner's.
 ENDED_BY_WEB = {"ended_by": "web"}
-
-# What the ``duration_seconds`` column can hold.
-MAX_DURATION_SECONDS = 2**31 - 1
 
 _ENDED = frozenset(
     {

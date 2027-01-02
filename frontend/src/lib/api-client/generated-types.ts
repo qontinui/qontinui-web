@@ -39443,7 +39443,7 @@ export interface components {
             description?: string | null;
             /**
              * Max Duration Seconds
-             * @description Maximum run duration in seconds
+             * @description Maximum run duration in seconds, from 1 to 2147483647
              */
             max_duration_seconds?: number | null;
             /**
