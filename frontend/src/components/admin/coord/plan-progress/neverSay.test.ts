@@ -9,6 +9,7 @@ import type { DeliveryView } from "@/lib/api/operations/coordPlans";
 import { readPlanProgress } from "./readPlanProgress";
 import {
   answer,
+  ask,
   daysAgo,
   gate,
   gatesOf,
@@ -139,8 +140,83 @@ const WORKING: Record<string, PlanProgressInput["workingNow"]> = {
   ]),
 };
 
-const ANSWERS: Record<string, PlanProgressInput["answer"]> = {
+/** Coord's whole answer, made of the same facts as the older reads. */
+function wholeAnswer(
+  gates: Gates,
+  citations: string,
+  working: string
+): PlanProgressInput["answer"] {
+  const rows = typeof gates.rows === "string" ? [] : gates.rows;
+  const failed = { state: "could_not_read", reason: "timeout" } as const;
+  const landed = { landed: "landed", open: "open" } as const;
+  const state = landed[citations as keyof typeof landed] ?? null;
+  return read(
+    answer({
+      starts:
+        typeof gates.rows === "string"
+          ? failed
+          : {
+              state: "read",
+              items: !gates.starts
+                ? []
+                : rows.map((g) => ({
+                    gate_id: g.gate_id,
+                    ended_at: g.cleared_at ?? null,
+                    needs_gate_ids: [],
+                  })),
+            },
+      decisions: {
+        state: "read",
+        items: gates.his
+          ? [ask({ kind: "question", text: "Which one?", question_id: "q" })]
+          : [],
+      },
+      pull_requests:
+        citations === "not read"
+          ? failed
+          : {
+              state: "read",
+              items:
+                citations === "none"
+                  ? []
+                  : [
+                      {
+                        repo: "qontinui/qontinui-coord",
+                        number: 4784,
+                        title: null,
+                        state,
+                        landed_at: state === "landed" ? daysAgo(40) : null,
+                        phases: [],
+                        whole_plan: false,
+                        cited: true,
+                        replaced_by: null,
+                      },
+                    ],
+            },
+      working_now:
+        working === "not read"
+          ? failed
+          : {
+              state: "read",
+              items:
+                working === "somebody"
+                  ? [
+                      {
+                        session_id: "s",
+                        name: "build it",
+                        reported_at: daysAgo(0),
+                      },
+                    ]
+                  : [],
+            },
+    })
+  );
+}
+
+const ANSWERS: Record<string, PlanProgressInput["answer"] | "whole"> = {
   "not served": NOT_READ,
+  "being read": READING,
+  whole: "whole",
   stalled: read(
     answer({
       starts: { state: "could_not_read", reason: "timeout" },
@@ -224,7 +300,10 @@ function everyCase(): Case[] {
                         : rows === "reading"
                           ? READING
                           : read(gatesOf(rows)),
-                    answer: answerPart,
+                    answer:
+                      answerPart === "whole"
+                        ? wholeAnswer(gates, citations, working)
+                        : answerPart,
                     workingNow,
                     questions,
                   })
@@ -268,7 +347,7 @@ const broken = (breaks: (c: Case) => boolean) =>
 describe("over every mixture", () => {
   it("sees every kind of state but one that has its own test", () => {
     const kinds = new Set(CASES.map((c) => c.state.kind));
-    expect(CASES).toHaveLength(12 * 4 * 5 * 3 * 3 * 7 * 3);
+    expect(CASES).toHaveLength(12 * 4 * 5 * 3 * 5 * 7 * 3);
     expect([...kinds].sort()).toEqual([
       "blocked",
       "cannot_go_on",

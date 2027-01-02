@@ -170,6 +170,21 @@ describe("an answer after an earlier one", () => {
     expect(withEarlier(nothing, nothing).late).toBe(false);
   });
 
+  it("keeps what was true of the rows that stay", () => {
+    const before = {
+      ...answerOf([["a", "read"]]),
+      reading: true,
+      textsUnread: true,
+    };
+    const gone = answerOf([["a", "not_read"]]);
+    expect(withEarlier(gone, before)).toMatchObject({
+      reading: true,
+      textsUnread: true,
+    });
+    const anew = answerOf([["a", "read"]]);
+    expect(withEarlier(anew, before).textsUnread).not.toBe(true);
+  });
+
   it("does not forget that the read was served once", () => {
     const before = answerOf([["a", "read"]]);
     const gone = answerOf([["a", "not_read"]], false);

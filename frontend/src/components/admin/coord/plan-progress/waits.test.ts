@@ -292,7 +292,7 @@ describe("when the next session starts", () => {
       },
     });
     expect(says([a, b], { answer: read(all) })).toBe(
-      "The next session is set to start when all 2 things below have happened, and not before 6 January."
+      "The next session is set to start when both things below have happened, and not before 6 January."
     );
   });
 
@@ -714,5 +714,174 @@ describe("the order of the waits", () => {
       "11 January 2027, 12:00",
       "#1 lands in qontinui-coord",
     ]);
+  });
+});
+
+describe("gates that hang on each other", () => {
+  const ownStatus = (more: Partial<GateRow> = {}) =>
+    gate({
+      gate_id: "own",
+      predicate: {
+        kind: "unit_status",
+        work_unit_id: UNIT_ID,
+        status: "vetted",
+      },
+      ...more,
+    });
+  const ended = (more: Partial<GateRow> = {}): Partial<GateRow> => ({
+    verdict: "cleared",
+    cleared_at: daysAgo(1),
+    ...more,
+  });
+  const threeDaysAfter = (id: string, more: Partial<GateRow> = {}) =>
+    gate({
+      predicate: {
+        kind: "time_elapsed",
+        since: "9999-12-31T00:00:00Z",
+        since_gate: id,
+        duration_secs: 3 * 86_400,
+      },
+      ...more,
+    });
+
+  it("name the day once the first of them has ended", () => {
+    const rows = [
+      gate({ gate_id: "first", ...ended() }),
+      threeDaysAfter("first", STARTS),
+    ];
+    const [wait] = waitsOf(rows).waits;
+    expect(wait?.dueAt).toBe(NOW + 2 * DAY);
+    expect(wait?.line).not.toContain("after");
+    expect(says(rows)).toBe("The next session is set to start on 4 January.");
+  });
+
+  it("are waits once the plan itself has moved on", () => {
+    const after = threeDaysAfter("own", STARTS);
+    expect(waitsOf([ownStatus(), after]).waits).toEqual([]);
+    expect(says([ownStatus(ended()), after])).toBe(
+      "The next session is set to start on 4 January."
+    );
+  });
+
+  it("start the session that was to follow the plan's own status", () => {
+    const own = ownStatus({
+      ...STARTS,
+      ...ended({ cleared_at: hoursAgo(0.2) }),
+    });
+    const served = answer({
+      starts: {
+        state: "read",
+        items: [
+          { gate_id: "own", ended_at: hoursAgo(0.2), needs_gate_ids: [] },
+        ],
+      },
+    });
+    expect(waitsOf([own], { answer: read(served) }).due?.since).toBe(
+      NOW - 0.2 * HOUR
+    );
+  });
+
+  it("name the status at the head of the chain", () => {
+    const second = gate({
+      predicate: { kind: "gate_cleared", gate_id: "own" },
+      ...STARTS,
+    });
+    expect(waitsOf([ownStatus(), second]).afterwards).toEqual([
+      "When this plan is checked and ready to build, one more session starts.",
+    ]);
+  });
+
+  it("do not count one that has ended since coord answered", () => {
+    const served = (needs: string[]) =>
+      read(
+        answer({
+          starts: {
+            state: "read",
+            items: [{ gate_id: "a", ended_at: null, needs_gate_ids: needs }],
+          },
+        })
+      );
+    const a = gate({ gate_id: "a", ...STARTS });
+    const b = gate({ gate_id: "b", ...ended(), predicate: landing(4761) });
+    expect(says([a, b], { answer: served(["b"]) })).toBe(
+      "The next session is set to start when #4760 lands in qontinui-coord."
+    );
+    const over = gate({
+      gate_id: "a",
+      ...STARTS,
+      ...ended({ cleared_at: hoursAgo(0.5) }),
+    });
+    expect(waitsOf([over], { answer: served([]) }).due?.since).toBe(
+      NOW - 0.5 * HOUR
+    );
+  });
+});
+
+describe("what must not go missing", () => {
+  it("is a wait whose verdict this page does not know", () => {
+    expect(says([gate({ ...STARTS, verdict: "paused" })])).toBe(
+      "The next session is set to start when #4760 lands in qontinui-coord."
+    );
+  });
+
+  it("is a start that was lost beside a wait that still holds", () => {
+    const dead = gate({
+      ...STARTS,
+      verdict: "failed",
+      verdict_reason: "PR closed without merging",
+    });
+    const look = outlookOf(
+      waitsOf([dead, gate({ predicate: landing(9) })]),
+      NOW
+    );
+    expect(look).toEqual({
+      kind: "waits_only",
+      sentence:
+        "It waits until #9 lands in qontinui-coord. After that, nothing is set to start.",
+      lost: "A session was to follow. It waits until #4760 lands in qontinui-coord, but it was closed without landing.",
+    });
+  });
+
+  it("is that a date has passed", () => {
+    expect(says([date(daysAgo(5))])).toMatch(
+      /^It waits for a date that has passed: 28 December 2026/
+    );
+  });
+
+  it("is a second approval with the same text", () => {
+    const predicate = { kind: "operator_approval", prompt: "Delete it?" };
+    const found = waitsOf([
+      gate({ predicate, clearance_audience: "agent" }),
+      gate({ predicate, clearance_audience: "operator" }),
+    ]);
+    expect(lines(found).sort()).toEqual([
+      "An agent approves “Delete it?”",
+      "You approve “Delete it?”",
+    ]);
+  });
+
+  it("is a plan that comes first, in whatever shape it is named", () => {
+    const named = (depends_on: unknown) =>
+      waitsOf([], { record: read(record({ metadata: { depends_on } })) })
+        .unreadDependencies;
+    expect(named("one-plan")).toBe(1);
+    expect(named(["one", "two"])).toBe(2);
+    expect(named(undefined)).toBe(0);
+    expect(named({ plan: "one" })).toBeNull();
+  });
+
+  it("is the second of two plans that coord cannot name", () => {
+    const unnamed: ServedPlanWait = {
+      slug: null,
+      title: null,
+      status: null,
+      class: null,
+      wanted: "shipped",
+      gate_id: null,
+    };
+    const served = answer({
+      waits_for_plans: { state: "read", items: [unnamed, unnamed] },
+    });
+    expect(waitsOf([], { answer: read(served) }).waits).toHaveLength(2);
   });
 });

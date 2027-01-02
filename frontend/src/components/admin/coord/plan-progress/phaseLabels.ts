@@ -13,15 +13,18 @@ const NUMBER = String.raw`\d{1,3}(?:\.\d+)?[a-z]?\b`;
 /** "B", "C1", "A17": how coord reads a phase with a letter. */
 const LETTER = String.raw`[A-Z]\d*\b`;
 /** "3, 7-day soak", "5 + 2 follow-ups": that number counts something. */
-const COUNTS = String.raw`(?![-–\s]*(?:seconds?|secs?|minutes?|mins?|hours?|days?|weeks?|months?|more|others?|follow-?ups)\b)`;
+const COUNTS = String.raw`(?!%|[-–\s]*(?:seconds?|secs?|minutes?|mins?|hours?|days?|weeks?|months?|more|others?|follow-?ups)\b)`;
 /** "3", "10, 11 and 12", "4 and Phase 5", "3-6", "A to C". */
-const listOf = (one: string, counted = "") =>
+const listPattern = (one: string, counted = "") =>
   `${one}(?:${String.raw`\s*(?:\/|,\s*and\b|,|\+|&|\band\b|[-–]|\bto\b)\s*`}(?:${PHASE}\\s*)?${one}${counted})*`;
 const NUMBERED = new RegExp(
-  String.raw`\b${PHASE}[\s-]*(${listOf(NUMBER, COUNTS)})`,
+  String.raw`\b${PHASE}[\s-]*(${listPattern(NUMBER, COUNTS)})`,
   "g"
 );
-const LETTERED = new RegExp(String.raw`\b${PHASE}\s+(${listOf(LETTER)})`, "g");
+const LETTERED = new RegExp(
+  String.raw`\b${PHASE}\s+(${listPattern(LETTER)})`,
+  "g"
+);
 
 /** What stands before a phase that only has to come first. */
 const COMES_FIRST =
@@ -34,20 +37,28 @@ const IS_STARTED = /\b(?:start|resume at|run|begin)\s*$/i;
 const IS_THERE =
   /^\s*(?:\([^)]*\)\s*)?(?:(?:has|have|is|are|must be|must have)\s+)?(?:landed|lands?\b|landing|live\b|on main|merged|merges|served|ships?\b|shipped|closed|deployed)/i;
 
-/** "3-6" and "A to C", with everything between; null for anything else. */
+/** "Phase 2 - 4 repos": after one phase such a dash begins its name. */
+const withoutName = (mention: string, list: string) =>
+  /^phase(?!s)/i.test(mention) ? (list.split(/\s+[-–]\s+/)[0] ?? "") : list;
+
+/** "3-6", "1-3b" and "A to C", with everything between; null for anything
+ *  else. */
 function rangeIn(part: string): string[] | null {
   // "phases-3-5-6-landed" lists them.
   if (/\d+(?:-\d+){2,}$/.test(part)) return part.match(/\d+/g);
-  const ends = /(\d+|\b[A-Z])\s*(?:[-–]|\bto\b)\s*(\d+|[A-Z])$/.exec(part);
-  if (!ends?.[1] || !ends[2]) return null;
-  const letters = /[A-Z]/.test(ends[1]);
-  if (letters !== /[A-Z]/.test(ends[2])) return null;
+  const ends =
+    /(\d+|\b[A-Z])([a-z]?)\s*(?:[-–]|\bto\b)\s*(\d+|[A-Z])([a-z]?)$/.exec(part);
+  const [, first, firstPart = "", last, lastPart = ""] = ends ?? [];
+  if (!first || !last) return null;
+  const letters = /[A-Z]/.test(first);
+  if (letters !== /[A-Z]/.test(last)) return null;
   const at = (end: string) => (letters ? end.charCodeAt(0) : Number(end));
-  const [from, to] = [at(ends[1]), at(ends[2])];
+  const [from, to] = [at(first), at(last)];
   if (from >= to || to - from >= 50) return null;
-  return Array.from({ length: to - from + 1 }, (_, n) =>
+  const all = Array.from({ length: to - from + 1 }, (_, n) =>
     letters ? String.fromCharCode(from + n) : String(from + n)
   );
+  return [first + firstPart, ...all.slice(1, -1), last + lastPart];
 }
 
 function numbersIn(text: string): string[] {
@@ -80,7 +91,7 @@ export function phasesNamedBy(raw: string | null | undefined): string[] {
   const mentions = [...label.matchAll(NUMBERED), ...label.matchAll(LETTERED)]
     .sort((a, b) => a.index - b.index)
     .map((m) => ({
-      phases: numbersIn(m[1] ?? ""),
+      phases: numbersIn(withoutName(m[0], m[1] ?? "")),
       started: IS_STARTED.test(before(m)),
       comesFirst:
         COMES_FIRST.test(before(m)) ||
@@ -99,7 +110,7 @@ const ONLY_A_NUMBER = /^\W*phases?\W*(?:\d+(?:\.\d+)?[a-z]?|[a-z]\d*)\W*$/i;
 /** "Phase 10 — ", "Phase C1: ", "Phase 7 (": a number, and what parts it from
  *  the name. Without that it belongs to the name: "Phase 0 is a gate". */
 const ITS_NUMBER = new RegExp(
-  String.raw`^${PHASE}\s*-?\s*${listOf(`(?:${NUMBER}|${LETTER})`)}\s*(?:(?:[—–:.)-]+\s*)+|(?=\())`
+  String.raw`^${PHASE}\s*-?\s*${listPattern(`(?:${NUMBER}|${LETTER})`)}\s*(?:(?:[—–:.)-]+\s*)+|(?=\())`
 );
 
 /** "Phase 10 — the spec-ci ingester" reads "The spec-ci ingester". */

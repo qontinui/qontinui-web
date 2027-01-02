@@ -26,6 +26,13 @@ describe("the phases a label names", () => {
     ["fleet-phase4-6-pending", ["4", "5", "6"]],
     ["phases-3-5-6-landed", ["3", "5", "6"]],
     ["Phase A17, B21 and C1", ["A17", "B21", "C1"]],
+    ["Phase 2 - 4 repos", ["2"]],
+    ["Phase 3 - 100% rollout", ["3"]],
+    ["Phase 3, 50% of it", ["3"]],
+    ["Phases 2 - 4", ["2", "3", "4"]],
+    ["Phase 2-4", ["2", "3", "4"]],
+    ["Phases 1-3b", ["1", "2", "3b"]],
+    ["Phases 1a to 3", ["1a", "2", "3"]],
   ])("names every phase of “%s”", (label, phases) => {
     expect(phasesNamedBy(label)).toEqual(phases);
   });

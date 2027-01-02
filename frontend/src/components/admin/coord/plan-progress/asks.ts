@@ -11,6 +11,7 @@ import {
   eitherPart,
   mapPart,
   partOfAnswer,
+  servedPart,
   valueOf,
   type Ask,
   type GateRow,
@@ -136,6 +137,8 @@ export function readAsks(
     items: d.items,
     others: "read" as const,
   }));
+  const allStarts =
+    waits?.complete === true || servedPart(input.answer, "starts") !== null;
   return mapPart(
     eitherPart<{ items: Ask[]; others: AsksReading["others"] }>(
       served,
@@ -146,7 +149,9 @@ export function readAsks(
       items: onceEach(items)
         .map((ask): AskReading => {
           const follows = waitOfAsk(ask, waits)?.follows ?? "not_known";
-          const then = follows === "not_known" ? null : follows;
+          // A session can stand among the gates that were not read.
+          const open = follows === "nothing" && !allStarts;
+          const then = follows === "not_known" || open ? null : follows;
           return { ask, open: { ...askWords(ask), then } };
         })
         .sort(

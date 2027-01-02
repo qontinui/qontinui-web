@@ -99,7 +99,8 @@ export function ago(ms: number | null, now: number): string {
 /** "phase 3, the name." */
 function missingWords({ number, name }: { number: string; name: string }) {
   const short = shortened(name, 90);
-  return `phase ${number}, ${short}${/[.!?…]$/.test(short) ? "" : "."}`;
+  const which = number === "" ? "" : `phase ${number}, `;
+  return `${which}${short}${/[.!?…]$/.test(short) ? "" : "."}`;
 }
 
 /** "4 of 16 phases are confirmed." */

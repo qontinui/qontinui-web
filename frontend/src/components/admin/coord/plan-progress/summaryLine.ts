@@ -2,9 +2,10 @@ import { withoutMarks } from "./words";
 
 const SUMMARY = /^(?:> ?)?Summary: ?(.*)$/;
 /** Where the line after it starts something new: "Status:", "- a point", a
- *  rule, a table, a comment. Any other word with a colon goes on with it. */
+ *  rule, a table, a comment. Any other word with a colon goes on with it, and
+ *  so does one of these in the middle of a sentence. */
 const NEW_LINE =
-  /^(?:#|[-*+] |\d+[.)] |---|\||<!--|(?:Status|Created|Date|Author|Owner|Session|Lane|Scope|Checks|Repos?|Repositor(?:y|ies)|Work[- ]unit|Plan|Tenant|Depends on|Supersedes|Superseded by|Replaces|Related|Source|Origin|Priority|Intake-exempt|Vetted|Audience|Delivers|Resolves-Followup)\b[^:]{0,40}:)/i;
+  /^(?:#|[-*+] |\d+[.)] |---|\||<!--|(?:Status|Created|Date|Author|Owner|Session|Lane|Scope|Checks|Repos?|Repositor(?:y|ies)|Work[- ][Uu]nit|Plan|Tenant|Depends[- ][Oo]n|Supersedes|Superseded[- ][Bb]y|Replaces|Related|Source|Origin|Priority|Intake-exempt|Vetted|Audience|Delivers|Resolves-Followup)\b[^:]{0,40}:)/;
 /** A summary stands at the top of a plan, in its record or right after it. */
 const TOP = 80;
 

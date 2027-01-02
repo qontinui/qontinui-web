@@ -115,6 +115,8 @@ export interface AskedQuestion {
   text: string;
   forOperator: boolean;
   open: boolean;
+  /** It was called off, and nobody answered it. */
+  withdrawn?: boolean;
 }
 
 export interface PlanProgressInput {

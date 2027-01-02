@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { CitationRow } from "@/lib/api/operations/coordPlans";
 import { readPlanProgress } from "./readPlanProgress";
+import { pullRequestWords } from "./pullRequests";
 import { lastSessionWords } from "./sessions";
 import {
   answer,
@@ -18,9 +19,9 @@ import {
 import {
   NOT_READ,
   read,
+  READING,
   valueOf,
   type PlanProgressInput,
-  type ServedPullRequest,
   type ServedSession,
 } from "./types";
 
@@ -552,25 +553,20 @@ describe("what happened to a plan", () => {
   });
 
   it("names a commit that landed without a pull request", () => {
-    const commit: ServedPullRequest = {
-      repo: "qontinui/qontinui-coord",
-      number: null as never,
-      title: null,
-      state: "landed",
-      landed_at: daysAgo(3),
-      phases: [],
-      whole_plan: false,
-      cited: true,
-      replaced_by: null,
-    };
-    const { changes } = progress({
-      answer: read(
-        answer({ pull_requests: { state: "read", items: [commit] } })
-      ),
-    });
-    expect(changes.items.map((c) => c.what)).toContain(
-      "A commit in qontinui-coord landed"
-    );
+    // Coord names it only among the citations, and without a day.
+    const citations = read([
+      {
+        repo: "qontinui/qontinui-coord",
+        pr_number: null,
+        commit_sha: "a1b2c3d4",
+        merged: true,
+      },
+    ]);
+    const served = progress({ citations, answer: read(answer()) });
+    expect(served.pullRequests).toEqual(progress({ citations }).pullRequests);
+    expect(valueOf(served.pullRequests)?.map(pullRequestWords)).toEqual([
+      "a commit in qontinui-coord",
+    ]);
   });
 
   it("names what it could not look into", () => {
@@ -578,5 +574,134 @@ describe("what happened to a plan", () => {
       onTheWay: [],
       unread: expect.arrayContaining(["changes of its status"]),
     });
+  });
+});
+
+describe("what only part of the answers tell", () => {
+  const cited = read([
+    { repo: "qontinui/qontinui-coord", pr_number: 4784, merged: true },
+  ]);
+
+  it("is still being read while coord may name the day", () => {
+    const days = "the days its pull requests landed";
+    const reading = progress({ citations: cited, answer: READING }).changes;
+    expect(reading.onTheWay).toContain(days);
+    expect(reading.unread).not.toContain(days);
+    expect(progress({ citations: cited }).changes.unread).toContain(days);
+  });
+
+  it("is the number that the list of phases shows", () => {
+    const { changes, phases } = progress({
+      record: read(
+        record({
+          metadata: {
+            phases: [
+              { index: 1, name: "Phase 1 — a" },
+              { index: 2, name: "Phase 1b — b" },
+            ],
+          },
+        })
+      ),
+      proof: read({
+        phases_declared_indices: [1, 2],
+        phases_attested: [2],
+        phases_attested_detail: [
+          {
+            phase_index: 2,
+            attested_at: daysAgo(3),
+            evidence_kind: "pr",
+            resolution: "resolved",
+          },
+        ],
+      }),
+    });
+    expect(phases.lines.map((l) => l.number)).toEqual(["1", "1b"]);
+    expect(changes.items[0]?.what).toBe("Phase 1b was recorded as done");
+  });
+
+  it.each([
+    ["pull_request", "opened one of its pull requests"],
+    ["worktree", "worked on its code"],
+    ["declared", "said that it works on this plan"],
+  ] as const)("says what a session did that came by %s", (via, did) => {
+    const one: ServedSession = {
+      session_id: null,
+      name: null,
+      computer: null,
+      via,
+      gate_id: null,
+      phase_name: null,
+      started_at: daysAgo(5),
+      last_report_at: null,
+      ended_at: null,
+      end: null,
+      closing_line: null,
+    };
+    const { sessions } = progress({
+      answer: read(
+        answer({
+          sessions: { state: "read", total: 1, unresolved: 0, items: [one] },
+        })
+      ),
+    });
+    const known = valueOf(sessions);
+    expect(known && lastSessionWords(known, NOW)).toBe(
+      `The last session ${did}, 5 days ago. What became of it is not known.`
+    );
+  });
+
+  it("does not say that a session ended which never reported", () => {
+    const [line] =
+      valueOf(
+        progress({
+          answer: read(
+            answer({
+              sessions: {
+                state: "read",
+                total: 1,
+                unresolved: 0,
+                items: [
+                  {
+                    session_id: "s",
+                    name: null,
+                    computer: null,
+                    via: "gate",
+                    gate_id: null,
+                    phase_name: null,
+                    started_at: daysAgo(5),
+                    last_report_at: null,
+                    ended_at: null,
+                    end: "never_reported",
+                    closing_line: null,
+                  },
+                ],
+              },
+            })
+          ),
+        }).sessions
+      )?.lines ?? [];
+    expect(line).toMatchObject({ over: null, end: "never reported" });
+  });
+
+  it("keeps a note that says more than that the work started", () => {
+    const note = "implement-plan started over: the first try broke the table";
+    const { changes } = progress({
+      record: read(
+        record(
+          {},
+          {
+            history: [
+              {
+                from_status: "vetted",
+                to_status: "in_progress",
+                transitioned_at: daysAgo(5),
+                reason: note,
+              },
+            ],
+          }
+        )
+      ),
+    });
+    expect(changes.items[0]?.raw).toBe(note);
   });
 });

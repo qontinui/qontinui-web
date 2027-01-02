@@ -53,7 +53,9 @@ export function pullRequestsLine(
 ): string {
   if (part.state !== "read") return MISSING[part.state];
   const pullRequests = part.value.filter((p) => p.number !== null);
-  const commits = part.value.length - pullRequests.length;
+  const commits = part.value.filter(
+    (p) => p.number === null && p.state === "landed"
+  ).length;
   const landed =
     commits > 0 &&
     `${counted(commits, "commit")} landed without a pull request`;

@@ -13,8 +13,12 @@ import { reasonWords, shortened } from "./words";
 const BY_A_PROGRAM =
   /^\s*(?:derived: (?:phase|predicate|the `|`)|plan file status edge:)/i;
 
+/** Where the page "Work Units" has words for such a note, it does give one. */
 export const isMachineNote = (note: string): boolean =>
-  BY_A_PROGRAM.test(note) || copiedFromPlan(note);
+  blockWords(note) === null &&
+  (BY_A_PROGRAM.test(note) || copiedFromPlan(note));
+
+export const NO_REASON = "No reason was recorded.";
 
 /** From the first of the notes that gives a reason. */
 export function blockedWords(...notes: readonly unknown[]): string {
@@ -22,7 +26,7 @@ export function blockedWords(...notes: readonly unknown[]): string {
     (n): n is string =>
       typeof n === "string" && n.trim() !== "" && !isMachineNote(n)
   );
-  if (note === undefined) return "No reason was recorded.";
+  if (note === undefined) return NO_REASON;
   return (
     blockWords(note)?.says ??
     `Coord's note: “${shortened(reasonWords(note) || note, 200)}”`

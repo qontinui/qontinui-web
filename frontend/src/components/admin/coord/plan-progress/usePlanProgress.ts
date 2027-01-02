@@ -157,6 +157,7 @@ async function readQuestion(id: string): Promise<AskedQuestion> {
     text: row.question,
     forOperator: row.audience === "operator",
     open: !row.responded_at && !row.withdrawn_at,
+    withdrawn: !row.responded_at && !!row.withdrawn_at,
   };
 }
 

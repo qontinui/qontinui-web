@@ -212,7 +212,7 @@ function notKnown(f: PlanFacts, part: keyof typeof PART_WORDS): PlanState {
   const known = [
     f.status !== null &&
       f.status.kind !== "none" &&
-      `Its status is “${describePlanStatus(f.status.word).label}”.`,
+      `Its status is ${f.status.kind === "vetted" ? CHECKED : `“${describePlanStatus(f.status.word).label}”`}.`,
     f.confirmed !== null && progressWords(f.confirmed),
     f.outlook?.kind === "none" && "Nothing is set to start it.",
   ].filter(Boolean);
@@ -310,11 +310,14 @@ function workingState(
   });
 }
 
+const textSays = ({ documentSays }: PlanFacts) =>
+  documentSays !== null && `${DOCUMENT_WORDS[documentSays]}.`;
+
 /** What else is said of a plan whose state is about something else. */
 const alsoWords = (f: PlanFacts) => [
   f.status?.kind === "blocked" &&
     ["It is marked as blocked.", f.blockedBecause].filter(Boolean).join(" "),
-  f.documentSays !== null && `${DOCUMENT_WORDS[f.documentSays]}.`,
+  textSays(f),
 ];
 
 /** The states of a plan that waits for something, or whose start is due. */
@@ -343,7 +346,7 @@ function outlookState(f: PlanFacts, outlook: Outlook): PlanState | null {
     case "waits_only":
       return state("waits_then_stops", {
         sentence: outlook.sentence,
-        detail: [...also, ...moreWords(f)],
+        detail: [outlook.lost, ...also, ...moreWords(f)],
       });
     case "cannot":
     case "none":
@@ -366,7 +369,11 @@ function didNotStart(f: PlanFacts, failed: FailedStart): PlanState {
 function blockedState(f: PlanFacts): PlanState {
   return state("blocked", {
     sentence: `Marked as blocked${ago(f.status?.since ?? null, f.now)}, and nothing is set to start it.`,
-    detail: [f.blockedBecause, ...moreWords(f, { withAge: false })],
+    detail: [
+      f.blockedBecause,
+      textSays(f),
+      ...moreWords(f, { withAge: false }),
+    ],
   });
 }
 
@@ -495,11 +502,14 @@ function beforeWorkState(
       sentence: f.status?.wasStarted
         ? `Put back to ${word}${ago(since, f.now)}, and nothing is set to start it.`
         : `Work on it is recorded, but its status is still ${word}. Nothing is set to start it.`,
-      detail: moreWords(f),
+      detail: [textSays(f), ...moreWords(f)],
     });
+  // Work on it can still turn up in what is on its way.
+  if (f.untouched === null && f.reading !== null) return notKnown(f, "record");
   return state("not_started", {
     sentence: "Nothing is set to start it.",
     detail: [
+      textSays(f),
       since !== null && `${became} ${agoWords(since, f.now)}.`,
       f.untouched === null && "Whether anybody worked on it is not known.",
       f.working === null && "Whether a session works on it now is not known.",
@@ -532,7 +542,16 @@ export function planStateOf(f: PlanFacts): PlanState {
   const over = kind === "in_progress" ? f.documentSays : null;
   const red = (found: PlanState) =>
     f.working === null ? notKnown(f, "working") : found;
-  if (f.failedStart && !over) return red(didNotStart(f, f.failedStart));
+  // With every phase confirmed it needs a check, whatever did not start.
+  const done =
+    f.confirmed !== null &&
+    everyPhaseConfirmed(f.confirmed) &&
+    f.unfinished?.length === 0;
+  if (f.failedStart && !over && !done)
+    // A session that coord's answer names can still disprove it.
+    return f.reading !== null
+      ? notKnown(f, "working")
+      : red(didNotStart(f, f.failedStart));
   if (f.unfinished === null) return notKnown(f, "pull_requests");
   if (f.unfinished.length > 0 && f.quiet !== true)
     return state("pull_request_open", {
@@ -546,7 +565,7 @@ export function planStateOf(f: PlanFacts): PlanState {
         ? {}
         : { badge: "Landing not known" }),
     });
-  if (f.outlook.kind === "cannot" && !over)
+  if (f.outlook.kind === "cannot" && !over && !done)
     return red(
       state("cannot_go_on", {
         sentence: f.outlook.sentence,
@@ -561,6 +580,8 @@ export function planStateOf(f: PlanFacts): PlanState {
       sentence: `${progressWords(f.confirmed).replace(/\.$/, "")}, but nobody marked the plan as shipped.`,
       detail: [
         "Nothing is set to start it.",
+        f.failedStart !== null && didNotStartWords(f.failedStart, f.now),
+        f.outlook.kind === "cannot" && f.outlook.sentence,
         f.working === null && "Whether a session works on it now is not known.",
       ],
     });

@@ -100,12 +100,16 @@ export function readPullRequests(
   input: PlanProgressInput
 ): Part<PlanPullRequest[]> {
   return eitherPart(
-    mapPart(partOfAnswer(input.answer, "pull_requests"), ({ items }) =>
-      items
-        .filter((p) => p.cited)
-        .map((p) => ofServed(p, valueOf(input.citations)))
-        .sort(openFirst)
-    ),
+    mapPart(partOfAnswer(input.answer, "pull_requests"), ({ items }) => {
+      const citations = valueOf(input.citations);
+      return [
+        ...items.filter((p) => p.cited).map((p) => ofServed(p, citations)),
+        // Work that landed without a pull request is only cited.
+        ...(citations ?? [])
+          .filter((c) => (c.pr_number ?? null) === null)
+          .map(ofCitation),
+      ].sort(openFirst);
+    }),
     mapPart(input.citations, (rows) => rows.map(ofCitation).sort(openFirst))
   );
 }

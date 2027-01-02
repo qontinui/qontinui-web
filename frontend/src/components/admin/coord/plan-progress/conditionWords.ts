@@ -8,8 +8,9 @@
  * Coord's own names of the kinds are on the Gates page only.
  */
 
-import type { GateRow, ServedPlanWait } from "./types";
+import type { AskedQuestion, GateRow, ServedPlanWait } from "./types";
 import { phaseWords } from "./phaseLabels";
+import { statusKindOf } from "./statusWords";
 import {
   askedWords,
   counted,
@@ -125,7 +126,7 @@ export interface ConditionContext {
   /** The other plan it waits for, when coord served its title. */
   otherPlan: ServedPlanWait | null;
   /** The question it waits for, when that was read. */
-  question: { text: string; forOperator: boolean; open: boolean } | null;
+  question: AskedQuestion | null;
 }
 
 /** What `clear` is for a kind whose parts are missing or not text. */
@@ -192,18 +193,18 @@ function pullRequestCondition(g: GateRow): Condition {
   const waitsFor = (
     successors.length > 0 ? successors : [{ repo, number }]
   ).map((p) => ({ repo: p.repo, number: p.number }));
-  const names = listWords(
-    waitsFor
-      .map((p) => `#${p.number}`)
-      .filter((n, i, all) => all.indexOf(n) === i)
-  );
-  const where = repoName(waitsFor[0]?.repo ?? repo);
+  const repos = new Set(waitsFor.map((p) => p.repo.toLowerCase()));
+  const nameOf = (p: { repo: string; number: number }) =>
+    repos.size === 1 ? `#${p.number}` : `#${p.number} in ${repoName(p.repo)}`;
+  const names = listWords([...new Set(waitsFor.map(nameOf))]);
+  const where =
+    repos.size === 1 ? ` in ${repoName(waitsFor[0]?.repo ?? repo)}` : "";
   return condition(
     "pull_request",
     waitsFor.map((p) => `${p.repo}#${p.number}`.toLowerCase()).join("+"),
     landed
-      ? `Coord notices that ${names} landed in ${where}`
-      : `${names} ${waitsFor.length === 1 ? "lands" : "land"} in ${where}`,
+      ? `Coord notices that ${names} landed${where}`
+      : `${names} ${waitsFor.length === 1 ? "lands" : "land"}${where}`,
     {
       pullRequests: waitsFor,
       explain:
@@ -320,12 +321,17 @@ const REACHES: Readonly<Record<string, string>> = {
 export const reachesWords = (status: string): string =>
   REACHES[status] ?? `reaches the status “${status}”`;
 
-/** Statuses after which a plan can no longer ship. */
-const GIVEN_UP: Readonly<Record<string, string>> = {
-  superseded: "another plan replaced it",
-  obsolete: "it was given up",
-  archived: "it was given up",
-};
+/** Why a plan with this status can no longer ship; null when it still can. */
+function whyItIsOver(status: string): string | null {
+  switch (statusKindOf(status)) {
+    case "replaced":
+      return "another plan replaced it";
+    case "given_up":
+      return "it was given up";
+    default:
+      return null;
+  }
+}
 
 export function planWaitCondition(
   other: ServedPlanWait | null,
@@ -341,7 +347,7 @@ export function planWaitCondition(
     withoutMarks((other.title ?? "").replace(/^\s*plan\s*[:—–]\s*/i, "")) ||
     other.slug;
   const status = other.status?.toLowerCase() ?? "";
-  const givenUp = GIVEN_UP[status];
+  const over = whyItIsOver(status);
   return condition(
     "plan",
     wait(other.slug ?? key),
@@ -360,7 +366,7 @@ export function planWaitCondition(
             ? ["Coord knows no plan of this name."]
             : []),
       ],
-      impossible: givenUp && wanted !== status ? givenUp : null,
+      impossible: wanted === status ? null : over,
     }
   );
 }
@@ -374,7 +380,7 @@ function questionCondition(g: GateRow, asked: ConditionContext): Condition {
     "question",
     id,
     !question.open
-      ? `Coord notices that the question ${words} was answered`
+      ? `Coord notices that the question ${words} was ${question.withdrawn ? "called off" : "answered"}`
       : question.forOperator
         ? `You answer ${words}`
         : `An agent answers ${words}`,
@@ -392,9 +398,13 @@ function approvalCondition(g: GateRow): Condition {
       g.gate_id,
       `${who} something that has no text`
     );
-  return condition("approval", prompt, `${who} “${askedWords(prompt, 160)}”`, {
-    explain: [prompt],
-  });
+  // Two gates with the same text are two things to approve.
+  return condition(
+    "approval",
+    g.gate_id,
+    `${who} “${askedWords(prompt, 160)}”`,
+    { explain: [prompt] }
+  );
 }
 
 /** Coord looks whether the commit is on the main branch, not whether it runs. */
@@ -432,8 +442,8 @@ function testsCondition(g: GateRow): Condition {
   const sha = text(g.predicate.head_sha) ?? "";
   const first = g.predicate.kind === "pr_head_first_verdict";
   const red = /CI is RED/.test(g.verdict_reason ?? "");
-  const of =
-    typeof number === "number" ? `#${number}` : `version ${sha.slice(0, 7)}`;
+  const version = sha ? `version ${sha.slice(0, 7)}` : "a version";
+  const of = typeof number === "number" ? `#${number}` : version;
   return condition(
     "tests",
     `${repo}:${number ?? sha}:${first}`.toLowerCase(),
@@ -607,6 +617,8 @@ export function checkWasGivenUp(g: Pick<GateRow, "verdict_reason">): boolean {
 export function whyItFailed(g: GateRow): string {
   const reason = g.verdict_reason ?? "";
   if (checkWasGivenUp(g)) return "coord stopped checking it";
+  if (g.verdict.trim().toLowerCase() === "misconfigured")
+    return "coord cannot check it";
   if (CLOSED.test(reason)) return "it was closed without landing";
   if (/^CI check failed/.test(reason)) return "they failed";
   if (/^expired unmet/.test(reason)) return "that did not happen in time";

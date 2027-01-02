@@ -73,7 +73,7 @@ export interface SessionReading {
   lines: SessionLine[];
 }
 
-const NEVER = "never reported";
+export const NEVER = "never reported";
 const GAVE_UP = "gave up";
 
 function startedFor(phases: readonly string[]): string {
@@ -131,7 +131,9 @@ function ofServed(s: ServedSession, index: number): SessionLine {
     startedAt: msOf(s.started_at),
     ...lastOf(s),
     end: end ?? END_NOT_KNOWN,
-    over: end === undefined ? null : s.end !== "open",
+    // Silence is no proof: a session can have run and never have reported.
+    over:
+      end === undefined || s.end === "never_reported" ? null : s.end !== "open",
     closingLine: closingWords(s.closing_line),
     incomplete: INCOMPLETE.has(s.end),
   };
@@ -226,10 +228,12 @@ function quoted(text: string): string {
 /** "The last session worked on phase 3, 16 days ago." */
 function lastWords(last: SessionLine, now: number): string {
   const when = last.lastAt === null ? "" : `, ${agoWords(last.lastAt, now)}`;
-  if (last.end === NEVER)
-    return `The last session was ${last.what}${when}, and never reported.`;
+  // "started for phase 3" needs the verb, "opened one of its pull requests"
+  // has one.
+  const began = `The last session ${last.what.startsWith("started") ? "was " : ""}${last.what}${when}`;
+  if (last.end === NEVER) return `${began}, and never reported.`;
   if (last.over === null && last.id === null)
-    return `The last session was ${last.what}${when}. What became of it is not known.`;
+    return `${began}. What became of it is not known.`;
   const did = last.name
     ? `${last.name} worked on it last`
     : `The last session worked on ${phaseWords(last.phases) ?? "it"}`;

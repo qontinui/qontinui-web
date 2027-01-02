@@ -10,17 +10,12 @@ import type {
 } from "@/lib/api/operations/coordPlans";
 import { blockWords } from "@/app/(app)/admin/coord/work-units/blockReason";
 import { isMachineNote } from "./blockedWords";
-import { pullRequestWords, type PlanPullRequest } from "./pullRequests";
+import type { DeclaredPhase } from "./phaseProof";
+import type { PlanPullRequest } from "./pullRequests";
 import type { SessionLine, SessionReading } from "./sessions";
 import { CHECKED, statusKindOf } from "./statusWords";
 import { valueOf, type Part } from "./types";
-import {
-  capitalised,
-  msOf,
-  reasonWords,
-  repoName,
-  withoutMarks,
-} from "./words";
+import { msOf, reasonWords, repoName, withoutMarks } from "./words";
 
 export interface Change {
   key: string;
@@ -34,7 +29,8 @@ export interface Change {
 }
 
 /** Who started the work and when says the change itself already. */
-const SAYS_NOTHING_MORE = /^implement(?:-plan|ation) started\b.{0,80}$/is;
+const SAYS_NOTHING_MORE =
+  /^implement(?:-plan|ation) started(?:\s*[,(]?\s*(?:by|in|on|with|session)\b.{0,80})?\.?$/is;
 /** What agents write when a plan was checked, the names of their commands and
  *  fields, and the beginning of an id. */
 const FOR_AGENTS =
@@ -83,27 +79,29 @@ function ofPullRequest(p: PlanPullRequest): Change[] {
   const title = p.title ? `: ${p.title}` : "";
   return [
     {
-      key: `pull-request-${p.repo}-${p.number ?? p.commit}`,
+      key: `pull-request-${p.repo}-${p.number}`,
       at,
-      what:
-        p.number === null
-          ? `${capitalised(pullRequestWords(p))} landed${title}`
-          : `#${p.number} landed in ${repoName(p.repo)}${title}`,
+      what: `#${p.number} landed in ${repoName(p.repo)}${title}`,
       reason: null,
     },
   ];
 }
 
-function ofProof(proof: DeliveryView | null): Change[] {
+function ofProof(
+  proof: DeliveryView | null,
+  phases: readonly DeclaredPhase[]
+): Change[] {
   return (proof?.phases_attested_detail ?? []).flatMap((d, index) => {
     const at = msOf(d.attested_at);
     // Proof can be taken back, or what it names can be gone.
     if (at === null || d.resolution !== "resolved") return [];
+    // The number that the list of phases shows, which can be another one.
+    const phase = phases.find((p) => p.index === d.phase_index);
     return [
       {
         key: `phase-${d.phase_index}-${index}`,
         at,
-        what: `Phase ${d.phase_index} was recorded as done`,
+        what: `Phase ${phase?.number || d.phase_index} was recorded as done`,
         reason: null,
       },
     ];
@@ -141,7 +139,11 @@ interface ChangeSources {
   history: Part<readonly PlanHistoryEntry[]>;
   pullRequests: Part<readonly PlanPullRequest[]>;
   proof: Part<DeliveryView>;
+  /** The phases as the page numbers them. */
+  phases: readonly DeclaredPhase[];
   sessions: Part<SessionReading>;
+  /** Coord's answer about this plan: it names the days. */
+  answer: Part<unknown>;
 }
 
 /** How much of each source is there. */
@@ -153,7 +155,11 @@ function partsOfChanges(s: ChangeSources): [string, Part<unknown>["state"]][] {
     ["pull requests", s.pullRequests.state],
     [
       "the days its pull requests landed",
-      landed?.some((p) => p.landedAt === null) ? "not_read" : "read",
+      !landed?.some((p) => p.landedAt === null)
+        ? "read"
+        : s.answer.state === "reading"
+          ? "reading"
+          : "not_read",
     ],
     ["proof of its phases", s.proof.state],
     [
@@ -171,7 +177,7 @@ export function readChanges(sources: ChangeSources): ChangeReading {
     items: [
       ...(valueOf(sources.history) ?? []).flatMap(ofStatus),
       ...(valueOf(sources.pullRequests) ?? []).flatMap(ofPullRequest),
-      ...ofProof(valueOf(sources.proof)),
+      ...ofProof(valueOf(sources.proof), sources.phases),
       ...(valueOf(sources.sessions)?.lines ?? []).flatMap(ofSession),
     ].sort((a, b) => b.at - a.at),
     onTheWay: inState("reading"),

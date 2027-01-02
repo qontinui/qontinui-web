@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blockedWords } from "./blockedWords";
+import { blockWords } from "@/app/(app)/admin/coord/work-units/blockReason";
+import { blockedWords, isMachineNote } from "./blockedWords";
 import { numberInName, phaseName, phasesNamedBy } from "./phaseLabels";
 import { documentSays, statusKindOf } from "./statusWords";
 import { NOW } from "./testData";
@@ -276,6 +277,14 @@ describe("why a plan is blocked", () => {
     ["derived: the `shipped` predicate no longer holds (a phase)"],
   ])("says that none was recorded for %s", (note) => {
     expect(blockedWords(note)).toBe("No reason was recorded.");
+  });
+
+  it("keeps a program's note that the page Work Units has words for", () => {
+    const note =
+      "derived: `shipped` withheld by verification_refuted — the check found that it does not hold";
+    expect(blockedWords(note)).toBe(blockWords(note)?.says);
+    expect(blockedWords(note)).toContain("Not counted as shipped");
+    expect(isMachineNote(note)).toBe(false);
   });
 
   it("takes the plan's own note before the change of its status", () => {

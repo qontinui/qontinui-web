@@ -10,10 +10,12 @@ import {
   isFailedGate,
   isForSession,
   isOpenGate,
+  leaderId,
   promisesSession,
   roleOf,
   startedAt,
   startIsDue,
+  successorOf,
   whyStartWasLost,
 } from "./gateRoles";
 import {
@@ -107,6 +109,12 @@ function dueOf(
     : { since, reason: g ? notYet(g) : null };
 }
 
+/** It calls for help, or starts only after the plan itself has moved on. */
+function comesLater(g: GateRow, ended: boolean, book: WaitBook): boolean {
+  const role = roleOf(g, book.byId);
+  return role === "not_a_wait" || (role === "own_status" && !ended);
+}
+
 /** As coord itself lists them, with the gates that must end together. */
 function startsOfAnswer(
   served: readonly ServedStart[],
@@ -116,20 +124,19 @@ function startsOfAnswer(
   const found: PromisedStarts = { starts: [], due: null };
   for (const s of served) {
     const own = book.byId.get(s.gate_id);
-    // It starts after the plan itself has moved on, or calls for help. Or the
-    // gates know already that it is lost.
-    if (
-      own &&
-      (roleOf(own, book.byId) !== "wait" || whyStartWasLost(own, now) !== null)
-    )
+    const ended = s.ended_at !== null || (own !== undefined && hasEnded(own));
+    if (own && (comesLater(own, ended, book) || whyStartWasLost(own, now)))
       continue;
-    const needs =
-      s.ended_at === null ? [s.gate_id, ...s.needs_gate_ids] : s.needs_gate_ids;
+    // The gates can be newer than coord's answer.
+    const needs = [s.gate_id, ...s.needs_gate_ids].filter((id) => {
+      const g = book.byId.get(id);
+      return id === s.gate_id ? !ended : !g || !hasEnded(g);
+    });
     if (needs.length === 0)
       found.due = dueOf(
         found.due,
-        book.byId.get(s.gate_id),
-        msOf(s.ended_at) ?? now
+        own,
+        msOf(s.ended_at) ?? msOf(own?.cleared_at) ?? now
       );
     else
       found.starts.push(
@@ -258,16 +265,30 @@ function failedStart(
     : null;
 }
 
+/** The gate at the head of a chain: the one that waits for no other. */
+function firstOf(
+  g: GateRow,
+  byId: WaitBook["byId"],
+  seen: ReadonlySet<GateRow> = new Set()
+): GateRow {
+  const leader = byId.get(leaderId(g) ?? "");
+  return leader && !seen.has(leader)
+    ? firstOf(successorOf(leader, byId), byId, new Set([...seen, g, leader]))
+    : g;
+}
+
 /** "When this plan ships, one more session starts." */
-function afterwardsLine(gates: readonly GateRow[]): string[] {
+function afterwardsLine(
+  gates: readonly GateRow[],
+  byId: WaitBook["byId"]
+): string[] {
   const starting = gates.filter(promisesSession);
   if (starting.length === 0) return [];
   const wanted = new Set(
-    starting.map((g) =>
-      reachesWords(
-        String(g.predicate.status ?? g.predicate.ready_status ?? "shipped")
-      )
-    )
+    starting.map((g) => {
+      const { status, ready_status } = firstOf(g, byId).predicate;
+      return reachesWords(String(status ?? ready_status ?? "shipped"));
+    })
   );
   const [reaches] = wanted;
   return [
@@ -279,10 +300,16 @@ function afterwardsLine(gates: readonly GateRow[]): string[] {
   ];
 }
 
+/** How many plans stand there; null for a shape this page does not know. */
+function howManyNamed(named: unknown): number | null {
+  if (named === undefined || named === null || named === "") return 0;
+  if (typeof named === "string") return 1;
+  return Array.isArray(named) ? named.length : null;
+}
+
 /** Adds the plans that must ship first. Returns how many were not read, or null
- *  when nobody knows whether there are any. No
- *  session follows them: coord starts one only for a plan that carries a
- *  start of its own, and none of 984 plans did on 1 January 2027. */
+ *  when nobody knows whether there are any. No session follows them: coord
+ *  starts one only for a plan that carries a start of its own. */
 function addDependencies(
   input: PlanProgressInput,
   book: WaitBook
@@ -291,11 +318,12 @@ function addDependencies(
   if (!served) {
     const record = valueOf(input.record);
     if (record === null) return null;
-    const named = record.unit.metadata?.depends_on;
-    return Array.isArray(named) ? named.length : 0;
+    return howManyNamed(record.unit.metadata?.depends_on);
   }
-  for (const p of served.items.filter((x) => x.gate_id === null))
-    book.add(planWaitCondition(p, p.title ?? "gone", p.wanted));
+  served.items.forEach((p, i) => {
+    if (p.gate_id === null)
+      book.add(planWaitCondition(p, p.title ?? `gone:${i}`, p.wanted));
+  });
   return 0;
 }
 
@@ -391,7 +419,8 @@ export function readWaits(input: PlanProgressInput): WaitReading | null {
     due,
     failed: failedStart(rows, lastStart, input.now),
     afterwards: afterwardsLine(
-      open.filter((g) => role.get(g) === "own_status")
+      open.filter((g) => role.get(g) === "own_status"),
+      book.byId
     ),
     unreadDependencies,
     complete: gates.complete,

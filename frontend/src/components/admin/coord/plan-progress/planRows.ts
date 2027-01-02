@@ -76,5 +76,12 @@ export function withEarlier(
     plans.set(name, before);
     late ||= before.state !== "not_read";
   }
-  return { ...next, served: next.served || late, plans, late };
+  // What was true of the earlier rows is still true of those that stay.
+  return {
+    plans,
+    late,
+    served: next.served || late,
+    reading: next.reading || (late && earlier?.reading === true),
+    textsUnread: (late && earlier?.textsUnread) || next.textsUnread,
+  };
 }

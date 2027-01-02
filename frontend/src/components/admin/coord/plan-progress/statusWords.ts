@@ -59,7 +59,7 @@ export function statusKindOf(raw: string | null | undefined): StatusKind {
 }
 
 /** What a plan's own text says about itself, when it says that it is over. */
-export type DocumentSays = "finished" | "replaced" | "given_up";
+export type DocumentSays = "finished" | "replaced" | "closed" | "given_up";
 
 /**
  * The library stores the whole stamp ("SHIPPED 2026-09-02"). Its first word is
@@ -71,6 +71,8 @@ export function documentSays(
   const first = (status ?? "").toUpperCase().match(/[A-Z0-9]+/)?.[0] ?? "";
   if (DONE_WORDS.has(first)) return "finished";
   if (first === REPLACED.toUpperCase()) return "replaced";
+  // Such a text can also say that all of it shipped.
+  if (first === "CLOSED") return "closed";
   return isTerminalPlanStatus(first) ? "given_up" : null;
 }
 
@@ -78,11 +80,13 @@ export function documentSays(
 export const DOCUMENT_BADGE: Record<DocumentSays, string> = {
   finished: "Says it is finished",
   replaced: "Says it was replaced",
+  closed: "Says it is closed",
   given_up: "Says it is not needed",
 };
 
 export const DOCUMENT_WORDS: Record<DocumentSays, string> = {
   finished: "Its own text says it is finished",
   replaced: "Its own text says another plan replaced it",
+  closed: "Its own text says it is closed",
   given_up: "Its own text says it is no longer needed",
 };

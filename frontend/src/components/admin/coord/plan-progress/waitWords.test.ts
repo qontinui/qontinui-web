@@ -55,6 +55,22 @@ describe("the words around a wait", () => {
     );
   });
 
+  it("name only the phases whose session follows, and count the sessions", () => {
+    const two = (second: Partial<GateRow>) =>
+      words([
+        gate({ ...STARTS, phase_name: "Phase 2" }),
+        gate({ ...second, phase_name: "Phase 3" }),
+      ])[0];
+    expect(two({})?.sentence).toBe(
+      "After it, a session for phase 2 is set to start."
+    );
+    expect(two({})?.line).toBe("then a session starts · phase 2");
+    expect(two(STARTS)?.sentence).toBe(
+      "After it, 2 sessions are set to start, for phases 2 and 3."
+    );
+    expect(two(STARTS)?.line).toBe("then 2 sessions start · phases 2 and 3");
+  });
+
   it("say that a session needs others as well", () => {
     const both = (needs: string[]) =>
       answer({

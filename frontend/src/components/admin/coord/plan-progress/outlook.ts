@@ -11,8 +11,9 @@ export type Outlook =
   | { kind: "due"; start: DueStart }
   /** A session starts once something has happened. */
   | { kind: "will_start"; sentence: string }
-  /** It waits, and nothing starts afterwards. */
-  | { kind: "waits_only"; sentence: string }
+  /** It waits, and nothing starts afterwards. `lost` says why a session that
+   *  was promised can no longer start. */
+  | { kind: "waits_only"; sentence: string; lost: string | null }
   /** What it waits for can no longer happen. */
   | { kind: "cannot"; sentence: string }
   | { kind: "none" };
@@ -43,7 +44,7 @@ function afterAll(start: Start, now: number): string {
   const things = waits.every((w) => w.kind === "repository")
     ? "repositories below have room for new work"
     : "things below have happened";
-  return `The next session is set to start when all ${waits.length} ${things}${notEarlier}.`;
+  return `The next session is set to start when ${waits.length === 2 ? "both" : `all ${waits.length}`} ${things}${notEarlier}.`;
 }
 
 function whenItStarts(starts: readonly Start[], now: number): string {
@@ -82,13 +83,15 @@ function whyNot(waits: readonly Wait[]): string {
       } it waits for cannot happen either.`;
 }
 
-function waitsOnly(open: readonly Wait[]): string {
+function waitsOnly(open: readonly Wait[], now: number): string {
   const [only] = open;
   const what =
     open.length > 1 || !only
       ? `It waits for ${open.length} things.`
       : only.dueAt !== null
-        ? `It waits for a date: ${only.line}.`
+        ? only.dueAt < now
+          ? `It waits for a date that has passed: ${only.line}.`
+          : `It waits for a date: ${only.line}.`
         : `It waits until ${afterWhen(only.line)}.`;
   return `${what} After ${open.length > 1 ? "them" : "that"}, nothing is set to start.`;
 }
@@ -99,8 +102,17 @@ export function outlookOf(w: WaitReading, now: number): Outlook {
   if (possible.length > 0)
     return { kind: "will_start", sentence: whenItStarts(possible, now) };
   const open = w.waits.filter((x) => x.impossible === null);
-  if (open.length > 0) return { kind: "waits_only", sentence: waitsOnly(open) };
   const dead = w.waits.filter((x) => x.impossible !== null);
+  if (open.length > 0)
+    return {
+      kind: "waits_only",
+      sentence: waitsOnly(open, now),
+      // Every start that is left hangs on one of these.
+      lost:
+        w.starts.length > 0 && dead.length > 0
+          ? `A session was to follow. ${whyNot(dead)}`
+          : null,
+    };
   return dead.length > 0
     ? { kind: "cannot", sentence: whyNot(dead) }
     : { kind: "none" };

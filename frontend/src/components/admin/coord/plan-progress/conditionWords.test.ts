@@ -4,6 +4,7 @@ import {
   conditionOf,
   couldNotBeChecked,
   kindWords,
+  planWaitCondition,
   whyItFailed,
   whyNotChecked,
   type ConditionContext,
@@ -439,5 +440,78 @@ describe("the last check of a gate", () => {
         because("rejected", { predicate: { kind: "operator_approval" } })
       )
     ).toBe("it was refused");
+  });
+});
+
+describe("what the words must not claim", () => {
+  const words = (more: Parameters<typeof gate>[0]) =>
+    conditionOf(gate(more), {
+      slug: "a",
+      phases: [],
+      otherPlan: null,
+      question: null,
+    }).line;
+
+  it("names the repository of each pull request where they differ", () => {
+    expect(
+      words({
+        verdict_reason:
+          "closed unmerged; declared successor qontinui/qontinui-web#5 (open); declared successor qontinui/qontinui-coord#7 (open)",
+      })
+    ).toBe("#5 in qontinui-web and #7 in qontinui-coord land");
+  });
+
+  it("names no version where coord names none", () => {
+    expect(
+      words({ predicate: { kind: "ci_green", repo: "qontinui/qontinui-web" } })
+    ).toBe("The tests of a version in qontinui-web pass");
+  });
+
+  it("does not say that a question which was called off was answered", () => {
+    const line = (withdrawn: boolean) =>
+      conditionOf(
+        gate({ predicate: { kind: "question_answered", question_id: "q" } }),
+        {
+          slug: "a",
+          phases: [],
+          otherPlan: null,
+          question: {
+            text: "Which one?",
+            forOperator: true,
+            open: false,
+            withdrawn,
+          },
+        }
+      ).line;
+    expect(line(true)).toBe(
+      "Coord notices that the question “Which one?” was called off"
+    );
+    expect(line(false)).toBe(
+      "Coord notices that the question “Which one?” was answered"
+    );
+  });
+
+  it("does not say that what nobody can check did not happen", () => {
+    expect(whyItFailed(gate({ verdict: "misconfigured" }))).toBe(
+      "coord cannot check it"
+    );
+  });
+
+  it.each([
+    ["superseded", "another plan replaced it"],
+    ["abandoned", "it was given up"],
+    ["cancelled", "it was given up"],
+    ["withdrawn", "it was given up"],
+    ["in_progress", null],
+  ])("says of a plan that is %s whether it can still ship", (status, why) => {
+    const other = {
+      slug: "b",
+      title: "B",
+      status,
+      class: null,
+      wanted: "shipped",
+      gate_id: null,
+    } as const;
+    expect(planWaitCondition(other, "b", null).impossible).toBe(why);
   });
 });

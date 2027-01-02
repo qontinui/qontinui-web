@@ -961,6 +961,9 @@ describe("the words that only some plans show", () => {
     };
     const first = await page();
     expect(textOf(part("state"))).toContain("Start is due.");
+    expect(textOf(part("state"))).toContain(
+      "A session has been due since 11:30. Coord starts it when a computer has room."
+    );
     first.unmount();
 
     server.gates = {

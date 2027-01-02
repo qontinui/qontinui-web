@@ -30,6 +30,9 @@ describe("the summary line of a plan", () => {
     expect(cut("The page shows: all of it")).toBe(
       "One line, The page shows: all of it and more."
     );
+    expect(cut("plan list into one place: nothing else changes")).toBe(
+      "One line, plan list into one place: nothing else changes and more."
+    );
     for (const end of ["---", "| a | b |", "<!-- x -->", "**Created:** today"])
       expect(cut(end)).toBe("One line,");
   });

@@ -4,7 +4,10 @@
  */
 
 import { approvalKindOf } from "@/app/(app)/admin/coord/gates/approvals";
-import { gateVerdictGroupOf } from "@/app/(app)/admin/coord/gates/gateStatus";
+import {
+  gateVerdictGroupOf,
+  isTerminalGateVerdict,
+} from "@/app/(app)/admin/coord/gates/gateStatus";
 import {
   deriveContinuationStatus,
   type ContinuationStatusInput,
@@ -22,9 +25,10 @@ const ALARMS: ReadonlySet<unknown> = new Set([
 
 export const isAlarm = (g: GateRow): boolean => ALARMS.has(g.predicate.kind);
 
+/** Coord still looks at it. A verdict that this page does not know counts as
+ *  one: else its start would be missing without a word. */
 export function isOpenGate(g: GateRow): boolean {
-  const group = gateVerdictGroupOf(g.verdict);
-  return !g.archived_at && (group === "pending" || group === "evaluating");
+  return !g.archived_at && !isTerminalGateVerdict(g.verdict);
 }
 
 export function hasEnded(g: GateRow): boolean {
@@ -77,8 +81,10 @@ export function whyStartWasLost(g: GateRow, now: number): string | null {
   if (!hasEnded(g) || !promisesSession(g)) return null;
   if (g.dispatch_held_by?.length) return null;
   if (g.continuation_dispatched_at) return whyNobodyTookIt(g, now);
-  // Coord tries nothing for a gate that it has put away. For the rest it
-  // tries for an hour, and for a week where it holds the start back itself.
+  // Coord tries nothing for a gate that it has put away. It starts a session
+  // when the gate ends, and counts one that it has not sent out an hour later
+  // as left behind (DEFAULT_UNACTIONED_ALERT_SECS in its
+  // continuation_stall_watcher.rs). One it holds back itself is not lost.
   const endedAt = msOf(g.cleared_at);
   const lost =
     !!g.archived_at ||
@@ -161,7 +167,9 @@ export function roleOf(
   if (kind === "operator_approval" && isBranchCleanUp(g)) return "not_a_wait";
   const named = byId.get(leaderId(g) ?? "");
   const leader = named && successorOf(named, byId);
-  if (leader && !seen.has(leader.gate_id)) {
+  // Once the other one has ended, this one waits for a day like any other.
+  const follows = leader && (isOpenGate(leader) || isAlarm(leader));
+  if (follows && !seen.has(leader.gate_id)) {
     const role = roleOf(leader, byId, new Set([...seen, g.gate_id]));
     if (role !== "wait") return role;
   }

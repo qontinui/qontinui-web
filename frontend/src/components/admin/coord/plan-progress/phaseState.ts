@@ -11,7 +11,7 @@ import {
   type ReadPhase,
 } from "./phaseProof";
 import { pullRequestWords, type PlanPullRequest } from "./pullRequests";
-import type { SessionLine, SessionReading } from "./sessions";
+import { NEVER, type SessionLine, type SessionReading } from "./sessions";
 import type { WaitReading } from "./starts";
 import type { Wait } from "./waits";
 import { afterWhen } from "./words";
@@ -154,7 +154,7 @@ function markOfFound(
       reason: `${dead.line}, but ${dead.impossible}`,
       since: dead.since,
     };
-  const working = sessions.find((l) => l.over !== true);
+  const working = sessions.find((l) => l.over !== true && l.end !== NEVER);
   const closed = thatIs("closed");
   if (closed && !working)
     return { state: "pull_request_closed", reason: closedWords(closed) };
@@ -170,7 +170,16 @@ function markOfFound(
 
 /** The mark of a phase that nothing names. */
 function markOfNothing(s: PhaseSources): Pick<Mark, "state"> & Partial<Mark> {
-  if (!s.waits?.complete || s.sessions === null || s.pullRequests === null)
+  // Only coord's answer about one plan says what its pull requests are for.
+  const someNameNone = !!s.pullRequests?.some(
+    (r) => !r.planTextOnly && !r.wholePlan && r.phases === null
+  );
+  if (
+    !s.waits?.complete ||
+    s.sessions === null ||
+    s.pullRequests === null ||
+    (someNameNone && s.onTheWay)
+  )
     return {
       state: "not_read",
       reason: s.onTheWay
@@ -180,10 +189,6 @@ function markOfNothing(s: PhaseSources): Pick<Mark, "state"> & Partial<Mark> {
         `Nothing confirms this phase. ${s.onTheWay ? "What holds it is still being read." : "Not everything about it was read."}`,
       ],
     };
-  // Only coord's answer about one plan says what its pull requests are for.
-  const someNameNone = s.pullRequests.some(
-    (r) => !r.planTextOnly && !r.wholePlan && r.phases === null
-  );
   return {
     state: "nothing_recorded",
     explain: [

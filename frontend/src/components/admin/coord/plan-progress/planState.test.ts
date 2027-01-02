@@ -1,6 +1,7 @@
 /** One test for each row of the plan's table of states, and for their order. */
 import { describe, expect, it } from "vitest";
 import type { DeliveryView } from "@/lib/api/operations/coordPlans";
+import { progressWords } from "./planFacts";
 import { stateWords } from "./planState";
 import { readPlanProgress } from "./readPlanProgress";
 import {
@@ -646,5 +647,103 @@ describe("the sentences below it", () => {
       workingNow: NOT_READ,
     });
     expect(much.detail).toHaveLength(4);
+  });
+});
+
+describe("what one part must not hide of another", () => {
+  const reading = { answer: READING };
+
+  it("is that every phase is confirmed, where a start failed or a wait is dead", () => {
+    const failed = stateOf({ gates: gates(failedStart), proof: allConfirmed });
+    expect(failed.kind).toBe("needs_closing");
+    expect(failed.detail).toContain(
+      "A session was due on 3 December, but it did not start: no computer took it within 7 days."
+    );
+    const dead = stateOf({ gates: gates(deadWait), proof: allConfirmed });
+    expect(dead.kind).toBe("needs_closing");
+    expect(dead.detail).toContain(
+      "It waits until #4760 lands in qontinui-coord, but it was closed without landing."
+    );
+  });
+
+  it("is that a failed start can still be disproved by what is on its way", () => {
+    expect(stateOf({ gates: gates(failedStart), ...reading }).kind).toBe(
+      "reading"
+    );
+    expect(stateOf({ gates: gates(failedStart) }).kind).toBe("did_not_start");
+  });
+
+  it("is that work on a plan can still turn up", () => {
+    const vetted = read(
+      record(
+        { status: "vetted", first_in_progress_at: null },
+        { history: null }
+      )
+    );
+    const proof = read<DeliveryView>({
+      phases_declared_indices: [1, 2],
+      phases_delivered: [],
+      phases_attested: [],
+    });
+    const plan = { record: vetted, proof };
+    expect(stateOf({ ...plan, ...reading }).kind).toBe("reading");
+    expect(stateOf(plan).kind).toBe("not_started");
+  });
+
+  it("is what the plan's own text says, whatever its status is", () => {
+    const says = "Its own text says it is finished.";
+    for (const status of ["blocked", "vetted", "draft"])
+      expect(
+        stateOf({
+          record: read(record({ status }, { documentStatus: "SHIPPED 2027" })),
+        }).detail
+      ).toContain(says);
+  });
+
+  it("is that the reason of a block was not read", () => {
+    const blocked = (history: PlanRecord["history"]) =>
+      stateOf({ record: read(record({ status: "blocked" }, { history })) })
+        .detail[0];
+    expect(blocked(null)).toBe("Why could not be read.");
+    expect(blocked([])).toBe("No reason was recorded.");
+  });
+
+  it("is that more gates may follow an approval", () => {
+    const approval = gate({
+      predicate: { kind: "operator_approval", prompt: "Delete it?" },
+      clearance_audience: "operator",
+    });
+    const after = "Nothing is set to start afterwards.";
+    expect(stateOf({ gates: gates(approval) }).detail).toContain(after);
+    expect(
+      stateOf({ gates: read(gatesOf([approval], false)) }).detail
+    ).not.toContain(after);
+  });
+});
+
+describe("the words of a status", () => {
+  it("are the page's own where coord has one of its own", () => {
+    const record_ = read(record({ status: "vetted_unattested" }));
+    expect(stateOf({ record: record_, gates: NOT_READ }).detail[0]).toContain(
+      "Its status is “checked and ready to build”."
+    );
+  });
+
+  it("say of a closed text only that it is closed", () => {
+    expect(
+      stateOf({
+        record: read(record({}, { documentStatus: "CLOSED 2026-12-01" })),
+      }).sentence
+    ).toMatch(/^Its own text says it is closed, but it is still open here/);
+  });
+
+  it("do not name a phase that has no number", () => {
+    const words = progressWords({
+      declared: 2,
+      confirmed: 1,
+      wholePlan: false,
+      left: [{ number: "", name: "The reader" }],
+    });
+    expect(words).toBe("1 of 2 phases is confirmed. Missing: The reader.");
   });
 });

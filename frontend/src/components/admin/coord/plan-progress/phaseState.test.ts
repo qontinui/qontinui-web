@@ -472,3 +472,22 @@ describe("what holds up a phase that is not confirmed", () => {
     });
   });
 });
+
+describe("a phase while coord's answer is on its way", () => {
+  it("is not one of which nothing is recorded, while a pull request may be for it", () => {
+    const cited = read([
+      {
+        repo: "qontinui/qontinui-coord",
+        pr_number: 4784,
+        merged: false,
+        closed_unmerged: false,
+        observed: true,
+      },
+    ]);
+    const second = (answer: typeof READING | typeof NOT_READ) =>
+      readPlanProgress(input({ citations: cited, answer })).phases.lines[1]
+        ?.state;
+    expect(second(READING)).toBe("not_read");
+    expect(second(NOT_READ)).toBe("nothing_recorded");
+  });
+});

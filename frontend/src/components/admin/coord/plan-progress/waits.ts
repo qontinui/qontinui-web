@@ -21,7 +21,7 @@ import {
   type PlanProgressInput,
   type ServedPlanWait,
 } from "./types";
-import { afterWhen, msOf, spanWords } from "./words";
+import { afterWhen, dayAndTimeWords, msOf, spanWords } from "./words";
 
 /** What happens when a wait has ended. */
 export type Follows =
@@ -170,6 +170,15 @@ export class WaitBook {
     );
   }
 
+  /** The gate it counts from has ended, so the day is known. */
+  private countedFrom(own: Condition, g: GateRow, ms: number): Condition {
+    const named = this.byId.get(leaderId(g) ?? "");
+    const endedAt = msOf(named && successorOf(named, this.byId).cleared_at);
+    if (endedAt === null) return own;
+    const dueAt = endedAt + ms;
+    return { ...own, line: dayAndTimeWords(dueAt), dueAt, explain: [] };
+  }
+
   private conditionFor(g: GateRow): Condition | null {
     if (g.predicate.kind === "gate_cleared") return this.followed(g);
     const question = g.predicate.question_id;
@@ -185,8 +194,9 @@ export class WaitBook {
     // The time of some dates counts from the end of another gate.
     const seconds = g.predicate.duration_secs;
     if (own.kind !== "date" || own.dueAt !== null || !leaderId(g)) return own;
+    if (typeof seconds !== "number") return own;
     const first = this.followed(g);
-    if (first === null || typeof seconds !== "number") return own;
+    if (first === null) return this.countedFrom(own, g, seconds * 1000);
     if (seconds === 0) return first;
     return {
       ...own,

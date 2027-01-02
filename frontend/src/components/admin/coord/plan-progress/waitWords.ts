@@ -1,5 +1,6 @@
 /** The words around a wait on a plan's page: what follows it, and when. */
-import { phaseWords } from "./phaseLabels";
+import { promisesSession } from "./gateRoles";
+import { phasesNamedBy, phaseWords } from "./phaseLabels";
 import type { Start, WaitReading } from "./starts";
 import { valueOf, type Part } from "./types";
 import type { Wait } from "./waits";
@@ -30,11 +31,32 @@ function othersOf(wait: Wait, starts: readonly Start[]): number {
   return counts.length > 0 ? Math.min(...counts) : 0;
 }
 
+/** How many sessions start after this wait alone. */
+const startsAfter = (wait: Wait, starts: readonly Start[]): number =>
+  starts.filter(
+    (s) => s.possible && s.waits.length === 1 && s.waits[0] === wait
+  ).length;
+
+/** The phases of the sessions that follow. Where no gate of this wait starts
+ *  one, those it is for. */
+function phasesOf({ gates, phases }: Wait): string | null {
+  const starting = gates.filter(promisesSession);
+  return phaseWords(
+    starting.length === 0
+      ? phases
+      : [...new Set(starting.flatMap((g) => phasesNamedBy(g.phase_name)))]
+  );
+}
+
 /** The end of a wait's line. */
 export function followsWords(wait: Wait, starts: readonly Start[]): string {
   const others = othersOf(wait, starts);
+  const sessions = startsAfter(wait, starts);
   const follows = {
-    session: "then a session starts",
+    session:
+      sessions > 1
+        ? `then ${sessions} sessions start`
+        : "then a session starts",
     session_with_others:
       others > 0
         ? `starts a session together with ${counted(others, "other")}`
@@ -42,17 +64,20 @@ export function followsWords(wait: Wait, starts: readonly Start[]): string {
     nothing: "no session starts after it",
     not_known: "what starts after it is not known",
   }[wait.follows];
-  return [follows, phaseWords(wait.phases)].filter(Boolean).join(" · ");
+  return [follows, phasesOf(wait)].filter(Boolean).join(" · ");
 }
 
 /** The same as a sentence, for the opened line. */
 export function followsSentence(wait: Wait, starts: readonly Start[]): string {
-  const phases = phaseWords(wait.phases);
+  const phases = phasesOf(wait);
   const session = phases ? `a session for ${phases}` : "a session";
+  const sessions = startsAfter(wait, starts);
   const others = othersOf(wait, starts);
   switch (wait.follows) {
     case "session":
-      return `After it, ${session} is set to start.`;
+      return sessions > 1
+        ? `After it, ${sessions} sessions are set to start${phases ? `, for ${phases}` : ""}.`
+        : `After it, ${session} is set to start.`;
     case "session_with_others":
       return `After it and ${others > 0 ? counted(others, "other wait") : "others"}, ${session} is set to start.`;
     case "nothing":

@@ -62,6 +62,7 @@ function outlookOfRow(row: PlanRow): Outlook {
     : {
         kind: "waits_only",
         sentence: `It waits for ${waits}. After ${n > 1 ? "them" : "that"}, nothing is set to start.`,
+        lost: null,
       };
 }
 

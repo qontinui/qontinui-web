@@ -8,10 +8,11 @@
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
 import type { DeliveryView } from "@/lib/api/operations/coordPlans";
 import { readAsks, waitOfAsk, type AsksReading } from "./asks";
-import { blockedWords } from "./blockedWords";
+import { blockedWords, NO_REASON } from "./blockedWords";
 import { readChanges, type ChangeReading } from "./changes";
 import { startedAt } from "./gateRoles";
 import { outlookOf, type Outlook } from "./outlook";
+import { readProof } from "./phaseProof";
 import { readPhases, type PhaseReading } from "./phaseState";
 import { lastChangeWords, type PlanFacts } from "./planFacts";
 import { planStateOf, type PlanState } from "./planState";
@@ -102,7 +103,10 @@ function statusOf(record: PlanRecord | null): PlanFacts["status"] {
 function blockedBecause(record: PlanRecord | null): string | null {
   if (!record) return null;
   const change = record.history?.find((h) => h.to_status === "blocked");
-  return blockedWords(record.unit.metadata?.blocked_on, change?.reason);
+  const words = blockedWords(record.unit.metadata?.blocked_on, change?.reason);
+  return words === NO_REASON && record.history === null
+    ? "Why could not be read."
+    : words;
 }
 
 /** A pull request landed on a day that is not known. It may be newer than
@@ -223,7 +227,7 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     sessions,
     pullRequests,
     asksYou: (w) => yours.has(w),
-    onTheWay: [input.gates, sessionsPart, pullRequestsPart].some(
+    onTheWay: [input.answer, input.gates, sessionsPart, pullRequestsPart].some(
       (part) => part.state === "reading"
     ),
   });
@@ -301,7 +305,9 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
           : mapPart(input.record, (r) => r.history ?? []),
       pullRequests: pullRequestsPart,
       proof: input.proof,
+      phases: readProof(record?.unit.metadata ?? null, proof).phases,
       sessions: sessionsPart,
+      answer: input.answer,
     }),
     lastChangeAt,
   };
