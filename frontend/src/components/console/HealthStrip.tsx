@@ -141,7 +141,9 @@ export function HealthStrip({
               <Badge
                 variant="outline"
                 className={[
-                  "font-mono text-[11px]",
+                  // A label wider than the strip wraps inside its badge:
+                  // `Badge` clips, and a count cut off reads as absent.
+                  "font-mono text-[11px] max-w-full whitespace-normal",
                   BADGE_TONE_CLASS[b.tone ?? "default"],
                   b.onClick ? "cursor-pointer" : "",
                 ]

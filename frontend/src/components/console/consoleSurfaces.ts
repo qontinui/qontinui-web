@@ -821,7 +821,8 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
     // alert on that reason, as this kind does (two degraded-arm boot paths
     // hold a real URL and recover once the database answers). A breaker that
     // opened at runtime, on either arm, is amber (its own trial closes it);
-    // `unknown` amber by floor.
+    // `unknown` amber by floor. A full pool is amber (it ends when slots
+    // free); a pool nothing measures is calm, and its badge says so.
     surface: "runner database (/admin/coord/devops)",
     module: "components/operations/runnerReportStatus.ts",
     attentionByKind: DATABASE_ATTENTION_BY_STATE,

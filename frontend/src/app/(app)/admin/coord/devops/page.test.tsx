@@ -3510,6 +3510,52 @@ describe("CoordDevOpsPage — the runner-database verdict reaches the card (plan
     // still reads coord's `healthy`.
     expect(card.querySelector('[data-coord-state="healthy"]')).not.toBeNull();
   });
+
+  it("carries the pool verdict through the same join: pool full on the card and its own count in the strip, never ok", async () => {
+    // Plan `2026-12-29-devops-a-saturated-runner-database-pool-reads-ok-to-coord`:
+    // the device coord served as `ok` while its callers timed out.
+    mockRoutes({
+      devices: [
+        coordDevice("d-1", "spaceship", "healthy", {
+          runner_database: {
+            verdict: "ok",
+            reason: null,
+            since: null,
+            reading: null,
+            pool: {
+              verdict: "saturated",
+              reason: null,
+              since: "2026-12-29T05:00:00Z",
+              for_ms: 20_460_000,
+              episode_events: 2_255_437,
+              last_episode: null,
+              wait_timeouts: {
+                events: 2_255_437,
+                last_at: "2026-12-29T10:38:41Z",
+              },
+            },
+          },
+        }),
+      ],
+      runners: [runner("spaceship")],
+      samples: [],
+      healthExtras: {
+        by_runner_database: { ok: 1 },
+        by_runner_database_pool: { saturated: 1 },
+      },
+    });
+    render(<CoordDevOpsPage />);
+
+    const block = await screen.findByTestId("devops-runner-database-pool-full");
+    expect(block).toHaveTextContent("2,255,437 failed calls");
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("coord-devops-runner-database-badge")
+      ).toHaveTextContent(
+        "runner database 0 degraded · 1 pool full · 0 unknown · 0 ok"
+      )
+    );
+  });
 });
 
 // ---------------------------------------------------------------------------

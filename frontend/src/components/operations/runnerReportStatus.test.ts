@@ -271,6 +271,15 @@ const RECOVERED_OK: RunnerDatabaseServed = {
   verdict: "ok",
   reason: null,
   since: null,
+  pool: {
+    verdict: "ok",
+    reason: null,
+    since: null,
+    for_ms: null,
+    episode_events: null,
+    last_episode: null,
+    wait_timeouts: { events: 0, last_at: null },
+  },
   reading: {
     ...NAWA_READING,
     arm: "external",
@@ -289,13 +298,16 @@ const RECOVERED_OK: RunnerDatabaseServed = {
 };
 
 /**
- * The exclusions a current coord serves when it withheld no device. Every
+ * What a current coord serves beside a tally when it withheld no device. Every
  * tally body a test expects to vouch for the fleet carries it: a body with no
  * `excluded` does not say it withheld none, which is not a whole roster.
  */
 const NONE_WITHHELD = {
   excluded: { unbound: 0, bound_to_other_tenant: 0 },
   excluded_error: null,
+  // A current coord also serves the pool tally; runnerDatabasePool.test.tsx
+  // covers its counts and its absence.
+  by_runner_database_pool: {},
 } satisfies Partial<FleetHealthPayload>;
 
 /**
@@ -560,7 +572,13 @@ describe("resolveRunnerDatabase — ok shows nothing extra", () => {
     });
     // No field of the view — cause, since, error — reaches the render.
     expect(JSON.stringify(v)).not.toContain("Connection refused");
-    expect(Object.keys(v).sort()).toEqual(["state", "status"]);
+    expect(Object.keys(v).sort()).toEqual([
+      "endedEpisode",
+      "note",
+      "reportedAt",
+      "state",
+      "status",
+    ]);
   });
 });
 
@@ -1031,6 +1049,7 @@ describe("runnerDatabaseTallyBadge — unknown is its own count", () => {
     // Coord could not count what it withheld, so it served no device and
     // tallied nothing.
     const bindingFault: FleetHealthPayload = {
+      by_runner_database_pool: {},
       devices: [],
       by_runner_database: {},
       excluded: null,

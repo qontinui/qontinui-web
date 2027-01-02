@@ -505,6 +505,79 @@ export interface RunnerDatabaseServed {
    * or not read.
    */
   reading: RunnerDatabaseReading | null;
+  /**
+   * Whether the runner's connection pool is full — see
+   * {@link RunnerDatabasePool}. Absent on a coord predating it, which is
+   * UNKNOWN, never `ok`.
+   */
+  pool?: RunnerDatabasePool | null;
+}
+
+// ----------------------------------------------------------------------------
+// The pool verdict — plan
+// `2026-12-29-devops-a-saturated-runner-database-pool-reads-ok-to-coord` D3.
+// ----------------------------------------------------------------------------
+
+/**
+ * `devices[].runner_database.pool.verdict`. The field is typed `string` so a
+ * verdict newer than this build renders as unknown.
+ */
+export const RUNNER_DATABASE_POOL_VERDICTS = [
+  "ok",
+  "saturated",
+  "unknown",
+] as const;
+
+/**
+ * The `unknown` values of `devices[].runner_database.pool.reason`. All but
+ * the last two are the runner-database verdict's own reasons, for the same
+ * causes. `not_measured`: the runner's build predates the measurement.
+ * `breaker_open`: callers are refused before they reach the pool.
+ * `runnerReportStatus.ts` keys its explanation table on this list with
+ * `satisfies`, so a reason added here without words fails tsc.
+ */
+export const RUNNER_DATABASE_POOL_UNKNOWN_REASONS = [
+  "build_nameable_key_absent",
+  "no_publisher",
+  "stale_report",
+  "unstamped",
+  "malformed",
+  "publisher_error",
+  "breaker_unreported",
+  "read_failed",
+  "not_measured",
+  "breaker_open",
+] as const;
+export type RunnerDatabasePoolUnknownReason =
+  (typeof RUNNER_DATABASE_POOL_UNKNOWN_REASONS)[number];
+
+/** The saturation episode that ended last, kept until the runner restarts. */
+export interface RunnerDatabasePoolEpisode {
+  since: string | null;
+  for_ms: number | null;
+  events: number | null;
+  /** The wall clock of its last wait timeout. */
+  ended_at: string | null;
+}
+
+/** `devices[].runner_database.pool`. */
+export interface RunnerDatabasePool {
+  /** One of {@link RUNNER_DATABASE_POOL_VERDICTS}. */
+  verdict: string;
+  /** Set on `unknown`: one of {@link RunnerDatabasePoolUnknownReason}. */
+  reason: string | null;
+  /**
+   * The live episode's onset on the RUNNER's wall clock. Display only: the
+   * duration is `for_ms`, never a difference against this.
+   */
+  since: string | null;
+  /** Onset to the last wait timeout, measured by the runner. */
+  for_ms: number | null;
+  /** Wait timeouts in the live episode. */
+  episode_events: number | null;
+  last_episode: RunnerDatabasePoolEpisode | null;
+  /** The raw cumulative counter, served for every build that sends it. */
+  wait_timeouts: { events: number | null; last_at: string | null } | null;
 }
 
 /**
@@ -688,6 +761,13 @@ export interface FleetHealthPayload {
    * `runnerDatabaseTallyBadge`, with `unknown` as its own count.
    */
   by_runner_database?: RunnerDatabaseTally | null;
+  /**
+   * The same roster tallied by `devices[].runner_database.pool.verdict`, and
+   * sparse in the same way. `null` = the device-status read failed; absent =
+   * a coord predating the pool verdict. A machine counted `saturated` here is
+   * counted `ok` or `unknown` in {@link by_runner_database}.
+   */
+  by_runner_database_pool?: RunnerDatabaseTally | null;
   /**
    * When coord's read was true (`fleet_health.rs` `"as_of": now`), RFC 3339.
    * The console dates this read by it (`servedAsOfMs`); absent on an older

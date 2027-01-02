@@ -10,9 +10,9 @@
  * `2026-11-27-devops-runner-database-degraded-is-invisible-to-coord` Phase 6)
  * sits beside the card's liveness `state`, never inside it: a runner whose
  * database arm is dead still heartbeats, so `state` reads `healthy` while this
- * row reads `degraded`. `degraded` shows the cause and the since-time;
- * `unknown` shows its reason; `ok` shows the badge and nothing else — in
- * particular never the breaker's `last_error`, which survives a close.
+ * row reads `degraded`. It is `RunnerDatabaseRow.tsx`: one state per machine,
+ * worst first, a full connection pool included. `ok` never shows the
+ * breaker's `last_error`, which survives a close.
  *
  * Plan `2026-09-20-the-second-ratchet-domain-is-operations-and-its-cost-is-compared-to-the-first`
  * Phase 8. Presentation only: every decision — what `null` means, which
@@ -33,21 +33,21 @@
  * still reads "unknown — <reason>", the reason in plain words.
  */
 
-import {
-  rowAccentClass,
-  rowAccentProps,
-  StatusBadge,
-} from "@/components/console";
+import { rowAccentClass, StatusBadge } from "@/components/console";
 import { relativeTime } from "@/components/console/time";
 import { usePresentationMode } from "@/components/presentation";
+import { RunnerDatabaseRow } from "./RunnerDatabaseRow";
+import {
+  REASON_POOL_NOT_MEASURED,
+  REASON_POOL_NOT_SERVED,
+} from "./runnerDatabasePool";
 import {
   CAPABILITY_PALETTE,
-  DATABASE_PALETTE,
   presentedUnknownReason,
   WEDGE_PALETTE,
   type CapabilityKind,
   type DatabaseKind,
-  type DatabaseView,
+  type DatabasePoolNote,
   type RunnerReportView,
   type ResolvedRunnerReports,
 } from "./runnerReportStatus";
@@ -111,64 +111,6 @@ function Provenance({
 }
 
 /**
- * The database row. Every arm renders something — an unknown verdict reads
- * "unknown — <reason>", never nothing and never "ok".
- */
-function DatabaseRow({ view, nowMs }: { view: DatabaseView; nowMs?: number }) {
-  return (
-    <div
-      data-testid="devops-runner-database"
-      data-runner-database-verdict={view.state}
-    >
-      <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">
-        Database
-      </h4>
-      {view.state === "unknown" ? (
-        <UnknownLine view={view} testId="devops-runner-database-unknown" />
-      ) : view.state === "ok" ? (
-        <div
-          className="flex items-center gap-2 text-xs"
-          data-testid="devops-runner-database-ok"
-        >
-          <StatusBadge status={view.status} palette={DATABASE_PALETTE} />
-        </div>
-      ) : (
-        <div
-          {...rowAccentProps(
-            view.status,
-            "rounded-md border border-border bg-card/30 px-2 py-1 text-xs"
-          )}
-          data-testid="devops-runner-database-degraded"
-          data-status-kind={view.status.kind}
-        >
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <StatusBadge status={view.status} palette={DATABASE_PALETTE} />
-            <span data-testid="devops-runner-database-cause">{view.cause}</span>
-            <span
-              className="text-muted-foreground"
-              data-testid="devops-runner-database-since"
-            >
-              {view.since
-                ? `since ${relativeTime(view.since, { now: nowMs })}`
-                : "since unknown — the report named no onset"}
-            </span>
-          </div>
-          {view.lastError && (
-            <p
-              className="mt-0.5 truncate text-[11px] text-muted-foreground"
-              title={view.lastError}
-              data-testid="devops-runner-database-last-error"
-            >
-              last error: {view.lastError}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
  * The words a presented database verdict uses (no coord token, no error
  * text). There is no `unknown` entry: an unknown VIEW says its reason, and a
  * `degraded` view of the `unknown` kind (a verdict coord would not page on,
@@ -178,8 +120,23 @@ function DatabaseRow({ view, nowMs }: { view: DatabaseView; nowMs?: number }) {
 const PRESENTED_DATABASE: Record<Exclude<DatabaseKind, "unknown">, string> = {
   no_database: "running without its database",
   breaker_open: "not answering — the runner is retrying",
+  pool_saturated: "up, but all its connections are busy and calls are failing",
+  // Not "working": nothing says whether its calls get a connection.
+  pool_unmeasured: "answering",
   ok: "working",
 };
+
+/** What a presented line adds about the pool, in words without a token. */
+function presentedPoolNote(note: DatabasePoolNote | null): string {
+  if (note === null) return "";
+  const reason =
+    note.kind === "not_measured"
+      ? REASON_POOL_NOT_MEASURED
+      : note.kind === "not_served"
+        ? REASON_POOL_NOT_SERVED
+        : note.reason;
+  return ` — ${presentedUnknownReason(reason)}`;
+}
 
 /** The state words a presented capability count uses, worst first. */
 const PRESENTED_STATE: Record<CapabilityKind, string> = {
@@ -235,6 +192,7 @@ function PresentedRunnerReports({
       >
         <span className="text-muted-foreground">Runner database: </span>
         {databaseWords}
+        {presentedPoolNote(database.note)}
       </p>
       <p data-testid="devops-runner-capability-presented">
         <span className="text-muted-foreground">Runner capabilities: </span>
@@ -304,7 +262,7 @@ export function RunnerReportsSection({
         )}
       </div>
 
-      <DatabaseRow view={reports.database} nowMs={nowMs} />
+      <RunnerDatabaseRow view={reports.database} nowMs={nowMs} />
 
       <div data-testid="devops-runner-capability">
         <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-1">

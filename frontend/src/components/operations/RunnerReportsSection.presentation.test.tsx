@@ -190,6 +190,15 @@ const OK: RunnerDatabaseServed = {
   verdict: "ok",
   reason: null,
   since: null,
+  pool: {
+    verdict: "ok",
+    reason: null,
+    since: null,
+    for_ms: null,
+    episode_events: null,
+    last_episode: null,
+    wait_timeouts: { events: 0, last_at: null },
+  },
   reading: {
     ...DEGRADED.reading!,
     breaker: {
@@ -323,7 +332,9 @@ describe("RunnerReportsSection — the database row", () => {
     renderDatabase(false, UNKNOWN);
     expect(row()).toHaveAttribute("data-runner-database-verdict", "unknown");
     const line = screen.getByTestId("devops-runner-database-unknown");
-    expect(line).toHaveTextContent("unknown — build_nameable_key_absent");
+    expect(line).toHaveTextContent(
+      "unknown — this machine's runner version does not send this report (build_nameable_key_absent)"
+    );
     expect(line.getAttribute("title")).toContain("predates the report");
   });
 
