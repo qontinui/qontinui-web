@@ -18,8 +18,22 @@ WORKDIR /src
 # when schemas actually moves. A full (non-shallow) clone is required so an
 # arbitrary commit SHA can be checked out. Defaults to `main` so a plain local
 # `docker build` (no --build-arg) still produces a current image.
+# The optional github_token secret authenticates the clones below: GitHub at
+# times refuses anonymous reads of public repos from the production host's
+# network. A build secret reaches one RUN and no layer; without it the clones
+# are anonymous, so a plain local build still works.
 ARG SCHEMAS_SHA=main
-RUN git clone https://github.com/qontinui/qontinui-schemas.git \
+RUN --mount=type=secret,id=github_token \
+    if [ -s /run/secrets/github_token ]; then \
+        export GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 -w0)"; \
+    fi \
+    && for i in 1 2 3 4; do \
+        git clone https://github.com/qontinui/qontinui-schemas.git && break; \
+        [ "$i" -lt 4 ] || exit 1; \
+        sleep $((i * 5)); \
+    done \
     && git -C qontinui-schemas checkout "$SCHEMAS_SHA"
 
 # qontinui-cloud-control — the BACKEND half of the composed cloud build.
@@ -38,9 +52,19 @@ RUN git clone https://github.com/qontinui/qontinui-schemas.git \
 # deploy-web.yml, so BOTH halves of one deployment are the same cloud-control
 # commit. A second pin would be a new silent-drift axis between them.
 # Defaults to `main` so a plain local `docker build` still produces an image.
-# The repo is public (AGPL-3.0) — no credential needed, same as CI.
+# The repo is public (AGPL-3.0), so the secret is optional here too.
 ARG CLOUD_CONTROL_SHA=main
-RUN git clone https://github.com/qontinui/qontinui-cloud-control.git \
+RUN --mount=type=secret,id=github_token \
+    if [ -s /run/secrets/github_token ]; then \
+        export GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$(cat /run/secrets/github_token)" | base64 -w0)"; \
+    fi \
+    && for i in 1 2 3 4; do \
+        git clone https://github.com/qontinui/qontinui-cloud-control.git && break; \
+        [ "$i" -lt 4 ] || exit 1; \
+        sleep $((i * 5)); \
+    done \
     && git -C qontinui-cloud-control checkout "$CLOUD_CONTROL_SHA"
 
 

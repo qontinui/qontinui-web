@@ -755,10 +755,12 @@ jobs:
         # SHADOW soft-fail: a provisioning failure must NOT abort the job — it
         # must flow through to no-snapshots -> CAPTURE-UNAVAILABLE (green shadow).
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           rm -rf ../qontinui-schemas
-          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/github-git.sh clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
           bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python

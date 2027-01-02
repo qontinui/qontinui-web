@@ -258,10 +258,12 @@ jobs:
       # (mirrors backend-ci.yml, cloud-control's pin included).
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
         id: siblings
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd "$GITHUB_WORKSPACE/.."
           rm -rf qontinui-schemas
-          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/github-git.sh" clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
           bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       - name: Set up Python
@@ -1201,10 +1203,12 @@ jobs:
       - name: Checkout sibling repos (qontinui-schemas, qontinui, qontinui-cloud-control)
         id: siblings
         if: env.MRT_DOC_ONLY != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd "$GITHUB_WORKSPACE/.."
           rm -rf qontinui-schemas
-          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
+          bash "$GITHUB_WORKSPACE/.github/scripts/github-git.sh" clone --depth 1 https://github.com/qontinui/qontinui-schemas.git
           bash "$GITHUB_WORKSPACE/.github/scripts/cloud-control-pin.sh" --clone qontinui-cloud-control
 
       # Resolves the BASE's lock: the tree was switched above.

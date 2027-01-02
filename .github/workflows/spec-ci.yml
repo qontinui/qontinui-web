@@ -236,10 +236,12 @@ jobs:
       # clone set as e2e-tests.yml's backend-tests job.
       - name: Clone backend Python sibling deps
         id: siblings
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           rm -rf ../qontinui-schemas
-          git clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
+          bash .github/scripts/github-git.sh clone --depth 1 https://github.com/qontinui/qontinui-schemas.git ../qontinui-schemas
           bash .github/scripts/cloud-control-pin.sh --clone ../qontinui-cloud-control
 
       - name: Set up Python

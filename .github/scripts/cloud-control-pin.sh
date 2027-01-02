@@ -41,6 +41,6 @@ fi
 rm -rf "$DEST"
 git init --quiet "$DEST"
 git -C "$DEST" remote add origin https://github.com/qontinui/qontinui-cloud-control.git
-git -C "$DEST" fetch --quiet --depth 1 origin "$SHA"
+bash "$(dirname "${BASH_SOURCE[0]}")/github-git.sh" -C "$DEST" fetch --quiet --depth 1 origin "$SHA"
 git -C "$DEST" -c advice.detachedHead=false checkout --quiet --detach FETCH_HEAD
 echo "qontinui-cloud-control checked out at pinned $(git -C "$DEST" rev-parse HEAD)"

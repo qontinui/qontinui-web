@@ -37,6 +37,7 @@ on:
       # tests/test_cloud_control_pin.py fails when the copy differs.
       - '.github/sibling-pins.conf'
       - '.github/scripts/cloud-control-pin.sh'
+      - '.github/scripts/github-git.sh'
       # Files that test scans and no entry here already covers.
       - '.qontinui/ci.toml'
       - '.github/workflows/coord-repair.yml'
