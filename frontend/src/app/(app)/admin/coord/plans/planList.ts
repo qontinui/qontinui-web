@@ -428,9 +428,16 @@ export function describeWorkHeadline(
       detail: "The session list could not be read. Press refresh.",
     };
   }
-  const parts = [
-    `${c.floor ? "at least " : ""}${c.noSession} in progress with no session reported`,
-  ];
+  const atLeast = c.floor ? "At least " : "";
+  const working =
+    c.working === 0 && !c.floor
+      ? "No session has reported working on a plan"
+      : `${atLeast}${c.working} plan${c.working === 1 ? " has" : "s have"} a session reported`;
+  const still = `${atLeast}${c.noSession} in progress with no session reported`;
+  // What stands still is what the colour is about, so it is said first.
+  const [headline, second] =
+    c.noSession > 0 ? [still, working] : [working, still];
+  const parts = [second];
   const { blocked } = library;
   const unread = library.failed || blocked === null;
   // A plan in progress that nobody works on stands still, as a blocked one.
@@ -447,10 +454,7 @@ export function describeWorkHeadline(
   if (live.refreshFailed) parts.push("the last refresh failed");
   return {
     level: !calm ? "amber" : blocked === undefined ? "neutral" : "green",
-    headline:
-      c.working === 0 && !c.floor
-        ? "No session has reported working on a plan"
-        : `${c.floor ? "At least " : ""}${c.working} plan${c.working === 1 ? " has" : "s have"} a session reported`,
+    headline,
     detail: parts.join(" · "),
   };
 }

@@ -82,9 +82,11 @@ describe("the counts", () => {
     const state = live([row("a")], false);
     expect(countWork(state.work).floor).toBe(true);
     expect(describeWorkHeadline(state, NONE).headline).toMatch(
+      /^At least 1 in progress/
+    );
+    expect(describeWorkHeadline(state, NONE).detail).toMatch(
       /^At least 0 plans/
     );
-    expect(describeWorkHeadline(state, NONE).detail).toMatch(/^at least 1 /);
   });
 
   it("stand still while a plan in progress has no session", () => {
