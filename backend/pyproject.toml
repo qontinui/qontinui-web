@@ -12,6 +12,8 @@ dynamic = ["dependencies"]
 
 [tool.poetry]
 packages = [{include = "app"}]
+# 2.4.0 added solver.min-release-age (poetry.toml). An older Poetry ignores it without a word.
+requires-poetry = ">=2.4"
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.14.1 || >3.14.1,<3.15"

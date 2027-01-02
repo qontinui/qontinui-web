@@ -65,7 +65,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends tini postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir poetry==2.3.2
+RUN pip install --no-cache-dir poetry==2.5.3
 
 # Copy qontinui-schemas path-dep target. qontinui is NOT copied -
 # web's runtime has no business importing it.
@@ -74,7 +74,7 @@ COPY --from=sibling-deps /src/qontinui-schemas /qontinui-schemas
 COPY --from=sibling-deps /src/qontinui-cloud-control /qontinui-cloud-control
 
 COPY pyproject.toml poetry.lock ./
-# POETRY_INSTALLER_MAX_WORKERS=8: poetry 2.3.2 defaults to ncpu + 4 workers
+# POETRY_INSTALLER_MAX_WORKERS=8: poetry 2.5.3 defaults to ncpu + 4 workers
 # with no upper cap, and with VIRTUALENVS_CREATE=false those workers rewrite
 # the same site-packages poetry itself runs from. On a 128-CPU builder (~132
 # workers) 1 of 3 clean builds died here with "module 'attr.setters' has no
