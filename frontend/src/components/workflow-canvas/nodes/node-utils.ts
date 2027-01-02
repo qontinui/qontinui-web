@@ -328,12 +328,6 @@ export function getNodeSummary(action: Action): string {
  * Get number of outputs for an action
  */
 export function getOutputCount(action: Action): number {
-  // LOOP has 2 outputs (loop body + main continuation)
-  // getActionOutputCount doesn't know about LOOP, so handle it here to stay
-  // consistent with getOutputHandleIds (which returns ["loop", "main"]).
-  if (action.type === "LOOP") {
-    return 2;
-  }
   return getActionOutputCount(action.type, action.config);
 }
 

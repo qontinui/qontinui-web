@@ -7,11 +7,8 @@
 import React, { memo } from "react";
 import { Handle, Position, NodeProps } from "@xyflow/react";
 import { CanvasNodeData } from "../canvas-types";
-import {
-  getActionTypeColor,
-  COLORS,
-  getActionOutputCount,
-} from "../canvas-config";
+import { getActionTypeColor, COLORS } from "../canvas-config";
+import { getActionOutputCount } from "@/lib/action-schema/action-types";
 
 export interface DefaultNodeProps extends Omit<NodeProps, "data"> {
   data: CanvasNodeData;

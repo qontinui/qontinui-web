@@ -507,6 +507,26 @@ describe("a line of the canvas", () => {
     expect(panel()).toBeNull();
   });
 
+  it("keeps its panel when its neighbour is deleted, and takes the words", async () => {
+    const container = await openGraph([two()]);
+    fireEvent.click(line(container, "wf-1-a", "wf-1-c"));
+
+    // The button on a line, which does not select it
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("delete-edge", {
+          detail: { edgeId: "wf-1-a-main-0-wf-1-b-0" },
+        })
+      );
+    });
+    await settle();
+    typeLabel("mine");
+
+    expect(lines("wf-1-a")?.map((c) => [c.action, c.label])).toEqual([
+      ["wf-1-c", "mine"],
+    ]);
+  });
+
   it("takes words twice in the same panel", async () => {
     const container = await openGraph([two()]);
     fireEvent.click(line(container, "wf-1-a", "wf-1-c"));

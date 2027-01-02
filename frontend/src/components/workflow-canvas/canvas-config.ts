@@ -115,36 +115,6 @@ export function getActionTypeColor(actionType: ActionType): string {
 }
 
 /**
- * Get the number of output handles for an action type
- * Most actions have 1 output, but control flow actions may have multiple
- */
-export function getActionOutputCount(
-  actionType: ActionType,
-  config?: unknown
-): number {
-  switch (actionType) {
-    case "IF":
-      // IF has 2 outputs: true and false
-      return 2;
-
-    case "SWITCH":
-      // SWITCH has multiple outputs based on cases
-      // Default to 3 if config not provided (case 1, case 2, default)
-      return (config as { cases?: unknown[] } | undefined)?.cases?.length
-        ? (config as { cases: unknown[] }).cases.length + 1
-        : 3;
-
-    case "TRY_CATCH":
-      // TRY_CATCH has 2 outputs: success and error
-      return 2;
-
-    default:
-      // All other actions have 1 output
-      return 1;
-  }
-}
-
-/**
  * Get darker shade of a color (for borders, hover states)
  */
 export function getDarkerColor(color: string, amount: number = 0.2): string {
