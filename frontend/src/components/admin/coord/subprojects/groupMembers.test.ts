@@ -1,0 +1,408 @@
+import { describe, expect, it } from "vitest";
+import { daysAgo, NOW } from "@/components/admin/coord/plan-progress/testData";
+import {
+  cameFrom,
+  gatesWords,
+  groupGates,
+  groupNote,
+  groupPullRequests,
+  groupSessions,
+  pullRequestsWords,
+  sessionOf,
+  sessionsWords,
+} from "./groupMembers";
+import {
+  FIRST_SESSION,
+  gateOfGroup,
+  group,
+  member,
+  pullRequest,
+  start,
+} from "./testGroup";
+
+const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
+
+describe("the sessions of a group", () => {
+  const one = (more: Parameters<typeof member>[0]) =>
+    groupSessions(group({ sessions: [member(more)] }), NOW)?.[0];
+
+  it.each([
+    [{ liveness: "closed", session_status: "finished" }, "finished", true],
+    [{ liveness: "closed", session_status: null }, "closed", true],
+    [{ liveness: "closed", session_status: "blocked" }, "closed", true],
+    [{ liveness: "live", session_status: null }, "not finished yet", false],
+    [{ liveness: "live", session_status: "finished" }, "finished", true],
+    [{ liveness: "stale", session_status: null }, "went silent", true],
+    [
+      { liveness: "new word", session_status: null },
+      "how it ended is not known",
+      true,
+    ],
+  ])("says of %o how it ended", (more, end, over) => {
+    expect(one(more)).toMatchObject({ end, over });
+  });
+
+  it("marks one that ended without saying that it is finished", () => {
+    const marked = (liveness: string, session_status: string | null) =>
+      one({ liveness, session_status })?.incomplete;
+    expect(marked("closed", "finished")).toBe(false);
+    expect(marked("closed", null)).toBe(true);
+    expect(marked("live", null)).toBe(false);
+  });
+
+  it("says that one never reported when its start is an hour old", () => {
+    const end = (added: string, more = {}) =>
+      groupSessions(group({ sessions: [start(added, more)] }), NOW)?.[0];
+    expect(end(minutesAgo(50))).toMatchObject({
+      end: "not reported yet",
+      over: false,
+      lastWas: "started",
+    });
+    expect(end(minutesAgo(70))).toMatchObject({
+      end: "never reported",
+      over: true,
+    });
+    const closed = { liveness: "closed", session_status: "working" };
+    expect(end(minutesAgo(5), closed)?.end).toBe("never reported");
+  });
+
+  it.each([
+    ["root", null, "started this group"],
+    ["gate_continuation", "id", "started by one of its gates"],
+    ["operator_move", null, "was moved here by hand"],
+    ["merge", null, "came with a merged group"],
+    ["split", null, "came from another group"],
+    [
+      "anchor",
+      "claim:pr:qontinui/qontinui-coord#4071",
+      "went on with #4071 in qontinui-coord",
+    ],
+    ["anchor", "unit:7bd2:3", "went on with work of this group"],
+    ["work_evidence", "13e3", "worked on the code of this group"],
+    ["brand_new", null, "belongs to this group"],
+  ])("says for %s (%s) how it came here", (joined_via, via_ref, what) => {
+    expect(one({ joined_via, via_ref })?.what).toBe(what);
+  });
+
+  it.each([
+    ["gate_continuation", "g-1", "/admin/coord/gates?gate=g-1"],
+    ["gate_continuation", null, undefined],
+    [
+      "anchor",
+      "claim:pr:qontinui/qontinui-coord#4071",
+      "https://github.com/qontinui/qontinui-coord/pull/4071",
+    ],
+    ["anchor", "unit:7bd2:3", undefined],
+    ["root", null, undefined],
+  ])("links for %s (%s) what made it come", (joined_via, via_ref, href) => {
+    expect(cameFrom({ joined_via, via_ref })?.href).toBe(href);
+  });
+
+  it("gives it a plain name when coord made its own out of ids", () => {
+    const name = "gate-continuation:claim:pr:qontinui/qontinui-coord#143";
+    expect(one({ name })?.name).toBe("Work on #143 in qontinui-coord");
+    expect(
+      sessionOf(group({ sessions: [member({ name })] }), FIRST_SESSION).name
+    ).toBe("Work on #143 in qontinui-coord");
+  });
+
+  it("gives its name, its computer, its times and its last words", () => {
+    expect(
+      one({
+        name: "Repair",
+        device_name: "node3",
+        finish_reason: " All landed. ",
+        first_seen: daysAgo(4),
+        last_seen: daysAgo(3),
+        closed_at: daysAgo(2),
+      })
+    ).toMatchObject({
+      key: FIRST_SESSION,
+      id: FIRST_SESSION,
+      name: "Repair",
+      computer: "node3",
+      startedAt: Date.parse(daysAgo(4)),
+      lastAt: Date.parse(daysAgo(2)),
+      lastWas: "ended",
+      closingLine: "All landed.",
+    });
+    expect(one({ closed_at: null, last_seen: daysAgo(3) })?.lastWas).toBe(
+      "reported"
+    );
+  });
+
+  it("lists those that have not ended first, then the newest", () => {
+    const sessions = [
+      member({ agent_session_id: "old", closed_at: daysAgo(9) }),
+      member({ agent_session_id: "new", closed_at: daysAgo(1) }),
+      member({
+        agent_session_id: "open",
+        liveness: "live",
+        session_status: null,
+        closed_at: null,
+        last_seen: daysAgo(5),
+      }),
+    ];
+    expect(groupSessions(group({ sessions }), NOW)?.map((s) => s.id)).toEqual([
+      "open",
+      "new",
+      "old",
+    ]);
+  });
+
+  const words = (
+    sessions: ReturnType<typeof member>[] | undefined,
+    total: number | null = sessions?.length ?? null
+  ) => {
+    const detail = group({
+      sessions,
+      subproject: { sessions: { live: 0, total } },
+    });
+    return sessionsWords(detail, groupSessions(detail, NOW));
+  };
+  const live = member({ liveness: "live", session_status: null });
+  const silent = member({ liveness: "stale", session_status: null });
+
+  it.each([
+    [[member()], 1, "1 session. It has ended."],
+    [[live], 1, "1 session. It has not ended yet."],
+    [[member(), member()], 2, "2 sessions. All have ended."],
+    [[member(), live], 2, "2 sessions. One has not ended yet."],
+    [
+      [live, live, silent],
+      3,
+      "3 sessions. 2 have not ended yet, one went silent.",
+    ],
+    [
+      [member(), silent, silent],
+      3,
+      "3 sessions. 2 went silent, the others have ended.",
+    ],
+    [[silent], 1, "1 session. It went silent."],
+    [[silent, silent], 2, "2 sessions. 2 went silent."],
+    [
+      [member(), member({ liveness: "?", session_status: null })],
+      2,
+      "2 sessions. Of one the end is not known, the others have ended.",
+    ],
+    [[member(), member()], null, "At least 2 sessions. All have ended."],
+  ])("counts them: %#", (sessions, total, line) => {
+    expect(words(sessions, total)).toBe(line);
+  });
+
+  it("does not count what was not sent", () => {
+    expect(groupSessions(group({ sessions: undefined }), NOW)).toBeNull();
+    expect(words(undefined)).toBe("Which sessions it has could not be read.");
+  });
+});
+
+describe("the gates of a group", () => {
+  const one = (more: Parameters<typeof gateOfGroup>[0]) =>
+    groupGates(group({ gates: [gateOfGroup(more)] }))?.[0];
+  const mover = (state: string) => ({ state, summary: '{"raw": 1}' });
+
+  it("have the name that they were given, and the word for what they wait for", () => {
+    expect(one({ phase_name: "Phase 5: **the** `lane`" })).toMatchObject({
+      name: "Phase 5: the lane",
+      tag: "Pull request",
+      open: true,
+    });
+    expect(one({ phase_name: null })?.name).toBe("A pull request lands");
+    expect(one({ phase_name: " ", predicate_kind: "odd_one" })).toMatchObject({
+      name: "A condition is met that this page cannot put into words",
+      tag: "Other",
+    });
+  });
+
+  it.each([
+    [
+      { continuation_state: "never_dispatched" },
+      "waits, then a session starts",
+      ["Waits until a pull request lands.", "Then a session starts."],
+    ],
+    [
+      { continuation_state: null },
+      "waits, no session starts after it",
+      ["Waits until a pull request lands.", "No session starts after it."],
+    ],
+    [
+      { mover: mover("not_watched") },
+      "waits, nothing is known to move it",
+      [
+        "Waits until a pull request lands.",
+        "Nothing is known to move it.",
+        "Then a session starts.",
+      ],
+    ],
+    [
+      { mover: mover("unknown"), predicate_kind: "operator_approval" },
+      "waits, then a session starts",
+      [
+        "Waits until somebody approves something.",
+        "Whether anything moves it is not known.",
+        "Then a session starts.",
+      ],
+    ],
+    [
+      { mover: mover("landed") },
+      "is about to end",
+      [
+        "Waits until a pull request lands.",
+        "That has happened. The next check ends the wait.",
+        "Then a session starts.",
+      ],
+    ],
+  ])("say while they are open what follows: %o", (more, reason, says) => {
+    expect(one(more)).toMatchObject({ open: true, reason, says });
+  });
+
+  it.each([
+    ["cleared", "work_completed", "over, a session did its work after it"],
+    ["cleared", "spawned", "over, a session started after it"],
+    ["cleared", "work_abandoned", "over, the session after it gave up"],
+    ["cleared", "work_unreported", "over, the session after it never reported"],
+    ["cleared", "spawn_failed", "over, the session after it never started"],
+    ["cleared", "cancelled", "over, its session was called off"],
+    ["cleared", "never_dispatched", "over, its session has not started yet"],
+    ["cleared", null, "over"],
+    ["cleared", "brand_new", "over, what followed is not known"],
+    ["withdrawn", "cancelled", "taken back"],
+    ["failed", null, "can no longer end"],
+    ["brand_new", null, "how it stands is not known"],
+  ])("say when they are over how it went: %s, %s", (verdict, state, reason) => {
+    expect(one({ verdict, continuation_state: state })).toMatchObject({
+      open: false,
+      reason,
+    });
+  });
+
+  it("keep coord's own words for the last line", () => {
+    expect(one({})?.raw).toBe(
+      "pr_merged · open · watched · never_dispatched · 132fc978-0000-4000-8000-000000000001"
+    );
+  });
+
+  it("stand with the open ones first, those that nothing moves before all", () => {
+    const gates = [
+      gateOfGroup({ gate_id: "over", verdict: "cleared" }),
+      gateOfGroup({ gate_id: "waits" }),
+      gateOfGroup({ gate_id: "stuck", mover: mover("not_watched") }),
+    ];
+    expect(groupGates(group({ gates }))?.map((g) => g.id)).toEqual([
+      "stuck",
+      "waits",
+      "over",
+    ]);
+  });
+
+  it("are counted, with what was not read", () => {
+    const words = (more: Parameters<typeof group>[0]) => {
+      const detail = group(more);
+      return gatesWords(detail, groupGates(detail));
+    };
+    const over = gateOfGroup({ verdict: "cleared" });
+    expect(words({ gates: [] })).toBe("It has none.");
+    expect(words({ gates: [over] })).toBe("None waits any more.");
+    expect(words({ gates: [gateOfGroup(), over] })).toBe("1 still waits.");
+    expect(
+      words({
+        gates: [gateOfGroup(), gateOfGroup()],
+        members_read: 25,
+        members_total: 64,
+        subproject: { sessions: { live: 0, total: 66 } },
+      })
+    ).toBe(
+      "2 still wait. Only 25 of its 66 sessions were read, so there may be more."
+    );
+    expect(
+      words({
+        gates: [],
+        members_read: 25,
+        members_total: 66,
+        subproject: { sessions: { live: 0, total: null } },
+      })
+    ).toBe(
+      "None is known. Only 25 of its sessions were read, so there may be more."
+    );
+    expect(words({ gates: Array(100).fill(over) })).toBe(
+      "None of the 100 listed waits any more. There may be more."
+    );
+    expect(words({ gates: undefined })).toBe(
+      "Which gates it has could not be read."
+    );
+  });
+});
+
+describe("the pull requests of a group", () => {
+  it("stand with the open ones first, each with who wrote it", () => {
+    const detail = group({
+      sessions: [member({ name: "Repair" })],
+      prs: [
+        pullRequest(1, { state: "closed", author_agent_session_id: null }),
+        pullRequest(2),
+        pullRequest(5, { state: "open" }),
+        pullRequest(3, { state: "draft", author_agent_session_id: "other" }),
+        pullRequest(4, { state: null }),
+      ],
+    });
+    expect(
+      groupPullRequests(detail)?.map((p) => [p.number, p.state, p.author])
+    ).toEqual([
+      [5, "open", { id: FIRST_SESSION, name: "Repair" }],
+      [3, "open, a draft", { id: "other", name: null }],
+      [2, "landed", { id: FIRST_SESSION, name: "Repair" }],
+      [1, "closed", null],
+      [4, "not known", { id: FIRST_SESSION, name: "Repair" }],
+    ]);
+  });
+
+  it("are counted", () => {
+    const words = (more: Parameters<typeof group>[0]) => {
+      const detail = group(more);
+      return pullRequestsWords(detail, groupPullRequests(detail));
+    };
+    expect(words({ prs: [] })).toBe("None is known.");
+    expect(words({ prs: undefined })).toBe("They could not be read.");
+    expect(
+      words({
+        prs: [
+          pullRequest(1),
+          pullRequest(2, { state: "draft" }),
+          pullRequest(3, { state: "closed" }),
+        ],
+      })
+    ).toBe("3 pull requests: 1 open, 1 landed, 1 closed.");
+    expect(words({ prs: [pullRequest(1)], prs_total: 207 })).toBe(
+      "207 pull requests. Of the 1 listed: 1 landed."
+    );
+  });
+});
+
+describe("the note of a group", () => {
+  it("has its author and its time", () => {
+    const by = (next_steps_note_by: string | null) =>
+      groupNote(
+        group({
+          subproject: {
+            next_steps_note: " Repair #4099. ",
+            next_steps_note_by,
+            next_steps_note_at: daysAgo(3),
+          },
+        })
+      );
+    expect(by(`session:${FIRST_SESSION}`)).toEqual({
+      text: "Repair #4099.",
+      by: { id: FIRST_SESSION, name: "gallant-straw-chipmunk" },
+      at: Date.parse(daysAgo(3)),
+    });
+    expect(by("session:other")?.by).toEqual({ id: "other", name: null });
+    expect(by("operator:someone@example.test")?.by).toBeNull();
+  });
+
+  it("is none when it is empty", () => {
+    expect(groupNote(group())).toBeNull();
+    expect(
+      groupNote(group({ subproject: { next_steps_note: "  " } }))
+    ).toBeNull();
+  });
+});

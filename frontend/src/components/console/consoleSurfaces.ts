@@ -382,18 +382,11 @@ import {
 } from "@/components/operations/prHoldStatus";
 // Subprojects — plan
 // `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`
-// Phase 6. One module, three orthogonal tables: a subproject's headline, a
-// member session's liveness and a member gate's mover.
+// Phase 6: a session group's headline, in the lists and on the chips.
 import {
   SUBPROJECT_ATTENTION_BY_HEADLINE,
   SUBPROJECT_AUTHOR_GLYPH_HEADLINES,
-  SUBPROJECT_GATE_ATTENTION_BY_KIND,
-  SUBPROJECT_GATE_AUTHOR_GLYPH_KINDS,
-  SUBPROJECT_GATE_CLASS,
   SUBPROJECT_HEADLINE_CLASS,
-  SUBPROJECT_SESSION_ATTENTION_BY_KIND,
-  SUBPROJECT_SESSION_AUTHOR_GLYPH_KINDS,
-  SUBPROJECT_SESSION_CLASS,
 } from "@/components/admin/coord/subprojects/subprojectStatus";
 // How far a plan got — plan
 // `2027-01-02-the-subproject-page-shows-how-far-its-plan-got` Phase 2: the
@@ -1104,26 +1097,6 @@ export const CONSOLE_PALETTES: ReadonlyArray<ConsoleSurface> = [
       badgeClass: SUBPROJECT_HEADLINE_CLASS,
       authorGlyphKinds:
         SUBPROJECT_AUTHOR_GLYPH_HEADLINES as ReadonlySet<string>,
-    },
-  },
-  {
-    surface: "subproject member sessions (/admin/coord/subprojects/[id])",
-    module: "components/admin/coord/subprojects/subprojectStatus.ts",
-    attentionByKind: SUBPROJECT_SESSION_ATTENTION_BY_KIND,
-    palette: {
-      badgeClass: SUBPROJECT_SESSION_CLASS,
-      authorGlyphKinds:
-        SUBPROJECT_SESSION_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
-    },
-  },
-  {
-    surface: "subproject member gates (/admin/coord/subprojects/[id])",
-    module: "components/admin/coord/subprojects/subprojectStatus.ts",
-    attentionByKind: SUBPROJECT_GATE_ATTENTION_BY_KIND,
-    palette: {
-      badgeClass: SUBPROJECT_GATE_CLASS,
-      authorGlyphKinds:
-        SUBPROJECT_GATE_AUTHOR_GLYPH_KINDS as ReadonlySet<string>,
     },
   },
   // --- how far a plan got -----------------------------------------------------

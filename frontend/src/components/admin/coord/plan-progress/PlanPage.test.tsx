@@ -27,6 +27,7 @@ import {
 import {
   Fails,
   httpClientOf,
+  pageOfWidth,
   planAnswer,
   testServer,
   WAITS,
@@ -520,18 +521,7 @@ describe("what is behind the answer", () => {
 });
 
 describe("on a wide page", () => {
-  beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private readonly told: (entries: unknown[]) => void) {}
-        observe() {
-          this.told([{ contentRect: { width: 1600 } }]);
-        }
-        disconnect() {}
-      }
-    );
-  });
+  beforeEach(() => pageOfWidth(1600));
   afterEach(() => {
     vi.unstubAllGlobals();
   });

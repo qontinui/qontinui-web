@@ -26,7 +26,7 @@
  *    | `problems` | what failed — named checks, failing dimensions, evidence |
  *    | `actions` | buttons and links: the thing to DO, plus "Open full page ↗" |
  *    | `history` | prior attempts / occurrences, muted |
- *    | `raw` | raw ids, `font-mono text-[10px] text-muted-foreground/60`, LAST |
+ *    | `raw` | raw ids, `font-mono text-[11px] text-muted-foreground`, LAST |
  *
  * Each slot is a `ReactNode` and renders as a bare fragment, so the container's
  * `space-y-3` spaces the real content nodes rather than five always-present

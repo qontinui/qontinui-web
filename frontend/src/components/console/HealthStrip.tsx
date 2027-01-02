@@ -132,7 +132,7 @@ export function HealthStrip({
     >
       {/* One item of the strip: on a phone a long headline would otherwise
           wrap as a whole and leave the light alone on the line above it. */}
-      <span className="flex min-w-0 gap-3 text-[13px]">
+      <span className="flex min-w-0 gap-3 text-sm">
         <span
           className={`mt-[calc((1lh-0.625rem)/2)] h-2.5 w-2.5 rounded-full shrink-0 ${LIGHT_CLASS[level]}`}
           aria-hidden

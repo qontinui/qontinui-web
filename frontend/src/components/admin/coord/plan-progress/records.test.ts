@@ -193,6 +193,13 @@ describe("the sessions of a plan", () => {
     );
   });
 
+  it("have a plain name when coord made theirs out of ids", () => {
+    const name = "gate-continuation:claim:pr:qontinui/qontinui-coord#143";
+    expect(last(session({ name }))).toBe(
+      "Work on #143 in qontinui-coord worked on it last, 16 days ago."
+    );
+  });
+
   it("have a sentence for one that coord no longer knows by name", () => {
     expect(last(session(forgotten))).toBe(
       "The last session worked on phase 2, 16 days ago. Its name is no longer known."

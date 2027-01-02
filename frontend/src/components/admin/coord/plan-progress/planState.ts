@@ -103,6 +103,12 @@ const LOOK: Record<PlanStateKind, readonly [Tone, string, PlanAction | null]> =
     unknown_status: ["amber", "Status not known", null],
   };
 
+/** The usual colour and the word of a state. */
+export function lookOf(kind: PlanStateKind): Pick<PlanState, "tone" | "badge"> {
+  const [tone, badge] = LOOK[kind];
+  return { tone, badge };
+}
+
 const MOST_DETAIL = 4;
 
 interface Draft {

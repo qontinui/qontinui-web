@@ -1,20 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { paletteDisagreements } from "@/components/console/attention";
-import type {
-  SubprojectMemberGate,
-  SubprojectMemberSession,
-  SubprojectSummary,
-} from "@/lib/api/operations/coordSubprojects";
+import type { SubprojectSummary } from "@/lib/api/operations/coordSubprojects";
 import {
   NO_COUNTS,
   OPEN_HEADLINES,
   SUBPROJECT_ATTENTION_BY_HEADLINE,
-  SUBPROJECT_GATE_ATTENTION_BY_KIND,
-  SUBPROJECT_GATE_PALETTE,
   SUBPROJECT_HEADLINES,
   SUBPROJECT_HEADLINE_PALETTE,
-  SUBPROJECT_SESSION_ATTENTION_BY_KIND,
-  SUBPROJECT_SESSION_PALETTE,
   UNREAD_COUNT,
   answeredCount,
   classifySubprojectReadFailure,
@@ -23,31 +15,20 @@ import {
   countText,
   countsFromFacet,
   defaultContinueRepos,
-  deriveMemberGateStatus,
-  deriveMemberSessionStatus,
   deriveSubprojectStatus,
   deriveSubprojectsHealth,
-  deriveVerdictStatus,
   describeEmptyView,
   facetQuery,
   failedCount,
   foldedReason,
-  gateVerdictWords,
   githubPrUrl,
   groupByTopic,
   headlineKindOf,
-  historyEventWords,
   isRouteMissing,
-  joinedViaWords,
-  memberViaPr,
-  titleBasisText,
-  memberEmptyText,
   memberList,
-  memberSessionKey,
   mergeStreamRows,
   nextStepWords,
   ofCountWords,
-  otherSubprojectOf,
   openFromParts,
   phasesRemainingWords,
   readCountsFacet,
@@ -56,15 +37,10 @@ import {
   refTarget,
   rowTopicOf,
   rowTopicWords,
-  safeExternalUrl,
-  sessionWorkWords,
   sessionsText,
-  sortMemberGates,
-  sortMemberSessions,
   subprojectChipWords,
   tabOf,
   topicsAvailabilityOf,
-  unreadSources,
   viewQuery,
   viewStreams,
   type CountReading,
@@ -112,23 +88,12 @@ function summary(over: Partial<SubprojectSummary> = {}): SubprojectSummary {
   };
 }
 
-describe("the three palettes agree with their attention tables (§4.2)", () => {
-  it.each([
-    ["headline", SUBPROJECT_ATTENTION_BY_HEADLINE, SUBPROJECT_HEADLINE_PALETTE],
-    [
-      "member session",
-      SUBPROJECT_SESSION_ATTENTION_BY_KIND,
-      SUBPROJECT_SESSION_PALETTE,
-    ],
-    ["member gate", SUBPROJECT_GATE_ATTENTION_BY_KIND, SUBPROJECT_GATE_PALETTE],
-  ] as const)("%s", (_name, table, palette) => {
+describe("the headline's palette agrees with its attention table (§4.2)", () => {
+  it("has no kind that says one thing and shows another", () => {
     expect(
       paletteDisagreements(
-        table as Readonly<Record<string, "author" | "waiting" | "none">>,
-        palette as unknown as {
-          badgeClass: Readonly<Record<string, string>>;
-          authorGlyphKinds: ReadonlySet<string>;
-        }
+        SUBPROJECT_ATTENTION_BY_HEADLINE,
+        SUBPROJECT_HEADLINE_PALETTE
       )
     ).toEqual([]);
   });
@@ -194,62 +159,26 @@ describe("headlines", () => {
     ).toBeUndefined();
   });
 
-  it("derives the detail's status from the LIVE verdict", () => {
+  it("uses the words of its kind when a reason has no text", () => {
     expect(
-      deriveVerdictStatus({
-        headline: "needs_you",
-        reasons: [
-          { kind: "needs_operator", summary: "", refs: [], detail: null },
-        ],
-        as_of: "2026-11-08T15:00:00Z",
-      })
+      deriveSubprojectStatus(
+        summary({
+          headline: "needs_you",
+          top_reason: {
+            kind: "needs_operator",
+            summary: "",
+            refs: [],
+            detail: null,
+          },
+        })
+      )
     ).toMatchObject({
       kind: "needs_you",
       label: "Needs you",
       reason: "Waiting on your answer",
     });
-    expect(deriveVerdictStatus(null).kind).toBe("unknown");
   });
 });
-
-describe("a reason caused in another subproject (D6)", () => {
-  const OTHER = "0b1c2d3e-4f50-4617-8899-aabbccddeeff";
-
-  it("names that subproject and its headline, worded with its attention", () => {
-    const other = otherSubprojectOf({
-      detail: { other_subproject: OTHER, other_headline: "stalled" },
-    });
-    expect(other).toEqual({
-      id: OTHER,
-      status: {
-        kind: "stalled",
-        label: "Stalled",
-        reason: "That subproject's own headline: stalled",
-        attention: "author",
-      },
-    });
-    expect(
-      otherSubprojectOf({
-        detail: { other_subproject: OTHER, other_headline: "working" },
-      })?.status.attention
-    ).toBe("none");
-  });
-
-  it("shows nothing extra — never a guess — without a known headline or an id", () => {
-    for (const detail of [
-      null,
-      {},
-      { other_subproject: OTHER },
-      { other_subproject: OTHER, other_headline: "half_stalled" },
-      { other_subproject: OTHER, other_headline: null },
-      { other_headline: "stalled" },
-      { other_subproject: "", other_headline: "stalled" },
-      { other_subproject: 42, other_headline: "stalled" },
-    ])
-      expect(otherSubprojectOf({ detail }), JSON.stringify(detail)).toBeNull();
-  });
-});
-
 describe("reasons", () => {
   it("words every reason kind the contract names", () => {
     for (const kind of [
@@ -310,64 +239,21 @@ describe("refs open where they belong", () => {
     });
   });
 
-  it("links a PR to GitHub, preferring coord's own https url", () => {
+  it("links a PR to GitHub", () => {
     expect(
       refTarget({ type: "pr", id: "qontinui/qontinui-runner#2569", label: "" })
     ).toEqual({
       kind: "external",
       href: "https://github.com/qontinui/qontinui-runner/pull/2569",
     });
-    expect(
-      refTarget(
-        { type: "pr", id: "qontinui/qontinui-web#7", label: "" },
-        {
-          prs: [
-            {
-              repo: "qontinui/qontinui-web",
-              number: 7,
-              url: "https://ghe.example/qontinui/qontinui-web/pull/7",
-            },
-          ],
-        }
-      )
-    ).toEqual({
-      kind: "external",
-      href: "https://ghe.example/qontinui/qontinui-web/pull/7",
-    });
     expect(refTarget({ type: "pr", id: "not a pr", label: "" }).kind).toBe(
       "none"
     );
-  });
-
-  it("never renders a non-https url coord sent as a link", () => {
-    expect(safeExternalUrl("javascript:alert(1)")).toBeNull();
-    expect(safeExternalUrl("http://github.com/a/b/pull/1")).toBeNull();
-    expect(safeExternalUrl("https://github.com/a/b/pull/1")).toBe(
-      "https://github.com/a/b/pull/1"
-    );
     expect(githubPrUrl("a/b#12")).toBe("https://github.com/a/b/pull/12");
+    expect(githubPrUrl("javascript:alert(1)")).toBeNull();
   });
 
-  it("opens a work unit by slug, and only when its slug is known", () => {
-    const units = [
-      {
-        work_unit_id: "11111111-1111-4111-8111-111111111111",
-        slug: "2026-10-27-spawn-time",
-      },
-    ];
-    expect(
-      refTarget(
-        {
-          type: "work_unit",
-          id: "11111111-1111-4111-8111-111111111111",
-          label: "",
-        },
-        { units }
-      )
-    ).toEqual({
-      kind: "internal",
-      href: "/admin/coord/work-units/2026-10-27-spawn-time",
-    });
+  it("opens a work unit by slug, and only when coord sent its slug", () => {
     expect(
       refTarget({ type: "work_unit", id: "2026-11-08-a-slug", label: "" })
     ).toEqual({
@@ -414,216 +300,6 @@ describe("next steps", () => {
   });
 });
 
-function session(
-  over: Partial<SubprojectMemberSession> = {}
-): SubprojectMemberSession {
-  return {
-    agent_session_id: "6c3e0aac-0000-4000-8000-000000000001",
-    coord_session_id: null,
-    allocation_agent_id: null,
-    pending: false,
-    name: "dashboards-and-presentations-27-10",
-    device_id: null,
-    device_name: "spaceship",
-    liveness: "closed",
-    session_status: "finished",
-    finish_reason: null,
-    first_seen: "2026-10-27T09:00:00Z",
-    last_seen: "2026-11-08T10:49:00Z",
-    closed_at: "2026-11-08T10:49:00Z",
-    joined_via: "root",
-    via_ref: null,
-    added_at: "2026-10-27T09:00:00Z",
-    ...over,
-  };
-}
-
-describe("member sessions", () => {
-  it("puts liveness in the hue and work in the words", () => {
-    expect(deriveMemberSessionStatus(session())).toEqual({
-      kind: "closed",
-      label: "Closed",
-      reason: "finished",
-      attention: "none",
-    });
-    expect(
-      deriveMemberSessionStatus(
-        session({ liveness: "live", session_status: "working" })
-      ).kind
-    ).toBe("live");
-  });
-
-  it("reads a NULL work status as unknown, never unfinished", () => {
-    expect(sessionWorkWords(null)).toBe("work status not recorded");
-    expect(
-      deriveMemberSessionStatus(session({ session_status: null })).reason
-    ).toBe("work status not recorded");
-  });
-
-  it("shows a spawned allocation as pending until the runner reports it", () => {
-    const s = deriveMemberSessionStatus(
-      session({
-        pending: true,
-        agent_session_id: null,
-        liveness: "unknown",
-        allocation_agent_id: "a1",
-      })
-    );
-    expect(s).toMatchObject({
-      kind: "pending",
-      label: "Pending",
-      attention: "waiting",
-    });
-  });
-
-  it("floors a liveness this build does not know at amber and names it", () => {
-    const s = deriveMemberSessionStatus(session({ liveness: "zombie" }));
-    expect(s.kind).toBe("unknown");
-    expect(s.reason).toContain('"zombie"');
-  });
-
-  it("lists open sessions first and closed last, newest first within each", () => {
-    const sorted = sortMemberSessions([
-      session({ name: "closed-old", last_seen: "2026-10-01T00:00:00Z" }),
-      session({ name: "live", liveness: "live" }),
-      session({ name: "closed-new", last_seen: "2026-11-01T00:00:00Z" }),
-      session({ name: "pending", pending: true }),
-    ]);
-    expect(sorted.map((s) => s.name)).toEqual([
-      "live",
-      "pending",
-      "closed-new",
-      "closed-old",
-    ]);
-  });
-
-  it("opens a member by its harness id, else its coord id, else not at all", () => {
-    expect(memberSessionKey(session())).toBe(
-      "6c3e0aac-0000-4000-8000-000000000001"
-    );
-    expect(
-      memberSessionKey(
-        session({ agent_session_id: null, coord_session_id: "c1" })
-      )
-    ).toBe("c1");
-    expect(memberSessionKey(session({ agent_session_id: null }))).toBeNull();
-  });
-
-  it("words how a member joined", () => {
-    expect(joinedViaWords("gate_continuation")).toBe(
-      "a member gate's continuation"
-    );
-    expect(joinedViaWords("brand_new_way")).toBe("brand new way");
-    expect(joinedViaWords("anchor")).toBe(
-      "a continuation of a member's gate, PR or work unit"
-    );
-    expect(joinedViaWords("work_evidence")).toBe(
-      "evidence that its commits or worktree belong here"
-    );
-  });
-
-  it("reads the PR an anchor or work-evidence member joined through", () => {
-    expect(
-      memberViaPr({
-        joined_via: "anchor",
-        via_ref: "claim:pr:qontinui/qontinui-claude-config#1441",
-      })
-    ).toBe("qontinui/qontinui-claude-config#1441");
-    expect(
-      memberViaPr({
-        joined_via: "work_evidence",
-        via_ref: "qontinui/qontinui-web#12",
-      })
-    ).toBe("qontinui/qontinui-web#12");
-  });
-
-  it("names no PR for a unit, another claim kind, a bare repo, or another rule", () => {
-    const UNIT = "0a1b2c3d-0000-4000-8000-000000000001";
-    expect(memberViaPr({ joined_via: "work_evidence", via_ref: UNIT })).toBe(
-      null
-    );
-    expect(
-      memberViaPr({ joined_via: "anchor", via_ref: `unit:${UNIT}:Phase 2` })
-    ).toBe(null);
-    expect(
-      memberViaPr({ joined_via: "anchor", via_ref: "claim:branch:main" })
-    ).toBe(null);
-    expect(
-      memberViaPr({ joined_via: "anchor", via_ref: "claim:pr:qontinui-web#3" })
-    ).toBe(null);
-    expect(memberViaPr({ joined_via: "anchor", via_ref: null })).toBe(null);
-    // A gate continuation's via_ref is a gate id, linked by its own arm.
-    expect(
-      memberViaPr({
-        joined_via: "gate_continuation",
-        via_ref: "qontinui/qontinui-web#12",
-      })
-    ).toBe(null);
-  });
-});
-
-function gate(over: Partial<SubprojectMemberGate> = {}): SubprojectMemberGate {
-  return {
-    gate_id: "132fc978-0000-4000-8000-000000000001",
-    phase_name: "Phase 5",
-    predicate_kind: "pr_merged",
-    verdict: "pending",
-    attribution: "proven",
-    registered_by_session: null,
-    mover: {
-      state: "watched",
-      summary: "qontinui-runner#2569 is in the merge train",
-    },
-    continuation_state: null,
-    ...over,
-  };
-}
-
-describe("member gates", () => {
-  it("paints a gate nothing is moving red with its dead dependency", () => {
-    const s = deriveMemberGateStatus(
-      gate({
-        mover: { state: "not_watched", summary: "author session closed" },
-      })
-    );
-    expect(s).toEqual({
-      kind: "not_watched",
-      label: "Nothing moving it",
-      reason: "author session closed",
-      attention: "author",
-    });
-  });
-
-  it("words a terminal gate by its verdict, calm", () => {
-    expect(deriveMemberGateStatus(gate({ verdict: "failed" }))).toMatchObject({
-      kind: "closed",
-      label: "Failed",
-      attention: "none",
-    });
-  });
-
-  it("floors an unrecognised mover state at amber and names it", () => {
-    const s = deriveMemberGateStatus(
-      gate({ mover: { state: "orbiting", summary: "" } })
-    );
-    expect(s.kind).toBe("unknown");
-    expect(s.reason).toContain('"orbiting"');
-  });
-
-  it("lists open gates first, the one nothing is moving at the top", () => {
-    const sorted = sortMemberGates([
-      gate({ gate_id: "cleared", verdict: "cleared" }),
-      gate({ gate_id: "watched" }),
-      gate({ gate_id: "dead", mover: { state: "not_watched", summary: "" } }),
-    ]);
-    expect(sorted.map((g) => g.gate_id)).toEqual([
-      "dead",
-      "watched",
-      "cleared",
-    ]);
-  });
-});
-
 describe("Continue's default repos", () => {
   it("takes each PR's repo name once, first appearance first", () => {
     expect(
@@ -636,23 +312,6 @@ describe("Continue's default repos", () => {
     expect(defaultContinueRepos([])).toEqual([]);
   });
 });
-
-describe("sources", () => {
-  it("lists every source the verdict could not read", () => {
-    expect(
-      unreadSources([
-        { source: "gates", state: "read", as_of: null, error: null },
-        {
-          source: "sessions",
-          state: "could_not_read",
-          as_of: null,
-          error: "deadline",
-        },
-      ]).map((s) => s.source)
-    ).toEqual(["sessions"]);
-  });
-});
-
 describe("list views", () => {
   it("reads the not-done headlines among open subprojects, and Done and All across every status", () => {
     expect(viewQuery("stalled", 1).toString()).toBe(
@@ -885,44 +544,10 @@ describe("the empty slot says what is true of THIS view", () => {
     );
   });
 });
-
-describe("words for coord's closed vocabularies (R8)", () => {
-  it("words a history event, and spaces one it does not know", () => {
-    expect(historyEventWords("member_moved")).toBe("member moved");
-    expect(historyEventWords("created")).toBe("founded");
-    expect(historyEventWords("odd_event")).toBe("odd event");
-    expect(historyEventWords("constructor")).toBe("constructor");
-  });
-});
-
 describe("member lists", () => {
-  const unread = [
-    {
-      source: "session_obligations",
-      state: "could_not_read",
-      as_of: null,
-      error: "deadline",
-    },
-  ];
-
   it("reads a list coord did not send as unknown, never as empty", () => {
     expect(memberList(undefined)).toEqual({ items: [], known: false });
     expect(memberList([1, 2])).toEqual({ items: [1, 2], known: true });
-    expect(memberEmptyText("member gate", false, [])).toBe(
-      "coord did not send this subproject's member gates with this read — unknown, not none."
-    );
-    expect(memberEmptyText("next step", false, [], "next steps")).toBe(
-      "coord did not send this subproject's next steps with this read — unknown, not none."
-    );
-  });
-
-  it("qualifies 'none' when the verdict could not read a source", () => {
-    expect(memberEmptyText("member session", true, [])).toBe(
-      "coord lists no member session."
-    );
-    expect(memberEmptyText("member session", true, unread)).toBe(
-      "coord lists no member session, but this verdict could not read session obligations, so the list may be incomplete."
-    );
   });
 });
 
@@ -1000,35 +625,6 @@ describe("the session chip", () => {
     );
   });
 });
-
-describe("a member gate's verdict, in words (R8)", () => {
-  it("words each of coord's five verdicts by the gates console's own reading", () => {
-    expect(
-      ["open", "cleared", "failed", "misconfigured", "withdrawn"].map(
-        gateVerdictWords
-      )
-    ).toEqual([
-      "not cleared yet",
-      "cleared",
-      "failed",
-      "failed — misconfigured",
-      "withdrawn",
-    ]);
-  });
-
-  it("reads other writers' spellings the same way, and says when it has no reading", () => {
-    expect(gateVerdictWords("passed")).toBe("cleared");
-    expect(gateVerdictWords("PENDING")).toBe("not cleared yet");
-    expect(gateVerdictWords("veto")).toBe("failed — veto");
-    expect(gateVerdictWords("in_progress")).toBe("being evaluated");
-    expect(gateVerdictWords("")).toBe("not reported");
-    expect(gateVerdictWords(null)).toBe("not reported");
-    expect(gateVerdictWords("half_cleared")).toBe(
-      '"half cleared", a verdict this console has no reading for'
-    );
-  });
-});
-
 describe("a count that is not current says so", () => {
   const DOWN: SubprojectReadFailure = {
     kind: "unreachable",
@@ -1365,32 +961,6 @@ describe("the list's health strip (R1, R6)", () => {
     ).toBe("amber");
   });
 });
-
-describe("titleBasisText", () => {
-  const rs = "root_session";
-  it("says nothing when coord predates the field (absent)", () => {
-    expect(titleBasisText({ title_source: rs })).toBeNull();
-    expect(
-      titleBasisText({ title_source: rs, title_basis: undefined })
-    ).toBeNull();
-  });
-  it("reads a null basis as not recorded, never as derived", () => {
-    expect(titleBasisText({ title_source: rs, title_basis: null })).toBe(
-      "not recorded"
-    );
-  });
-  it("passes a recorded basis through", () => {
-    expect(titleBasisText({ title_source: rs, title_basis: "pr_title" })).toBe(
-      "pr_title"
-    );
-  });
-  it("says nothing for a title that is not taken from the root session", () => {
-    expect(
-      titleBasisText({ title_source: "explicit", title_basis: null })
-    ).toBeNull();
-  });
-});
-
 describe("subproject topics (topics plan D9)", () => {
   const T = { id: "t1", slug: "alpha", title: "Alpha" };
   const OK = { state: "ok" } as const;

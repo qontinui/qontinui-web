@@ -18,10 +18,10 @@ import { counted, msOf, withoutMarks } from "./words";
 /** "3" and "the name" of "Phase 3 — the name". */
 export function phaseLeftOf(p: PhaseLeft): PhaseRef {
   const written = p.name ?? "";
-  return {
-    number: p.label ?? numberInName(written) ?? String(p.number ?? ""),
-    name: phaseName(written),
-  };
+  const number = p.label ?? numberInName(written) ?? String(p.number ?? "");
+  const name = phaseName(written);
+  // Some are named only "Phase 2".
+  return { number, name: name === `Phase ${number}` ? "" : name };
 }
 
 /** The phases of a plan, or null when coord did not read all of them. */

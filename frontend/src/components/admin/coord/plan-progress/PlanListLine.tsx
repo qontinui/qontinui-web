@@ -2,6 +2,7 @@
 
 /** One plan in a list. Opened, it says how the plan stands and links to it. */
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import {
   RecordDetail,
@@ -37,11 +38,16 @@ export function PlanListLine({
   expanded,
   onToggle,
   rowKey,
+  action,
+  "data-testid": testId = "coord-plan-line",
 }: {
   line: PlanLine;
   expanded: boolean;
   onToggle: () => void;
   rowKey?: string;
+  /** Stands beside "Open the plan". */
+  action?: ReactNode;
+  "data-testid"?: string;
 }) {
   const { badge, mark, reason, repos, missing, missingMore } = line;
   return (
@@ -91,7 +97,7 @@ export function PlanListLine({
       expanded={expanded}
       onToggle={onToggle}
       rowKey={rowKey}
-      data-testid="coord-plan-line"
+      data-testid={testId}
     >
       <RecordDetail
         why={
@@ -114,7 +120,7 @@ export function PlanListLine({
         problems={
           // One missing phase stands in the sentences already.
           missing.length + missingMore > 1 ? (
-            <div className="space-y-1 text-[13px]">
+            <div className="space-y-1 text-sm">
               <p>Not confirmed:</p>
               <ul className="list-disc space-y-0.5 pl-5">
                 {missing.map((phase) => (
@@ -128,12 +134,15 @@ export function PlanListLine({
           ) : undefined
         }
         actions={
-          <Link
-            href={planHref(line.slug)}
-            className="text-[13px] font-medium underline underline-offset-2"
-          >
-            Open the plan
-          </Link>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <Link
+              href={planHref(line.slug)}
+              className="text-sm font-medium underline underline-offset-2"
+            >
+              Open the plan
+            </Link>
+            {action}
+          </div>
         }
         raw={<RawNames>{line.slug}</RawNames>}
       />

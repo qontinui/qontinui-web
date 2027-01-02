@@ -16,6 +16,7 @@ import {
   onDayWords,
   reasonWords,
   repoName,
+  sessionName,
   shortened,
   sinceWords,
   spanWords,
@@ -103,6 +104,32 @@ describe("texts", () => {
     expect(afterWhen("A change arrives")).toBe("a change arrives");
     expect(afterWhen("#4760 lands")).toBe("#4760 lands");
     expect(repoName("qontinui/qontinui-coord")).toBe("qontinui-coord");
+  });
+});
+
+describe("a session's name", () => {
+  const made = "gate-continuation:";
+  it.each([
+    ["one that it was given", "store the kinds", "store the kinds"],
+    [
+      "the label of the gate that started it",
+      `${made}unit:7eb45548-c513-4bab-9891-b27e14808fda:Phase 34 (run 4): check`,
+      "Phase 34 (run 4): check",
+    ],
+    [
+      "the pull request that it was started for",
+      `${made}claim:pr:qontinui/qontinui-coord#143`,
+      "Work on #143 in qontinui-coord",
+    ],
+    [
+      "a shape that no rule knows, as it is",
+      `${made}claim:lane:qontinui/qontinui-coord:auto-3`,
+      `${made}claim:lane:qontinui/qontinui-coord:auto-3`,
+    ],
+    ["none", null, null],
+    ["an empty one", " ", null],
+  ])("%s", (_name, raw, words) => {
+    expect(sessionName(raw)).toBe(words);
   });
 });
 

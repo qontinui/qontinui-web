@@ -291,6 +291,12 @@ export interface SubprojectDetailResponse {
   gates: SubprojectMemberGate[];
   prs: SubprojectMemberPr[];
   history: SubprojectHistoryEntry[];
+  /** From how many of its sessions coord read the gates, and how many it has.
+   *  Absent on a coord that predates them. */
+  members_read?: number | null;
+  members_total?: number | null;
+  /** How many pull requests it has; `prs` holds at most 200 of them. */
+  prs_total?: number | null;
   /** Present when the id asked for was merged into this one. */
   resolved_from?: string;
 }

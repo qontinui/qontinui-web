@@ -55,3 +55,20 @@ export async function readPlansByName(
     served: !answers.includes("not_served"),
   };
 }
+
+/** A plan that this answer could not read keeps what an earlier one said of
+ *  it. `late` is true when one of them does. */
+export function withEarlier(
+  next: NamedPlans,
+  earlier: NamedPlans | null
+): NamedPlans & { late: boolean } {
+  let late = false;
+  const plans = new Map(next.plans);
+  for (const [name, plan] of next.plans) {
+    const before = earlier?.plans.get(name);
+    if (plan.state !== "not_read" || before === undefined) continue;
+    plans.set(name, before);
+    late ||= before.state !== "not_read";
+  }
+  return { ...next, served: next.served || late, plans, late };
+}

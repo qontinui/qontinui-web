@@ -4,7 +4,7 @@ import {
   type PlansProgressAnswer,
   type PlansProgressQuery,
 } from "@/lib/api/operations/coordPlanProgress";
-import { readPlansByName } from "./planRows";
+import { readPlansByName, withEarlier, type NamedPlans } from "./planRows";
 import { row } from "./testData";
 
 vi.mock("@/lib/api/operations/coordPlanProgress", async (original) => ({
@@ -105,5 +105,70 @@ describe("plans asked for by name", () => {
   it("cost no request when there are none", async () => {
     expect((await readPlansByName([])).plans.size).toBe(0);
     expect(fetched).not.toHaveBeenCalled();
+  });
+});
+
+describe("an answer after an earlier one", () => {
+  const answerOf = (
+    plans: [string, "read" | "not_read" | "no_such_plan"][],
+    served = true
+  ): NamedPlans => ({
+    plans: new Map(
+      plans.map(([slug, state]) => [
+        slug,
+        state === "read" ? { state, row: row({ slug }) } : { state },
+      ])
+    ),
+    reading: false,
+    served,
+  });
+  const states = ({ plans }: NamedPlans) =>
+    [...plans].map(([slug, plan]) => `${slug} ${plan.state}`);
+
+  it("keeps what was read before of a plan that it could not read", () => {
+    const before = answerOf([
+      ["a", "read"],
+      ["b", "no_such_plan"],
+      ["c", "not_read"],
+    ]);
+    const next = answerOf([
+      ["a", "not_read"],
+      ["b", "not_read"],
+      ["c", "not_read"],
+      ["d", "not_read"],
+    ]);
+    const kept = withEarlier(next, before);
+    expect(states(kept)).toEqual([
+      "a read",
+      "b no_such_plan",
+      "c not_read",
+      "d not_read",
+    ]);
+    expect(kept.late).toBe(true);
+  });
+
+  it("takes everything that it read, and is not late then", () => {
+    const before = answerOf([["a", "read"]]);
+    const next = answerOf([["a", "no_such_plan"]]);
+    expect(withEarlier(next, before)).toEqual({ ...next, late: false });
+    expect(withEarlier(next, null)).toEqual({ ...next, late: false });
+  });
+
+  it("is not late when nothing was known of a plan before", () => {
+    const nothing = answerOf([["a", "not_read"]]);
+    expect(withEarlier(nothing, nothing).late).toBe(false);
+  });
+
+  it("does not forget that the read was served once", () => {
+    const before = answerOf([["a", "read"]]);
+    const gone = answerOf([["a", "not_read"]], false);
+    expect(withEarlier(gone, before)).toMatchObject({
+      served: true,
+      late: true,
+    });
+    expect(withEarlier(gone, null)).toMatchObject({
+      served: false,
+      late: false,
+    });
   });
 });

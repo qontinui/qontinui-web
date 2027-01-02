@@ -200,6 +200,19 @@ describe("what a plan in a list is missing", () => {
       "0 of 1 phase",
       "Phase 1: All of it",
     ],
+    [
+      "a phase that is named only by its number",
+      {
+        phases: phases({
+          declared: 2,
+          confirmed: 1,
+          left_count: 1,
+          left: [{ number: 2, label: null, name: "Phase 2" }],
+        }),
+      },
+      "1 of 2 phases",
+      "Phase 2",
+    ],
   ])("%s", (_name, more, mark, words) => {
     expect(phasesMark(row(more))).toBe(mark);
     expect(missingWords(row(more))).toBe(words);

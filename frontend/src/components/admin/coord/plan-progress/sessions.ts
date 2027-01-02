@@ -14,7 +14,7 @@ import {
   type PlanProgressInput,
   type ServedSession,
 } from "./types";
-import { agoWords, counted, msOf, shortened } from "./words";
+import { agoWords, counted, msOf, sessionName, shortened } from "./words";
 
 /** What a session's last known time stands for. */
 export type SessionMoment = "ended" | "reported" | "started";
@@ -103,7 +103,7 @@ function ofServed(s: ServedSession, index: number): SessionLine {
   return {
     key: s.session_id ?? `${s.gate_id ?? "session"}-${index}`,
     id: s.session_id,
-    name: s.name,
+    name: sessionName(s.name),
     computer: s.computer,
     what: s.via === "gate" ? startedFor(phases) : SERVED_WHAT[s.via],
     phases,

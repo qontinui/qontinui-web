@@ -3,6 +3,7 @@
  * an answer, an error status, or no answer yet.
  */
 
+import { vi } from "vitest";
 import { listOf, record, SLUG } from "./testData";
 import type {
   GateRow,
@@ -12,6 +13,20 @@ import type {
   PlansProgressAnswer,
   PlansView,
 } from "./types";
+
+/** A page that is this wide; `vi.unstubAllGlobals()` takes it back. */
+export function pageOfWidth(width: number) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly told: (entries: unknown[]) => void) {}
+      observe() {
+        this.told([{ contentRect: { width } }]);
+      }
+      disconnect() {}
+    }
+  );
+}
 
 /** The read stays open. */
 export const WAITS = "waits for ever";

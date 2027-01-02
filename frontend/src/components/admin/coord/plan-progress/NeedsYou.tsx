@@ -8,7 +8,7 @@ import { askVerb, askWords } from "./asks";
 import { askHref, planHref } from "./links";
 import { asksOf } from "./planLine";
 import { readPlanRow } from "./readPlanRow";
-import type { PlanRow } from "./types";
+import type { Ask, PlanRow } from "./types";
 import { askedWords, spanWords } from "./words";
 
 /** As much of a question as two lines hold. */
@@ -18,10 +18,33 @@ export function NeedsYouEntry({ row, now }: { row: PlanRow; now: number }) {
   const asks = asksOf(row);
   if (asks === null) return null;
   const { title } = readPlanRow(row, now);
-  const open = askWords(asks.first);
+  return (
+    <AskEntry
+      plan={{ slug: row.slug, title }}
+      ask={asks.first}
+      more={asks.more}
+      now={now}
+    />
+  );
+}
+
+export function AskEntry({
+  plan,
+  ask,
+  more,
+  now,
+}: {
+  /** The plan that asks it; null when that is not known. */
+  plan: { slug: string; title: string } | null;
+  ask: Ask;
+  /** How many more things it asks. */
+  more: number;
+  now: number;
+}) {
+  const open = askWords(ask);
   const waited = [
     open.since === null ? null : `waiting for ${spanWords(now - open.since)}`,
-    asks.more > 0 ? `${asks.more} more` : null,
+    more > 0 ? `${more} more` : null,
   ].filter((s) => s !== null);
   return (
     <li
@@ -29,15 +52,17 @@ export function NeedsYouEntry({ row, now }: { row: PlanRow; now: number }) {
       data-testid="coord-plan-needs-you"
     >
       <div className="min-w-0 flex-1 basis-56 space-y-0.5">
-        <Link
-          href={planHref(row.slug)}
-          title={title}
-          className="line-clamp-2 text-sm font-medium underline-offset-2 [overflow-wrap:anywhere] hover:underline"
-        >
-          {title}
-        </Link>
+        {plan !== null && (
+          <Link
+            href={planHref(plan.slug)}
+            title={plan.title}
+            className="line-clamp-2 text-sm font-semibold underline-offset-2 [overflow-wrap:anywhere] hover:underline"
+          >
+            {plan.title}
+          </Link>
+        )}
         <p
-          className="line-clamp-2 text-[13px] text-foreground/90 [overflow-wrap:anywhere]"
+          className="line-clamp-2 text-sm text-foreground/90 [overflow-wrap:anywhere]"
           title={open.text}
         >
           {askedWords(open.text, MOST_ASKED)}
@@ -47,7 +72,7 @@ export function NeedsYouEntry({ row, now }: { row: PlanRow; now: number }) {
         )}
       </div>
       <Button asChild size="sm" variant="outline">
-        <Link href={askHref(asks.first)}>{askVerb(open)}</Link>
+        <Link href={askHref(ask)}>{askVerb(open)}</Link>
       </Button>
     </li>
   );

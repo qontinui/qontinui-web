@@ -142,7 +142,7 @@ export function RawNames({ children }: { children: string }) {
     children.length > MOST_RAW ? `${children.slice(0, MOST_RAW)}…` : children;
   return (
     <p
-      className="m-0 line-clamp-3 break-all font-mono text-[10px] text-muted-foreground/60"
+      className="m-0 line-clamp-3 break-all font-mono text-[11px] text-muted-foreground"
       title={text}
     >
       {text}

@@ -208,9 +208,9 @@ const health = useMemo(
 ```
 
 ```tsx
-// MergePipeline.tsx:456-465 — dot, headline, detail
+// HealthStrip.tsx — dot, headline
 <span className={`inline-block h-2.5 w-2.5 rounded-full shrink-0 ${LIGHT_CLASS[health.level]}`} aria-hidden />
-<span className={`text-[13px] font-semibold ${HEADLINE_CLASS[health.level]}`}>
+<span className={`text-sm font-semibold ${HEADLINE_CLASS[health.level]}`}>
   {loaded ? health.headline : "Connecting…"}
 </span>
 ```
@@ -525,7 +525,7 @@ to**, sharing its border (`border-t-0 rounded-b-md`), with a fixed section order
 **plain-language why → what failed → action buttons/links → history → raw ids**
 
 Raw internal identifiers appear **only** in that last line, in
-`font-mono text-[10px] text-muted-foreground/60`. One row is open at a time.
+`font-mono text-[11px] text-muted-foreground`. One row is open at a time.
 
 This is the load-bearing rule for requirement (3) of the ask — _"per-record details
 are reachable by clicking the individual record"_ — and it is what buys R2 its
@@ -541,18 +541,18 @@ than as a floating card:
 ```
 
 ```tsx
-// MergePipeline.tsx:660-665 — section 1: the why, in plain language, first
+// section 1: the why, in plain language, first
 {
   row.status.reason && (
-    <p className="text-[13px] text-foreground/85 m-0">{row.status.reason}</p>
+    <p className="text-sm text-foreground/85 m-0">{row.status.reason}</p>
   );
 }
 ```
 
 ```tsx
-// MergePipeline.tsx:758-759 — the last section, and the ONLY place internals show
+// the last section, and the ONLY place internals show
 {/* raw state for support/debugging — the ONLY place internals show */}
-<p className="m-0 font-mono text-[10px] text-muted-foreground/60 break-all">
+<p className="m-0 font-mono text-[11px] text-muted-foreground break-all">
 ```
 
 One-open-at-a-time is a single piece of state, hoisted to the list
@@ -1956,16 +1956,16 @@ four things rather than shipping them silently:
 ### 3.16 The subprojects console — recorded under §6.4
 
 The session groups (the tab "Session groups" of `/admin/coord/subprojects`,
-`_components/SessionGroups.tsx`, and a group's `[id]` page; plan
+`_components/SessionGroups.tsx`; plan
 `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`
 Phase 6) compose `HealthStrip`, `FilterTabs`, `RecordList`/`RecordRow`/
-`RecordDetail`, `StatusBadge`, `RowTime`, `CollapsiblePanel`, `RefreshButton`
-and `BackendErrorMessage`, and register three palettes in `CONSOLE_PALETTES`
-from one module (`components/admin/coord/subprojects/subprojectStatus.ts`): a
-subproject's headline, a member session's liveness and a member gate's mover.
-It adds no primitive; it gives one, `FilterTabs`, a `countNote` (its row in §3.2).
+`RecordDetail`, `StatusBadge`, `RowTime`, `RefreshButton` and
+`BackendErrorMessage`, and register one palette in `CONSOLE_PALETTES`
+(`components/admin/coord/subprojects/subprojectStatus.ts`): a group's headline.
+They add no primitive; they give one, `FilterTabs`, a `countNote` (its row in
+§3.2).
 `/sessions` rows and the session detail page have a subproject chip
-(`subprojects/SubprojectChip.tsx`). Five things are recorded rather than
+(`subprojects/SubprojectChip.tsx`). Four things are recorded rather than
 shipped silently:
 
 | Pattern                                                                                      | Where                                                                                                                                             | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Why it is not an existing rule                                                                                                                                                                                                                                                                                                                                                                                |
@@ -1973,7 +1973,6 @@ shipped silently:
 | **Counts per view are read, not counted from a window — and a stale one says so on its tab** | `subprojects/_hooks/useSubprojectsList.ts`, `subprojectStatus.ts` (`readCountsFacet`, `countNoteOf`, `deriveSubprojectsHealth`)                   | Each tab's count is coord's own: two `limit=1` reads carry the list's `counts` facet (every headline's count over `status=open`, and Done and All over `status=all` — the filters those views' rows are read under), and a scope whose facet is absent or `null` falls back to one `limit=1` read per view. Each count has its own read sequence (`readSequence.ts`), so an older answer that lands after a newer failure is applied AND stale, and an older failure after a newer answer changes nothing. A count that is not current carries a `countNote` on its tab (a `*`, the note on the count's hover and said once in the tab's accessible name), the strip's detail line names every such view, and "of M" under the rows says when M is the last good count. Counts are re-read every two minutes, rows every minute.                                                                                                                                                                                                                                                                                                                                                                                                                                                  | R1 derives the strip from what is on the page. About 151 root harness ids are founded a week (the plan's Phase 0 result), one subproject each, so a page of rows is a window, and a strip counted from the window would say "nothing stalled" about every stall past it. The counts ARE on the page, so the strip still fetches nothing of its own; R6's stale arm had covered a strip's number, not a tab's. |
 | **A tab that folds rows into All says how many it folded — and never folds a stall**         | `SessionGroups.tsx`, `subprojectStatus.ts` (`foldedReason`, `describeEmptyView`)                                                               | Every tab but All — Open, the default, included — leaves out one-offs, scheduled and merged subprojects (the plan's D12, "hidden by default"); a row whose headline asks for the operator (needs you, stalled) is never folded, whatever else is true of it. A one-off is coord's own `one_off` flag when it sends one — `null`, coord could not tell, is never folded — else, from a coord that predates the flag, its rule as far as a row shows it (a done headline, one member session no longer live, no work unit). Each tab's count stays coord's own; a line under the rows says how many on this page were folded, and when every row was folded the empty slot says that, not "none". Open itself is ONE read (`exclude_headline=done`, which the web proxy declares and forwards — its router drops an undeclared parameter rather than refusing it). A coord that predates the parameter gets the five per-headline reads: one that refuses it (`400 unknown_query_parameter` naming it), or one that ignores it — a done row in Open's answer, on the first page or a later one, proves that, and Open then starts again per headline rather than showing what was left of a page of everything. Once fallen back, Open stays per headline for the life of the page. | R6 counts what a view holds. A count that includes rows its view does not list is a disagreement nobody can explain unless the page says it in words — and an empty slot saying "No subproject is …" over rows it folded would be the absence claim R6 forbids.                                                                                                                                               |
 | **A write's answer stays in its dialog**                                                     | `subprojects/ContinueDialog.tsx`                                                                                                                  | On success the dialog replaces its form with coord's answer — the allocation id, where the session went and who chose it, and the effort requested beside "applied: not reported" — and stays open until closed; while the request is out, Escape and the overlay do not close it. The effort select shows no value until one is settled, so any pick is the operator's. The spawn modal toasts and closes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | No runner reports the effort a session started at yet, so the acknowledgement must say so where the operator reads it, not in a toast that vanishes (served policy `ux-priorities` `an-action-must-acknowledge-itself`, `a-status-signal-must-observe-the-state-it-names`).                                                                                                                                   |
-| **A reference opens where it lives, or says why it cannot**                                  | `subprojects/RefLink.tsx` over `subprojectStatus.ts` (`refTarget`)                                                                                | A console link (a session, gate, question, work unit or other subproject), a new tab for a GitHub PR (an `https:` url only), or plain text whose `title` — and screen-reader text — names why it is not linked: a work unit whose slug is not known, since its page is slug-keyed. A session that joined through a gate's continuation links "its gate" in its sentence; the raw `via_ref` is on the raw line (R8). A reason whose cause lies in another subproject shows that subproject's headline — its badge, in its attention colour — beside the ref to it (D6), and nothing when coord sent no headline this build knows.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | §3.12's "a control with nowhere to go … says why", applied to a reason's reference list.                                                                                                                                                                                                                                                                                                                      |
 | **A link about a row lives in its expansion, not on its line**                               | `subprojects/SubprojectChip.tsx` (`SubprojectChipText`, `SubprojectChipCell`), `sessions/SessionsConsole.tsx`, `sessions/SessionRowExpansion.tsx` | A `/sessions` row names its subproject on the line as TEXT, in the LAST column and only from `xl` (the line's fixed columns already fill it at `md` and `lg`); the link is beside "Open full view ↗" in the expanded row, at every width. A row's line is one `<button>` (R5), and a link inside it would be nested interactive content that toggles the row as well. Sessions are looked up in batches of at most 200, the rows on screen first: a new one at once, a failed lookup after a minute, and every other answer — a membership included, since a session can be moved and a headline changes — after about three. An answer stays on screen while it is re-read, and a failed re-read keeps it, said to be not current; only a session never answered is a "lookup failed" dash. The console's one list poll is that lookup's slow poll, so it adds no timer. Its accessible names are short ("subproject: dashboards, stalled"; "subproject: none"); the full sentence is the title.                                                                                                                                                                                                                                                                                 | R2 fixes the line's slots and R5 makes the line the toggle; neither said where a per-row link goes once the line carries a column that names something linkable.                                                                                                                                                                                                                                              |
 
 **The plans that need a look.** `/admin/coord/subprojects` opens on the plans
@@ -2011,7 +2010,24 @@ wait's mark. Every sentence comes from pure functions in the same folder
 | **On its way, not read, and none are three sentences** | `usePlanProgress.ts` (`onTheWay`, `missing`), `closedLines.ts` | The page is made of several reads and each has its own state. A part says "Reading…", "could not be read" or what its being empty means, and never one for another. A refresh that fails keeps the last answers and says from when they are. | §4's "no number before the first read" covers a count, not a part that one of several reads fills. |
 | **More in place, and never one line alone** | `planPageParts.tsx` (`useShown`) | The first lines of a list, "Show 20 more", and "6 of 102 phases shown". When only one line would be hidden it is shown instead of the button. A list that lives on another page is "See all N". | R6 counts a view; it does not say what a fold inside one page is called. |
 | **A long text is cut only with a way to the rest** | `planPageParts.tsx` (`Clamped`) | A title or a summary takes at most a few lines. The button "Show all of it" stands there only when the browser really cut it. | R2 cuts a label to one line because the opened row has the rest. A heading has no row to open. |
-| **Side by side by the page's own width** | `PlanPage.tsx`, `useWide.ts` | From 1,600 px of content on, phases and the rest stand side by side, more lines show, and the closed parts are open. It is a container query, so the width of the navigation does not matter. | §5 counts records per screen; it does not say what a wide screen is for. |
+| **Side by side by the page's own width** | `PlanPage.tsx`, `GroupPage.tsx`, `useWide.ts` | From 1,600 px of content on, phases and the rest stand side by side, more lines show, and the closed parts are open. It is a container query, so the width of the navigation does not matter. | §5 counts records per screen; it does not say what a wide screen is for. |
+
+**The page of a session group.** `/admin/coord/subprojects/<a group's id>`
+answers which of the group's plans need the operator and which go on by
+themselves (plan `2027-01-02-the-subproject-page-shows-how-far-its-plan-got`
+Phase 5). `subprojects/[id]/GroupPage.tsx` composes the same primitives as the
+page of one plan. It registers no palette: its plans carry the badge of a plan's
+state, and its sessions and gates have words without a colour, because a colour
+there would say a second time what the plans say. Every sentence comes from pure
+functions in `components/admin/coord/subprojects/` (`groupPlans.ts`,
+`groupReasons.ts`, `groupMembers.ts`, `groupChanges.ts`).
+
+| Pattern | Where | What it is | Why it is not an existing rule |
+| --- | --- | --- | --- |
+| **One function gives a plan its state** | `plan-progress/planState.ts` (`planStateOf`) | The page of a plan, the lists of plans and the page of a group all show the state that this function gives. They differ in how much they have read. What a page has not read it calls not read; it has no rule of its own. | §4 gives a vocabulary one table of colours. It does not say that two pages must come to the same word for the same plan. |
+| **The line of a group adds up to its plans** | `subprojects/groupPlans.ts` (`readGroup`) | The headline is the most urgent state with its number, the text under it counts the other states, and together they are all plans of the group. What coord's automatic check calls the group stands inside "Change this group", with its reasons. | R1 derives a strip from the rows on the page. Here the rows are folded after twelve, and the line counts all of them. |
+| **A reason says once what it is about** | `subprojects/groupReasons.ts`, `[id]/_components/GroupActions.tsx` | Reasons that say the same are one line, with a link to each session, gate, question, plan, group or pull request that it is about. A pull request opens in a new tab. Beside another group's link stands what the check says of that group. | R5 orders the parts of an opened row. It does not say how a list of causes is shown. |
+| **What an earlier answer said stays, and the page says so** | `plan-progress/planRows.ts` (`withEarlier`), `[id]/_hooks/useGroupPlans.ts` | When a later read of the plans fails, each plan keeps what an earlier read said of it, and one sentence says that this may be out of date. Only a plan that no read ever reached is "could not be read". | R6's stale arm covers a count, not rows that several reads fill. |
 
 ### 3.17 The topics console — recorded under §6.4
 
@@ -2273,10 +2289,14 @@ rather than optional checks: **clipping** and **contrast**. Run `/visual-audit` 
 one migrated route per wave and show `no_overlap`, `text_fits_container`,
 `no_clipping` and `contrast_meets_wcag` passing.
 
-Density is not achieved by shrinking type. `text-sm` for the label, `text-xs` for
-the reason and time, `text-[11px]` for badges, `text-[10px]` **only** for the raw-id
-line in an expanded detail. Below that you have not made the page denser, you have
-made it unreadable and moved the cost onto the reader.
+Density is not achieved by shrinking type. `text-sm` for the label and for whole
+sentences, `text-xs` for the reason and time, `text-[11px]` for badges and for the
+raw-id line in an expanded detail. Below that you have not made the page denser, you
+have made it unreadable and moved the cost onto the reader.
+
+These are the 14, 12 and 11 px of the design language (`--text-body`, `--text-label`
+and `--text-caption` in `src/config/theme.css`). It has no 13 and no 10 px. Older
+pages still hold both; change them when you touch the page.
 
 ---
 

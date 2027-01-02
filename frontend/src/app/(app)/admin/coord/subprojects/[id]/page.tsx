@@ -22,10 +22,10 @@ function decoded(raw: string): string {
 export default function SubprojectPage() {
   const raw = useParams<{ id: string }>()?.id ?? "";
   const key = decoded(raw);
+  // Another address is another page: nothing of the last one stays.
   return UUID_RE.test(key) ? (
-    <GroupPage id={key} />
+    <GroupPage key={key} id={key} />
   ) : (
-    // Another plan is another page: nothing of the last one stays.
     <PlanPage key={key} slug={key} />
   );
 }

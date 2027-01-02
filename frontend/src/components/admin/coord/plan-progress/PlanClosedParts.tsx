@@ -35,23 +35,26 @@ const iso = (ms: number | null) =>
 const sentence = (words: string) =>
   `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 
-function Panel({
+export function ClosedPart({
   title,
   line,
   wide,
+  open = wide,
   testId,
   children,
 }: {
   title: string;
-  line: string;
+  line: ReactNode;
   wide: boolean;
+  /** Whether it stands open at first. */
+  open?: boolean;
   testId: string;
   children: ReactNode;
 }) {
   return (
     <CollapsiblePanel
       // The choice to open or close it holds until the layout changes.
-      key={wide ? "wide" : "narrow"}
+      key={`${wide ? "wide" : "narrow"} ${open ? "open" : "closed"}`}
       title={title}
       titleAs="h3"
       summary={
@@ -60,7 +63,7 @@ function Panel({
         </span>
       }
       summaryWraps
-      defaultOpen={wide}
+      defaultOpen={open}
       data-testid={testId}
     >
       <div className="space-y-2">{children}</div>
@@ -78,10 +81,14 @@ function SessionRow({
   session,
   expanded,
   onToggle,
+  action,
+  testId,
 }: {
   session: SessionLine;
   expanded: boolean;
   onToggle: () => void;
+  action?: ReactNode;
+  testId: string;
 }) {
   const { id, name, computer, what, startedAt, closingLine, end } = session;
   return (
@@ -95,7 +102,7 @@ function SessionRow({
       }
       expanded={expanded}
       onToggle={onToggle}
-      data-testid="coord-plan-session"
+      data-testid={testId}
     >
       <RecordDetail
         why={
@@ -114,14 +121,56 @@ function SessionRow({
           </div>
         }
         actions={
-          id !== null ? (
-            <p className="text-xs">
-              <SessionLink id={id} name="Open the session" />
-            </p>
+          id !== null || action ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              {id !== null && <SessionLink id={id} name="Open the session" />}
+              {action}
+            </div>
           ) : undefined
         }
       />
     </RecordRow>
+  );
+}
+
+/** The first sessions of a list, and a press for more of them. */
+export function SessionLines({
+  sessions,
+  wide,
+  empty,
+  actionOf,
+  testId = "coord-plan-session",
+}: {
+  sessions: readonly SessionLine[];
+  wide: boolean;
+  /** What stands there when there is none. */
+  empty: string;
+  actionOf?: (session: SessionLine) => ReactNode;
+  testId?: string;
+}) {
+  const { shown, more } = useShown(
+    sessions,
+    wide ? FIRST_WHEN_WIDE : FIRST,
+    "sessions"
+  );
+  return (
+    <>
+      <RecordList
+        items={shown}
+        itemKey={(s) => s.key}
+        renderRow={(session, { expanded, onToggle }) => (
+          <SessionRow
+            session={session}
+            expanded={expanded}
+            onToggle={onToggle}
+            action={actionOf?.(session)}
+            testId={testId}
+          />
+        )}
+        empty={<p className="text-sm text-muted-foreground">{empty}</p>}
+      />
+      {more}
+    </>
   );
 }
 
@@ -135,41 +184,26 @@ export function PlanSessions({
   reading: boolean;
   wide: boolean;
 }) {
-  const { shown, more } = useShown(
-    sessions?.lines ?? [],
-    wide ? FIRST_WHEN_WIDE : FIRST,
-    "sessions"
-  );
   const unresolved = sessions?.unresolved ?? 0;
   const unlisted = sessions ? sessions.total - sessions.lines.length : 0;
   return (
-    <Panel
+    <ClosedPart
       title="Sessions"
       line={sessionsLine(sessions, reading)}
       wide={wide}
       testId="coord-plan-sessions"
     >
-      <RecordList
-        items={shown}
-        itemKey={(s) => s.key}
-        renderRow={(session, { expanded, onToggle }) => (
-          <SessionRow
-            session={session}
-            expanded={expanded}
-            onToggle={onToggle}
-          />
-        )}
+      <SessionLines
+        sessions={sessions?.lines ?? []}
+        wide={wide}
         empty={
-          <p className="text-sm text-muted-foreground">
-            {sessions !== null
-              ? "Nobody is known to have worked on it."
-              : reading
-                ? "Reading who worked on it…"
-                : "Who worked on it could not be read."}
-          </p>
+          sessions !== null
+            ? "Nobody is known to have worked on it."
+            : reading
+              ? "Reading who worked on it…"
+              : "Who worked on it could not be read."
         }
       />
-      {more}
       {unlisted > 0 && (
         <p className="text-xs text-muted-foreground">
           {counted(unlisted, "older one")} {unlisted === 1 ? "is" : "are"} not
@@ -185,7 +219,7 @@ export function PlanSessions({
             " Some of them may be listed above without a name."}
         </p>
       )}
-    </Panel>
+    </ClosedPart>
   );
 }
 
@@ -294,7 +328,7 @@ export function PlanPullRequests({
     "pull requests"
   );
   return (
-    <Panel
+    <ClosedPart
       title="Pull requests"
       line={pullRequestsLine(pullRequests, reading)}
       wide={wide}
@@ -329,7 +363,50 @@ export function PlanPullRequests({
         }
       />
       {more}
-    </Panel>
+    </ClosedPart>
+  );
+}
+
+/** What happened, the newest first, and a press for more of it. */
+export function ChangeLines({
+  changes,
+  wide,
+  testId = "coord-plan-change",
+}: {
+  changes: readonly (Pick<Change, "key" | "at" | "what"> & {
+    reason?: string | null;
+  })[];
+  wide: boolean;
+  testId?: string;
+}) {
+  const { shown, more } = useShown(
+    changes,
+    wide ? FIRST_WHEN_WIDE : FIRST,
+    "changes"
+  );
+  return (
+    <>
+      <ol className="space-y-2">
+        {shown.map((c) => (
+          <li
+            key={c.key}
+            className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm"
+            data-testid={testId}
+          >
+            <span className="min-w-0 grow basis-48 [overflow-wrap:anywhere]">
+              {c.what}
+            </span>
+            <RowTime at={iso(c.at)} verb="On" />
+            {c.reason && (
+              <span className="basis-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {c.reason}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {more}
+    </>
   );
 }
 
@@ -344,19 +421,16 @@ export function PlanChanges({
   now: number;
   wide: boolean;
 }) {
-  const { shown, more } = useShown(
-    changes ?? [],
-    wide ? FIRST_WHEN_WIDE : FIRST,
-    "changes"
-  );
   return (
-    <Panel
+    <ClosedPart
       title="What happened"
       line={changesLine(changes, now, reading)}
       wide={wide}
       testId="coord-plan-changes"
     >
-      {shown.length === 0 ? (
+      {changes !== null && changes.length > 0 ? (
+        <ChangeLines changes={changes} wide={wide} />
+      ) : (
         <p className="text-sm text-muted-foreground">
           {changes !== null
             ? "Nothing is recorded since the plan was written."
@@ -364,28 +438,7 @@ export function PlanChanges({
               ? "Reading what happened…"
               : "What happened could not be read."}
         </p>
-      ) : (
-        <ol className="space-y-2">
-          {shown.map((c) => (
-            <li
-              key={c.key}
-              className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm"
-              data-testid="coord-plan-change"
-            >
-              <span className="min-w-0 grow basis-48 [overflow-wrap:anywhere]">
-                {c.what}
-              </span>
-              <RowTime at={iso(c.at)} verb="On" />
-              {c.reason && (
-                <span className="basis-full text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                  {c.reason}
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
       )}
-      {more}
-    </Panel>
+    </ClosedPart>
   );
 }

@@ -145,9 +145,24 @@ export function reasonWords(text: string): string {
     .trim();
 }
 
+const STARTED_BY_A_GATE = /^gate-continuation:unit:[0-9a-f-]{36}:(.+)$/s;
+const STARTED_FOR_A_CHANGE =
+  /^gate-continuation:claim:pr:([\w.-]+\/[\w.-]+)#(\d+)$/;
+
+/** What a session is called. One that coord started has a name made of ids. */
+export function sessionName(raw: string | null | undefined): string | null {
+  const name = raw?.trim() ?? "";
+  const label = STARTED_BY_A_GATE.exec(name)?.[1];
+  if (label) return label;
+  const [, repo, number] = STARTED_FOR_A_CHANGE.exec(name) ?? [];
+  return repo && number
+    ? `Work on #${number} in ${repoName(repo)}`
+    : name || null;
+}
+
 /** "A change arrives" reads "a change arrives" after "when" and "until". */
 export function afterWhen(line: string): string {
-  return line.replace(/^(?:An?|The|Another|All|Something)\b/, (word) =>
+  return line.replace(/^(?:An?|The|Another|All|Somebody|Something)\b/, (word) =>
     word.toLowerCase()
   );
 }

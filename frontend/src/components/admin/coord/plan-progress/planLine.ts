@@ -88,7 +88,8 @@ export function planLine(
   };
 }
 
-const bare = (slug: string, title: string): PlanLine => ({
+/** A plan of which only the name is known. */
+export const namedLine = (slug: string, title: string): PlanLine => ({
   slug,
   title,
   mark: null,
@@ -104,7 +105,7 @@ const bare = (slug: string, title: string): PlanLine => ({
 
 /** A plan of which only its name, its repositories and its age are known. */
 export const oldPlanLine = (plan: OldPlan): PlanLine => ({
-  ...bare(plan.slug, plan.title),
+  ...namedLine(plan.slug, plan.title),
   repos: plan.repos,
   time: { at: plan.changedAt, was: "changed" },
 });
@@ -125,7 +126,7 @@ export function blockedPlanLine(
 ): PlanLine {
   const line =
     row === null
-      ? bare(unit.slug, withoutMarks(planTitle(unit.title, unit.slug)))
+      ? namedLine(unit.slug, withoutMarks(planTitle(unit.title, unit.slug)))
       : planLine("blocked", row, now);
   const since = typeof block === "object" ? block.since : null;
   const reason = blockedReason(block);

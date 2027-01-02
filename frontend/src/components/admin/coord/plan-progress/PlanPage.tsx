@@ -11,7 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Play } from "lucide-react";
-import { HealthStrip, RefreshButton } from "@/components/console";
+import { RefreshButton } from "@/components/console";
 import { QuestionRecommendation } from "@/components/admin/coord/QuestionRecommendation";
 import { SpawnModal } from "@/components/admin/coord/SpawnModal";
 import { Button } from "@/components/ui/button";
@@ -25,10 +25,11 @@ import { askHref, planSearchHref, unitHref } from "./links";
 import { PlanChanges, PlanPullRequests, PlanSessions } from "./PlanClosedParts";
 import { PlanPhases } from "./PlanPhases";
 import { Clamped, SessionLink, TextButton } from "./planPageParts";
-import type { PlanAction, PlanState, Tone } from "./planState";
+import type { PlanAction, PlanState } from "./planState";
 import { PlanWaits } from "./PlanWaits";
 import { lastSessionWords, type SessionReading } from "./sessions";
 import { summaryOf } from "./summaryLine";
+import { ToneStrip } from "./ToneStrip";
 import {
   usePlanProgress,
   type PlanReading,
@@ -42,20 +43,6 @@ const WIDE_FROM = 1600;
 /** So long a started session may take before the button returns. */
 const QUIET_START = 10 * MINUTE;
 
-const LEVEL = {
-  red: "red",
-  amber: "amber",
-  grey: "neutral",
-  green: "green",
-} as const satisfies Record<Tone, string>;
-
-const MARK: Record<Tone, string> = {
-  red: "✕ ",
-  amber: "",
-  grey: "",
-  green: "✓ ",
-};
-
 function StateLine({ reading }: { reading: PlanReading }) {
   const { state } = reading.progress;
   const { readAt, late, now } = reading;
@@ -67,22 +54,14 @@ function StateLine({ reading }: { reading: PlanReading }) {
         : `Read ${agoWords(readAt, now)}.`;
   const detail = [...state.detail, age].filter(Boolean).join(" ");
   return (
-    <HealthStrip
-      level={LEVEL[state.tone]}
+    <ToneStrip
+      tone={state.tone}
       headline={
-        <>
-          {state.kind === "reading"
-            ? state.sentence
-            : `${MARK[state.tone]}${
-                state.sentence.startsWith(state.badge) ? "" : `${state.badge}. `
-              }${state.sentence}`}
-          {detail && (
-            <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-              {detail}
-            </span>
-          )}
-        </>
+        state.kind === "reading" || state.sentence.startsWith(state.badge)
+          ? state.sentence
+          : `${state.badge}. ${state.sentence}`
       }
+      detail={detail}
       data-testid="coord-plan-state"
     />
   );
@@ -171,7 +150,7 @@ function LastSession({
   const name = last?.name ?? "";
   const linked = last && last.id !== null && name && words.startsWith(name);
   return (
-    <p className="text-[13px]" data-testid="coord-plan-last-session">
+    <p className="text-sm" data-testid="coord-plan-last-session">
       {linked && last.id !== null ? (
         <>
           <SessionLink id={last.id} name={name} />
@@ -319,7 +298,7 @@ export function PlanPage({ slug }: { slug: string }) {
                 <Clamped
                   text={summary}
                   clamp="line-clamp-2 @max-[20rem]/plan-page:line-clamp-3"
-                  className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]"
+                  className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
                   data-testid="coord-plan-summary"
                 />
               )}
@@ -401,7 +380,7 @@ export function PlanPage({ slug }: { slug: string }) {
             >
               Find it in Plans
             </Link>
-            <span className="break-all font-mono text-[10px] text-muted-foreground/60">
+            <span className="break-all font-mono text-[11px] text-muted-foreground">
               {slug}
             </span>
           </p>

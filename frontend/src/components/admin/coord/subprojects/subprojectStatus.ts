@@ -1,7 +1,8 @@
 /**
- * subprojectStatus — every word, link and attention decision the subprojects
- * console renders, in one pure module (style guide R8: no derivation inline in
- * JSX; R3/§4.2: an authored kind→attention table per palette, each audited).
+ * subprojectStatus — the words, links and attention decisions that the lists
+ * of session groups and their chips render, in one pure module (style guide
+ * R8: no derivation inline in JSX; R3/§4.2: an authored kind→attention table,
+ * audited). The page of one group reads `groupPlans.ts` and its neighbours.
  *
  * Plan `2026-11-08-subprojects-group-sessions-gates-and-plans-and-say-why-one-stalled`
  * Phase 6 (D12). coord computes a subproject's headline and reasons (D1, D6);
@@ -10,12 +11,9 @@
  * not read, a count it did not take, a read that never answered (R6). It reads
  * nothing and renders nothing.
  *
- * Three attention tables, each registered in `console/consoleSurfaces.ts`
- * `CONSOLE_PALETTES` and audited by `console/attention.test.ts`:
- *
- * - {@link SUBPROJECT_ATTENTION_BY_HEADLINE} — the subproject's headline;
- * - {@link SUBPROJECT_SESSION_ATTENTION_BY_KIND} — a member session's liveness;
- * - {@link SUBPROJECT_GATE_ATTENTION_BY_KIND} — a member gate's mover.
+ * Its one attention table, {@link SUBPROJECT_ATTENTION_BY_HEADLINE}, is
+ * registered in `console/consoleSurfaces.ts` `CONSOLE_PALETTES` and audited by
+ * `console/attention.test.ts`.
  *
  * Every hue comes from `console/statusRow.tsx`'s exported families; nothing
  * here spells a red or an amber.
@@ -33,24 +31,14 @@ import {
 } from "@/components/console/statusRow";
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { extractCoordRefusal } from "@/components/admin/coord/spawnPlacement";
-import {
-  gateVerdictGroupOf,
-  isTerminalGateVerdict,
-  type GateVerdictGroup,
-} from "@/app/(app)/admin/coord/gates/gateStatus";
 import type {
   SubprojectCountsFacet,
-  SubprojectMemberGate,
   SubprojectMemberPr,
-  SubprojectMemberSession,
-  SubprojectMemberUnit,
   SubprojectNextStep,
   SubprojectReason,
   SubprojectRef,
-  SubprojectSource,
   SubprojectSummary,
   SubprojectTopicRef,
-  SubprojectVerdict,
 } from "@/lib/api/operations/coordSubprojects";
 
 // ─────────────────────────────── headline ───────────────────────────────
@@ -196,44 +184,7 @@ export function deriveSubprojectStatus(
   return headlineStatus(s.headline, s.verdict_as_of, s.top_reason);
 }
 
-/** The detail page's status: the verdict computed LIVE on this read. */
-export function deriveVerdictStatus(
-  v: Pick<SubprojectVerdict, "headline" | "reasons" | "as_of"> | null
-): RowStatus<SubprojectHeadlineKind> {
-  if (v === null) return headlineStatus(null, null, null);
-  return headlineStatus(v.headline, v.as_of, v.reasons[0] ?? null);
-}
-
 // ─────────────────────────────── reasons ───────────────────────────────
-
-/**
- * A reason whose cause lies in ANOTHER subproject (D6: "reported with the
- * OTHER subproject's id and headline, so the page links straight to where
- * the stall actually is"). coord names that subproject in
- * `detail.other_subproject`, its headline in `detail.other_headline`, and
- * puts a `subproject` ref to it in `refs`; the page shows the headline beside
- * that ref. `null` unless both are there and the headline is one this build
- * knows — an absent or unknown headline shows nothing extra, never a guessed
- * one.
- */
-export function otherSubprojectOf(
-  reason: Pick<SubprojectReason, "detail">
-): { id: string; status: RowStatus<SubprojectHeadlineKind> } | null {
-  const detail = reason.detail;
-  if (typeof detail !== "object" || detail === null) return null;
-  const id = detail.other_subproject;
-  const kind = headlineKindOf(detail.other_headline);
-  if (typeof id !== "string" || id === "" || kind === null) return null;
-  return {
-    id,
-    status: {
-      kind,
-      label: SUBPROJECT_HEADLINE_LABEL[kind],
-      reason: `That subproject's own headline: ${HEADLINE_PHRASE[kind][0]}`,
-      attention: SUBPROJECT_ATTENTION_BY_HEADLINE[kind],
-    },
-  };
-}
 
 const REASON_LABEL: Readonly<Record<string, string>> = {
   gate_dependency_unowned: "Waiting on work nobody is doing",
@@ -276,16 +227,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** GitHub's owner and repository grammar, then `#<number>`. */
 const PR_ID = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/;
 
-/** Only an `https:` URL is ever rendered as a link coord handed us. */
-export function safeExternalUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 /** `owner/repo#N` → the PR's GitHub page, or `null` when it is not that. */
 export function githubPrUrl(prId: string): string | null {
   const m = PR_ID.exec(prId.trim());
@@ -293,14 +234,7 @@ export function githubPrUrl(prId: string): string | null {
   return `https://github.com/${m[1]}/${m[2]}/pull/${m[3]}`;
 }
 
-/** What the detail page knows that a bare ref does not: the member units'
- *  slugs (the work-unit page is slug-keyed) and coord's own PR urls. */
-export interface RefContext {
-  units?: ReadonlyArray<Pick<SubprojectMemberUnit, "work_unit_id" | "slug">>;
-  prs?: ReadonlyArray<Pick<SubprojectMemberPr, "repo" | "number" | "url">>;
-}
-
-export function refTarget(ref: SubprojectRef, ctx: RefContext = {}): RefTarget {
+export function refTarget(ref: SubprojectRef): RefTarget {
   const id = ref.id.trim();
   if (id === "")
     return { kind: "none", why: "coord sent this reference without an id" };
@@ -326,22 +260,19 @@ export function refTarget(ref: SubprojectRef, ctx: RefContext = {}): RefTarget {
       };
     case "work_unit": {
       // The work-unit page is keyed by SLUG (coord's door reads `WHERE slug`),
-      // so a uuid opens only when a member unit names its slug.
-      const member = ctx.units?.find((u) => u.work_unit_id === id);
-      const slug = member ? member.slug : UUID.test(id) ? null : id;
-      return slug
+      // so a uuid alone opens nothing.
+      return UUID.test(id)
         ? {
-            kind: "internal",
-            href: `/admin/coord/work-units/${encodeURIComponent(slug)}`,
+            kind: "none",
+            why: "coord sent this work unit's id and not its slug, which its page is keyed by",
           }
         : {
-            kind: "none",
-            why: "this work unit is not a member here, so its slug — what its page is keyed by — is not known",
+            kind: "internal",
+            href: `/admin/coord/work-units/${encodeURIComponent(id)}`,
           };
     }
     case "pr": {
-      const known = ctx.prs?.find((p) => `${p.repo}#${p.number}` === id);
-      const href = safeExternalUrl(known?.url) ?? githubPrUrl(id);
+      const href = githubPrUrl(id);
       return href
         ? { kind: "external", href }
         : {
@@ -355,13 +286,6 @@ export function refTarget(ref: SubprojectRef, ctx: RefContext = {}): RefTarget {
         why: `a reference of kind "${ref.type}" that this page cannot open`,
       };
   }
-}
-
-/** A member PR's page: coord's url when it is an https one, else GitHub's. */
-export function prHref(
-  pr: Pick<SubprojectMemberPr, "repo" | "number" | "url">
-): string | null {
-  return safeExternalUrl(pr.url) ?? githubPrUrl(`${pr.repo}#${pr.number}`);
 }
 
 // ─────────────────────────────── next steps ───────────────────────────────
@@ -407,416 +331,11 @@ export function nextStepWords(
   };
 }
 
-/**
- * Words for each group the gates console reads a verdict into
- * (`gateStatus.ts` `gateVerdictGroupOf`, which that console's row, progress
- * bar and terminal test also read through) — so a member gate's verdict falls
- * in the group the gates console gives it. That console colours by the group;
- * here a member gate's badge is its mover, and a terminal gate is `closed`
- * (calm). Coord's own word is on the raw line.
- */
-const GATE_VERDICT_GROUP_WORDS: Record<GateVerdictGroup, string> = {
-  cleared: "cleared",
-  failed: "failed",
-  withdrawn: "withdrawn",
-  evaluating: "being evaluated",
-  pending: "not cleared yet",
-};
-
-/**
- * A member gate's verdict in words (R8); coord's own word is on the raw line.
- * A failure says which failure when coord's word says more than "failed" — a
- * `misconfigured` gate is fixed in its registration, not by waiting — and a
- * word this console has no reading for is said to be one.
- */
-export function gateVerdictWords(verdict: string | null | undefined): string {
-  const v = (verdict ?? "").trim().toLowerCase();
-  if (v === "") return "not reported";
-  const group = gateVerdictGroupOf(v);
-  if (group === null)
-    return `"${v.replace(/_/g, " ")}", a verdict this console has no reading for`;
-  const words = GATE_VERDICT_GROUP_WORDS[group];
-  return group === "failed" && v !== "failed"
-    ? `${words} — ${v.replace(/_/g, " ")}`
-    : words;
-}
-
 /** The phases a member unit has left (D7 c). `null` is UNKNOWN, never none. */
 export function phasesRemainingWords(phases: number[] | null): string {
   if (phases === null) return "phases left unknown";
   if (phases.length === 0) return "no phases left";
   return `${phases.length === 1 ? "phase" : "phases"} ${phases.join(", ")} left`;
-}
-
-// ─────────────────────────────── member sessions ───────────────────────────
-
-/** A member session's state, as this console words it. */
-export type SubprojectSessionKind =
-  | "live"
-  | "pending"
-  | "stale"
-  | "closed"
-  | "unknown";
-
-/**
- * Who must act, per member-session state — the audit table:
- *
- * - `live` → **none**: running; nobody is blocked on it.
- * - `pending` → **waiting**: an allocation Continue spawned whose harness
- *   session has not reported yet; it clears when the runner reports (D8).
- * - `stale` → **waiting**: it stopped heartbeating without closing, so
- *   whether it is alive is not known — the ignorance floor.
- * - `closed` → **none**: it ended. Whether its work FINISHED is said in words
- *   beside it (`session_status`), never in the hue: a closed-unfinished
- *   session's consequence is the subproject's `abandoned` reason, which the
- *   headline already paints.
- * - `unknown` → **waiting**: coord could not read its liveness.
- */
-export const SUBPROJECT_SESSION_ATTENTION_BY_KIND: Record<
-  SubprojectSessionKind,
-  Attention
-> = {
-  live: "none",
-  pending: "waiting",
-  stale: "waiting",
-  closed: "none",
-  unknown: "waiting",
-};
-
-export const SUBPROJECT_SESSION_CLASS: Record<SubprojectSessionKind, string> = {
-  live: CI_YELLOW,
-  pending: WAITING_AMBER,
-  stale: UNKNOWN_AMBER,
-  closed: INERT,
-  unknown: UNKNOWN_AMBER,
-};
-
-export const SUBPROJECT_SESSION_AUTHOR_GLYPH_KINDS: ReadonlySet<SubprojectSessionKind> =
-  new Set<SubprojectSessionKind>();
-
-export const SUBPROJECT_SESSION_PALETTE: StatusPalette<SubprojectSessionKind> =
-  {
-    badgeClass: SUBPROJECT_SESSION_CLASS,
-    authorGlyphKinds: SUBPROJECT_SESSION_AUTHOR_GLYPH_KINDS,
-  };
-
-const SESSION_LABEL: Record<SubprojectSessionKind, string> = {
-  live: "Live",
-  pending: "Pending",
-  stale: "Stale",
-  closed: "Closed",
-  unknown: "Unknown",
-};
-
-const SESSION_WORK_WORDS: Readonly<Record<string, string>> = {
-  finished: "finished",
-  working: "working",
-  blocked: "blocked",
-  stalled: "stalled",
-  waiting_human: "waiting on a person",
-};
-
-/** coord's `session_status` in words. NULL is UNKNOWN — never "unfinished"
- *  (the plan's "Unknown is first-class"). */
-export function sessionWorkWords(status: string | null): string {
-  if (status === null) return "work status not recorded";
-  return own(SESSION_WORK_WORDS, status) ?? status.replace(/_/g, " ");
-}
-
-const JOINED_VIA_WORDS: Readonly<Record<string, string>> = {
-  root: "started this subproject",
-  parent: "a member session's child (handoff or respawn)",
-  gate_continuation: "a member gate's continuation",
-  work_unit_dispatch: "dispatched for a member work unit",
-  spawn: "spawned by Continue",
-  declared: "declared by the session",
-  operator_move: "moved here by an operator",
-  auto_attach: "attached automatically",
-  followup_edge: "a follow-up plan's work unit",
-  split: "split from another subproject",
-  backfill: "found by the backfill",
-  merge: "merged in from another subproject",
-  anchor: "a continuation of a member's gate, PR or work unit",
-  work_evidence: "evidence that its commits or worktree belong here",
-};
-
-/** How a member joined (the ledger's `joined_via`), in words. */
-export function joinedViaWords(joinedVia: string): string {
-  return own(JOINED_VIA_WORDS, joinedVia) ?? joinedVia.replace(/_/g, " ");
-}
-
-/**
- * The raw-line text for a subproject's `title_basis` — which evidence coord
- * took a `root_session` title from. Only a `root_session` title has a basis,
- * so any other `title_source` yields `null` (nothing to say). `null` too when
- * the field is ABSENT (a coord that predates it: say nothing rather than
- * guess); `"not recorded"` when coord sent `null` (never read as `derived`).
- */
-export function titleBasisText(
-  s: Pick<SubprojectSummary, "title_source" | "title_basis">
-): string | null {
-  if (s.title_source !== "root_session" || s.title_basis === undefined)
-    return null;
-  return s.title_basis === null ? "not recorded" : s.title_basis;
-}
-
-/** The claim prefix coord writes before an anchored PR (`claim:pr:owner/repo#N`). */
-const PR_CLAIM_PREFIX = "claim:pr:";
-
-/**
- * The pull request an `anchor` / `work_evidence` member joined through, as
- * `owner/repo#N` — or `null` when its `via_ref` names something else (a unit
- * id, a `unit:<wu>:<phase>` anchor, another claim kind), which stays plain
- * text. coord records the anchor string for `anchor` (`claim:pr:owner/repo#N`)
- * and the PR itself for `work_evidence` (`owner/repo#N`); both are read.
- */
-export function memberViaPr(
-  m: Pick<SubprojectMemberSession, "joined_via" | "via_ref">
-): string | null {
-  if (m.joined_via !== "anchor" && m.joined_via !== "work_evidence")
-    return null;
-  if (!m.via_ref) return null;
-  const ref = m.via_ref.trim();
-  const pr = ref.startsWith(PR_CLAIM_PREFIX)
-    ? ref.slice(PR_CLAIM_PREFIX.length)
-    : ref;
-  return PR_ID.test(pr) ? pr : null;
-}
-
-function sessionKindOf(
-  s: Pick<SubprojectMemberSession, "pending" | "liveness">
-): SubprojectSessionKind {
-  if (s.pending) return "pending";
-  switch (s.liveness) {
-    case "live":
-      return "live";
-    case "stale":
-      return "stale";
-    case "closed":
-      return "closed";
-    default:
-      return "unknown";
-  }
-}
-
-/** A member session's row status: liveness in the hue, work in the words. */
-export function deriveMemberSessionStatus(
-  s: Pick<
-    SubprojectMemberSession,
-    | "pending"
-    | "liveness"
-    | "session_status"
-    | "finish_reason"
-    | "allocation_agent_id"
-  >
-): RowStatus<SubprojectSessionKind> {
-  const kind = sessionKindOf(s);
-  let reason: string;
-  if (kind === "pending") {
-    reason = "spawned; waiting for the runner to report its session";
-  } else if (kind === "unknown" && s.liveness !== "unknown") {
-    reason = `coord sent a liveness this page does not know ("${s.liveness}")`;
-  } else {
-    reason = sessionWorkWords(s.session_status);
-    if (s.finish_reason) reason += ` — ${s.finish_reason}`;
-  }
-  return {
-    kind,
-    label: SESSION_LABEL[kind],
-    reason,
-    attention: SUBPROJECT_SESSION_ATTENTION_BY_KIND[kind],
-  };
-}
-
-const SESSION_ORDER: Record<SubprojectSessionKind, number> = {
-  live: 0,
-  pending: 1,
-  stale: 2,
-  unknown: 3,
-  closed: 4,
-};
-
-/** Open sessions first (live, pending, stale, unknown), closed last; newest
- *  activity first within each. A copy — the input is not reordered. */
-export function sortMemberSessions<T extends SubprojectMemberSession>(
-  sessions: readonly T[]
-): T[] {
-  const t = (s: T) => Date.parse(s.last_seen ?? s.added_at) || 0;
-  return [...sessions].sort(
-    (a, b) =>
-      SESSION_ORDER[sessionKindOf(a)] - SESSION_ORDER[sessionKindOf(b)] ||
-      t(b) - t(a)
-  );
-}
-
-/** The id `/sessions/[key]` resolves, when the member has one yet. */
-export function memberSessionKey(
-  s: Pick<SubprojectMemberSession, "agent_session_id" | "coord_session_id">
-): string | null {
-  return s.agent_session_id ?? s.coord_session_id ?? null;
-}
-
-// ─────────────────────────────── member gates ─────────────────────────────
-
-/** A member gate as this console words it: its mover while open, its verdict
- *  once its story is over. */
-export type SubprojectGateKind =
-  | "not_watched"
-  | "unknown"
-  | "watched"
-  | "landed"
-  | "retired"
-  | "closed";
-
-/**
- * Who must act, per member-gate state — the audit table:
- *
- * - `not_watched` → **author**: the gate waits on something nothing alive is
- *   moving; it is the dead dependency the headline's reason names, and only a
- *   person restarts it.
- * - `unknown` → **waiting**: whether anything is moving it could not be read —
- *   the ignorance floor.
- * - `watched` → **waiting**: a live mover holds what it waits on; it clears
- *   itself.
- * - `landed` → **none**: what it waited on landed; coord's evaluator clears
- *   it on its next pass.
- * - `retired` → **none**: its mover was retired deliberately.
- * - `closed` → **none**: the gate is terminal (cleared, failed, withdrawn).
- *   A failed gate nothing replaced is the subproject's own reason
- *   (`gate_failed_unreplaced`), which the headline paints.
- */
-export const SUBPROJECT_GATE_ATTENTION_BY_KIND: Record<
-  SubprojectGateKind,
-  Attention
-> = {
-  not_watched: "author",
-  unknown: "waiting",
-  watched: "waiting",
-  landed: "none",
-  retired: "none",
-  closed: "none",
-};
-
-export const SUBPROJECT_GATE_CLASS: Record<SubprojectGateKind, string> = {
-  not_watched: AUTHOR_RED,
-  unknown: UNKNOWN_AMBER,
-  watched: WAITING_AMBER,
-  landed: CI_YELLOW,
-  retired: INERT,
-  closed: INERT,
-};
-
-export const SUBPROJECT_GATE_AUTHOR_GLYPH_KINDS: ReadonlySet<SubprojectGateKind> =
-  new Set<SubprojectGateKind>(["not_watched"]);
-
-export const SUBPROJECT_GATE_PALETTE: StatusPalette<SubprojectGateKind> = {
-  badgeClass: SUBPROJECT_GATE_CLASS,
-  authorGlyphKinds: SUBPROJECT_GATE_AUTHOR_GLYPH_KINDS,
-};
-
-const GATE_LABEL: Record<Exclude<SubprojectGateKind, "closed">, string> = {
-  not_watched: "Nothing moving it",
-  unknown: "Mover unknown",
-  watched: "Has a mover",
-  landed: "Dependency landed",
-  retired: "Mover retired",
-};
-
-function gateKindOf(
-  g: Pick<SubprojectMemberGate, "verdict" | "mover">
-): SubprojectGateKind {
-  if (isTerminalGateVerdict(g.verdict)) return "closed";
-  switch (g.mover.state) {
-    case "not_watched":
-      return "not_watched";
-    case "watched":
-      return "watched";
-    case "landed":
-      return "landed";
-    case "retired":
-      return "retired";
-    default:
-      return "unknown";
-  }
-}
-
-/** A member gate's row status. */
-export function deriveMemberGateStatus(
-  g: Pick<SubprojectMemberGate, "verdict" | "mover">
-): RowStatus<SubprojectGateKind> {
-  const kind = gateKindOf(g);
-  // `unknown` is either coord saying so, or a mover state this build has no
-  // word for — only the second is worth naming as such.
-  const recognised = kind !== "unknown" || g.mover.state === "unknown";
-  return {
-    kind,
-    label:
-      kind === "closed"
-        ? g.verdict.charAt(0).toUpperCase() + g.verdict.slice(1).toLowerCase()
-        : GATE_LABEL[kind],
-    reason: recognised
-      ? g.mover.summary || undefined
-      : `coord sent a mover state this page does not know ("${g.mover.state}")`,
-    attention: SUBPROJECT_GATE_ATTENTION_BY_KIND[kind],
-  };
-}
-
-const GATE_ORDER: Record<SubprojectGateKind, number> = {
-  not_watched: 0,
-  unknown: 1,
-  watched: 2,
-  landed: 3,
-  retired: 4,
-  closed: 5,
-};
-
-/** Open gates first — the one with nothing moving it at the top — terminal
- *  ones last (D12: "open first, mover"). A copy. */
-export function sortMemberGates<T extends SubprojectMemberGate>(
-  gates: readonly T[]
-): T[] {
-  return [...gates].sort(
-    (a, b) => GATE_ORDER[gateKindOf(a)] - GATE_ORDER[gateKindOf(b)]
-  );
-}
-
-/** Proven or uncertain attribution (D2), in words. */
-export function gateAttributionWords(attribution: string): string {
-  if (attribution === "proven") return "registered by a member session";
-  if (attribution === "uncertain")
-    return "attribution uncertain: registered with no session id, by a member session's device while that session was alive";
-  return `attribution: ${attribution.replace(/_/g, " ")}`;
-}
-
-// ─────────────────────────────── history ───────────────────────────────
-
-const HISTORY_EVENT_WORDS: Readonly<Record<string, string>> = {
-  created: "founded",
-  founded: "founded",
-  renamed: "renamed",
-  title_set: "renamed",
-  goal_set: "goal set",
-  next_steps_note_set: "next-steps note written",
-  note_written: "next-steps note written",
-  status_changed: "status changed",
-  marked_done: "marked done",
-  reopened: "reopened",
-  merged: "merged",
-  merged_into: "merged into another subproject",
-  member_attached: "member attached",
-  member_added: "member added",
-  member_moved: "member moved",
-  member_removed: "member removed",
-  split: "split off",
-  spawned: "a session spawned by Continue",
-  continued: "a session spawned by Continue",
-  verdict_changed: "verdict changed",
-};
-
-/** A history event in words (R8); an event this build has no word for reads
- *  as coord's own token, spaced, and the raw token is on the raw-ids line. */
-export function historyEventWords(event: string): string {
-  return own(HISTORY_EVENT_WORDS, event) ?? event.replace(/_/g, " ");
 }
 
 // ─────────────────────────────── units and PRs ───────────────────────────
@@ -831,12 +350,6 @@ const PROJECT_STATE_WORDS: Readonly<Record<string, string>> = {
 export function projectStateWords(cls: string | null): string {
   if (cls === null) return "project state unknown";
   return own(PROJECT_STATE_WORDS, cls) ?? cls.replace(/_/g, " ");
-}
-
-/** A PR's state in words; `null` is unknown. */
-export function prStateWords(state: string | null): string {
-  if (state === null) return "state unknown";
-  return state.replace(/_/g, " ").toLowerCase();
 }
 
 /** The repos a Continue starts with, from the detail's PRs (`owner/repo` →
@@ -854,16 +367,6 @@ export function defaultContinueRepos(
   return out;
 }
 
-// ─────────────────────────────── sources ───────────────────────────────
-
-/** The sources the live verdict could not read — each one a block of the
- *  headline that rests on missing evidence (D6, "Unknown is first-class"). */
-export function unreadSources(
-  sources: readonly SubprojectSource[]
-): SubprojectSource[] {
-  return sources.filter((s) => s.state !== "read");
-}
-
 /** A member list as the detail served it: an absent list is UNKNOWN, never
  *  an empty one (the plan's "Unknown is first-class"). */
 export function memberList<T>(value: readonly T[] | null | undefined): {
@@ -873,29 +376,6 @@ export function memberList<T>(value: readonly T[] | null | undefined): {
   return Array.isArray(value)
     ? { items: [...value], known: true }
     : { items: [], known: false };
-}
-
-/** A member list's empty slot. coord's list is only as complete as the
- *  sources the verdict read, so "none" is qualified when any went unread. */
-export function memberEmptyText(
-  noun: string,
-  known: boolean,
-  unread: readonly SubprojectSource[],
-  plural = `${noun}s`
-): string {
-  if (!known)
-    return `coord did not send this subproject's ${plural} with this read — unknown, not none.`;
-  if (unread.length === 0) return `coord lists no ${noun}.`;
-  const names = unread.map((u) => u.source.replace(/_/g, " ")).join(", ");
-  return `coord lists no ${noun}, but this verdict could not read ${names}, so the list may be incomplete.`;
-}
-
-export function sourceStateWords(state: string): string {
-  if (state === "could_not_read") return "could not be read";
-  if (state === "stale") return "read from a stale copy";
-  if (state === "unknown") return "state unknown";
-  if (state === "read") return "read";
-  return state.replace(/_/g, " ");
 }
 
 // ─────────────────────────────── list views ───────────────────────────────

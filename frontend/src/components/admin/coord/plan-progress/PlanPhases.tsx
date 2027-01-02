@@ -269,7 +269,7 @@ export function PlanPhases({
         {action}
       </SectionHead>
       {explained && (
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Confirmed: a landed pull request names the phase, or someone recorded
           proof. Not confirmed does not mean not done.
         </p>

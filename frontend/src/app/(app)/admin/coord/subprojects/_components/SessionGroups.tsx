@@ -514,7 +514,7 @@ function SubprojectRow({
       <RecordDetail
         why={
           <>
-            <p className="m-0 text-[13px] text-foreground/85">
+            <p className="m-0 text-sm text-foreground/85">
               {status.label}
               {status.reason ? ` — ${status.reason}` : ""}
               {s.reasons_count > 1
@@ -568,7 +568,7 @@ function SubprojectRow({
           </p>
         }
         raw={
-          <p className="m-0 font-mono text-[10px] text-muted-foreground/60 break-all">
+          <p className="m-0 font-mono text-[11px] text-muted-foreground break-all">
             id {s.id} · slug {s.slug} · origin {s.origin} · status {s.status}
             {s.root_agent_session_id
               ? ` · root session ${s.root_agent_session_id}`
