@@ -3,7 +3,7 @@
  * (plan 2027-01-01-every-ui-project-keeps-style-and-media-in-one-layout-and-
  * the-overview-shows-it, Phase 2).
  *
- * `next.config.mjs` redirects each one permanently. Search engines hold
+ * `next.config.mjs` redirects each one permanently. We gave search engines
  * `https://qontinui.io/q-logo.png` as the organisation's logo, and a cached
  * page may still ask for any of the others, so an entry is never removed.
  *

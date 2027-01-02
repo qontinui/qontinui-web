@@ -169,7 +169,7 @@ export function WorkPage() {
                       width={1600}
                       height={780}
                       sizes={WIDE}
-                      alt="Portofino's menu: pizzas with photos, toppings, allergen labels and a button for each size and price."
+                      alt="Portofino's menu: pizzas with drawings, toppings, allergen labels and a button for each size and price."
                     />
                     <Mark
                       n={3}

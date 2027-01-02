@@ -43,12 +43,12 @@
  *
  * PUBLISHING. `design/compiled.json` lists the files this manifest names, so a
  * studio publish makes it stale, and CI (`design-guide.yml`) then fails. The
- * step that publishes therefore also runs, in `frontend/`,
+ * step that publishes must therefore also run, in `frontend/`,
  *
  *   npm ci --prefix design/kit
  *   design/kit/node_modules/.bin/design-kit compile --root . --out src/config
  *
- * and commits `design/compiled.json` with the published files. They need no
+ * and commit `design/compiled.json` with the published files. They need no
  * entry in `design/assets.json`: it names this directory as
  * `managed_elsewhere`, and the kit reads what is known about the files from
  * this manifest.
