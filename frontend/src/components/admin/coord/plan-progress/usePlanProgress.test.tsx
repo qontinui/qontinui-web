@@ -96,6 +96,19 @@ describe("reading one plan", () => {
     ]);
   });
 
+  it("counts only the plan's own answer for when it read that there is none", async () => {
+    server.gates = { gates: [] };
+    server.plan = new Fails(404);
+    const { result } = read();
+    await waitFor(() => expect(result.current.unknown).toBe(true));
+    const first = result.current.readAt ?? 0;
+    const later = first + 3 * 3_600_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    await act(() => result.current.refresh());
+    clock.mockRestore();
+    expect(result.current.readAt).toBe(later);
+  });
+
   it("takes a 404 for the plan as an answer: there is none", async () => {
     server.plan = new Fails(404);
     const { result } = read();

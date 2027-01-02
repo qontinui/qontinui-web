@@ -5,6 +5,7 @@ import { phaseWords } from "@/components/admin/coord/plan-progress/phaseLabels";
 import {
   afterWhen,
   repoName,
+  reasonWords,
   withoutMarks,
 } from "@/components/admin/coord/plan-progress/words";
 import type {
@@ -123,8 +124,8 @@ function wordsOf(
   }
 }
 
-/** JSON, or an id: nothing that a person reads. */
-const FOR_PROGRAMS = /[{}]|\b[0-9a-f]{8}-[0-9a-f]{4}\b/;
+/** All of it is JSON: nothing that a person reads. */
+const FOR_PROGRAMS = /^\s*[{[]["'{[\s\d]/;
 
 export function nextStepsOf(detail: SubprojectDetailResponse): NextSteps {
   return {
@@ -139,7 +140,7 @@ export function nextStepsOf(detail: SubprojectDetailResponse): NextSteps {
             (l, i, all) => all.findIndex((o) => o.href === l.href) === i
           );
           const words = wordsOf(step, links, detail);
-          const plain = withoutMarks(step.text);
+          const plain = reasonWords(step.text);
           return {
             kind:
               named(ASKS_FOR, step.remedy_kind ?? "") ??
@@ -151,7 +152,12 @@ export function nextStepsOf(detail: SubprojectDetailResponse): NextSteps {
                 ? "Coord's note on it has no plain words."
                 : plain),
             links,
-            raw: words === null && !FOR_PROGRAMS.test(plain) ? null : step.text,
+            raw:
+              words === null && plain === withoutMarks(step.text)
+                ? FOR_PROGRAMS.test(plain)
+                  ? step.text
+                  : null
+                : step.text,
           };
         }),
   };

@@ -423,9 +423,9 @@ function headlineOf(
     return all === 1
       ? "Not known whether its plan needs you: it could not be read."
       : `Not known whether a plan here needs you: ${
-          n === all
+          unread === all
             ? `none of its ${all} plans could be read`
-            : `${n} of its ${all} plans could not be read`
+            : `${unread} of its ${all} plans could not be read`
         }.`;
   if (all === 1) return `Its one plan ${words}.`;
   return n === all
@@ -480,7 +480,19 @@ function inTheEnd(
   if (!wasRead(detail, "work_units")) return { ...line, tone: "amber" };
   const { headline, reasons } = detail.verdict ?? {};
   const [reason] = (reasons ?? []).filter((r) => !failedCheck(r));
-  if (headline === "stalled" || headline === "needs_you")
+  if (headline === "needs_you")
+    return {
+      tone: "red",
+      headline: line.headline.replace(
+        /\.$/,
+        ", but something in the group waits for you."
+      ),
+      detail: [
+        ...line.detail,
+        ...(reason ? [reasonAlone(reason, detail)] : []),
+      ],
+    };
+  if (headline === "stalled")
     return {
       ...line,
       tone: "amber",
@@ -532,7 +544,7 @@ function lineOfPlans(
   const unreadOnes = plans.filter((p) => p.unread).length;
   const unread = top.kind === "not_known" ? 0 : unreadOnes;
   const unsaid =
-    top.kind === "not_known"
+    top.kind === "not_known" && unreadOnes === 0
       ? 0
       : plans.filter((p) => p.kind === "not_known" && !p.unread).length;
   const rest = [

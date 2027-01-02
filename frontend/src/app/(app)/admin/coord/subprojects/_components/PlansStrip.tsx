@@ -49,6 +49,7 @@ export function PlansStrip({
   slot,
   needs,
   unread,
+  blockedUnread,
   blocked,
   now,
 }: {
@@ -57,6 +58,8 @@ export function PlansStrip({
   needs: number | null;
   /** A list of this view could not be read. */
   unread: boolean;
+  /** The blocked plans could not be read, and their list is not shown here. */
+  blockedUnread: boolean;
   /** How many blocked plans nothing is set to start; 0 when not known. */
   blocked: number;
   now: number;
@@ -68,6 +71,7 @@ export function PlansStrip({
   const { level, headline, detail } = stoppedStrip(reading, needs, {
     old: slot.value !== null && slot.failed,
     unread,
+    blockedUnread,
     blocked,
   });
   const read = readWords(slot, now);

@@ -143,6 +143,20 @@ describe("a step that names one thing twice", () => {
   });
 });
 
+describe("a note with an id or a brace in it", () => {
+  const note = (text: string) => one({ source: "odd", text, refs: [] });
+
+  it("is still shown", () => {
+    const route = "Rename the route /plans/{slug} and run the tests.";
+    expect(note(route)?.words).toContain(route);
+    const text = `Land #4790, then start Phase 3. Resume id ${GATE}`;
+    const step = note(text);
+    expect(step?.words).toContain("Land #4790, then start Phase 3.");
+    expect(step?.words).not.toContain(GATE);
+    expect(step?.raw).toBe(text);
+  });
+});
+
 describe("a step that only programs read", () => {
   it("keeps its text for a press", () => {
     const text = '{"error": "deadline"}';

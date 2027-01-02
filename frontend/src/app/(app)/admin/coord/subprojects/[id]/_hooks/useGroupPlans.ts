@@ -79,7 +79,7 @@ export function useGroupPlans(
       (failed && question !== null
         ? noneRead(question.split("\n"))
         : "reading"),
-    late: failed || (value?.late ?? false),
+    late: value !== null && (failed || value.late),
     readAt: value?.readAt ?? null,
     refresh,
   };

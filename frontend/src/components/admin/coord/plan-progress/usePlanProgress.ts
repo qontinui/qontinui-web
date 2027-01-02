@@ -404,18 +404,19 @@ export function usePlanProgress(slug: string): PlanReading {
           (id) => reads.questions.get(id) ?? []
         )
       : [];
-    const times = [...used.map((key) => reads[key]), ...asked].flatMap(
-      (slot) => slot.at ?? []
-    );
+    const unknown = reads.record.value === "no_such_plan";
+    // Of an address without a plan only the record is read again.
+    const shown = unknown
+      ? [reads.record]
+      : [...used.map((key) => reads[key]), ...asked];
+    const times = shown.flatMap((slot) => slot.at ?? []);
     return {
       progress: readPlanProgress(input),
-      unknown: reads.record.value === "no_such_plan",
+      unknown,
       recordOnTheWay: input.record.state === "reading",
       workingAt: workingTimes(input),
       missing: missingParts(reads, input, used),
-      late: [...used.map((key) => reads[key]), ...asked].some(
-        (slot) => slot.failed && slot.value !== null
-      ),
+      late: shown.some((slot) => slot.failed && slot.value !== null),
       readAt: times.length > 0 ? Math.min(...times) : null,
       record: input.record.state === "read" ? input.record.value : null,
       now: reads.now,

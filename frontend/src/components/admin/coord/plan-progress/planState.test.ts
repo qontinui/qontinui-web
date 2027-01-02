@@ -794,6 +794,84 @@ describe("what stands beside the state", () => {
     expect(stateOf({ record: shipped }).detail).not.toContain(at);
   });
 
+  it("is the newest of several sessions, and how many they are", () => {
+    const at = (session_id: string, hours: number) => ({
+      session_id,
+      name: session_id,
+      reported_at: new Date(NOW - hours * HOUR).toISOString(),
+    });
+    const both = read([at("one", 5 / 6), at("two", 1 / 30)]);
+    expect(stateOf({ record: shipped, workingNow: both }).detail).toContain(
+      "But 2 sessions report work on it. The last report was 2 minutes ago."
+    );
+  });
+
+  it("is a session of ours inside a sentence, with a small letter", () => {
+    const ours = read([
+      {
+        session_id: "s",
+        name: "gate-continuation:claim:pr:qontinui/qontinui-coord#143",
+        reported_at: new Date(NOW - HOUR / 5).toISOString(),
+      },
+    ]);
+    expect(stateOf({ record: shipped, workingNow: ours }).detail).toContain(
+      "But the session for #143 in qontinui-coord reported work on it 12 minutes ago."
+    );
+  });
+
+  it("is an open pull request of a plan that was put back", () => {
+    const pull_requests = {
+      state: "read",
+      items: [
+        {
+          repo: "qontinui/qontinui-coord",
+          number: 4784,
+          title: null,
+          state: "open",
+          landed_at: null,
+          phases: null,
+          whole_plan: null,
+          cited: true,
+          replaced_by: null,
+        },
+      ],
+    } as const;
+    expect(
+      stateOf({
+        record: moved("in_progress", "draft", 23),
+        answer: read(
+          answer({
+            pull_requests: {
+              ...pull_requests,
+              items: [...pull_requests.items],
+            },
+          })
+        ),
+      })
+    ).toMatchObject({
+      kind: "put_back",
+      detail: expect.arrayContaining([
+        "#4784 in qontinui-coord has not landed.",
+      ]),
+    });
+  });
+
+  it("is that the plans before one that nobody started were not read", () => {
+    const vetted = record({
+      status: "vetted",
+      first_in_progress_at: null,
+      metadata: { depends_on: ["a", "b"] },
+    });
+    const { kind, detail } = stateOf({
+      record: read(vetted),
+      proof: read({ phases_declared_indices: [1, 2, 3, 4] }),
+    });
+    expect(kind).toBe("not_started");
+    expect(detail).toContain(
+      "It names 2 plans that come first. Whether they have shipped is not known."
+    );
+  });
+
   it("is that another session starts beside the question", () => {
     const asked = (start: GateRow) =>
       stateOf({

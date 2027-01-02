@@ -774,7 +774,7 @@ describe("one session with two lines", () => {
       answer({
         sessions: {
           state: "read",
-          total: 1,
+          total: 2,
           unresolved: 0,
           items: [
             line({}),
@@ -795,6 +795,7 @@ describe("one session with two lines", () => {
 
   it("ended as the later one says, and worked on the phases of both", () => {
     const sessions = valueOf(both.sessions);
+    expect(sessions?.total).toBe(1);
     expect(sessions?.lines).toHaveLength(1);
     expect(sessions?.lines[0]).toMatchObject({
       name: "build it",

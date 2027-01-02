@@ -3,11 +3,21 @@ import { numberInName, phaseName, phasesNamedBy } from "./phaseLabels";
 
 describe("the phases a label names", () => {
   it.each([
+    ["Phases 3, 4d", ["3", "4d"]],
+    ["Phases 1, 2, 2d", ["1", "2", "2d"]],
+    ["Phase 2, 3d and 4", ["2", "3d", "4"]],
+  ])("takes a letter of “%s” for a part, not for days", (label, phases) => {
+    expect(phasesNamedBy(label)).toEqual(phases);
+  });
+
+  it.each([
     ["Phase 3, 7-day soak", ["3"]],
     ["Phase 2, 2027-01-10 recheck", ["2"]],
     ["Phase 1, 30 days after the roll-out", ["1"]],
     ["Phase 5 + 2 follow-ups", ["5"]],
     ["Phase 4 and 12 hours of quiet", ["4"]],
+    ["Phase 2, 24h", ["2"]],
+    ["Phase 2 and 3d of quiet", ["2"]],
   ])("does not take the other number of “%s” for a phase", (label, phases) => {
     expect(phasesNamedBy(label)).toEqual(phases);
   });

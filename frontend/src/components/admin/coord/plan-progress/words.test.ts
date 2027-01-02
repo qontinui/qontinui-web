@@ -121,7 +121,26 @@ describe("texts", () => {
       "HELD until gate 556a577e-c513-4bab-9891-b27e14808fda clears, then Phase 2",
       "HELD until another wait clears, then Phase 2",
     ],
-    ["It waits; recheck gate 556a577e is armed", "It waits is armed"],
+    [
+      "It waits; recheck gate 556a577e is armed",
+      "It waits; another wait is armed",
+    ],
+    [
+      "HELD until resume gate 556a577e-c513-4bab-9891-b27e14808fda clears",
+      "HELD until another wait clears",
+    ],
+    [
+      "Waits for sibling gate 556a577e to clear",
+      "Waits for another wait to clear",
+    ],
+    [
+      "When #12 lands, gate 556a577e clears",
+      "When #12 lands, another wait clears",
+    ],
+    ["Gate 556a577e must clear first", "Another wait must clear first"],
+    ["Held behind the gate 556a577e", "Held behind another wait"],
+    ["gates 556a577e and 6bd95fa5 hold it", "Other waits hold it"],
+    ["Waits for a vendor; gate 556a577e (timer).", "Waits for a vendor."],
     [
       "Waits for 5e5cd665-a4c2-4bdb-923c-31c8118f00b6 to end",
       "Waits for … to end",

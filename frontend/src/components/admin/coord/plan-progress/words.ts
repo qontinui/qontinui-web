@@ -157,23 +157,48 @@ export function askedWords(text: string, most: number): string {
 const SESSION_OR_PLAN =
   /(?<=[(,;])\s*(?:session|plan)\s+(?:[0-9a-f]{8}[\w-]*|\d{4}-\d{2}-\d{2}-[\w-]+)/g;
 const IDS = /\s*\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{22,}\b/g;
-const ONE_GATE = String.raw`gates?\s+[0-9a-f]{8}[0-9a-f-]*(?:\s*\([^)]*\))?`;
-/** "; resume gate 6bd95fa5-… (pr_merged)", but not what follows it. */
-const GATE_ADDED = new RegExp(
-  String.raw`(?:[;,]\s*(?:(?:resume|recheck|sibling)\s+)?|^|(?:\s+|^)(?:resume|recheck|sibling)\s+)${ONE_GATE}`,
+const GATE_ID = String.raw`[0-9a-f]{8}[0-9a-f-]*(?:\s*\([^)]*\))?`;
+/** "the resume gate 6bd95fa5-… (pr_merged)", "gates 6bd95fa5 and 556a577e". */
+const GATES = new RegExp(
+  String.raw`\b((?:the|an?)\s+)?((?:resume|recheck|sibling|trigger)\s+)?gates?\s+${GATE_ID}((?:(?:\s*,\s*and|\s*,|\s*\+|\s+and)\s+${GATE_ID})*)`,
   "gi"
 );
-/** "Held until gate 6bd95fa5 clears": without it the sentence breaks. */
-const GATE_IN_SENTENCE = new RegExp(
-  String.raw`\b(?:trigger\s+)?${ONE_GATE}`,
-  "gi"
-);
+/** The sentence goes on with what it names after one of these. */
+const GOES_ON =
+  /\b(?:until|for|behind|on|by|of|after|before|with|from|to|when|once|and|or|is|as)$/i;
+/** Stands in for a gate's name that is left out. */
+const LEFT_OUT = "\u0000";
+
+/** A gate's name is left out where it is only added to a sentence. Where the
+ *  sentence needs it, "another wait" takes its place. */
+const withoutGates = (text: string): string =>
+  text
+    .replace(
+      GATES,
+      (
+        all: string,
+        article: string | undefined,
+        kind: string | undefined,
+        more: string,
+        at: number
+      ) => {
+        const before = text.slice(0, at).trimEnd();
+        const added =
+          /^\s*(?:$|[.;,)])/.test(text.slice(at + all.length)) &&
+          (/(?:^|[;,(.])$/.test(before) ||
+            (kind !== undefined &&
+              article === undefined &&
+              !GOES_ON.test(before)));
+        if (added) return LEFT_OUT;
+        const words = more === "" ? "another wait" : "other waits";
+        return /(?:^|[.!?])$/.test(before) ? capitalised(words) : words;
+      }
+    )
+    .replace(/[\s;,]*\u0000/g, "");
 
 /** A reason somebody recorded, without the names of sessions and gates. */
 export function reasonWords(text: string): string {
-  return withoutMarks(text)
-    .replace(GATE_ADDED, "")
-    .replace(GATE_IN_SENTENCE, "another wait")
+  return withoutGates(withoutMarks(text))
     .replace(SESSION_OR_PLAN, "")
     .replace(IDS, (_id, at: number, whole: string) =>
       /(?:^|[(,;:])\s*$/.test(whole.slice(0, at)) ? "" : " …"
@@ -210,6 +235,10 @@ export function sessionName(raw: string | null | undefined): string | null {
     ? null
     : name || null;
 }
+
+/** A session's name behind other words: our own names begin with "The". */
+export const inSentence = (name: string | null | undefined): string | null =>
+  name?.replace(/^The session for #/, "the session for #") ?? null;
 
 /** "A change arrives" reads "a change arrives" after "when" and "until". */
 export function afterWhen(line: string): string {

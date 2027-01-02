@@ -185,6 +185,10 @@ export function effortDefaultAfterReadFailure(detail: string): EffortDefault {
   return fallback(`the effort profiles could not be read (${detail})`);
 }
 
+/** What went wrong with the usual effort, for whoever looks for the cause. */
+export const effortNoteOf = (d: EffortDefault): string | null =>
+  d.source === "profile" ? d.note : d.reason;
+
 /** The line beside the effort select. */
 export function describeEffortDefault(d: EffortDefault): string {
   return d.source === "profile"

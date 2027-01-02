@@ -157,6 +157,7 @@ export function stoppedStrip(
   {
     old = false,
     unread = false,
+    blockedUnread = false,
     /** How many blocked plans nothing is set to start; 0 when not known. */
     blocked = 0,
   } = {}
@@ -169,7 +170,7 @@ export function stoppedStrip(
     level:
       blocked > 0 && strip.level !== "red"
         ? "red"
-        : calm && (old || unread)
+        : calm && (old || unread || blockedUnread)
           ? "amber"
           : strip.level,
     detail: [
@@ -184,6 +185,9 @@ export function stoppedStrip(
           ]
         : []),
       ...(unread ? [["A list on this page could not be read."]] : []),
+      ...(blockedUnread
+        ? [["Whether plans are blocked could not be read."]]
+        : []),
     ],
   };
 }

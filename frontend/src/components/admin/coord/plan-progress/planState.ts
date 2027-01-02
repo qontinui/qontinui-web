@@ -34,6 +34,7 @@ import {
 } from "./statusWords";
 import { unreadPlansWords } from "./waitWords";
 import {
+  inSentence,
   agoWords,
   askedWords,
   counted,
@@ -258,11 +259,23 @@ function doubtAboutShipped(
 
 /** A session is at work on a plan that coord keeps as over. */
 function workedOn({ working, now }: PlanFacts): string | false {
-  const [first] = working ?? [];
-  return (
-    first !== undefined &&
-    `But ${first.name ?? "a session"} reported work on it ${first.at === null ? "within the last hour" : agoWords(first.at, now)}.`
+  if (!working?.length) return false;
+  const [only] = working;
+  return working.length === 1
+    ? `But ${inSentence(only?.name) ?? "a session"} reported work on it ${lastReportOf(working, now)}.`
+    : `But ${working.length} sessions report work on it. The last report was ${lastReportOf(working, now)}.`;
+}
+
+/** When the newest report of these sessions came. */
+function lastReportOf(
+  working: NonNullable<PlanFacts["working"]>,
+  now: number
+): string {
+  const newest = working.reduce<number | null>(
+    (at, w) => (w.at !== null && (at === null || w.at > at) ? w.at : at),
+    null
   );
+  return newest === null ? "within the last hour" : agoWords(newest, now);
 }
 
 function shippedState(f: PlanFacts): PlanState {
@@ -311,12 +324,7 @@ function workingState(
   working: NonNullable<PlanFacts["working"]>
 ): PlanState {
   const [first] = working;
-  const newest = working.reduce<number | null>(
-    (at, w) => (w.at !== null && (at === null || w.at > at) ? w.at : at),
-    null
-  );
-  const when =
-    newest === null ? "within the last hour" : agoWords(newest, f.now);
+  const when = lastReportOf(working, f.now);
   return state("working", {
     sentence:
       working.length === 1

@@ -76,6 +76,7 @@ import {
   describeEffortOutcome,
   effortDefaultAfterReadFailure,
   effortDefaultFromProfiles,
+  effortNoteOf,
   isDeviceId,
   isEffort,
   parseRepoList,
@@ -116,6 +117,7 @@ export function ContinueDialog({
   const [effortDefault, setEffortDefault] = useState<EffortDefault | null>(
     null
   );
+  const effortNote = effortDefault && effortNoteOf(effortDefault);
   /** The operator's own choice; `null` until they make one, so the served
    *  default — which lands after the dialog opens — is what shows until then. */
   const [effortChoice, setEffortChoice] = useState<SubprojectEffort | null>(
@@ -330,6 +332,7 @@ export function ContinueDialog({
                   ? "Reading the usual effort…"
                   : describeEffortDefault(effortDefault)}
               </p>
+              {effortNote && <RawTexts texts={[effortNote]} />}
             </div>
 
             <div className="space-y-1.5">

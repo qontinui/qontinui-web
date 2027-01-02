@@ -346,15 +346,15 @@ export function SessionGroups({
           onExpandedKeyChange={setExpandedKey}
           loaded={rows.loaded || rows.failure !== null}
           empty={
-            <p
-              className="m-0 text-sm text-muted-foreground"
+            <div
+              className="text-sm text-muted-foreground"
               data-testid="coord-subprojects-empty"
             >
               {emptyText}
               {rows.failure && !rows.loaded && (
                 <RawTexts texts={[readFailureWords(rows.failure)]} />
               )}
-            </p>
+            </div>
           }
           renderRow={(s, ctx) => (
             <SubprojectRow s={s} topic={rowTopicOf(s, topics)} {...ctx} />

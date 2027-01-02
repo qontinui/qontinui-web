@@ -278,6 +278,11 @@ export default function CoordSubprojectsPage() {
         slot={lists.stopped}
         needs={needs}
         unread={unread}
+        blockedUnread={
+          !onThisView.includes("blocked") &&
+          lists.stopped.value !== null &&
+          contents.of("blocked").state === "not_read"
+        }
         blocked={blocked.value?.startsKnown ? blocked.value.plans.length : 0}
         now={now}
       />

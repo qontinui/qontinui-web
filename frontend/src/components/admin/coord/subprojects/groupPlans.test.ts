@@ -458,6 +458,19 @@ describe("plans that could not be read", () => {
     });
   });
 
+  it("are told apart from those whose answer says too little", () => {
+    const rows = ["a", "b"].map((slug) => row({ slug, asks: null }));
+    const all = [...rows, row({ slug: "c" })];
+    const { line } = read(
+      group({ work_units: units(all) }),
+      named(rows, new Map([["c", { state: "not_read" } as const]]))
+    );
+    expect(line.headline).toBe(
+      "Not known whether a plan here needs you: 1 of its 3 plans could not be read."
+    );
+    expect(line.detail).toContain("How far 2 others got is not known.");
+  });
+
   it("do not hide one that needs him", () => {
     const { line } = halfRead([row({ slug: "his", asks: [ask()] })]);
     expect(line).toEqual({
@@ -1004,7 +1017,11 @@ describe("a group whose plans are all shipped", () => {
     });
     expect(still.tone).toBe("amber");
     expect(still.detail.join(" ")).toContain("But coord found this: ");
-    expect(state({ headline: "needs_you" }).tone).toBe("amber");
+    expect(state({ headline: "needs_you" })).toMatchObject({
+      tone: "red",
+      headline:
+        "Its one plan is shipped, but something in the group waits for you.",
+    });
     for (const headline of ["unknown", null as unknown as string])
       expect(state({ headline }).tone).toBe("grey");
   });

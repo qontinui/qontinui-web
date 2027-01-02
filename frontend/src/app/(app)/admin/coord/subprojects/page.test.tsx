@@ -436,6 +436,25 @@ describe("the overview", () => {
     await waitFor(() => expect(strip()).toHaveTextContent(/blocked/));
   });
 
+  it("says on every list that the blocked plans could not be read", async () => {
+    const none = { stopped: 0, ends_without_restart: 0, needs_operator: 0 };
+    server.lists = {
+      stopped: listOf("stopped", [], { counts: none }),
+      needs_operator: listOf("needs_operator", [], { counts: none }),
+      ends_without_restart: listOf("ends_without_restart", [], {
+        counts: none,
+      }),
+    };
+    server.blocked = new Fails(502);
+    await open("?show=one_left");
+    await waitFor(() =>
+      expect(strip()).toHaveTextContent(
+        "Whether plans are blocked could not be read."
+      )
+    );
+    expect(strip()).toHaveAttribute("data-health-level", "amber");
+  });
+
   it("is not calm over a blocked plan that nothing starts", async () => {
     const none = { stopped: 0, ends_without_restart: 0, needs_operator: 0 };
     server.lists = {

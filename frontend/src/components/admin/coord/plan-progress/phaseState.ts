@@ -14,7 +14,7 @@ import { pullRequestWords, type PlanPullRequest } from "./pullRequests";
 import { NEVER, type SessionLine, type SessionReading } from "./sessions";
 import type { WaitReading } from "./starts";
 import type { Wait } from "./waits";
-import { afterWhen } from "./words";
+import { afterWhen, inSentence } from "./words";
 
 export type PhaseStateKind =
   | "not_read"
@@ -162,7 +162,7 @@ function markOfFound(
   return session
     ? {
         state: "worked_on",
-        reason: `by ${session.name ?? "a session"}: ${session.end}`,
+        reason: `by ${inSentence(session.name) ?? "a session"}: ${session.end}`,
         since: session.startedAt,
       }
     : null;

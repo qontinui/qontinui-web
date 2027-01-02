@@ -140,6 +140,10 @@ describe("ContinueDialog", () => {
     expect(screen.getByTestId("subproject-continue-submit")).toHaveTextContent(
       "Start the session at high"
     );
+    // Why it failed stands there for whoever looks for it.
+    expect(
+      screen.getAllByTestId("coord-raw").map((fold) => fold.textContent)
+    ).toContainEqual(expect.stringContaining("the effort profiles"));
   });
 
   it("sends the next-available-runner body, then acknowledges what coord answered", async () => {

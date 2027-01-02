@@ -476,6 +476,10 @@ describe("/admin/coord/subprojects", () => {
       return answered?.(query);
     });
     render(<SessionGroups pageTabs={null} />);
+    // A paragraph cannot hold the fold with coord's own words.
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-subprojects-empty").tagName).toBe("DIV")
+    );
     await waitFor(() =>
       expect(screen.getByTestId("coord-subprojects-empty")).toHaveTextContent(
         /^Whether any subproject is in this view is not known/

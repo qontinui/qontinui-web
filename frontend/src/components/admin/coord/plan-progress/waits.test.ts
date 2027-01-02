@@ -781,6 +781,19 @@ describe("gates that hang on each other", () => {
     );
   });
 
+  it("count a session once that two gates start together", () => {
+    const own = ownStatus({ ...STARTS, label: "Build Phase 2" });
+    const other = gate({ gate_id: "a", ...STARTS, label: "Build Phase 2" });
+    const served = answer({
+      starts: {
+        state: "read",
+        items: [{ gate_id: "a", ended_at: null, needs_gate_ids: ["own"] }],
+      },
+    });
+    const lines = waitsOf([own, other], { answer: read(served) }).afterwards;
+    expect(lines.join(" ")).not.toContain("2 more sessions");
+  });
+
   it("name the status at the head of the chain", () => {
     const second = gate({
       predicate: { kind: "gate_cleared", gate_id: "own" },

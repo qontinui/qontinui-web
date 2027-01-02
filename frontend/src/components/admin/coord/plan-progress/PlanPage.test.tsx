@@ -556,6 +556,33 @@ describe("its phases", () => {
     );
   });
 
+  it("name what replaced a closed pull request", async () => {
+    server.progress = answer({
+      pull_requests: {
+        state: "read",
+        items: [
+          {
+            repo: "qontinui-web",
+            number: 7,
+            title: "feat: the second part",
+            state: "closed",
+            landed_at: null,
+            replaced_by: { repo: "qontinui-web", number: 9 },
+            phases: ["2"],
+            whole_plan: false,
+            cited: true,
+          },
+        ],
+      },
+    });
+    await page();
+    const second = parts("phase")[1] as HTMLElement;
+    fireEvent.click(within(second).getByRole("button"));
+    expect(textOf(second)).toMatch(
+      /Pull requests for it: #7 in qontinui-web \([^)]*replaced by #9 in qontinui-web/
+    );
+  });
+
   it("name the open pull request that is for the whole plan", async () => {
     server.progress = answer({
       pull_requests: {
@@ -1112,11 +1139,32 @@ describe("a mark and a name that say no more than is known", () => {
     expect(part("state")).toHaveAttribute("data-health-level", "amber");
   });
 
+  it("is not green after a refresh that failed", async () => {
+    server.plan = planAnswer(shipped, {
+      delivery: {
+        phases_declared_indices: [1, 2, 3, 4],
+        phases_delivered: [1, 2, 3, 4],
+        phases_attested: [],
+      },
+    });
+    await page();
+    expect(part("state")).toHaveAttribute("data-health-level", "green");
+    server.gates = new Fails(502);
+    await act(async () => {
+      fireEvent.click(part("refresh"));
+    });
+    await waitFor(() =>
+      expect(part("state")).toHaveAttribute("data-health-level", "amber")
+    );
+  });
+
   it("says when it was read that no plan has this address", async () => {
-    server.gates = new Fails(404);
+    server.gates = { gates: [] };
     server.plan = new Fails(404);
     render(<PlanPage slug={SLUG} />);
-    await waitFor(() => expect(textOf(part("unknown"))).toContain("Read "));
+    await waitFor(() =>
+      expect(textOf(part("unknown"))).toContain("Read just now.")
+    );
   });
 
   it("gives each thing that it asks a name, also without a text", async () => {

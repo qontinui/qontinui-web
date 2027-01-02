@@ -446,10 +446,12 @@ export function readWaits(input: PlanProgressInput): WaitReading | null {
     failed: failedStart(rows, lastStart, input.now),
     afterwards: afterwardsLine(
       [
-        ...open.filter(
-          (g) => role.get(g) === "own_status" && promisesSession(g)
-        ),
-        ...(afterOwn ?? []),
+        ...new Set([
+          ...open.filter(
+            (g) => role.get(g) === "own_status" && promisesSession(g)
+          ),
+          ...(afterOwn ?? []),
+        ]),
       ],
       book.byId
     ),
