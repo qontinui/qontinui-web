@@ -14,8 +14,12 @@ import {
 } from "@/components/admin/coord/plan-progress/sessions";
 import {
   afterWhen,
+  capitalised,
+  closingWords,
   counted,
-  HOUR,
+  DAY,
+  dayWords,
+  listWords,
   msOf,
   repoName,
   sessionName,
@@ -29,18 +33,76 @@ import type {
 } from "@/lib/api/operations/coordSubprojects";
 import { githubPrUrl } from "./subprojectStatus";
 
+// ---------------------------------------------------------------------------
+// What was read
+// ---------------------------------------------------------------------------
+
+/** Coord says of each part of a group whether it could read it. */
+export const wasRead = (
+  detail: SubprojectDetailResponse,
+  source: string
+): boolean =>
+  !(detail.verdict?.sources ?? []).some(
+    (s) => s.source === source && s.state !== "read"
+  );
+
+export type GroupPart = "work_units" | "sessions" | "gates";
+const PARTS: readonly GroupPart[] = ["work_units", "sessions", "gates"];
+
+/** The rows of a part; null when nobody could look. An empty list that coord
+ *  could not read says nothing about what the group holds. */
+export function rowsOf<P extends GroupPart>(
+  detail: SubprojectDetailResponse,
+  part: P
+): SubprojectDetailResponse[P] | null {
+  const rows = detail[part];
+  return Array.isArray(rows) && (rows.length > 0 || wasRead(detail, part))
+    ? rows
+    : null;
+}
+
+/** A part that the newest answer could not read stays as it was before. */
+export function withEarlierParts(
+  next: SubprojectDetailResponse,
+  before: SubprojectDetailResponse | null
+): { detail: SubprojectDetailResponse; kept: GroupPart[] } {
+  const kept = PARTS.filter(
+    (part) =>
+      rowsOf(next, part) === null &&
+      before !== null &&
+      (rowsOf(before, part)?.length ?? 0) > 0
+  );
+  return {
+    detail: {
+      ...next,
+      ...Object.fromEntries(kept.map((part) => [part, before?.[part]])),
+    },
+    kept,
+  };
+}
+
+// ---------------------------------------------------------------------------
+
 export interface NamedSession {
   id: string;
-  /** Null when the session is not one of the group's. */
+  /** Null when it has none, and when it is not one of the group's. */
   name: string | null;
+  /** Whether it is one of the group's. */
+  own: boolean;
 }
+
+export const NAMELESS = "a session without a name";
+
+/** What a session is called where its name should stand. */
+export const calledWords = ({ name, own }: NamedSession): string =>
+  name ?? (own ? NAMELESS : "another session");
 
 export function sessionOf(
   detail: SubprojectDetailResponse,
   id: string
 ): NamedSession {
   const own = detail.sessions?.find((s) => s.agent_session_id === id);
-  return { id, name: sessionName(own?.name) };
+  return { id, name: sessionName(own?.name), own: own !== undefined };
 }
 
 const isOrAre = (n: number, one: string, many: string) =>
@@ -94,25 +156,49 @@ export function cameFrom(
 }
 
 const SILENT = "went silent";
+const NEVER_REPORTED = "never reported";
+const NOT_REPORTED_YET = "not reported yet";
 
-/** A session that reports does so within minutes of its start. */
-const REPORTS_WITHIN = HOUR;
+/** So long a start is handed to computers before coord gives it up. */
+const REPORTS_WITHIN = 7 * DAY;
+
+/** What a live session says of itself when it does not work. */
+const STANDS_STILL: Readonly<Record<string, string | undefined>> = {
+  waiting_human: "waits for a person",
+  blocked: "is blocked",
+  stalled: "has stalled",
+};
+
+/** Null when it works, or when coord says nothing of it. */
+export const standsStill = (status: string | null | undefined) =>
+  status && Object.hasOwn(STANDS_STILL, status)
+    ? (STANDS_STILL[status] ?? null)
+    : null;
 
 function endOf(
   s: SubprojectMemberSession,
   now: number
-): Pick<SessionLine, "end" | "over"> {
+): Pick<SessionLine, "end" | "over" | "stands"> {
   if (s.pending) {
     const waiting =
       s.liveness !== "closed" && now - (msOf(s.added_at) ?? 0) < REPORTS_WITHIN;
     return waiting
-      ? { end: "not reported yet", over: false }
-      : { end: "never reported", over: true };
+      ? {
+          end: NOT_REPORTED_YET,
+          over: false,
+          stands: "It has not reported yet.",
+        }
+      : { end: NEVER_REPORTED, over: true };
   }
+  if (s.finish_reason?.trim() === "dismissed")
+    return { end: "dismissed", over: true, stands: "Somebody dismissed it." };
   if (s.session_status === "finished") return { end: "finished", over: true };
+  const still = standsStill(s.session_status);
   switch (s.liveness) {
     case "live":
-      return { end: "not finished yet", over: false };
+      return still === null
+        ? { end: "not finished yet", over: false }
+        : { end: still, over: false, stands: `It ${still}.` };
     case "closed":
       return { end: "closed", over: true };
     case "stale":
@@ -138,10 +224,11 @@ export function groupSessions(
   detail: SubprojectDetailResponse,
   now: number
 ): SessionLine[] | null {
-  if (!Array.isArray(detail.sessions)) return null;
-  return detail.sessions
+  const rows = rowsOf(detail, "sessions");
+  if (rows === null) return null;
+  return rows
     .map((s, i): SessionLine => {
-      const { end, over } = endOf(s, now);
+      const { end, over, stands } = endOf(s, now);
       return {
         key: s.agent_session_id ?? s.coord_session_id ?? `session-${i}`,
         id: s.agent_session_id,
@@ -153,8 +240,9 @@ export function groupSessions(
         ...lastOf(s),
         end,
         over,
-        closingLine: s.finish_reason?.trim() || null,
-        incomplete: over === true && end !== "finished",
+        stands,
+        closingLine: closingWords(s.finish_reason),
+        incomplete: over === true && end !== "finished" && end !== "dismissed",
       };
     })
     .sort(
@@ -164,12 +252,28 @@ export function groupSessions(
     );
 }
 
-/** "66 sessions", or "At least 66 sessions" when coord could not count them. */
-export function manySessions(detail: SubprojectDetailResponse): string {
+/** What the dialog that moves a session calls it. */
+export function sessionLabel(
+  { name, computer, startedAt }: SessionLine,
+  now: number
+): string {
+  if (name !== null) return name;
+  return [
+    `the session without a name${computer ? ` on ${computer}` : ""}`,
+    startedAt !== null && `started ${dayWords(startedAt, now)}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** "66 sessions", or "At least 66 sessions" when coord could not count them.
+ *  Null when nothing at all is known of their number. Starts that have not
+ *  reported are none of them. */
+export function manySessions(detail: SubprojectDetailResponse): string | null {
   const total = detail.subproject.sessions?.total ?? null;
-  return total === null
-    ? `At least ${counted(detail.sessions?.length ?? 0, "session")}`
-    : counted(total, "session");
+  if (total !== null) return counted(total, "session");
+  const listed = (detail.sessions ?? []).filter((s) => !s.pending).length;
+  return listed === 0 ? null : `At least ${counted(listed, "session")}`;
 }
 
 export function sessionsWords(
@@ -177,6 +281,32 @@ export function sessionsWords(
   sessions: readonly SessionLine[] | null
 ): string {
   if (sessions === null) return "Which sessions it has could not be read.";
+  const never = sessions.filter((s) => s.end === NEVER_REPORTED).length;
+  const waiting = sessions.filter((s) => s.end === NOT_REPORTED_YET).length;
+  const reported = sessions.length - never - waiting;
+  const many = manySessions(detail);
+  const starts = [
+    never > 0 && `${counted(never, "start")} that never reported`,
+    waiting > 0 &&
+      `${counted(waiting, "start")} that ${isOrAre(waiting, "has", "have")} not reported yet`,
+  ].filter((s): s is string => s !== false);
+  if (reported === 0) {
+    if (detail.subproject.sessions?.total)
+      return `${many}. None of them is listed.`;
+    return starts.length === 0
+      ? "No session belongs to it."
+      : `No session has reported. It has ${listWords(starts)}.`;
+  }
+  const ends = endsWords(
+    sessions.filter(
+      (s) => s.end !== NEVER_REPORTED && s.end !== NOT_REPORTED_YET
+    )
+  );
+  return `${many}. ${ends}${starts.length > 0 ? ` Not counted: ${listWords(starts)}.` : ""}`;
+}
+
+/** How the sessions ended that reported: "All have ended." */
+function endsWords(sessions: readonly SessionLine[]): string {
   const open = sessions.filter((s) => s.over === false).length;
   const silent = sessions.filter((s) => s.end === SILENT).length;
   const unknown = sessions.filter((s) => s.over === null).length;
@@ -200,7 +330,7 @@ export function sessionsWords(
       : rest === sessions.length
         ? "all have ended"
         : parts.join(", ");
-  return `${manySessions(detail)}. ${ends.charAt(0).toUpperCase()}${ends.slice(1)}.`;
+  return `${capitalised(ends)}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -218,42 +348,103 @@ export interface GroupGate {
   /** Whole sentences for the opened line. */
   says: string[];
   setBy: NamedSession | null;
+  /** It waits, and nothing is known to move it. */
+  stuck: boolean;
+  /** Coord only guesses that it belongs to the group. */
+  guessed: boolean;
+  /** Coord's own sentence about it; null when it has none. */
+  note: string | null;
   /** Coord's own names, for the last line. */
   raw: string;
 }
 
-/** What followed the end of a gate that can start a session. */
-const AFTER_IT: Readonly<Record<string, string | undefined>> = {
-  work_completed: "a session did its work after it",
-  spawned: "a session started after it",
-  work_abandoned: "the session after it gave up",
-  work_unreported: "the session after it never reported",
-  spawn_failed: "the session after it never started",
-  cancelled: "its session was called off",
-  never_dispatched: "its session has not started yet",
-  published_awaiting_spawn: "its session is about to start",
-  held_by_sibling: "its session waits for another gate",
+interface StartWords {
+  /** While the gate still waits. */
+  open: string;
+  /** Once it is over. */
+  over: string;
+}
+
+const RAN = "its session has already started";
+const DUE = "its session is about to start";
+const EXPIRED = "the start of its session has expired";
+
+/** Each state that coord gives the start behind a gate. A notice, which never
+ *  starts anything, reads "never_dispatched" for ever: coord does not say here
+ *  which of the two it is. */
+export const STARTS: Readonly<Record<string, StartWords | undefined>> = {
+  never_dispatched: {
+    open: "whether a session starts after it is not known here",
+    over: "no session has started after it",
+  },
+  published_awaiting_spawn: { open: DUE, over: DUE },
+  published_deferred: {
+    open: DUE,
+    over: "no computer has taken its session yet",
+  },
+  listed_not_acted: {
+    open: DUE,
+    over: "the computer that should start its session has not done so",
+  },
+  claimed: { open: DUE, over: "a computer is starting its session" },
+  spawned: { open: RAN, over: "a session started after it" },
+  work_completed: { open: RAN, over: "a session did its work after it" },
+  work_abandoned: { open: RAN, over: "the session after it gave up" },
+  work_unreported: {
+    open: RAN,
+    over: "the session after it did not say how its work ended",
+  },
+  consumed_unrecognized_outcome: {
+    open: RAN,
+    over: "how the session after it ended is not known",
+  },
+  spawn_failed: {
+    open: "its session did not start",
+    over: "the session after it never started",
+  },
+  spawn_failed_redriving: {
+    open: "its session did not start, and coord tries again",
+    over: "the session after it did not start, and coord tries again",
+  },
+  cancelled: {
+    open: "its session was called off",
+    over: "its session was called off",
+  },
+  expired: { open: EXPIRED, over: EXPIRED },
+  expired_pending_sweep: { open: EXPIRED, over: EXPIRED },
+  held_by_sibling: {
+    open: "its session waits for another gate",
+    over: "its session waits for another gate",
+  },
 };
+
+const startWords = (state: string): StartWords | undefined =>
+  Object.hasOwn(STARTS, state) ? STARTS[state] : undefined;
 
 const MOVED: Readonly<Record<string, string | undefined>> = {
   not_watched: "Nothing is known to move it.",
   unknown: "Whether anything moves it is not known.",
   landed: "That has happened. The next check ends the wait.",
+  retired: "Its pull request was closed, so this wait cannot end by itself.",
 };
 
 type GateWords = Pick<GroupGate, "open" | "reason" | "says">;
 
 function openGate(g: SubprojectMemberGate): GateWords {
-  const starts = g.continuation_state !== null;
+  const state = g.continuation_state;
   const mover = g.mover?.state ?? "unknown";
+  const after =
+    state === null
+      ? "no session starts after it"
+      : (startWords(state) ?? startWords("never_dispatched"))?.open;
   const reason =
-    mover === "not_watched"
+    mover === "not_watched" || mover === "retired"
       ? "waits, nothing is known to move it"
       : mover === "landed"
         ? "is about to end"
-        : starts
-          ? "waits, then a session starts"
-          : "waits, no session starts after it";
+        : state === "never_dispatched" || after === undefined
+          ? "waits"
+          : `waits, ${after}`;
   const moved = Object.hasOwn(MOVED, mover) ? MOVED[mover] : undefined;
   return {
     open: true,
@@ -261,8 +452,8 @@ function openGate(g: SubprojectMemberGate): GateWords {
     says: [
       `Waits until ${afterWhen(kindWords(g.predicate_kind).line)}.`,
       moved,
-      starts ? "Then a session starts." : "No session starts after it.",
-    ].filter((s): s is string => s !== undefined),
+      after && `${capitalised(after)}.`,
+    ].filter((s): s is string => !!s),
   };
 }
 
@@ -282,12 +473,21 @@ function gateWords(g: SubprojectMemberGate): GateWords {
     return over("how it stands is not known", "How it stands is not known.");
   const state = g.continuation_state;
   if (state === null) return over("over", "That happened.");
-  const after = Object.hasOwn(AFTER_IT, state) ? AFTER_IT[state] : undefined;
-  const words = after ?? "what followed is not known";
+  const words = startWords(state)?.over ?? "what followed is not known";
   return over(`over, ${words}`, `That happened, and ${words}.`);
 }
 
-const stuck = (g: SubprojectMemberGate) => g.mover?.state === "not_watched";
+const stuck = (g: SubprojectMemberGate) =>
+  g.mover?.state === "not_watched" || g.mover?.state === "retired";
+
+const ONLY_A_GUESS =
+  "Whether it belongs to this group is not certain: it was set on the same computer at that time.";
+
+/** The name somebody gave it, else what it waits for. */
+export const gateName = (
+  g: Pick<SubprojectMemberGate, "phase_name" | "predicate_kind">
+): string =>
+  withoutMarks(g.phase_name ?? "") || kindWords(g.predicate_kind).line;
 
 /** Open ones first, and among them those that nothing moves. */
 export function groupGates(
@@ -299,12 +499,16 @@ export function groupGates(
   return detail.gates
     .map((g) => {
       const words = gateWords(g);
-      const { label, line } = kindWords(g.predicate_kind);
+      const guessed = g.attribution === "uncertain";
       const gate: GroupGate = {
         id: g.gate_id,
-        name: withoutMarks(g.phase_name ?? "") || line,
-        tag: label,
+        name: gateName(g),
+        tag: kindWords(g.predicate_kind).label,
         ...words,
+        says: guessed ? [...words.says, ONLY_A_GUESS] : words.says,
+        stuck: words.open && stuck(g),
+        guessed,
+        note: g.mover?.summary?.trim() || null,
         setBy:
           g.registered_by_session === null
             ? null
@@ -346,18 +550,25 @@ export function gatesWords(
   gates: readonly GroupGate[] | null
 ): string {
   if (gates === null) return "Which gates it has could not be read.";
-  const open = gates.filter((g) => g.open).length;
+  const waits = gates.filter((g) => g.open);
+  const open = waits.length;
+  const guessed = waits.filter((g) => g.guessed).length;
   const part = partReadWords(detail);
   const full = gates.length >= MOST_GATES;
+  const unread = !wasRead(detail, "gates");
   const more = part
     ? ` Only ${part} were read, so there may be more.`
-    : full
+    : full || (unread && gates.length > 0)
       ? " There may be more."
-      : "";
+      : unread
+        ? " Not all of its gates could be read."
+        : "";
   if (gates.length === 0)
-    return part ? `None is known.${more}` : "It has none.";
+    return more ? `None is known.${more}` : "It has none.";
   if (open > 0)
-    return `${open} still ${isOrAre(open, "waits", "wait")}.${more}`;
+    return `${open} still ${isOrAre(open, "waits", "wait")}${
+      guessed > 0 ? `, ${guessed} of them may belong elsewhere` : ""
+    }.${more}`;
   return `${full ? `None of the ${gates.length} listed waits` : "None waits"} any more.${more}`;
 }
 

@@ -9,7 +9,15 @@ import {
 import type { PlanRow } from "@/components/admin/coord/plan-progress/types";
 import type { SubprojectDetailResponse } from "@/lib/api/operations/coordSubprojects";
 import { namesOfPlans, readGroup, type PlansReading } from "./groupPlans";
-import { because, gateOfGroup, group, member, unit } from "./testGroup";
+import {
+  because,
+  gateOfGroup,
+  group,
+  member,
+  start,
+  unit,
+  unreadPart,
+} from "./testGroup";
 
 const HIS = "2026-12-01-needs-him";
 const WAITS = ["a", "b", "c", "d"].map((x) => `2026-12-0${2}-waits-${x}`);
@@ -163,6 +171,28 @@ describe("the name of a group", () => {
   });
 });
 
+describe("a name that coord made out of ids", () => {
+  const called = (title: string, more: Parameters<typeof group>[0] = {}) => {
+    const { title: words, alsoCalled } = read(
+      group({ ...more, subproject: { title } })
+    );
+    return [words, alsoCalled];
+  };
+  const gate = "Continuation of gate 132fc978";
+
+  it("becomes words, with the stored one beside it", () => {
+    expect(called(gate, { gates: [gateOfGroup()] })).toEqual([
+      "Work after “Phase 5 resume”",
+      gate,
+    ]);
+    const change = "gate-continuation:claim:pr:qontinui/qontinui-web#143";
+    expect(called(change)).toEqual(["Work on #143 in qontinui-web", change]);
+    expect(called(gate)).toEqual(["A group without a name", gate]);
+    const id = "132fc978-0000-4000-8000-000000000001";
+    expect(called(id)).toEqual(["A group without a name", id]);
+  });
+});
+
 describe("how large a group is", () => {
   it("is its number of sessions, since the day it was made", () => {
     const old = group({
@@ -178,6 +208,24 @@ describe("how large a group is", () => {
       sessions: [member(), member({ agent_session_id: "b" })],
     });
     expect(read(uncounted).size).toBe("At least 2 sessions since 26 November.");
+  });
+
+  it("is not said when nothing is known of it", () => {
+    const sizes = (more: Parameters<typeof group>[0]) =>
+      read(
+        group({
+          ...more,
+          subproject: {
+            sessions: { live: null, total: null },
+            ...more?.subproject,
+          },
+        })
+      ).size;
+    expect(sizes({ sessions: [] })).toBe("Made on 26 November.");
+    expect(sizes({ sessions: [start(daysAgo(1))] })).toBe(
+      "Made on 26 November."
+    );
+    expect(sizes({ sessions: [], subproject: { created_at: "" } })).toBe("");
   });
 });
 
@@ -228,6 +276,36 @@ describe("the line about the plans of a group", () => {
       headline: "All its 2 plans are shipped.",
       detail: [],
     });
+  });
+
+  const SHIPPED_ONE = [row({ slug: "a", ...DONE })];
+  const shipped = (more: Parameters<typeof group>[0]) =>
+    read(group({ work_units: units(SHIPPED_ONE), ...more }), named(SHIPPED_ONE))
+      .line;
+
+  it("is not green while a gate of the group stands still", () => {
+    const mover = { state: "not_watched", summary: "" };
+    expect(shipped({ gates: [gateOfGroup({ mover })] })).toMatchObject({
+      tone: "amber",
+      headline:
+        "Its one plan is shipped, but 1 gate still waits and nothing is known to move it.",
+    });
+    expect(shipped({ gates: [gateOfGroup()] }).tone).toBe("green");
+    const over = gateOfGroup({ mover, verdict: "cleared" });
+    expect(shipped({ gates: [over] }).tone).toBe("green");
+  });
+
+  it("is not green when what waits there could not be read", () => {
+    const line = shipped({ verdict: { sources: [unreadPart("questions")] } });
+    expect(line.tone).toBe("grey");
+    expect(line.detail).toContain(
+      "Whether something here waits for you could not be read."
+    );
+  });
+
+  it("says when not all of its plans could be read", () => {
+    const line = shipped({ verdict: { sources: [unreadPart("work_units")] } });
+    expect(line.detail).toContain("Not all of its plans could be read.");
   });
 
   it("has the sentences of the plan when there is one", () => {
@@ -387,7 +465,8 @@ describe("where coord answers its list by name with a 404", () => {
       tone: "red",
       headline: "1 of its 6 plans has stopped.",
       detail: [
-        "1 is in progress, 2 wait, 1 has no known status, 1 is shipped.",
+        "1 is in progress, 2 wait, 1 is marked as shipped.",
+        "Whether 1 other needs you could not be read.",
         "Whether one of them needs you, or will not start, is not known here. Open a plan to see.",
       ],
     });
@@ -395,11 +474,11 @@ describe("where coord answers its list by name with a 404", () => {
       plans.map((p) => [p.line.title, p.line.badge, p.line.reason])
     ).toEqual([
       ["B", null, "Stopped · phases 2, 4 left"],
+      ["D", null, "In progress · phases 2, 4 left"],
       ["F", null, "In progress · phases 2, 4 left"],
       ["C", null, "Waiting · phases 2, 4 left"],
       ["E", null, "Waiting · phases left unknown"],
-      ["D", null, "Status not known · phases 2, 4 left"],
-      ["A", null, "Shipped · phases 2, 4 left"],
+      ["A", null, "Marked shipped · phases 2, 4 left"],
     ]);
   });
 
@@ -416,18 +495,40 @@ describe("where coord answers its list by name with a 404", () => {
 });
 
 describe("finished plans where coord answers its list with a 404", () => {
-  it("leave nothing open that is not known here", () => {
-    const finished = group({
-      work_units: [
-        unit("a", { project_state_class: "shipped" }),
-        unit("b", { project_state_class: "closed_other" }),
+  const line = (phases_remaining: number[] | null) =>
+    read(
+      group({
+        work_units: [
+          unit("a", { project_state_class: "shipped", phases_remaining }),
+          unit("b", {
+            project_state_class: "closed_other",
+            phases_remaining: [],
+          }),
+        ],
+      }),
+      named([], new Map(), { served: false })
+    ).line;
+
+  it("are never green: whether they are confirmed is not known here", () => {
+    expect(line([2, 4])).toEqual({
+      tone: "amber",
+      headline: "1 of its 2 plans is marked as shipped.",
+      detail: [
+        "1 is closed.",
+        "Whether its work is confirmed is not known here. Open a plan to see.",
       ],
     });
-    const notServed = named([], new Map(), { served: false });
-    expect(read(finished, notServed).line).toEqual({
-      tone: "green",
-      headline: "1 of its 2 plans is shipped.",
-      detail: ["1 is closed."],
+    expect(line([]).tone).toBe("grey");
+  });
+
+  it("are nothing to ask about when all of them are closed", () => {
+    const closed = group({
+      work_units: [unit("b", { project_state_class: "closed_other" })],
+    });
+    expect(read(closed, named([], new Map(), { served: false })).line).toEqual({
+      tone: "grey",
+      headline: "Its one plan is closed.",
+      detail: [],
     });
   });
 });
@@ -498,6 +599,28 @@ describe("what a group asks him", () => {
     { refs: [{ type: "gate", id: "g-7", label: "Phase 1b held" }] }
   );
 
+  it("is in words when nobody gave the approval a name", () => {
+    const reason = because("needs_operator", "…", {
+      refs: [
+        { type: "gate", id: "g-7", label: "operator_approval gate 1a2b3c4d" },
+      ],
+    });
+    const text = (more: Parameters<typeof group>[0]) =>
+      read(
+        group({
+          ...more,
+          verdict: { headline: "needs_you", reasons: [reason] },
+        })
+      ).asks[0]?.ask.text;
+    expect(text({})).toBe("Somebody approves something");
+    const gate = gateOfGroup({
+      gate_id: "g-7",
+      phase_name: null,
+      predicate_kind: "operator_approval",
+    });
+    expect(text({ gates: [gate] })).toBe("Somebody approves something");
+  });
+
   it("is what its plans ask, and what none of them asks", () => {
     const { asks, line } = read(
       seven({
@@ -565,6 +688,11 @@ describe("what a group asks him", () => {
   });
 });
 
+const lost = (continuation_state: string, summary: string) =>
+  because("continuation_not_running", summary, {
+    detail: { continuation_state },
+  });
+
 describe("the line about a group without a plan", () => {
   const withReasons = (
     ...reasons: ReturnType<typeof because>[]
@@ -577,10 +705,7 @@ describe("the line about a group without a plan", () => {
       group(
         withReasons(
           because("source_unreadable", "gates could not be read: …"),
-          because(
-            "continuation_not_running",
-            "gate `x` cleared but its continuation is not running: cancelled — withdrawn; nothing will dispatch it"
-          )
+          lost("cancelled", "gate `x` is not running: …")
         )
       )
     );
@@ -594,36 +719,120 @@ describe("the line about a group without a plan", () => {
   });
 
   it.each([
+    // The cause stands in the state. The text can say anything.
     [
-      "continuation_not_running",
-      "gate `x` cleared but its continuation is not running: claimed, but the spawn FAILED: never started",
+      lost("spawn_failed", "spawn FAILED: the allocation was cancelled"),
       "a session that should have gone on with it never started",
     ],
     [
-      "continuation_not_running",
-      "gate `x` cleared but its continuation is not running: unheard of",
+      lost("expired", "gate `cancelled` cleared but …"),
+      "the start of a session that should have gone on with it has expired",
+    ],
+    [
+      lost("unheard of", "gate `cancelled` cleared but …"),
       "no session went on with it when one should have",
     ],
     [
-      "gate_should_have_fired",
-      "gate `x` has been open longer than it should be",
+      because("gate_should_have_fired", "gate `x` has been open longer"),
       "it has waited for something longer than it should",
     ],
     [
-      "gate_unsatisfiable",
-      "gate `x` waits on qontinui/qontinui-coord#4099, which closed without landing",
+      because(
+        "gate_unsatisfiable",
+        "gate `after qontinui/qontinui-web#12 lands` waits on qontinui/qontinui-coord#4099, which closed without landing",
+        {
+          refs: [
+            { type: "gate", id: "g", label: "after qontinui/qontinui-web#12" },
+            { type: "pr", id: "qontinui/qontinui-coord#4099", label: "raw" },
+          ],
+        }
+      ),
       "it waits for #4099 in qontinui-coord, which was closed without landing",
     ],
     [
-      "gate_unsatisfiable",
-      "?",
+      because("gate_unsatisfiable", "waits on o/r#7, closed without landing"),
       "it waits for something that can no longer happen",
     ],
-    ["abandoned", "…", "its work is not finished, and no session is on it"],
-  ])("has words for %s: %s", (kind, summary, words) => {
-    expect(read(group(withReasons(because(kind, summary)))).line.headline).toBe(
+    [
+      because("abandoned", "…"),
+      "its work is not finished, and no session is on it",
+    ],
+  ])("has words for a reason: %#", (reason, words) => {
+    expect(read(group(withReasons(reason))).line.headline).toBe(
       `Nothing moves this group: ${words}.`
     );
+  });
+
+  it("says the reason when coord cannot say how the group stands", () => {
+    const { line } = read(
+      group({
+        verdict: {
+          headline: "unknown",
+          reasons: [
+            because("undetermined", "…"),
+            because("finish_undeclared", "…"),
+          ],
+        },
+      })
+    );
+    expect(line).toMatchObject({
+      tone: "amber",
+      headline:
+        "One of its sessions ended without saying whether its work is finished.",
+    });
+  });
+
+  it("says what is open in a group that somebody marked as done", () => {
+    const closed = (more: Parameters<typeof group>[0]) =>
+      read(
+        group({
+          ...more,
+          subproject: {
+            status: "done",
+            closed_at: daysAgo(4),
+            ...more?.subproject,
+          },
+          verdict: { headline: "done" },
+        })
+      ).line;
+    expect(
+      closed({
+        gates: [gateOfGroup(), gateOfGroup({ verdict: "cleared" })],
+        sessions: [member({ liveness: "live", session_status: null })],
+      })
+    ).toMatchObject({
+      tone: "amber",
+      headline:
+        "It was marked as done on 29 December. 1 gate still waits and 1 session has not ended.",
+    });
+    expect(closed({})).toMatchObject({
+      tone: "grey",
+      headline: "It was marked as done on 29 December.",
+    });
+    expect(
+      closed({ subproject: { status: "archived", closed_at: null } }).headline
+    ).toBe("It was archived.");
+  });
+
+  it("says that something may wait for the operator when that was not read", () => {
+    const working = (source: string) =>
+      read(
+        group({
+          verdict: { headline: "working", sources: [unreadPart(source)] },
+        })
+      ).line.detail;
+    const words = "Whether something here waits for you could not be read.";
+    expect(working("questions")).toContain(words);
+    expect(working("gates")).toContain(words);
+    expect(working("sessions")).not.toContain(words);
+  });
+
+  it("does not say that it has no plan when coord could not look", () => {
+    const { line, plans } = read(
+      group({ verdict: { sources: [unreadPart("work_units")] } })
+    );
+    expect(plans).toEqual([]);
+    expect(line.detail).toContain("Whether it has a plan could not be read.");
   });
 
   it("gives coord's note for a reason it does not know, but no machine text", () => {

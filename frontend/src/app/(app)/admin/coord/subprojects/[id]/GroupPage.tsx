@@ -20,17 +20,23 @@ import {
   ROWS_TICK_MS,
   useClock,
 } from "@/app/(app)/admin/coord/_shared/agoClock";
-import { Clamped } from "@/components/admin/coord/plan-progress/planPageParts";
+import {
+  Clamped,
+  RawTexts,
+} from "@/components/admin/coord/plan-progress/planPageParts";
 import { ToneStrip } from "@/components/admin/coord/plan-progress/ToneStrip";
 import { useWide } from "@/components/admin/coord/plan-progress/useWide";
 import {
   agoWords,
-  clockWords,
+  listWords,
+  MINUTE,
   msOf,
   onDayWords,
 } from "@/components/admin/coord/plan-progress/words";
 import { ContinueDialog } from "@/components/admin/coord/subprojects/ContinueDialog";
+import type { GroupPart } from "@/components/admin/coord/subprojects/groupMembers";
 import {
+  isOver,
   namesOfPlans,
   readGroup,
   type GroupReading,
@@ -53,6 +59,7 @@ import {
 import {
   GroupGates,
   GroupHistory,
+  GroupNextSteps,
   GroupNotePart,
   GroupPullRequests,
   GroupSessions,
@@ -69,9 +76,13 @@ const WIDE_FROM = 1600;
 
 const ALL_GROUPS = "/admin/coord/subprojects?tab=all";
 
-const at = (iso: string | null) => {
-  const ms = msOf(iso);
-  return ms === null ? "an unknown time" : clockWords(ms);
+/** After this long without a fresh read nothing here is known to be good. */
+const TOO_OLD = 10 * MINUTE;
+
+const KEPT_WORDS: Record<GroupPart, string> = {
+  work_units: "which plans it has",
+  sessions: "which sessions it has",
+  gates: "which gates it has",
 };
 
 const Small = ({ children, name }: { children: ReactNode; name: string }) => (
@@ -98,12 +109,26 @@ function UnderTheName({
   const on = closed === null ? "" : ` ${onDayWords(closed, now)}`;
   return (
     <div className="mt-1 space-y-0.5">
-      <Small name="size">
-        {group.size}
-        {group.alsoCalled !== null && ` Also called “${group.alsoCalled}”.`}
-      </Small>
-      {status === "done" && <Small name="declared">Marked as done{on}.</Small>}
-      {status === "archived" && <Small name="declared">Archived{on}.</Small>}
+      {(group.size !== "" || group.alsoCalled !== null) && (
+        <Clamped
+          text={[
+            group.size,
+            group.alsoCalled !== null && `Also called “${group.alsoCalled}”.`,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          clamp="line-clamp-3"
+          className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+          data-testid="coord-subproject-size"
+        />
+      )}
+      {/* Without a plan the line of the page says this. */}
+      {group.plans.length > 0 && status === "done" && (
+        <Small name="declared">Marked as done{on}.</Small>
+      )}
+      {group.plans.length > 0 && status === "archived" && (
+        <Small name="declared">Archived{on}.</Small>
+      )}
       {detail.resolved_from && (
         <Small name="resolved-from">
           The group you opened was merged into this one.
@@ -120,33 +145,40 @@ function StateLine({
   now,
 }: {
   line: GroupReading["line"];
-  read: Pick<SubprojectDetailState, "readAt" | "failure">;
+  read: Pick<SubprojectDetailState, "readAt" | "failure" | "kept">;
   plansAreLate: boolean;
   now: number;
 }) {
   const readAt = msOf(read.readAt);
+  const late = read.failure !== null;
+  const old = late && readAt !== null && now - readAt > TOO_OLD;
   const says = [
     ...line.detail,
+    read.kept.length > 0 &&
+      `From an earlier read, because the last one did not get it: ${listWords(
+        read.kept.map((part) => KEPT_WORDS[part])
+      )}.`,
     plansAreLate &&
       "How far some of its plans got may be out of date: the last refresh failed.",
-    read.failure === null &&
-      readAt !== null &&
-      `The group was read ${agoWords(readAt, now)}.`,
+    !late && readAt !== null && `The group was read ${agoWords(readAt, now)}.`,
   ].filter(Boolean);
   return (
     <ToneStrip
-      tone={line.tone}
+      tone={old && line.tone !== "red" ? "amber" : line.tone}
       headline={line.headline}
       detail={
         <>
           {says.join(" ")}
           {read.failure !== null && (
-            <span data-testid="coord-subproject-stale">
-              {" "}
-              This may be out of date: the last refresh failed (
-              {readFailureWords(read.failure)}). The group was read at{" "}
-              {at(read.readAt)}.
-            </span>
+            <>
+              <span data-testid="coord-subproject-stale">
+                {" "}
+                This may be out of date: the last refresh failed.
+                {readAt !== null &&
+                  ` The group was read ${onDayWords(readAt, now)}.`}
+              </span>
+              <RawTexts texts={[readFailureWords(read.failure)]} />
+            </>
           )}
         </>
       }
@@ -158,36 +190,45 @@ function StateLine({
 /** What stands in the place of a group that is not there. */
 function NoGroup({
   state: { absence, failure, readAt },
+  now,
 }: {
   state: SubprojectDetailState;
+  now: number;
 }) {
+  const at = msOf(readAt);
   if (absence !== null)
     return (
       <div className="space-y-2 text-sm">
         <p data-testid="coord-subproject-not-found">
-          There is no session group with this address in this project. It may
-          have been archived, or the link is wrong.{" "}
+          There is no session group with this address in this project.{" "}
           <Link href={ALL_GROUPS} className="underline underline-offset-2">
             All session groups
           </Link>
         </p>
         {failure !== null && (
-          <p
+          <div
             className="text-xs text-muted-foreground"
             role="status"
             data-testid="coord-subproject-not-found-stale"
           >
-            Coord said so at {at(readAt)}. The last refresh failed (
-            {readFailureWords(failure)}), so whether it exists now is not known.
-          </p>
+            {at !== null && `Coord said so ${onDayWords(at, now)}. `}
+            The last refresh failed, so whether it exists now is not known.
+            <RawTexts texts={[readFailureWords(failure)]} />
+          </div>
         )}
       </div>
     );
   return failure !== null ? (
     <ToneStrip
       tone="amber"
-      headline={`This session group could not be read: ${readFailureWords(failure)}.`}
-      detail="Whether it exists, and how it stands, is not known."
+      headline="This session group could not be read."
+      detail={
+        <>
+          Whether it exists, and how it stands, is not known. The page asks
+          again every minute.
+          <RawTexts texts={[readFailureWords(failure)]} />
+        </>
+      }
       data-testid="coord-subproject-unknown"
     />
   ) : (
@@ -203,11 +244,14 @@ function NoGroup({
  *  read then, and a reread never changes a field under somebody who types. */
 function Dialogs({
   detail,
+  name,
   dialog,
   onClose,
   onChanged,
 }: {
   detail: SubprojectDetailResponse;
+  /** What the page calls the group: the forms call it the same. */
+  name: string;
   dialog: OpenDialog;
   onClose: () => void;
   onChanged: () => void;
@@ -221,7 +265,7 @@ function Dialogs({
           open
           onClose={onClose}
           subprojectId={subproject.id}
-          subprojectTitle={subproject.title}
+          groupName={name}
           suggestedRepos={defaultContinueRepos(detail.prs ?? [])}
           nextSteps={detail.next_steps ?? null}
           onContinued={onChanged}
@@ -243,7 +287,7 @@ function Dialogs({
         <MergeDialog
           open
           onClose={onClose}
-          subproject={subproject}
+          group={{ id: subproject.id, name }}
           onMerged={(intoId) =>
             router.push(
               `/admin/coord/subprojects/${encodeURIComponent(intoId)}`
@@ -256,7 +300,7 @@ function Dialogs({
         <MoveDialog
           open
           onClose={onClose}
-          subproject={subproject}
+          group={{ id: subproject.id, name }}
           preset={dialog.preset}
           onMoved={onChanged}
         />
@@ -281,9 +325,9 @@ export function GroupPage({ id }: { id: string }) {
     setDialog({ kind: "move", preset });
   const withoutPlan = group?.plans.length === 0;
   // With nothing open that a plan could tell, going on is the page's own act.
-  const continueAtTheTop =
-    group?.plans.every((p) => p.kind === "shipped" || p.kind === "closed") ??
-    false;
+  const continueAtTheTop = group?.plans.every(isOver) ?? false;
+  const isNext =
+    continueAtTheTop && group?.line.tone === "red" && group.asks.length === 0;
 
   const whatHappenedAndWhatToChange = (one: SubprojectDetailResponse) => (
     <>
@@ -292,6 +336,7 @@ export function GroupPage({ id }: { id: string }) {
         detail={one}
         wide={wide}
         continueAtTheTop={continueAtTheTop}
+        isNext={isNext}
         onOpen={setDialog}
         onChanged={refresh}
       />
@@ -326,7 +371,7 @@ export function GroupPage({ id }: { id: string }) {
           <Clamped
             as="h2"
             text={group?.title ?? "Session group"}
-            clamp="@max-[36rem]/plan-page:line-clamp-3"
+            clamp="line-clamp-3"
             className="text-sm font-semibold [overflow-wrap:anywhere]"
             data-testid="coord-subproject-title"
           />
@@ -336,10 +381,7 @@ export function GroupPage({ id }: { id: string }) {
         </div>
         <div className="order-4 col-span-2 empty:hidden @min-[45rem]/plan-page:order-none @min-[45rem]/plan-page:col-span-1">
           {group !== null && continueAtTheTop && (
-            <ContinueButton
-              main={group.line.tone === "red" && group.asks.length === 0}
-              onOpen={setDialog}
-            />
+            <ContinueButton main={isNext} onOpen={setDialog} />
           )}
         </div>
         <RefreshButton
@@ -351,7 +393,7 @@ export function GroupPage({ id }: { id: string }) {
         />
         <div className="order-3 col-span-full @min-[45rem]/plan-page:order-none">
           {group === null ? (
-            <NoGroup state={state} />
+            <NoGroup state={state} now={now} />
           ) : (
             <StateLine
               line={group.line}
@@ -401,6 +443,7 @@ export function GroupPage({ id }: { id: string }) {
                 onMove={onMove}
               />
               <GroupPullRequests detail={detail} wide={wide} />
+              <GroupNextSteps detail={detail} wide={wide} />
               {!withoutPlan && (
                 <>
                   <GroupGates detail={detail} wide={wide} />
@@ -421,6 +464,7 @@ export function GroupPage({ id }: { id: string }) {
           {dialog !== null && (
             <Dialogs
               detail={detail}
+              name={group.title}
               dialog={dialog}
               onClose={() => setDialog(null)}
               onChanged={refresh}

@@ -7,6 +7,7 @@
  * page says what it cannot say.
  */
 
+import { describePlanStatus } from "@/components/admin/coord/planStatus";
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
 import {
   asksOf,
@@ -29,15 +30,32 @@ import {
   agoWords,
   counted,
   dayWords,
+  listWords,
   msOf,
+  onDayWords,
+  sessionName,
   withoutMarks,
 } from "@/components/admin/coord/plan-progress/words";
 import type {
   SubprojectDetailResponse,
   SubprojectMemberUnit,
 } from "@/lib/api/operations/coordSubprojects";
-import { manySessions, partReadWords } from "./groupMembers";
-import { asksInVerdict, failedCheck, reasonSentence } from "./groupReasons";
+import {
+  gateName,
+  groupGates,
+  groupSessions,
+  manySessions,
+  partReadWords,
+  rowsOf,
+  wasRead,
+} from "./groupMembers";
+import {
+  asksInVerdict,
+  asksMayBeMissing,
+  failedCheck,
+  reasonAlone,
+  reasonSentence,
+} from "./groupReasons";
 import { headlineKindOf, phasesRemainingWords } from "./subprojectStatus";
 
 /** What is known of coord's list by name. */
@@ -72,7 +90,7 @@ export interface GroupReading {
   title: string;
   /** What other pages call it, when its title here is another one. */
   alsoCalled: string | null;
-  /** "66 sessions since 26 November." */
+  /** "66 sessions since 26 November."; empty when nothing is known of it. */
   size: string;
   line: GroupLine;
   asks: GroupAsk[];
@@ -104,7 +122,7 @@ function planInItsName(detail: SubprojectDetailResponse): string | null {
 
 /** The names of the plans whose state the page shows. */
 export function namesOfPlans(detail: SubprojectDetailResponse): string[] {
-  const own = (detail.work_units ?? []).map((u) => u.slug);
+  const own = (rowsOf(detail, "work_units") ?? []).map((u) => u.slug);
   const named = planInItsName(detail);
   return named === null || own.includes(named) ? own : [...own, named];
 }
@@ -134,6 +152,22 @@ function storedName(detail: SubprojectDetailResponse): string {
   return cut && full?.startsWith(cut) ? full : title || slug;
 }
 
+const CONTINUES_A_GATE = /^continuation of gate ([0-9a-f]{8})/i;
+const ONLY_AN_ID = /^[0-9a-f]{8}(?:-[0-9a-f-]{27})?$/i;
+
+/** Coord makes some names out of ids. Those become words, or null. */
+function nameInWords(
+  stored: string,
+  detail: SubprojectDetailResponse
+): string | null {
+  const id = CONTINUES_A_GATE.exec(stored)?.[1]?.toLowerCase();
+  if (id !== undefined) {
+    const gate = detail.gates?.find((g) => g.gate_id.startsWith(id));
+    return gate ? `Work after “${gateName(gate)}”` : null;
+  }
+  return ONLY_AN_ID.test(stored) ? null : sessionName(stored);
+}
+
 /** A name without what two writers of the same name add differently. */
 function bareName(name: string): string {
   return withoutMarks(name)
@@ -154,8 +188,12 @@ function nameOf(
 ): Pick<GroupReading, "title" | "alsoCalled"> {
   const { title, title_source } = detail.subproject;
   const main = mainPlan(detail);
-  if ((title_source === "explicit" && title) || !main)
-    return { title: storedName(detail), alsoCalled: null };
+  if (title_source === "explicit" && title) return { title, alsoCalled: null };
+  if (!main) {
+    const stored = storedName(detail);
+    const words = nameInWords(stored, detail) ?? "A group without a name";
+    return { title: words, alsoCalled: words === stored ? null : stored };
+  }
   const others = detail.work_units.length - 1;
   const plan = titleOf(main);
   return {
@@ -166,8 +204,10 @@ function nameOf(
 
 function sizeOf(detail: SubprojectDetailResponse, now: number): string {
   const since = msOf(detail.subproject.created_at);
+  const day = since === null ? null : dayWords(since, now);
   const many = manySessions(detail);
-  return since === null ? `${many}.` : `${many} since ${dayWords(since, now)}.`;
+  if (many === null) return day === null ? "" : `Made on ${day}.`;
+  return day === null ? `${many}.` : `${many} since ${day}.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,7 +278,8 @@ const KIND_OF_CLASS: Readonly<Record<string, PlanStateKind | undefined>> = {
   blocked_on_dependency: "waiting",
   in_flight: "in_progress",
   not_started: "not_started",
-  shipped: "shipped",
+  // That every phase is confirmed is not known here, so it is no green.
+  shipped: "marked_shipped",
   closed_other: "closed",
 };
 
@@ -263,11 +304,16 @@ function unreadPlan(
 /** Of these only a word and the phases that are left are known. */
 function planByClass(unit: SubprojectMemberUnit): GroupPlan {
   // Coord's class says "waits for another plan" of these too.
-  const kind =
+  const known =
     statusKindOf(unit.status) === "blocked"
       ? "blocked"
-      : (KIND_OF_CLASS[unit.project_state_class ?? ""] ?? "unknown_status");
-  const { badge } = lookOf(kind);
+      : KIND_OF_CLASS[unit.project_state_class ?? ""];
+  // Without a class only the word that somebody gave it is known.
+  const kind = known ?? "not_known";
+  const badge =
+    known === undefined
+      ? describePlanStatus(unit.status).label
+      : lookOf(known).badge;
   const left = phasesRemainingWords(unit.phases_remaining);
   return {
     unit,
@@ -323,21 +369,34 @@ function byUrgency(a: GroupPlan, b: GroupPlan): number {
 interface KindCount {
   kind: PlanStateKind;
   n: number;
+  /** What follows the number. */
+  words: string;
 }
+
+/** Whether a plan is marked as shipped, and nothing says whether the proof is
+ *  missing: that stands only in coord's list. */
+const proofNotKnown = (p: GroupPlan) =>
+  p.kind === "marked_shipped" && p.row === null;
+
+/** Nothing of it is open, as far as the page knows. */
+export const isOver = (p: GroupPlan): boolean =>
+  p.kind === "shipped" || p.kind === "closed" || proofNotKnown(p);
 
 function countKinds(plans: readonly GroupPlan[]): KindCount[] {
   return URGENCY.flatMap((kind) => {
-    const n = plans.filter((p) => p.kind === kind).length;
-    return n === 0 ? [] : [{ kind, n }];
+    const some = plans.filter((p) => p.kind === kind);
+    const n = some.length;
+    if (n === 0) return [];
+    const words = some.every(proofNotKnown)
+      ? `${n === 1 ? "is" : "are"} marked as shipped`
+      : COUNTED[kind][n === 1 ? 0 : 1];
+    return [{ kind, n, words }];
   });
 }
 
-const wordsFor = (kind: PlanStateKind, n: number) =>
-  COUNTED[kind][n === 1 ? 0 : 1];
-
 const plansWords = (n: number) => (n === 1 ? "its plan" : `its ${n} plans`);
 
-function headlineOf({ kind, n }: KindCount, all: number): string {
+function headlineOf({ kind, n, words }: KindCount, all: number): string {
   if (kind === "not_known")
     return all === 1
       ? "Not known whether its plan needs you: it could not be read."
@@ -346,7 +405,6 @@ function headlineOf({ kind, n }: KindCount, all: number): string {
             ? `none of its ${all} plans could be read`
             : `${n} of its ${all} plans could not be read`
         }.`;
-  const words = wordsFor(kind, n);
   if (all === 1) return `Its one plan ${words}.`;
   return n === all
     ? `All its ${all} plans ${words}.`
@@ -358,7 +416,46 @@ function countsWords(counts: readonly KindCount[]): string | null {
   const known = counts.filter((c) => c.kind !== "not_known");
   return known.length === 0
     ? null
-    : `${known.map((c) => `${c.n} ${wordsFor(c.kind, c.n)}`).join(", ")}.`;
+    : `${known.map((c) => `${c.n} ${c.words}`).join(", ")}.`;
+}
+
+/** What the answer by name does not hold. Null when nothing is missing. */
+function notServedWords(plans: readonly GroupPlan[]): string | null {
+  const one = plans.length === 1;
+  const look = one ? "Open it to see." : "Open a plan to see.";
+  if (plans.some((p) => !isOver(p)))
+    return `Whether ${one ? "it" : "one of them"} needs you, or will not start, is not known here. ${look}`;
+  const n = plans.filter(proofNotKnown).length;
+  return n === 0
+    ? null
+    : `Whether ${n === 1 ? "its" : "their"} work is confirmed is not known here. ${look}`;
+}
+
+const MAY_ASK = "Whether something here waits for you could not be read.";
+const MAY_ASK_MORE =
+  "Whether something else here waits for you could not be read.";
+
+const waits = (n: number) =>
+  `${counted(n, "gate")} still ${n === 1 ? "waits" : "wait"}`;
+
+/** Green says that nothing is owed. A gate that stands still is owed, and what
+ *  was not read can be. */
+function inTheEnd(
+  line: GroupLine,
+  detail: SubprojectDetailResponse
+): GroupLine {
+  if (line.tone !== "green") return line;
+  const stuck = (groupGates(detail) ?? []).filter((g) => g.stuck).length;
+  if (stuck > 0)
+    return {
+      ...line,
+      tone: "amber",
+      headline: line.headline.replace(
+        /\.$/,
+        `, but ${waits(stuck)} and nothing is known to move ${stuck === 1 ? "it" : "them"}.`
+      ),
+    };
+  return asksMayBeMissing(detail) ? { ...line, tone: "grey" } : line;
 }
 
 const ASKS_ONE = {
@@ -367,6 +464,7 @@ const ASKS_ONE = {
 } as const;
 
 function lineOfPlans(
+  detail: SubprojectDetailResponse,
   plans: readonly GroupPlan[],
   reading: PlansReading,
   loose: readonly GroupAsk[]
@@ -391,18 +489,16 @@ function lineOfPlans(
   const [top, ...others] = counts;
   if (top === undefined) return first([], "grey", "It has no plan.");
   const unread = others.find((c) => c.kind === "not_known")?.n ?? 0;
-  const open = plans.some((p) => p.kind !== "shipped" && p.kind !== "closed");
   const rest = [
     unread > 0 &&
       (unread === 1
         ? "Whether 1 other needs you could not be read."
         : `Whether ${unread} others need you could not be read.`),
     reading.reading && "Coord is still reading how far some of them got.",
-    !reading.served &&
-      open &&
-      (all === 1
-        ? "Whether it needs you, or will not start, is not known here. Open it to see."
-        : "Whether one of them needs you, or will not start, is not known here. Open a plan to see."),
+    !reading.served && notServedWords(plans),
+    !wasRead(detail, "work_units") && "Not all of its plans could be read.",
+    asksMayBeMissing(detail) &&
+      (loose.length > 0 || top.kind === "needs_you" ? MAY_ASK_MORE : MAY_ASK),
     top.kind === "not_known" && "The page asks again every minute.",
   ].filter((s): s is string => !!s);
 
@@ -421,17 +517,56 @@ function lineOfPlans(
     loose.length === 0
       ? "."
       : `, and ${loose.length === 1 ? "1 more thing waits" : `${loose.length} more things wait`} for you.`;
+  // Marked as shipped with no phase left: nothing tells that work is owed.
+  const calm = plans.every(
+    (p) => isOver(p) && (p.row !== null || !p.unit?.phases_remaining?.length)
+  );
+  const tone = lookOf(top.kind).tone;
+  return inTheEnd(
+    {
+      tone: calm && tone === "amber" ? "grey" : tone,
+      headline: headlineOf(top, all).replace(/\.$/, also),
+      detail: [
+        ...(all === 1
+          ? plans[0]?.row
+            ? plans[0].line.says
+            : []
+          : [countsWords(others)]),
+        ...rest,
+      ].filter((s): s is string => s !== null),
+    },
+    detail
+  );
+}
+
+const CLOSED_AS: Readonly<Record<string, string | undefined>> = {
+  done: "It was marked as done",
+  archived: "It was archived",
+};
+
+/** What a person closed, and what is open in it all the same. */
+function closedByHand(
+  detail: SubprojectDetailResponse,
+  now: number
+): Pick<GroupLine, "tone" | "headline"> | null {
+  const { status, closed_at } = detail.subproject;
+  const words = CLOSED_AS[status];
+  if (words === undefined) return null;
+  const at = msOf(closed_at);
+  const gates = (groupGates(detail) ?? []).filter((g) => g.open).length;
+  const sessions = (groupSessions(detail, now) ?? []).filter(
+    (s) => s.over === false
+  ).length;
+  const open = [
+    gates > 0 && waits(gates),
+    sessions > 0 &&
+      `${counted(sessions, "session")} ${sessions === 1 ? "has" : "have"} not ended`,
+  ].filter((s): s is string => s !== false);
   return {
-    tone: lookOf(top.kind).tone,
-    headline: headlineOf(top, all).replace(/\.$/, also),
-    detail: [
-      ...(all === 1
-        ? plans[0]?.row
-          ? plans[0].line.says
-          : []
-        : [countsWords(others)]),
-      ...rest,
-    ].filter((s): s is string => s !== null),
+    tone: open.length > 0 ? "amber" : "grey",
+    headline: `${words}${at === null ? "" : ` ${onDayWords(at, now)}`}.${
+      open.length > 0 ? ` ${listWords(open)}.` : ""
+    }`,
   };
 }
 
@@ -450,10 +585,11 @@ function lineWithoutPlan(
   const last = msOf(detail.subproject.last_activity_at);
   const rest = [
     last !== null && `The last activity was ${agoWords(last, now)}.`,
-    Array.isArray(detail.work_units)
+    rowsOf(detail, "work_units") !== null
       ? "It belongs to no plan."
       : "Whether it has a plan could not be read.",
     part && `Only the gates of ${part} were read.`,
+    asksMayBeMissing(detail) && (asks.length > 0 ? MAY_ASK_MORE : MAY_ASK),
   ].filter((s): s is string => !!s);
   const line = (tone: Tone, headline: string): GroupLine => ({
     tone,
@@ -471,15 +607,21 @@ function lineWithoutPlan(
     );
   const headline = headlineKindOf(detail.verdict?.headline);
   if (headline === "needs_you") return line("red", "It waits for you.");
-  if (headline === "stalled") {
-    const reason = detail.verdict.reasons.find((r) => !failedCheck(r));
-    if (reason) return line("red", reasonSentence(reason));
-  }
+  const closed = closedByHand(detail, now);
+  if (closed !== null) return line(closed.tone, closed.headline);
+  const reason = detail.verdict?.reasons.find((r) => !failedCheck(r));
+  if (headline === "stalled" && reason)
+    return line("red", reasonSentence(reason, detail));
   if (headline === "done" || headline === "working" || headline === "waiting") {
     const [tone, words] = ALL_CLEAR[headline];
     return line(tone, words);
   }
-  return line("amber", "Whether anything moves it is not known.");
+  return line(
+    "amber",
+    reason && headline !== "stalled"
+      ? reasonAlone(reason, detail)
+      : "Whether anything moves it is not known."
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -506,7 +648,7 @@ export function readGroup(
   reading: PlansReading,
   now: number
 ): GroupReading {
-  const plans = (detail.work_units ?? [])
+  const plans = (rowsOf(detail, "work_units") ?? [])
     .map((unit) => planOf(unit, reading, now))
     .sort(byUrgency);
   const asked = new Set(
@@ -536,7 +678,7 @@ export function readGroup(
     size: sizeOf(detail, now),
     line:
       plans.length > 0
-        ? lineOfPlans(plans, reading, loose)
+        ? lineOfPlans(detail, plans, reading, loose)
         : lineWithoutPlan(detail, loose, now),
     asks: [...asksOfPlans(plans), ...loose],
     plans,

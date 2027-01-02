@@ -56,6 +56,7 @@ import {
   readFailureWords,
   classifySubprojectReadFailure,
 } from "./subprojectStatus";
+import { capitalised } from "../plan-progress/words";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -97,24 +98,24 @@ const TEXT_FIELD: Record<
 > = {
   title: {
     title: "Rename",
-    label: "Title",
+    label: "Name",
     description:
-      "A title set here is explicit: it stops following the root session's name.",
+      "A name set here stays: it no longer follows its first session or its plans.",
     multiline: false,
     required: true,
   },
   goal: {
     title: "Set the goal",
     label: "Goal",
-    description: "What this subproject is for, in a sentence or two.",
+    description: "What this group is for, in a sentence or two.",
     multiline: true,
     required: false,
   },
   next_steps_note: {
-    title: "Write the next-steps note",
-    label: "Next steps",
+    title: "Write the note for the next session",
+    label: "Note",
     description:
-      "The note heads the subproject's next steps and goes into the brief of the next Continue.",
+      "The note stands first among the next steps, and the next session that is started here is told it.",
     multiline: true,
     required: false,
   },
@@ -279,7 +280,7 @@ function SubprojectPicker({
       <div className="space-y-1">
         <Select value={value} onValueChange={onChange} disabled={disabled}>
           <SelectTrigger id={id} data-testid={testId}>
-            <SelectValue placeholder="Choose a subproject" />
+            <SelectValue placeholder="Choose a group" />
           </SelectTrigger>
           <SelectContent>
             {choices.items.map((s) => (
@@ -290,7 +291,7 @@ function SubprojectPicker({
           </SelectContent>
         </Select>
         <p className="m-0 text-xs text-muted-foreground">
-          {choices.truncated ? "The first 200 open subprojects. " : ""}
+          {choices.truncated ? "The first 200 open groups. " : ""}
           <button
             type="button"
             className="underline underline-offset-2 hover:text-foreground"
@@ -299,7 +300,7 @@ function SubprojectPicker({
               onChange("");
             }}
           >
-            Enter a subproject id instead
+            Enter the id of a group instead
           </button>
         </p>
       </div>
@@ -312,19 +313,19 @@ function SubprojectPicker({
         value={value}
         onChange={(e) => onChange(e.target.value.trim())}
         disabled={disabled}
-        placeholder="subproject id (uuid)"
+        placeholder="the id of a group"
         className="font-mono text-xs"
         spellCheck={false}
         data-testid={`${testId}-input`}
       />
       <p className="m-0 text-xs text-muted-foreground">
         {choices.state === "loading"
-          ? "Reading the open subprojects…"
+          ? "Reading the open groups…"
           : choices.state === "failed"
-            ? `The open subprojects could not be read (${choices.reason}); type the id.`
+            ? `The open groups could not be read (${choices.reason}); type the id.`
             : choices.items.length === 0 && !typed
-              ? "No other open subproject was found; type an id to use another."
-              : "Type the id of the subproject."}
+              ? "No other open group was found; type an id to use another."
+              : "Type the id of the group."}
       </p>
     </div>
   );
@@ -335,15 +336,15 @@ function SubprojectPicker({
 export function MergeDialog({
   open,
   onClose,
-  subproject,
+  group,
   onMerged,
 }: {
   open: boolean;
   onClose: () => void;
-  subproject: Pick<SubprojectSummary, "id" | "title">;
+  group: NamedGroup;
   onMerged: (intoId: string) => void;
 }) {
-  const choices = useSubprojectChoices(open, subproject.id);
+  const choices = useSubprojectChoices(open, group.id);
   const [target, setTarget] = useState("");
   const write = useWrite();
 
@@ -352,12 +353,10 @@ export function MergeDialog({
       ? choices.items.find((s) => s.id === target)?.title
       : undefined;
   const merge = async () => {
-    const answer = await write.run(() =>
-      mergeSubproject(subproject.id, target)
-    );
+    const answer = await write.run(() => mergeSubproject(group.id, target));
     if (answer === null) return;
     toast.success(
-      `Merged into ${targetTitle ?? answer.merged_into}: ${answer.moved_members} member${answer.moved_members === 1 ? "" : "s"} moved`
+      `Merged into ${targetTitle ?? answer.merged_into}: ${answer.moved_members} ${answer.moved_members === 1 ? "plan or session" : "plans and sessions"} moved`
     );
     onMerged(answer.merged_into ?? target);
     onClose();
@@ -375,11 +374,13 @@ export function MergeDialog({
         data-testid="subproject-merge-dialog"
       >
         <DialogHeader>
-          <DialogTitle>Merge “{subproject.title}” into…</DialogTitle>
+          <DialogTitle className="[overflow-wrap:anywhere]">
+            Merge {group.name} into…
+          </DialogTitle>
           <DialogDescription>
-            Every member — sessions and work units — moves into the subproject
-            you choose, and this one then opens as that one. Use it when two
-            subprojects are one piece of work.
+            All its plans and sessions move into the group you choose, and this
+            one then opens as that one. Use it when two groups are one piece of
+            work.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -405,9 +406,7 @@ export function MergeDialog({
           </Button>
           <Button
             onClick={() => void merge()}
-            disabled={
-              write.busy || !UUID.test(target) || target === subproject.id
-            }
+            disabled={write.busy || !UUID.test(target) || target === group.id}
             data-testid="subproject-merge-submit"
           >
             {write.busy ? "Merging…" : "Merge"}
@@ -419,6 +418,12 @@ export function MergeDialog({
 }
 
 // ─────────────────────────── members ───────────────────────────
+
+/** A group with the name that its page shows. */
+export interface NamedGroup {
+  id: string;
+  name: string;
+}
 
 /** A member the dialog was opened on (from a member row), or none (from the
  *  page's Move… button, which brings one in). */
@@ -450,17 +455,17 @@ export function memberRequest(
 export function MoveDialog({
   open,
   onClose,
-  subproject,
+  group,
   preset,
   onMoved,
 }: {
   open: boolean;
   onClose: () => void;
-  subproject: Pick<SubprojectSummary, "id" | "title">;
+  group: NamedGroup;
   preset: MemberPreset | null;
   onMoved: () => void;
 }) {
-  const choices = useSubprojectChoices(open && preset !== null, subproject.id);
+  const choices = useSubprojectChoices(open && preset !== null, group.id);
   const [kind, setKind] = useState<"session" | "work_unit">(
     preset?.kind ?? "session"
   );
@@ -476,31 +481,26 @@ export function MoveDialog({
   const idValid = kind === "session" ? UUID.test(id) : id !== "";
   const ready =
     idValid &&
-    (direction !== "out" || (UUID.test(target) && target !== subproject.id));
+    (direction !== "out" || (UUID.test(target) && target !== group.id));
 
   const submit = async () => {
     const answer = await write.run(() =>
       direction === "in"
-        ? changeSubprojectMember(
-            subproject.id,
-            memberRequest(inAction, kind, id)
-          )
+        ? changeSubprojectMember(group.id, memberRequest(inAction, kind, id))
         : direction === "out"
           ? changeSubprojectMember(target, memberRequest("move", kind, id))
-          : changeSubprojectMember(
-              subproject.id,
-              memberRequest("remove", kind, id)
-            )
+          : changeSubprojectMember(group.id, memberRequest("remove", kind, id))
     );
     if (answer === null) return;
-    const what =
-      preset?.label ?? (kind === "session" ? "The session" : "The work unit");
+    const what = capitalised(
+      preset?.label ?? (kind === "session" ? "the session" : "the plan")
+    );
     toast.success(
       direction === "in"
-        ? `${what} is now a member of “${subproject.title}”`
+        ? `${what} now belongs to ${group.name}`
         : direction === "out"
-          ? `${what} moved to another subproject`
-          : `${what} was removed from “${subproject.title}”`
+          ? `${what} moved to another group`
+          : `${what} was removed from ${group.name}`
     );
     onMoved();
     onClose();
@@ -518,22 +518,23 @@ export function MoveDialog({
         data-testid="subproject-move-dialog"
       >
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="[overflow-wrap:anywhere]">
             {preset
-              ? `Move “${preset.label}”`
-              : `Bring a member into “${subproject.title}”`}
+              ? `Move ${preset.label}`
+              : `Bring a plan or a session into ${group.name}`}
           </DialogTitle>
           <DialogDescription>
-            A session is named by its Claude Code session id; a work unit by its
-            slug or id. Moving a session moves only the session — its work units
-            stay where they are.
+            {preset === null &&
+              "A session is found by its id, a plan by its name or its id. "}
+            Moving a session moves only the session: its plans stay where they
+            are.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           {preset === null && (
             <>
               <div className="space-y-1.5">
-                <Label htmlFor="subproject-move-kind">Member</Label>
+                <Label htmlFor="subproject-move-kind">What</Label>
                 <Select
                   value={kind}
                   onValueChange={(v) =>
@@ -549,13 +550,15 @@ export function MoveDialog({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="session">A session</SelectItem>
-                    <SelectItem value="work_unit">A work unit</SelectItem>
+                    <SelectItem value="work_unit">A plan</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="subproject-move-member">
-                  {kind === "session" ? "Session id" : "Work unit slug or id"}
+                  {kind === "session"
+                    ? "Id of the session"
+                    : "Name or id of the plan"}
                 </Label>
                 <Input
                   id="subproject-move-member"
@@ -564,8 +567,8 @@ export function MoveDialog({
                   disabled={write.busy}
                   placeholder={
                     kind === "session"
-                      ? "the Claude Code session id (a uuid)"
-                      : "a work unit's slug, or its id"
+                      ? "36 letters, digits and dashes"
+                      : "2026-12-01-the-name-of-the-plan"
                   }
                   className="font-mono text-xs"
                   spellCheck={false}
@@ -583,8 +586,8 @@ export function MoveDialog({
                     className="m-0 text-xs text-destructive"
                     data-testid="subproject-move-member-invalid"
                   >
-                    A session is named by its Claude Code session id, which is a
-                    uuid — this is not one.
+                    This is not the id of a session. Such an id has 36
+                    characters.
                   </p>
                 )}
               </div>
@@ -632,11 +635,9 @@ export function MoveDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="out">
-                    Move it to another subproject
-                  </SelectItem>
+                  <SelectItem value="out">Move it to another group</SelectItem>
                   <SelectItem value="remove">
-                    Remove it from this subproject
+                    Remove it from this group
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -652,8 +653,8 @@ export function MoveDialog({
               )}
               {direction === "remove" && (
                 <p className="m-0 text-xs text-muted-foreground">
-                  A removed member belongs to no subproject until coord&apos;s
-                  reconciler or an operator attaches it again.
+                  It then belongs to no group until coord or a person adds it to
+                  one again.
                 </p>
               )}
             </div>

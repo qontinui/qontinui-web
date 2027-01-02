@@ -56,7 +56,7 @@ export function PlanOutside({ plan }: { plan: GroupPlan }) {
       data-testid="coord-subproject-outside-plan"
     >
       <p className="text-xs text-muted-foreground">
-        This group is named after a plan that does not belong to it:
+        Its first session was named after a plan that does not belong to it:
       </p>
       <RecordList
         items={[plan]}
@@ -106,7 +106,7 @@ export function GroupPlans({
                       onMove({
                         kind: "work_unit",
                         id: unit.work_unit_id,
-                        label: line.title,
+                        label: `“${line.title}”`,
                       })
                     }
                     data-testid="coord-subproject-unit-move"

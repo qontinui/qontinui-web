@@ -15,7 +15,10 @@ import {
   ReadOnlyNotice,
 } from "@/components/admin/coord/CoordAdminOnly";
 import { ClosedPart } from "@/components/admin/coord/plan-progress/PlanClosedParts";
-import { useShown } from "@/components/admin/coord/plan-progress/planPageParts";
+import {
+  RawTexts,
+  useShown,
+} from "@/components/admin/coord/plan-progress/planPageParts";
 import { counted } from "@/components/admin/coord/plan-progress/words";
 import {
   groupCheck,
@@ -43,6 +46,10 @@ type OnOpen = (dialog: OpenDialog) => void;
 
 const FIRST_LINKS = 3;
 
+/** The plan's page calls it the same. */
+const startWords = (main: boolean) =>
+  main ? "Start a session…" : "Start a session anyway…";
+
 export function ContinueButton({
   main,
   onOpen,
@@ -61,7 +68,7 @@ export function ContinueButton({
         title="Opens a form with the computer and what the new session is told. Nothing starts until you confirm it there."
         data-testid="coord-subproject-continue"
       >
-        Continue…
+        {startWords(main)}
       </Button>
     </CoordAdminOnly>
   );
@@ -98,7 +105,7 @@ function ReasonOfCheck({ reason }: { reason: CheckReason }) {
   const { shown, more } = useShown(reason.links, FIRST_LINKS, "links");
   return (
     <li className="space-y-0.5" data-reason-kind={reason.kind}>
-      <p>{reason.words}</p>
+      <p className="[overflow-wrap:anywhere]">{reason.words}</p>
       {shown.length > 0 && (
         <p className="text-xs text-muted-foreground">
           About:{" "}
@@ -111,19 +118,22 @@ function ReasonOfCheck({ reason }: { reason: CheckReason }) {
         </p>
       )}
       {more}
+      <RawTexts texts={reason.raw} />
     </li>
   );
 }
 
-/** What "Continue…" tells the new session; its form lists all of it. */
+/** What the start button tells the new session; its form lists all of it. */
 function NextSteps({
   steps,
   atTheTop,
+  isNext,
 }: {
   steps: SubprojectDetailResponse["next_steps"] | undefined;
   atTheTop: boolean;
+  isNext: boolean;
 }) {
-  const starts = `“Continue…”${atTheTop ? " at the top" : ""} starts a session`;
+  const starts = `“${startWords(isNext)}”${atTheTop ? " at the top" : ""} starts one`;
   const none = Array.isArray(steps) && steps.length === 0;
   return (
     <p
@@ -146,13 +156,15 @@ function NextSteps({
 function Levers({
   detail,
   continueAtTheTop,
+  isNext,
   onOpen,
   onChanged,
 }: {
   detail: SubprojectDetailResponse;
   continueAtTheTop: boolean;
+  isNext: boolean;
   onOpen: OnOpen;
-  onChanged: () => void;
+  onChanged: () => Promise<unknown>;
 }) {
   const { id, status } = detail.subproject;
   const [busy, setBusy] = useState(false);
@@ -167,7 +179,8 @@ function Levers({
     try {
       await updateSubproject(id, { status: closed ? "open" : "done" });
       toast.success(closed ? "Reopened" : "Marked as done");
-      onChanged();
+      // Until the page knows the new state, another press would write it again.
+      await onChanged();
     } catch (err) {
       setError(operationsErrorReading(err));
     } finally {
@@ -184,7 +197,11 @@ function Levers({
   ] as const;
   return (
     <div className="space-y-2">
-      <NextSteps steps={detail.next_steps} atTheTop={continueAtTheTop} />
+      <NextSteps
+        steps={detail.next_steps}
+        atTheTop={continueAtTheTop}
+        isNext={isNext}
+      />
       <div className="flex flex-wrap items-center gap-2">
         {!continueAtTheTop && <ContinueButton main={false} onOpen={onOpen} />}
         {others.map(([name, words, dialog]) => (
@@ -224,15 +241,18 @@ export function ChangeThisGroup({
   detail,
   wide,
   continueAtTheTop,
+  isNext,
   onOpen,
   onChanged,
 }: {
   detail: SubprojectDetailResponse;
   wide: boolean;
-  /** "Continue…" stands beside the title. */
+  /** The start button stands beside the title. */
   continueAtTheTop: boolean;
+  /** Starting a session is the next step. */
+  isNext: boolean;
   onOpen: OnOpen;
-  onChanged: () => void;
+  onChanged: () => Promise<unknown>;
 }) {
   const { sentence, unread, reasons } = groupCheck(detail);
   return (
@@ -266,6 +286,7 @@ export function ChangeThisGroup({
         <Levers
           detail={detail}
           continueAtTheTop={continueAtTheTop}
+          isNext={isNext}
           onOpen={onOpen}
           onChanged={onChanged}
         />

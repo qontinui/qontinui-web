@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { daysAgo, NOW } from "@/components/admin/coord/plan-progress/testData";
 import {
+  calledWords,
   cameFrom,
   gatesWords,
   groupGates,
@@ -8,8 +9,12 @@ import {
   groupPullRequests,
   groupSessions,
   pullRequestsWords,
+  rowsOf,
+  sessionLabel,
   sessionOf,
   sessionsWords,
+  STARTS,
+  withEarlierParts,
 } from "./groupMembers";
 import {
   FIRST_SESSION,
@@ -18,9 +23,47 @@ import {
   member,
   pullRequest,
   start,
+  unit,
+  unreadPart,
 } from "./testGroup";
 
 const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
+
+describe("a part of a group that coord could not read", () => {
+  const unread = (...sources: string[]) => ({
+    verdict: { sources: sources.map(unreadPart) },
+  });
+
+  it("is not empty, and keeps the rows that came all the same", () => {
+    const none = group({ sessions: [], ...unread("sessions") });
+    expect(rowsOf(none, "sessions")).toBeNull();
+    expect(rowsOf(none, "gates")).toEqual([]);
+    expect(groupSessions(none, NOW)).toBeNull();
+    const some = group({ gates: [gateOfGroup()], ...unread("gates") });
+    expect(rowsOf(some, "gates")).toHaveLength(1);
+    expect(gatesWords(some, groupGates(some))).toBe(
+      "1 still waits. There may be more."
+    );
+    const noGate = group(unread("gates"));
+    expect(gatesWords(noGate, groupGates(noGate))).toBe(
+      "None is known. Not all of its gates could be read."
+    );
+  });
+
+  it("stays as an earlier answer had it", () => {
+    const before = group({ work_units: [unit("a")], gates: [gateOfGroup()] });
+    const next = group({ sessions: [], ...unread("work_units", "sessions") });
+    const { detail, kept } = withEarlierParts(next, before);
+    expect(kept).toEqual(["work_units", "sessions"]);
+    expect(detail.work_units).toEqual(before.work_units);
+    expect(detail.sessions).toEqual(before.sessions);
+    // That it has no gate any more was read.
+    expect(detail.gates).toEqual([]);
+    expect(withEarlierParts(next, null)).toEqual({ detail: next, kept: [] });
+    const nothing = group({ sessions: [] });
+    expect(withEarlierParts(next, nothing).kept).toEqual([]);
+  });
+});
 
 describe("the sessions of a group", () => {
   const one = (more: Parameters<typeof member>[0]) =>
@@ -33,13 +76,32 @@ describe("the sessions of a group", () => {
     [{ liveness: "live", session_status: null }, "not finished yet", false],
     [{ liveness: "live", session_status: "finished" }, "finished", true],
     [{ liveness: "stale", session_status: null }, "went silent", true],
-    [
-      { liveness: "new word", session_status: null },
-      "end not known",
-      null,
-    ],
+    [{ liveness: "new word", session_status: null }, "end not known", null],
   ])("says of %o how it ended", (more, end, over) => {
     expect(one(more)).toMatchObject({ end, over });
+  });
+
+  it.each([
+    ["waiting_human", "waits for a person"],
+    ["blocked", "is blocked"],
+    ["stalled", "has stalled"],
+  ])("says of a live one that is %s", (session_status, end) => {
+    expect(one({ liveness: "live", session_status })).toMatchObject({
+      end,
+      over: false,
+      stands: `It ${end}.`,
+    });
+  });
+
+  it("does not take a dismissal for its last words", () => {
+    const dismissed = { finish_reason: "dismissed" };
+    expect(one({ ...dismissed, session_status: "finished" })).toMatchObject({
+      end: "dismissed",
+      over: true,
+      stands: "Somebody dismissed it.",
+      closingLine: null,
+      incomplete: false,
+    });
   });
 
   it("marks one that ended without saying that it is finished", () => {
@@ -50,15 +112,16 @@ describe("the sessions of a group", () => {
     expect(marked("live", null)).toBe(false);
   });
 
-  it("says that one never reported when its start is an hour old", () => {
+  it("says that one never reported when its start is a week old", () => {
     const end = (added: string, more = {}) =>
       groupSessions(group({ sessions: [start(added, more)] }), NOW)?.[0];
-    expect(end(minutesAgo(50))).toMatchObject({
+    expect(end(daysAgo(6))).toMatchObject({
       end: "not reported yet",
       over: false,
+      stands: "It has not reported yet.",
       lastWas: "started",
     });
-    expect(end(minutesAgo(70))).toMatchObject({
+    expect(end(daysAgo(8))).toMatchObject({
       end: "never reported",
       over: true,
     });
@@ -96,6 +159,18 @@ describe("the sessions of a group", () => {
     ["root", null, undefined],
   ])("links for %s (%s) what made it come", (joined_via, via_ref, href) => {
     expect(cameFrom({ joined_via, via_ref })?.href).toBe(href);
+  });
+
+  it("calls one without a name so, and not another one", () => {
+    const detail = group({ sessions: [member({ name: null })] });
+    expect(calledWords(sessionOf(detail, FIRST_SESSION))).toBe(
+      "a session without a name"
+    );
+    expect(calledWords(sessionOf(detail, "other"))).toBe("another session");
+    const [line] = groupSessions(detail, NOW) ?? [];
+    expect(line && sessionLabel(line, NOW)).toBe(
+      "the session without a name on spaceship, started 26 November"
+    );
   });
 
   it("gives it a plain name when coord made its own out of ids", () => {
@@ -186,6 +261,19 @@ describe("the sessions of a group", () => {
       "2 sessions. Of one the end is not known, the others have ended.",
     ],
     [[member(), member()], null, "At least 2 sessions. All have ended."],
+    [[], 0, "No session belongs to it."],
+    [[], null, "No session belongs to it."],
+    [[], 3, "3 sessions. None of them is listed."],
+    [
+      [start(daysAgo(9))],
+      0,
+      "No session has reported. It has 1 start that never reported.",
+    ],
+    [
+      [member(), start(daysAgo(9)), start(daysAgo(1)), start(daysAgo(1))],
+      1,
+      "1 session. It has ended. Not counted: 1 start that never reported and 2 starts that have not reported yet.",
+    ],
   ])("counts them: %#", (sessions, total, line) => {
     expect(words(sessions, total)).toBe(line);
   });
@@ -217,8 +305,33 @@ describe("the gates of a group", () => {
   it.each([
     [
       { continuation_state: "never_dispatched" },
-      "waits, then a session starts",
-      ["Waits until a pull request lands.", "Then a session starts."],
+      "waits",
+      [
+        "Waits until a pull request lands.",
+        "Whether a session starts after it is not known here.",
+      ],
+    ],
+    [
+      { continuation_state: "cancelled" },
+      "waits, its session was called off",
+      ["Waits until a pull request lands.", "Its session was called off."],
+    ],
+    [
+      { continuation_state: "brand_new" },
+      "waits, whether a session starts after it is not known here",
+      [
+        "Waits until a pull request lands.",
+        "Whether a session starts after it is not known here.",
+      ],
+    ],
+    [
+      { attribution: "uncertain" },
+      "waits",
+      [
+        "Waits until a pull request lands.",
+        "Whether a session starts after it is not known here.",
+        "Whether it belongs to this group is not certain: it was set on the same computer at that time.",
+      ],
     ],
     [
       { continuation_state: null },
@@ -231,16 +344,25 @@ describe("the gates of a group", () => {
       [
         "Waits until a pull request lands.",
         "Nothing is known to move it.",
-        "Then a session starts.",
+        "Whether a session starts after it is not known here.",
+      ],
+    ],
+    [
+      { mover: mover("retired") },
+      "waits, nothing is known to move it",
+      [
+        "Waits until a pull request lands.",
+        "Its pull request was closed, so this wait cannot end by itself.",
+        "Whether a session starts after it is not known here.",
       ],
     ],
     [
       { mover: mover("unknown"), predicate_kind: "operator_approval" },
-      "waits, then a session starts",
+      "waits",
       [
         "Waits until somebody approves something.",
         "Whether anything moves it is not known.",
-        "Then a session starts.",
+        "Whether a session starts after it is not known here.",
       ],
     ],
     [
@@ -249,7 +371,7 @@ describe("the gates of a group", () => {
       [
         "Waits until a pull request lands.",
         "That has happened. The next check ends the wait.",
-        "Then a session starts.",
+        "Whether a session starts after it is not known here.",
       ],
     ],
   ])("say while they are open what follows: %o", (more, reason, says) => {
@@ -257,13 +379,27 @@ describe("the gates of a group", () => {
   });
 
   it.each([
+    ["not_watched", true],
+    ["retired", true],
+    ["landed", false],
+    ["unknown", false],
+  ] as const)("are stuck when nothing can end them: %s", (state, isStuck) => {
+    expect(one({ mover: mover(state) })?.stuck).toBe(isStuck);
+  });
+
+  it.each([
     ["cleared", "work_completed", "over, a session did its work after it"],
     ["cleared", "spawned", "over, a session started after it"],
     ["cleared", "work_abandoned", "over, the session after it gave up"],
-    ["cleared", "work_unreported", "over, the session after it never reported"],
+    [
+      "cleared",
+      "work_unreported",
+      "over, the session after it did not say how its work ended",
+    ],
     ["cleared", "spawn_failed", "over, the session after it never started"],
     ["cleared", "cancelled", "over, its session was called off"],
-    ["cleared", "never_dispatched", "over, its session has not started yet"],
+    ["cleared", "never_dispatched", "over, no session has started after it"],
+    ["cleared", "expired", "over, the start of its session has expired"],
     ["cleared", null, "over"],
     ["cleared", "brand_new", "over, what followed is not known"],
     ["withdrawn", "cancelled", "taken back"],
@@ -274,6 +410,55 @@ describe("the gates of a group", () => {
       open: false,
       reason,
     });
+  });
+
+  // `ContinuationState` in coord's gates.rs, in its order.
+  const STATES = [
+    "never_dispatched",
+    "published_awaiting_spawn",
+    "published_deferred",
+    "listed_not_acted",
+    "claimed",
+    "spawned",
+    "spawn_failed",
+    "spawn_failed_redriving",
+    "work_completed",
+    "work_abandoned",
+    "work_unreported",
+    "consumed_unrecognized_outcome",
+    "cancelled",
+    "expired",
+    "expired_pending_sweep",
+    "held_by_sibling",
+  ];
+  it("have words for each state that coord gives the start behind them", () => {
+    expect(Object.keys(STARTS).sort()).toEqual([...STATES].sort());
+    for (const continuation_state of STATES)
+      for (const verdict of ["open", "cleared"]) {
+        const { says = [] } = one({ verdict, continuation_state }) ?? {};
+        expect(says.join(" ")).not.toContain("what followed is not known");
+        // A session is announced only when one was asked for.
+        expect(says).not.toContain("Then a session starts.");
+      }
+  });
+
+  it("have coord's own sentence beside the words of the page", () => {
+    expect(one({})?.note).toBe("open; run_skill is armed");
+    expect(one({ mover: { state: "watched", summary: " " } })?.note).toBeNull();
+  });
+
+  it("say how many of those that wait may belong elsewhere", () => {
+    const detail = group({
+      gates: [
+        gateOfGroup(),
+        gateOfGroup(),
+        gateOfGroup({ attribution: "uncertain" }),
+        gateOfGroup({ attribution: "uncertain", verdict: "cleared" }),
+      ],
+    });
+    expect(gatesWords(detail, groupGates(detail))).toBe(
+      "3 still wait, 1 of them may belong elsewhere."
+    );
   });
 
   it("keep coord's own words for the last line", () => {
@@ -348,11 +533,11 @@ describe("the pull requests of a group", () => {
     expect(
       groupPullRequests(detail)?.map((p) => [p.number, p.state, p.author])
     ).toEqual([
-      [5, "open", { id: FIRST_SESSION, name: "Repair" }],
-      [3, "open, a draft", { id: "other", name: null }],
-      [2, "landed", { id: FIRST_SESSION, name: "Repair" }],
+      [5, "open", { id: FIRST_SESSION, name: "Repair", own: true }],
+      [3, "open, a draft", { id: "other", name: null, own: false }],
+      [2, "landed", { id: FIRST_SESSION, name: "Repair", own: true }],
       [1, "closed", null],
-      [4, "not known", { id: FIRST_SESSION, name: "Repair" }],
+      [4, "not known", { id: FIRST_SESSION, name: "Repair", own: true }],
     ]);
   });
 
@@ -392,10 +577,14 @@ describe("the note of a group", () => {
       );
     expect(by(`session:${FIRST_SESSION}`)).toEqual({
       text: "Repair #4099.",
-      by: { id: FIRST_SESSION, name: "gallant-straw-chipmunk" },
+      by: { id: FIRST_SESSION, name: "gallant-straw-chipmunk", own: true },
       at: Date.parse(daysAgo(3)),
     });
-    expect(by("session:other")?.by).toEqual({ id: "other", name: null });
+    expect(by("session:other")?.by).toEqual({
+      id: "other",
+      name: null,
+      own: false,
+    });
     expect(by("operator:someone@example.test")?.by).toBeNull();
   });
 

@@ -34,7 +34,7 @@ import {
 const ID = "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
 const TARGET = "0b1c2d3e-4f50-4617-8899-aabbccddeeff";
 const SESSION = "6c3e0aac-0000-4000-8000-000000000001";
-const SUBPROJECT = { id: ID, title: "dashboards-and-presentation" };
+const SUBPROJECT = { id: ID, name: "dashboards-and-presentation" };
 
 describe("SubprojectTextDialog", () => {
   beforeEach(() => {
@@ -64,7 +64,7 @@ describe("SubprojectTextDialog", () => {
     fireEvent.click(save);
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(updateSubproject).toHaveBeenCalledWith(ID, { title: "Dashboards" });
-    expect(toastSuccess).toHaveBeenCalledWith("Title saved");
+    expect(toastSuccess).toHaveBeenCalledWith("Name saved");
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -166,7 +166,7 @@ describe("MergeDialog", () => {
       <MergeDialog
         open
         onClose={vi.fn()}
-        subproject={SUBPROJECT}
+        group={SUBPROJECT}
         onMerged={onMerged}
       />
     );
@@ -180,7 +180,7 @@ describe("MergeDialog", () => {
     await waitFor(() => expect(onMerged).toHaveBeenCalledWith(TARGET));
     expect(mergeSubproject).toHaveBeenCalledWith(ID, TARGET);
     expect(toastSuccess).toHaveBeenCalledWith(
-      `Merged into ${TARGET}: 3 members moved`
+      `Merged into ${TARGET}: 3 plans and sessions moved`
     );
   });
 
@@ -190,7 +190,7 @@ describe("MergeDialog", () => {
       <MergeDialog
         open
         onClose={vi.fn()}
-        subproject={SUBPROJECT}
+        group={SUBPROJECT}
         onMerged={vi.fn()}
       />
     );
@@ -217,7 +217,7 @@ describe("MoveDialog", () => {
       <MoveDialog
         open
         onClose={vi.fn()}
-        subproject={SUBPROJECT}
+        group={SUBPROJECT}
         preset={null}
         onMoved={onMoved}
       />
@@ -244,18 +244,18 @@ describe("MoveDialog", () => {
       <MoveDialog
         open
         onClose={vi.fn()}
-        subproject={SUBPROJECT}
+        group={SUBPROJECT}
         preset={null}
         onMoved={vi.fn()}
       />
     );
-    const input = screen.getByLabelText("Session id");
+    const input = screen.getByLabelText("Id of the session");
     expect(input).toBe(screen.getByTestId("subproject-move-member"));
     expect(input).not.toHaveAttribute("aria-describedby");
     fireEvent.change(input, { target: { value: "not-a-session" } });
     expect(input).toHaveAttribute("aria-invalid", "true");
     expect(input).toHaveAccessibleDescription(
-      /A session is named by its Claude Code session id, which is a uuid/
+      /This is not the id of a session\. Such an id has 36 characters\./
     );
   });
 
@@ -267,7 +267,7 @@ describe("MoveDialog", () => {
       <MoveDialog
         open
         onClose={vi.fn()}
-        subproject={SUBPROJECT}
+        group={SUBPROJECT}
         preset={{ kind: "session", id: SESSION, label: "dashboards-27-10" }}
         onMoved={onMoved}
       />

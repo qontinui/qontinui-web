@@ -88,7 +88,8 @@ export interface ContinueDialogProps {
   open: boolean;
   onClose: () => void;
   subprojectId: string;
-  subprojectTitle: string;
+  /** What the page calls the group. */
+  groupName: string;
   /** Repos to offer as one-click hints (`defaultContinueRepos`, from the
    *  subproject's PRs). The field itself opens EMPTY, so coord derives the
    *  repos from the members unless the operator names them (D8). */
@@ -104,7 +105,7 @@ export function ContinueDialog({
   open,
   onClose,
   subprojectId,
-  subprojectTitle,
+  groupName,
   suggestedRepos,
   nextSteps,
   onContinued,
@@ -265,13 +266,14 @@ export function ContinueDialog({
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Rocket className="h-4 w-4" />
-            Continue “{subprojectTitle}”
+            <Rocket className="h-4 w-4 shrink-0" />
+            <span className="[overflow-wrap:anywhere]">
+              Start a session for {groupName}
+            </span>
           </DialogTitle>
           <DialogDescription>
-            Spawns one session to keep this subproject moving. coord writes its
-            brief from the subproject&apos;s next steps; anything you add below
-            is appended to it.
+            Starts one session that goes on with this group. Coord tells it the
+            next steps of the group, and then what you add below.
           </DialogDescription>
         </DialogHeader>
 
@@ -322,7 +324,7 @@ export function ContinueDialog({
                 data-testid="subproject-continue-effort-source"
               >
                 {effortDefault === null
-                  ? "Reading the effort profiles (agent_playbook/spawn-effort-profiles)…"
+                  ? "Reading the usual effort…"
                   : describeEffortDefault(effortDefault)}
               </p>
             </div>
@@ -342,7 +344,7 @@ export function ContinueDialog({
                   value={deviceId}
                   onChange={(e) => setDeviceId(e.target.value)}
                   disabled={submitting}
-                  placeholder="blank = next available runner, or a device id (uuid) to pin"
+                  placeholder="empty: the next free computer, or the id of one"
                   className="font-mono text-xs"
                   spellCheck={false}
                   aria-invalid={device !== "" && !isDeviceId(device)}
@@ -374,7 +376,7 @@ export function ContinueDialog({
               )}
               {device !== "" && !isDeviceId(device) && (
                 <p className="text-xs text-destructive">
-                  Not a device id — coord pins only a device uuid.
+                  This is not the id of a computer.
                 </p>
               )}
               <div
@@ -450,14 +452,14 @@ export function ContinueDialog({
                 value={reposText}
                 onChange={(e) => setReposText(e.target.value)}
                 disabled={submitting}
-                placeholder="empty = coord derives them from the members"
+                placeholder="empty: coord takes those of the group"
                 className="font-mono text-xs"
                 spellCheck={false}
                 data-testid="subproject-continue-repos"
               />
               <p className="text-xs text-muted-foreground">
-                Left empty, coord derives the repos from the subproject&apos;s
-                work units and worktrees, and says so if it finds none.
+                Left empty, coord takes the repositories from the plans and
+                sessions of the group, and says so if it finds none.
               </p>
               {offeredRepos.length > 0 && (
                 <div
@@ -487,14 +489,12 @@ export function ContinueDialog({
               </p>
               {nextSteps === null ? (
                 <p className="m-0 text-xs text-muted-foreground">
-                  coord did not send this subproject&apos;s next steps with the
-                  last read, so what its brief will say is unknown here; coord
-                  composes it from them when it spawns.
+                  The next steps of this group could not be read, so what it
+                  will be told is not known here.
                 </p>
               ) : nextSteps.length === 0 ? (
                 <p className="m-0 text-xs text-muted-foreground">
-                  coord serves no next steps for this subproject, so its brief
-                  carries none.
+                  Coord has no next steps for this group.
                 </p>
               ) : (
                 <ol className="m-0 list-decimal space-y-0.5 pl-4 text-xs">
@@ -516,7 +516,7 @@ export function ContinueDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="subproject-continue-addendum">
-                Add to the brief{" "}
+                Add to what it is told{" "}
                 <span className="text-xs text-muted-foreground">
                   (optional)
                 </span>
@@ -527,7 +527,7 @@ export function ContinueDialog({
                 onChange={(e) => setAddendum(e.target.value)}
                 disabled={submitting}
                 rows={4}
-                placeholder="Anything the session should know beyond the subproject's next steps."
+                placeholder="Anything the session should know beyond the next steps."
                 data-testid="subproject-continue-addendum"
               />
             </div>
@@ -594,7 +594,7 @@ function ContinueAcknowledgement({
       role="status"
       data-testid="subproject-continue-result"
     >
-      <p className="m-0 font-medium">✓ Continue sent.</p>
+      <p className="m-0 font-medium">✓ The session was asked for.</p>
       <p className="m-0" data-testid="subproject-continue-allocation">
         Allocation{" "}
         {result.allocation_agent_id ? (
@@ -622,13 +622,12 @@ function ContinueAcknowledgement({
         {result.repos && result.repos.length > 0
           ? result.repos.join(", ")
           : "coord did not echo them"}
-        . The session is a pending member of this subproject until its runner
-        reports it.
+        . The group counts the session once it has reported.
       </p>
       {result.brief_preview && (
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">
-            The brief coord composed
+            What coord told the session
           </summary>
           <pre className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap rounded border border-border bg-muted/30 p-2 font-mono text-[11px]">
             {result.brief_preview}

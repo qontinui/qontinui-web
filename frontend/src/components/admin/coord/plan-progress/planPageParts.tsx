@@ -163,6 +163,26 @@ export function RawNames({ children }: { children: string }) {
   );
 }
 
+/** Coord's own texts as they are, for somebody who looks for the cause. */
+export function RawTexts({ texts }: { texts: readonly string[] }) {
+  if (texts.length === 0) return null;
+  return (
+    <details className="text-xs text-muted-foreground" data-testid="coord-raw">
+      <summary className="cursor-pointer">Details</summary>
+      <div className="mt-1 max-h-60 space-y-1.5 overflow-y-auto">
+        {texts.map((text) => (
+          <p
+            key={text}
+            className="m-0 whitespace-pre-wrap font-mono text-[11px] [overflow-wrap:anywhere]"
+          >
+            {text}
+          </p>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export function PullRequestLink({
   repo,
   number,

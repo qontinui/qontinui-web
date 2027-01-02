@@ -116,6 +116,14 @@ export function because(
   return { kind, summary, refs: [], detail: null, ...more };
 }
 
+/** What coord says of a part that it could not read. */
+export const unreadPart = (source: string) => ({
+  source,
+  state: "could_not_read",
+  as_of: null,
+  error: '{"deadline": "of JSON"}',
+});
+
 interface GroupParts extends Partial<
   Omit<SubprojectDetailResponse, "subproject" | "verdict">
 > {

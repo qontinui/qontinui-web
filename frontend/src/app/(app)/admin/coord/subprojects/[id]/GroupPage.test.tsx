@@ -37,6 +37,7 @@ import {
   pullRequest,
   start,
   unit,
+  unreadPart,
 } from "@/components/admin/coord/subprojects/testGroup";
 
 vi.mock("@/lib/api/operations/coordSubprojects", async (original) => ({
@@ -199,7 +200,10 @@ const example = ({ subproject, ...more }: Parts = {}) =>
 const calledOff = because(
   "continuation_not_running",
   "gate `x` cleared but its continuation is not running: cancelled — withdrawn",
-  { refs: [{ type: "gate", id: "g-9", label: "raw" }] }
+  {
+    refs: [{ type: "gate", id: "g-9", label: "raw" }],
+    detail: { continuation_state: "cancelled" },
+  }
 );
 
 beforeEach(() => {
@@ -279,7 +283,7 @@ describe("a group with plans", () => {
     await page(example());
     const outside = part("outside-plan");
     expect(outside).toHaveTextContent(
-      "This group is named after a plan that does not belong to it:"
+      "Its first session was named after a plan that does not belong to it:"
     );
     expect(outside).toHaveTextContent("The acceptance results");
   });
@@ -440,7 +444,7 @@ describe("the states of a group's plans", () => {
     await page(example());
     expect(asked).toHaveBeenCalledTimes(1);
     expect(asked.mock.calls[0]?.[0]).toEqual({
-      slugs: [...ROWS.map((r) => r.slug), FIRST],
+      slugs: [...ROWS.map((r) => r.slug), FIRST].sort(),
     });
     await minute();
     expect(asked).toHaveBeenCalledTimes(2);
@@ -501,9 +505,12 @@ describe("a group without a plan", () => {
     expect(gates).toHaveLength(2);
     expect(gates[0]).toHaveTextContent("Pull request");
     expect(gates[0]).toHaveTextContent("Phase 5: the lane");
-    expect(gates[0]).toHaveTextContent("waits, then a session starts");
+    expect(gates[0]).toHaveTextContent(/waits/);
     fireEvent.click(within(gates[0]!).getByRole("button"));
     expect(gates[0]).toHaveTextContent("Waits until a pull request lands.");
+    expect(
+      within(gates[0]!).getByText("open; run_skill is armed").closest("details")
+    ).toBeInTheDocument();
     expect(
       within(gates[0]!).getByRole("link", { name: "Open the gate" })
     ).toHaveAttribute(
@@ -712,6 +719,103 @@ describe("what a group holds besides its plans", () => {
     expect(part("other-headline").textContent).toBe("stalled");
   });
 
+  it("is not called empty when coord could not read it", async () => {
+    await page(
+      group({
+        sessions: [],
+        verdict: {
+          headline: "unknown",
+          sources: ["sessions", "gates", "work_units"].map(unreadPart),
+        },
+      })
+    );
+    expect(part("sessions")).toHaveTextContent(
+      "Which sessions it has could not be read."
+    );
+    expect(part("gates")).toHaveTextContent(
+      "None is known. Not all of its gates could be read."
+    );
+    expect(part("state")).toHaveTextContent(
+      "Whether it has a plan could not be read."
+    );
+    expect(part("state")).not.toHaveTextContent("It belongs to no plan.");
+  });
+
+  it("stays as it was when coord cannot read it again, and says so", async () => {
+    await page(example({ gates: [gateOfGroup()] }));
+    fetched.mockResolvedValue(
+      example({
+        work_units: [],
+        gates: [],
+        verdict: { sources: ["work_units", "gates"].map(unreadPart) },
+      })
+    );
+    fireEvent.click(part("refresh"));
+    await waitFor(() =>
+      expect(part("state")).toHaveTextContent(
+        "From an earlier read, because the last one did not get it: which plans it has and which gates it has."
+      )
+    );
+    expect(parts("unit-row")).toHaveLength(7);
+    expect(part("gates")).toHaveTextContent("1 still waits.");
+    // A read that gets them ends it.
+    fetched.mockResolvedValue(example({ work_units: unitsOf([ROWS[0]!]) }));
+    fireEvent.click(part("refresh"));
+    await waitFor(() => expect(parts("unit-row")).toHaveLength(1));
+    expect(part("state")).not.toHaveTextContent("From an earlier read");
+  });
+
+  it("is more than twelve sessions and changes, each list with its end", async () => {
+    await page(
+      example({
+        sessions: Array.from({ length: 30 }, (_, i) =>
+          member({ agent_session_id: `s-${i}`, name: `Session ${i}` })
+        ),
+        history: Array.from({ length: 30 }, (_, i) => ({
+          at: daysAgo(i + 1),
+          event: "note_written",
+          detail: {},
+        })),
+      })
+    );
+    openPart("sessions");
+    openPart("history");
+    expect(parts("session-row")).toHaveLength(8);
+    expect(part("sessions")).toHaveTextContent("8 of 30 sessions shown");
+    fireEvent.click(
+      within(part("sessions")).getByRole("button", { name: "Show 20 more" })
+    );
+    expect(parts("session-row")).toHaveLength(28);
+    const changes = parts("history-row").length;
+    expect(part("history")).toHaveTextContent(`${changes} of 30`);
+    expect(changes).toBeLessThan(30);
+  });
+
+  it("is the next steps, for everybody and with what they are about", async () => {
+    await page(
+      example({
+        next_steps: [
+          {
+            source: "gate",
+            remedy_kind: "rearm_gate",
+            text: "Set the `gate` again",
+            refs: [{ type: "gate", id: "g-9", label: "raw" }],
+          },
+        ],
+      })
+    );
+    expect(part("next")).toHaveTextContent(
+      "1 step that a new session would be told."
+    );
+    openPart("next");
+    expect(part("step")).toHaveTextContent("When a gate clears");
+    expect(part("step")).toHaveTextContent("Set the gate again");
+    expect(within(part("step")).getByRole("link")).toHaveAttribute(
+      "href",
+      "/admin/coord/gates?gate=g-9"
+    );
+  });
+
   it("is not called empty when coord did not send it", async () => {
     const unsent = example({
       sessions: undefined,
@@ -730,6 +834,7 @@ describe("what a group holds besides its plans", () => {
       "Which gates it has could not be read."
     );
     expect(part("history")).toHaveTextContent("Not known");
+    expect(part("next")).toHaveTextContent("They could not be read.");
     openPart("actions");
     expect(part("next-steps")).toHaveTextContent(
       "What it would be told could not be read."
@@ -738,7 +843,15 @@ describe("what a group holds besides its plans", () => {
 });
 
 describe("where what a group holds stands", () => {
-  const PARTS = ["sessions", "prs", "gates", "note", "history", "actions"];
+  const PARTS = [
+    "sessions",
+    "prs",
+    "next",
+    "gates",
+    "note",
+    "history",
+    "actions",
+  ];
   const isOpen = (name: string) =>
     within(part(name)).getAllByRole("button")[0]!.getAttribute("aria-expanded");
   /** The parts in the order of the page. */
@@ -769,6 +882,7 @@ describe("where what a group holds stands", () => {
       "actions",
       "sessions",
       "prs",
+      "next",
       "gates",
       "note",
     ]);
@@ -791,7 +905,7 @@ describe("the texts of coord", () => {
     expect(part("raw").textContent).toBe(ID);
   });
 
-  it("never reach the page as machine data", async () => {
+  it("stand as machine data only under “Details”", async () => {
     const json = '{"error": {"code": 7}}';
     const raw = { type: "gate", id: "g", label: json };
     await page(
@@ -817,7 +931,7 @@ describe("the texts of coord", () => {
         ],
         prs: [pullRequest(1, { state: "odd" })],
         next_steps: [
-          { source: "gate", remedy_kind: null, text: json, refs: [] },
+          { source: "gate", remedy_kind: null, text: "Go on.", refs: [] },
         ],
         history: [
           { at: daysAgo(1), event: "odd", detail: { a: { b: 1 } } },
@@ -825,11 +939,24 @@ describe("the texts of coord", () => {
         ],
       })
     );
-    for (let i = 0; i < 3; i++)
-      for (const node of document.querySelectorAll('[aria-expanded="false"]'))
-        fireEvent.click(node);
+    for (const name of ["sessions", "prs", "next", "history", "actions"])
+      openPart(name);
     expect(part("history")).toHaveTextContent("It was made.");
-    expect(part("detail-page").textContent).not.toMatch(/[{}]/);
+    const outside = () => {
+      const copy = part("detail-page").cloneNode(true) as HTMLElement;
+      copy.querySelectorAll("details").forEach((node) => node.remove());
+      return copy.textContent;
+    };
+    expect(outside()).not.toMatch(/[{}]/);
+    expect(part("reasons").querySelectorAll("details")).toHaveLength(2);
+    // A list opens one line at a time.
+    const gates = parts("gate-row");
+    expect(gates).toHaveLength(2);
+    for (const gate of gates) {
+      fireEvent.click(within(gate).getAllByRole("button")[0]!);
+      expect(gate).toHaveTextContent(/Waits until|Waited until/);
+      expect(outside()).not.toMatch(/[{}]/);
+    }
   });
 });
 
@@ -847,8 +974,9 @@ describe("a group that could not be read", () => {
     render(<GroupPage id={ID} />);
     await waitFor(() => expect(part("not-found")).toBeInTheDocument());
     expect(part("not-found")).toHaveTextContent(
-      "There is no session group with this address in this project. It may have been archived, or the link is wrong."
+      "There is no session group with this address in this project."
     );
+    expect(part("not-found")).not.toHaveTextContent("archived");
     expect(
       within(part("not-found")).getByRole("link", {
         name: "All session groups",
@@ -864,7 +992,10 @@ describe("a group that could not be read", () => {
     await waitFor(() => expect(part("unknown")).toBeInTheDocument());
     expect(part("unknown")).toHaveAttribute("data-health-level", "amber");
     expect(part("unknown")).toHaveTextContent(
-      /^This session group could not be read: coord did not answer \(HTTP 502/
+      /^This session group could not be read\./
+    );
+    expect(part("unknown").querySelector("details")).toHaveTextContent(
+      "coord did not answer (HTTP 502"
     );
     expect(part("unknown")).toHaveTextContent(
       "Whether it exists, and how it stands, is not known."
@@ -888,14 +1019,33 @@ describe("a group that could not be read", () => {
     fireEvent.click(part("refresh"));
     await waitFor(() => expect(part("stale")).toBeInTheDocument());
     expect(part("stale")).toHaveTextContent(
-      /^This may be out of date: the last refresh failed \(coord did not answer/
+      /^This may be out of date: the last refresh failed\. The group was read today at 12:00\.$/
     );
-    expect(part("stale")).toHaveTextContent(/The group was read at 12:00\.$/);
+    expect(part("state").querySelector("details")).toHaveTextContent(
+      "coord did not answer"
+    );
     expect(
       part("state").textContent?.match(/The group was read/g)
     ).toHaveLength(1);
     expect(parts("unit-row")).toHaveLength(7);
     expect(maybe("unknown")).toBeNull();
+  });
+
+  it("is not calm any more when nothing came for more than ten minutes", async () => {
+    const only = ROWS[0]!;
+    await page(group({ work_units: unitsOf([only]) }));
+    expect(part("state")).toHaveAttribute("data-health-level", "green");
+    fetched.mockRejectedValue(NO_ANSWER);
+    await minute();
+    await waitFor(() => expect(part("stale")).toBeInTheDocument());
+    expect(part("state")).toHaveAttribute("data-health-level", "green");
+    await act(() => vi.advanceTimersByTimeAsync(11 * 60_000));
+    expect(part("state")).toHaveAttribute("data-health-level", "amber");
+    vi.setSystemTime(NOW + 26 * 3_600_000);
+    await minute();
+    expect(part("stale")).toHaveTextContent(
+      "The group was read yesterday at 12:00."
+    );
   });
 
   it("dates the answer that there is none once a later read fails", async () => {
@@ -907,7 +1057,7 @@ describe("a group that could not be read", () => {
     fireEvent.click(part("refresh"));
     await waitFor(() => expect(part("not-found-stale")).toBeInTheDocument());
     expect(part("not-found-stale")).toHaveTextContent(
-      /^Coord said so at 12:00\. The last refresh failed \(coord did not answer \(HTTP 502.*\)\), so whether it exists now is not known\./
+      /^Coord said so today at 12:00\. The last refresh failed, so whether it exists now is not known\./
     );
     expect(part("not-found")).toBeInTheDocument();
   });
@@ -939,7 +1089,7 @@ describe("what an administrator can change", () => {
       ).toBeInTheDocument();
   });
 
-  it("starts with “Continue…” beside the title when no plan is open", async () => {
+  it("starts with the start button beside the title when no plan is open", async () => {
     mockAdmin = true;
     const { unmount } = await page(example());
     expect(maybe("continue")).toBeNull();
@@ -955,17 +1105,21 @@ describe("what an administrator can change", () => {
     openPart("actions");
     expect(parts("continue")).toHaveLength(1);
     expect(part("actions")).toHaveTextContent(
-      "“Continue…” at the top starts a session"
+      "“Start a session anyway…” at the top starts one"
     );
   });
 
-  it("makes “Continue…” the main button only where that is the next step", async () => {
+  it("makes starting the main button only where that is the next step", async () => {
     mockAdmin = true;
     const isMain = async (verdict: Parts["verdict"]) => {
       const { unmount } = await page(group({ verdict }));
-      const { className } = part("continue");
+      const { className, textContent } = part("continue");
       unmount();
-      return className.includes("bg-primary");
+      const isMainButton = className.includes("bg-primary");
+      expect(textContent).toBe(
+        isMainButton ? "Start a session…" : "Start a session anyway…"
+      );
+      return isMainButton;
     };
     const question = because(
       "needs_operator",
@@ -987,13 +1141,13 @@ describe("what an administrator can change", () => {
     const { unmount } = await page(example({ next_steps: [step, step] }));
     openPart("actions");
     expect(part("next-steps")).toHaveTextContent(
-      /^“Continue…” starts a session with 2 next steps that coord takes from the note, the gates and the plans\. Its form shows them before anything starts\.$/
+      /^“Start a session anyway…” starts one with 2 next steps that coord takes from the note, the gates and the plans\. Its form shows them before anything starts\.$/
     );
     unmount();
     await page(example());
     openPart("actions");
     expect(part("next-steps-empty")).toHaveTextContent(
-      "“Continue…” starts a session. Coord has no next step for it."
+      "“Start a session anyway…” starts one. Coord has no next step for it."
     );
   });
 
@@ -1038,6 +1192,24 @@ describe("what an administrator can change", () => {
     expect(dialog()).toHaveTextContent("+ qontinui-coord");
   });
 
+  it("calls the group in each form what the page calls it", async () => {
+    mockAdmin = true;
+    await page(example());
+    openPart("actions");
+    const headed = (lever: string) => {
+      fireEvent.click(part(lever));
+      const dialog = screen.getByRole("dialog");
+      const words = within(dialog).getByRole("heading").textContent;
+      expect(dialog).not.toHaveTextContent(/subproject|work unit|uuid|slug/i);
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      return words;
+    };
+    const name = "“Follow-ups” and 6 more plans";
+    expect(headed("merge")).toBe(`Merge ${name} into…`);
+    expect(headed("move")).toBe(`Bring a plan or a session into ${name}`);
+    expect(headed("continue")).toBe(`Start a session for ${name}`);
+  });
+
   it("marks the group as done and reads it again", async () => {
     mockAdmin = true;
     saved.mockResolvedValue({ id: ID, status: "done" } as never);
@@ -1049,6 +1221,18 @@ describe("what an administrator can change", () => {
       expect(saved).toHaveBeenCalledWith(ID, { status: "done" })
     );
     await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(part("done-toggle")).toBeEnabled());
+  });
+
+  it("takes no second press before the group was read again", async () => {
+    mockAdmin = true;
+    saved.mockResolvedValue({ id: ID, status: "done" } as never);
+    await page(example());
+    openPart("actions");
+    fetched.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(part("done-toggle"));
+    await waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+    expect(part("done-toggle")).toBeDisabled();
   });
 
   it("takes one press at a time, and forgets a refusal at the next one", async () => {
@@ -1114,7 +1298,9 @@ describe("what an administrator can change", () => {
     openPart("sessions");
     fireEvent.click(within(part("session-row")).getByRole("button"));
     fireEvent.click(part("session-move"));
-    expect(screen.getByRole("dialog")).toHaveTextContent(/started this group/i);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Move the session without a name on spaceship, started 26 November"
+    );
   });
 
   it("includes where a plan and a session belong", async () => {

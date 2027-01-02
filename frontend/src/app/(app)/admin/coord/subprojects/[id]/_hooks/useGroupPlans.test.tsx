@@ -100,6 +100,49 @@ describe("how far the plans of a group got", () => {
     expect(result.current.late).toBe(false);
   });
 
+  it("keeps what the newest read said, not what a slower one said", async () => {
+    const answers: ((value: NamedPlans) => void)[] = [];
+    const { result } = open(["a"]);
+    asked.mockImplementation(
+      () => new Promise((resolve) => void answers.push(resolve))
+    );
+    await pass(2 * SLOT_TICK_MS);
+    act(() => void result.current.refresh());
+    await pass(0);
+    const titled = (title: string): NamedPlans => ({
+      ...answer(["a"]),
+      plans: new Map([
+        ["a", { state: "read", row: row({ slug: "a", title }) }],
+      ]),
+    });
+    expect(answers).toHaveLength(2);
+    answers[1]?.(titled("new"));
+    await pass(0);
+    answers[0]?.(titled("old"));
+    await pass(0);
+    asked.mockImplementation(async (names) => answer(names, "not_read"));
+    await pass(2 * SLOT_TICK_MS);
+    const { plans } = result.current;
+    const shown = plans === "reading" ? null : plans.plans.get("a");
+    expect(shown?.state === "read" && shown.row.title).toBe("new");
+  });
+
+  it("is not read, and not on its way, when nothing ever came", async () => {
+    asked.mockRejectedValue(new TypeError("no plans in it"));
+    const { result } = open(["a", "b"]);
+    expect(states(result)).toBe("reading");
+    await pass(0);
+    expect(states(result)).toEqual(["a not_read", "b not_read"]);
+  });
+
+  it("is the same question when only the order changed", async () => {
+    const { rerender } = open(["a", "b"]);
+    await pass(0);
+    rerender({ names: ["b", "a"] });
+    await pass(0);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
   it("asks at once when a plan joins, and keeps the others until then", async () => {
     const { result, rerender } = open(["a"]);
     await pass(0);

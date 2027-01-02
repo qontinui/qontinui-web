@@ -15,6 +15,9 @@
  * - **unreadable** — nothing answered, the door is not deployed, or the
  *   migration is pending. A record read earlier for this id is KEPT and named
  *   as the last good read; with none, the page is UNKNOWN with the reason.
+ *
+ * A record can hold a part that coord could not read. That part keeps the rows
+ * of the last answer that had them, and `kept` names it.
  */
 
 import { useCallback, useEffect, useRef } from "react";
@@ -31,7 +34,13 @@ import {
   isRouteMissing,
   type SubprojectReadFailure,
 } from "@/components/admin/coord/subprojects/subprojectStatus";
+import {
+  withEarlierParts,
+  type GroupPart,
+} from "@/components/admin/coord/subprojects/groupMembers";
 import { useStampedFailure } from "@/components/admin/coord/subprojects/useStampedFailure";
+
+type Detail = SubprojectDetailResponse;
 
 export const SUBPROJECT_DETAIL_POLL_MS = 60_000;
 
@@ -42,6 +51,7 @@ interface Stamped {
   id: string;
   /** `null` once coord answered that the id names nothing. */
   detail: SubprojectDetailResponse | null;
+  kept: readonly GroupPart[];
   absence: SubprojectAbsence | null;
   /** When this answer arrived (the body carries the verdict's own `as_of`). */
   readAt: string;
@@ -49,13 +59,11 @@ interface Stamped {
 
 export interface SubprojectDetailState {
   detail: SubprojectDetailResponse | null;
-  /** coord answered for THIS id (a record, or that there is none). */
-  loaded: boolean;
+  /** The parts that the newest answer could not read: they are older. */
+  kept: readonly GroupPart[];
   absence: SubprojectAbsence | null;
   /** The latest read failed without an answer, with this. */
   failure: SubprojectReadFailure | null;
-  /** A record for this id is on screen and the latest read of it failed. */
-  stale: boolean;
   readAt: string | null;
   refresh: () => Promise<void>;
 }
@@ -67,6 +75,9 @@ export function useSubprojectDetail(id: string): SubprojectDetailState {
   // another id's failure never labels this one (`useStampedFailure`).
   const failures = useStampedFailure<string>();
   const { fail, succeed } = failures;
+  const before = useRef<{ id: string; seq: number; detail: Detail } | null>(
+    null
+  );
   const cancelled = useRef(false);
   useEffect(() => {
     cancelled.current = false;
@@ -81,9 +92,14 @@ export function useSubprojectDetail(id: string): SubprojectDetailState {
     const seq = issue();
     const readAt = () => new Date().toISOString();
     try {
-      const detail = await fetchSubproject(id, COORD_DASHBOARD_POLL_OPTIONS);
+      const answer = await fetchSubproject(id, COORD_DASHBOARD_POLL_OPTIONS);
       if (cancelled.current) return;
-      settle(seq, { value: { id, detail, absence: null, readAt: readAt() } });
+      const last = before.current?.id === id ? before.current : null;
+      const { detail, kept } = withEarlierParts(answer, last?.detail ?? null);
+      if (last === null || seq > last.seq) before.current = { id, seq, detail };
+      settle(seq, {
+        value: { id, detail, kept, absence: null, readAt: readAt() },
+      });
       succeed(id, seq);
     } catch (err) {
       if (cancelled.current) return;
@@ -93,7 +109,9 @@ export function useSubprojectDetail(id: string): SubprojectDetailState {
       const absence: SubprojectAbsence | null =
         status === 404 && !isRouteMissing(err) ? "not_found" : null;
       if (absence !== null) {
-        settle(seq, { value: { id, detail: null, absence, readAt: readAt() } });
+        settle(seq, {
+          value: { id, detail: null, kept: [], absence, readAt: readAt() },
+        });
         succeed(id, seq);
         return;
       }
@@ -115,10 +133,9 @@ export function useSubprojectDetail(id: string): SubprojectDetailState {
   const failureHere = failures.failureFor(id);
   return {
     detail: same ? value.detail : null,
-    loaded: same,
+    kept: same ? value.kept : [],
     absence: same ? value.absence : null,
     failure: failureHere,
-    stale: same && value.detail !== null && failureHere !== null,
     readAt: same ? value.readAt : null,
     refresh: read,
   };

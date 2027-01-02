@@ -7,6 +7,7 @@
  */
 
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
+import { kindWords } from "@/components/admin/coord/plan-progress/conditionWords";
 import {
   askHref,
   gateHref,
@@ -14,8 +15,10 @@ import {
 } from "@/components/admin/coord/plan-progress/links";
 import type { Ask } from "@/components/admin/coord/plan-progress/types";
 import {
+  capitalised,
   listWords,
   repoName,
+  shortened,
   withoutMarks,
 } from "@/components/admin/coord/plan-progress/words";
 import type {
@@ -23,7 +26,14 @@ import type {
   SubprojectReason,
   SubprojectRef,
 } from "@/lib/api/operations/coordSubprojects";
-import { partReadWords, sessionOf } from "./groupMembers";
+import {
+  calledWords,
+  gateName,
+  partReadWords,
+  sessionOf,
+  standsStill,
+  wasRead,
+} from "./groupMembers";
 import {
   githubPrUrl,
   headlineKindOf,
@@ -39,26 +49,43 @@ const FAILED_CHECKS: ReadonlySet<string> = new Set([
 export const failedCheck = (r: Pick<SubprojectReason, "kind">): boolean =>
   FAILED_CHECKS.has(r.kind);
 
-const PULL_REQUEST = /\b([\w.-]+\/[\w.-]+)#(\d+)/;
+const SHOULD_GO_ON = "session that should have gone on with it";
+const LOST_START: Readonly<Record<string, string | undefined>> = {
+  cancelled: `a ${SHOULD_GO_ON} was called off`,
+  spawn_failed: `a ${SHOULD_GO_ON} never started`,
+  expired: `the start of a ${SHOULD_GO_ON} has expired`,
+  expired_pending_sweep: `the start of a ${SHOULD_GO_ON} has expired`,
+};
 
-function lostStart(summary: string): string {
-  if (summary.includes("cancelled"))
-    return "a session that should have gone on with it was called off";
-  return /FAILED|never started/.test(summary)
-    ? "a session that should have gone on with it never started"
-    : "no session went on with it when one should have";
-}
+type Words = (r: SubprojectReason, detail: SubprojectDetailResponse) => string;
 
-function neverHappens(summary: string): string {
-  const pr = PULL_REQUEST.exec(summary);
-  return pr && summary.includes("closed without landing")
-    ? `it waits for #${pr[2]} in ${repoName(pr[1] ?? "")}, which was closed without landing`
+const lostStart: Words = ({ detail }) => {
+  const state = detail?.continuation_state;
+  return (
+    (typeof state === "string" && Object.hasOwn(LOST_START, state)
+      ? LOST_START[state]
+      : undefined) ?? "no session went on with it when one should have"
+  );
+};
+
+/** Coord names the pull request only when that is what can never land. */
+const neverHappens: Words = ({ refs }) => {
+  const [repo, number] = refs.find((r) => r.type === "pr")?.id.split("#") ?? [];
+  return repo && number
+    ? `it waits for #${number} in ${repoName(repo)}, which was closed without landing`
     : "it waits for something that can no longer happen";
-}
+};
 
-const WORDS: Readonly<
-  Record<string, ((summary: string) => string) | undefined>
-> = {
+const stuckSession: Words = ({ refs }, detail) => {
+  const ids = refs.filter((r) => r.type === "session").map((r) => r.id);
+  const still = detail.sessions
+    ?.filter((s) => ids.includes(s.agent_session_id ?? ""))
+    .map((s) => standsStill(s.session_status))
+    .find((words) => words !== null);
+  return `one of its sessions ${still ?? "is stuck"}`;
+};
+
+const WORDS: Readonly<Record<string, Words | undefined>> = {
   continuation_not_running: lostStart,
   gate_unsatisfiable: neverHappens,
   gate_should_have_fired: () =>
@@ -67,12 +94,14 @@ const WORDS: Readonly<
     "what it waited for failed, and nothing took its place",
   gate_dependency_unowned: () => "it waits for work that nobody is doing",
   abandoned: () => "its work is not finished, and no session is on it",
-  session_stuck: () => "one of its sessions is stuck",
+  session_stuck: stuckSession,
   finish_undeclared: () =>
     "one of its sessions ended without saying whether its work is finished",
 };
 
 const MACHINE_TEXT = /[{}<>]|https?:\/\//;
+/** The whole of it stands under "Details". */
+const MOST_NOTE = 240;
 
 const wordsFor = (kind: string) =>
   Object.hasOwn(WORDS, kind) ? WORDS[kind] : undefined;
@@ -81,16 +110,27 @@ function noteWords(summary: string): string {
   const note = withoutMarks(summary);
   return note === "" || MACHINE_TEXT.test(note)
     ? "This page has no words for the reason."
-    : `Coord's note: “${note}”`;
+    : `Coord's note: “${shortened(note, MOST_NOTE)}”`;
 }
 
 /** A whole sentence for a group that nothing moves. */
-export function reasonSentence({ kind, summary }: SubprojectReason): string {
-  const words = wordsFor(kind);
+export function reasonSentence(
+  reason: SubprojectReason,
+  detail: SubprojectDetailResponse
+): string {
+  const words = wordsFor(reason.kind);
   return words
-    ? `Nothing moves this group: ${words(summary)}.`
-    : `Nothing moves this group. ${noteWords(summary)}`;
+    ? `Nothing moves this group: ${words(reason, detail)}.`
+    : `Nothing moves this group. ${noteWords(reason.summary)}`;
 }
+
+/** Coord's own label for a gate that nobody gave a name. */
+const LABEL_OF_IDS = /^(\w+) gate [0-9a-f]{8}/;
+
+const gateLabelWords = (label: string): string => {
+  const kind = LABEL_OF_IDS.exec(label)?.[1];
+  return kind === undefined ? label : kindWords(kind).line;
+};
 
 const QUESTION = /^an operator question is waiting:\s*/;
 
@@ -110,7 +150,9 @@ export function asksInVerdict(detail: SubprojectDetailResponse): Ask[] {
           kind: question ? ("question" as const) : ("approval" as const),
           text: question
             ? r.summary.replace(QUESTION, "")
-            : (gate?.phase_name ?? ref.label),
+            : gate
+              ? gateName(gate)
+              : gateLabelWords(ref.label),
           question_id: question ? ref.id : null,
           gate_id: question ? null : ref.id,
           phase_name: gate?.phase_name ?? null,
@@ -128,6 +170,8 @@ export interface CheckReason {
   kind: string;
   words: string;
   links: ReasonLink[];
+  /** Coord's own texts for it, as they are. */
+  raw: string[];
 }
 
 /** What a reason is about, where a person can open it. */
@@ -164,7 +208,7 @@ const SOURCES: Readonly<Record<string, string | undefined>> = {
   gates: "its gates",
   sessions: "its sessions",
   work_units: "its plans",
-  questions: "its questions",
+  questions: "the questions for you",
   pull_requests: "its pull requests",
   prs: "its pull requests",
 };
@@ -196,9 +240,9 @@ function linkOf(
   const { type, id, label } = ref;
   switch (type) {
     case "gate": {
-      const name = detail.gates?.find((g) => g.gate_id === id)?.phase_name;
+      const gate = detail.gates?.find((g) => g.gate_id === id);
       return {
-        words: withoutMarks(name ?? "") || "the gate",
+        words: gate ? gateName(gate) : "the gate",
         href: gateHref(id),
       };
     }
@@ -209,7 +253,7 @@ function linkOf(
       };
     case "session":
       return {
-        words: sessionOf(detail, id).name ?? "the session",
+        words: calledWords(sessionOf(detail, id)),
         href: `/sessions/${encodeURIComponent(id)}`,
       };
     case "work_unit": {
@@ -235,30 +279,59 @@ function linkOf(
   }
 }
 
-function reasonAlone({ kind, summary }: SubprojectReason): string {
-  const words = wordsFor(kind)?.(summary);
-  if (words) return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+/** The reason as a sentence that claims nothing about the whole group. */
+export function reasonAlone(
+  reason: SubprojectReason,
+  detail: SubprojectDetailResponse
+): string {
+  const { kind, summary } = reason;
+  const words = wordsFor(kind)?.(reason, detail);
+  if (words) return `${capitalised(words)}.`;
   const other = Object.hasOwn(OTHER_REASONS, kind) ? OTHER_REASONS[kind] : null;
   return other ?? noteWords(summary);
 }
+
+/** What these are, where a person can open them. */
+export const linksOf = (
+  refs: readonly SubprojectRef[],
+  detail: SubprojectDetailResponse,
+  details: SubprojectReason["detail"] = null
+): ReasonLink[] =>
+  refs
+    .map((ref) => linkOf(ref, details, detail))
+    .filter((l): l is ReasonLink => l !== null);
 
 /** Each reason once, with all that it is about. Failed checks come last. */
 function reasonsOf(detail: SubprojectDetailResponse): CheckReason[] {
   const reasons = new Map<string, CheckReason>();
   for (const reason of detail.verdict?.reasons ?? []) {
-    const words = reasonAlone(reason);
-    const same = reasons.get(words) ?? { kind: reason.kind, words, links: [] };
-    for (const ref of reason.refs) {
-      const link = linkOf(ref, reason.detail, detail);
-      if (link && !same.links.some((l) => l.href === link.href))
-        same.links.push(link);
-    }
+    const words = reasonAlone(reason, detail);
+    const same = reasons.get(words) ?? {
+      kind: reason.kind,
+      words,
+      links: [],
+      raw: [],
+    };
+    for (const link of linksOf(reason.refs, detail, reason.detail))
+      if (!same.links.some((l) => l.href === link.href)) same.links.push(link);
+    const raw = reason.summary.trim();
+    if (raw !== "" && !same.raw.includes(raw)) same.raw.push(raw);
     reasons.set(words, same);
   }
   return [...reasons.values()].sort(
     (a, b) => Number(failedCheck(a)) - Number(failedCheck(b))
   );
 }
+
+/** Something can wait for the operator here that coord did not see. */
+export const asksMayBeMissing = (detail: SubprojectDetailResponse): boolean =>
+  !wasRead(detail, "questions") || !wasRead(detail, "gates");
+
+/** A person closed the group: coord then calls it done, whatever is open. */
+const CLOSED_BY_HAND: Readonly<Record<string, string | undefined>> = {
+  done: "was marked as done",
+  archived: "was archived",
+};
 
 /** What coord's own check calls the group, how much it read, and why. */
 export function groupCheck(detail: SubprojectDetailResponse): GroupCheck {
@@ -267,19 +340,26 @@ export function groupCheck(detail: SubprojectDetailResponse): GroupCheck {
   const unread = [
     ...new Set(
       (verdict?.sources ?? [])
-        .filter((s) => s.state !== "read")
+        .filter((s) => s.state !== "read" && !(part && s.source === "gates"))
         .map((s) =>
           s.source === "gates" ? "all of its gates" : SOURCES[s.source]
         )
     ),
   ].filter((s): s is string => s !== undefined);
   const headline = headlineKindOf(verdict?.headline) ?? "unknown";
+  const byHand = CLOSED_BY_HAND[detail.subproject.status];
+  const says =
+    headline === "done" && byHand !== undefined
+      ? `only says that this group ${byHand}`
+      : CHECK_SAYS[headline];
+  const notRead =
+    unread.length > 0 ? `could not read ${listWords(unread)}` : "";
   return {
-    sentence: `The automatic check ${CHECK_SAYS[headline]}.`,
+    sentence: `The automatic check ${says}.`,
     unread: part
-      ? `It read the gates of ${part}.`
-      : unread.length > 0
-        ? `It could not read ${listWords(unread)}.`
+      ? `It read the gates of ${part}${notRead && `, and ${notRead}`}.`
+      : notRead
+        ? `It ${notRead}.`
         : null,
     reasons: reasonsOf(detail),
   };

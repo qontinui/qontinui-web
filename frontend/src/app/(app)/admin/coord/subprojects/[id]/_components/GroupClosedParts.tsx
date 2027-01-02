@@ -22,14 +22,20 @@ import {
   NarrowReason,
   PullRequestLink,
   RawNames,
+  RawTexts,
   SessionLink,
   TextButton,
   useShown,
 } from "@/components/admin/coord/plan-progress/planPageParts";
 import type { SessionLine } from "@/components/admin/coord/plan-progress/sessions";
-import { agoWords } from "@/components/admin/coord/plan-progress/words";
+import {
+  agoWords,
+  counted,
+  withoutMarks,
+} from "@/components/admin/coord/plan-progress/words";
 import { groupChanges } from "@/components/admin/coord/subprojects/groupChanges";
 import {
+  calledWords,
   cameFrom,
   gatesWords,
   groupGates,
@@ -37,11 +43,14 @@ import {
   groupPullRequests,
   groupSessions,
   pullRequestsWords,
+  sessionLabel,
   sessionsWords,
   type GroupGate,
   type GroupPullRequest,
   type NamedSession,
 } from "@/components/admin/coord/subprojects/groupMembers";
+import { linksOf } from "@/components/admin/coord/subprojects/groupReasons";
+import { nextStepWords } from "@/components/admin/coord/subprojects/subprojectStatus";
 import type { MemberPreset } from "@/components/admin/coord/subprojects/SubprojectDialogs";
 import type { SubprojectDetailResponse } from "@/lib/api/operations/coordSubprojects";
 
@@ -58,12 +67,12 @@ const Quiet = ({ children }: { children: ReactNode }) => (
   <p className="text-xs text-muted-foreground">{children}</p>
 );
 
-const TheSession = ({ session: { id, name } }: { session: NamedSession }) => (
-  <SessionLink id={id} name={name ?? "another session"} />
+const TheSession = ({ session }: { session: NamedSession }) => (
+  <SessionLink id={session.id} name={calledWords(session)} />
 );
 
-/** What made a session come here. */
-function CameFrom({ href, words }: { href: string; words: string }) {
+/** What made a session come here, and what a next step is about. */
+function LinkTo({ href, words }: { href: string; words: string }) {
   return href.startsWith("/") ? (
     <Link href={href} className={LINK}>
       {words}
@@ -82,16 +91,23 @@ export function GroupSessions({
   onMove,
 }: PartProps & { now: number; onMove: (preset: MemberPreset) => void }) {
   const sessions = groupSessions(detail, now);
-  const actionOf = ({ id, name, what }: SessionLine) => {
+  const actionOf = (session: SessionLine) => {
+    const { id, name } = session;
     if (id === null) return undefined;
     const member = detail.sessions?.find((s) => s.agent_session_id === id);
     const from = member && cameFrom(member);
     return (
       <>
-        {from && <CameFrom {...from} />}
+        {from && <LinkTo {...from} />}
         <CoordAdminOnly>
           <TextButton
-            onClick={() => onMove({ kind: "session", id, label: name ?? what })}
+            onClick={() =>
+              onMove({
+                kind: "session",
+                id,
+                label: name === null ? sessionLabel(session, now) : `“${name}”`,
+              })
+            }
             data-testid="coord-subproject-session-move"
           >
             Move or remove…
@@ -204,6 +220,7 @@ function GateRow({
                 Set by <TheSession session={gate.setBy} />.
               </p>
             )}
+            <RawTexts texts={gate.note === null ? [] : [gate.note]} />
           </div>
         }
         actions={
@@ -249,6 +266,59 @@ export function GroupGates({
           )}
         />
       )}
+      {more}
+    </ClosedPart>
+  );
+}
+
+/** What coord would tell a new session, each step with what it is about. */
+export function GroupNextSteps({ detail, wide }: PartProps) {
+  const steps = Array.isArray(detail.next_steps) ? detail.next_steps : null;
+  const { shown, more } = useShown(
+    steps ?? [],
+    wide ? FIRST_WHEN_WIDE : FIRST,
+    "next steps"
+  );
+  return (
+    <ClosedPart
+      title="Next steps"
+      line={
+        steps === null
+          ? "They could not be read."
+          : steps.length === 0
+            ? "Coord has none."
+            : `${counted(steps.length, "step")} that a new session would be told.`
+      }
+      wide={wide}
+      testId="coord-subproject-next"
+    >
+      <ol className="list-decimal space-y-2 pl-5 text-sm">
+        {shown.map((step, i) => {
+          const { source, remedy } = nextStepWords(step);
+          const links = linksOf(step.refs, detail);
+          return (
+            <li key={`${step.source} ${i}`} data-testid="coord-subproject-step">
+              <Quiet>{remedy === null ? source : `${source}: ${remedy}`}</Quiet>
+              <Clamped
+                text={withoutMarks(step.text)}
+                clamp="line-clamp-4"
+                className="[overflow-wrap:anywhere]"
+              />
+              {links.length > 0 && (
+                <p className="flex flex-wrap gap-x-3 text-xs [overflow-wrap:anywhere]">
+                  {links.map((link) => (
+                    <LinkTo
+                      key={link.href}
+                      href={link.href}
+                      words={link.words}
+                    />
+                  ))}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
       {more}
     </ClosedPart>
   );

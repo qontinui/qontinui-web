@@ -87,7 +87,7 @@ function renderDialog(
       open
       onClose={over.onClose ?? vi.fn()}
       subprojectId={ID}
-      subprojectTitle="dashboards-and-presentation"
+      groupName="dashboards-and-presentation"
       suggestedRepos={["qontinui-runner"]}
       nextSteps={over.nextSteps === undefined ? NEXT_STEPS : over.nextSteps}
       onContinued={onContinued}
@@ -271,7 +271,7 @@ describe("ContinueDialog", () => {
     renderDialog();
     expect(
       screen.getByTestId("subproject-continue-effort-source")
-    ).toHaveTextContent(/^Reading the effort profiles/);
+    ).toHaveTextContent(/^Reading the usual effort/);
     expect(screen.getByTestId("subproject-continue-submit")).toBeDisabled();
     // No effort is shown as chosen while nothing has settled one.
     expect(screen.getByTestId("subproject-continue-effort")).toHaveTextContent(
@@ -304,7 +304,7 @@ describe("ContinueDialog", () => {
     expect(
       await screen.findByTestId("subproject-continue-brief")
     ).toHaveTextContent(
-      /did not send this subproject's next steps .* unknown here/
+      /next steps of this group could not be read, .* not known here/
     );
   });
 

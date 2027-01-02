@@ -46,6 +46,8 @@ export interface SessionLine {
   end: string;
   /** Whether it has ended; null when that is not known. */
   over: boolean | null;
+  /** A whole sentence about how it stands, when `end` makes none. */
+  stands?: string | null;
   /** What it said when it closed, or why it gave up. */
   closingLine: string | null;
   /** It ended, and it did not say that its work is complete. */
