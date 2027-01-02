@@ -42,6 +42,14 @@ repository name. The key of the log is tenant, reader, name, place and
 the UTC day of ``at`` and not the moment, for the same reason; it is a unique
 index because a primary key cannot hold an expression.
 
+Beside it, ``dependency_reports`` has a primary key with ``at`` itself in place
+of its day. It refuses nothing that the daily key admits. It is there because
+every table of ``coord`` is in the scope of the schema publication (see
+``replident_01``), PostgreSQL refuses UPDATE and DELETE on a published table
+without a replica identity, and an index over an expression cannot be one. An
+exact repeat breaks both keys, so a writer that wants to skip repeats uses
+``ON CONFLICT DO NOTHING`` with no target.
+
 No foreign key goes to ``coord.dependency_advisories``: an exposure that ended
 before the first census has no row there.
 
@@ -70,7 +78,7 @@ below, and ``_PARENT_REVISION_ID`` in
 Hand-authored; ``alembic revision --autogenerate`` was not run.
 
 Revision ID: dependency_exposures_01_exposures_readings_reports
-Revises: coord_ci_runs_head_sha_idx_02
+Revises: coord_hooks_04_drop_attempt_audits
 Create Date: 2027-01-01
 
 """
@@ -81,7 +89,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "dependency_exposures_01_exposures_readings_reports"
-down_revision: str | None = "coord_ci_runs_head_sha_idx_02"
+down_revision: str | None = "coord_hooks_04_drop_attempt_audits"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -236,6 +244,10 @@ def upgrade() -> None:
             reason       text,
             until        date,
             severity     text,
+            -- the replica identity; the daily key below is the one that decides
+            CONSTRAINT dependency_reports_pkey
+                PRIMARY KEY (tenant_id, repo, ecosystem, surface, source,
+                             advisory_id, package, event, at, reader, through, ref),
             CONSTRAINT ck_dependency_reports_ecosystem
                 CHECK (ecosystem IN ('rust', 'npm', 'pypi')),
             CONSTRAINT ck_dependency_reports_surface

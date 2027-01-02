@@ -41,7 +41,7 @@ from tests._alembic_harness import (
 )
 
 _REVISION_ID = "dependency_exposures_01_exposures_readings_reports"
-_PARENT_REVISION_ID = "coord_ci_runs_head_sha_idx_02"
+_PARENT_REVISION_ID = "coord_hooks_04_drop_attempt_audits"
 _REVISION_FILENAME = f"{_REVISION_ID}.py"
 
 _EXPOSURES = "dependency_exposures"
@@ -328,11 +328,16 @@ _KEYS = {
         "(tenant_id, reader, reader_name, repo, ecosystem, surface, source, read_at)",
     ),
     _REPORTS: (
-        "uq_dependency_reports_per_day",
+        "dependency_reports_pkey",
         "(tenant_id, repo, ecosystem, surface, source, advisory_id, package, event, "
-        "(((at AT TIME ZONE 'UTC'::text))::date), reader, through, ref)",
+        "at, reader, through, ref)",
     ),
 }
+_PER_DAY = (
+    "uq_dependency_reports_per_day",
+    "(tenant_id, repo, ecosystem, surface, source, advisory_id, package, event, "
+    "(((at AT TIME ZONE 'UTC'::text))::date), reader, through, ref)",
+)
 
 _needs_pg = pytest.mark.skipif(
     not can_connect(admin_database_url()),
@@ -460,7 +465,7 @@ def test_indexes_and_comments(upgraded: Engine) -> None:
         }
     found = {name: ddl.split(" USING btree ")[1] for name, ddl in indexes.items()}
     assert found == {
-        **dict(_KEYS.values()),
+        **dict([*_KEYS.values(), _PER_DAY]),
         "ix_dependency_exposures_tenant_due_open": (
             "(tenant_id, due_from) WHERE (ended_at IS NULL)"
         ),
@@ -468,11 +473,34 @@ def test_indexes_and_comments(upgraded: Engine) -> None:
             "(tenant_id, repo, ecosystem, surface, source, read_at DESC)"
         ),
     }
-    assert all("UNIQUE" in indexes[name] for name, _ in _KEYS.values())
+    assert all("UNIQUE" in indexes[name] for name, _ in [*_KEYS.values(), _PER_DAY])
     assert "can be built again" in comments[_EXPOSURES]
     assert "CANNOT be built again" in comments[_READINGS]
     assert "CANNOT be built again" in comments[_REPORTS]
     assert all("Joins no retention" in comment for comment in comments.values())
+
+
+@_needs_pg
+def test_every_table_has_a_primary_key_as_its_replica_identity(
+    upgraded: Engine,
+) -> None:
+    """``d`` (the default) identifies a row by the primary key, and by nothing
+    when there is none: a publication then refuses UPDATE and DELETE."""
+    with upgraded.connect() as conn:
+        found = {
+            table: conn.execute(
+                text(
+                    "SELECT c.relreplident::text, k.conname FROM pg_class c LEFT "
+                    "JOIN pg_constraint k ON k.conrelid = c.oid AND k.contype = 'p' "
+                    "WHERE c.oid = to_regclass(:t)"
+                ),
+                {"t": f"coord.{table}"},
+            )
+            .tuples()
+            .one()
+            for table in _TABLES
+        }
+    assert found == {table: ("d", f"{table}_pkey") for table in _TABLES}
 
 
 @_needs_pg
@@ -523,7 +551,7 @@ def test_a_report_is_kept_once_per_utc_day(upgraded: Engine) -> None:
         "session_id": str(uuid.uuid4()),
         "severity": "high",
     }
-    assert _refusal(upgraded, _REPORTS, {}, same_day) == _KEYS[_REPORTS][0]
+    assert _refusal(upgraded, _REPORTS, {}, same_day) == _PER_DAY[0]
 
 
 @_needs_pg
