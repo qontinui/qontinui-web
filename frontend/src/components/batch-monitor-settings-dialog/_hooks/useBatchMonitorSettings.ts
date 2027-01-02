@@ -44,7 +44,7 @@ export function useBatchMonitorSettings(
     const distribution: Record<number, number> = {};
     states.forEach((state) => {
       state.stateImages?.forEach((si) => {
-        (si.monitors || [0]).forEach((m) => {
+        (si.monitors ?? []).forEach((m) => {
           distribution[m] = (distribution[m] || 0) + 1;
         });
       });

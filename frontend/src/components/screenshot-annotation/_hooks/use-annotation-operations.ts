@@ -503,7 +503,7 @@ export function useAnnotationOperations(
           description:
             "The display of its screenshot is not known, and its numbers are " +
             "not on a display of the StateImage, so nothing is found there. " +
-            "Draw the region again, or select another display.",
+            "Draw it on a screenshot captured from a known display.",
         }
       );
     }

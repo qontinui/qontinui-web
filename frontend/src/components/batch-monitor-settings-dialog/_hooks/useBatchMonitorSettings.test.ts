@@ -60,6 +60,7 @@ it("selects no display where none was chosen", () => {
   );
   expect(result.current.stateMonitors).toEqual({ a: [], b: [] });
   expect(result.current.bulkMonitors).toEqual([]);
+  expect(result.current.monitorDistribution).toEqual({});
 
   act(() => result.current.handleToggleState("a"));
   act(() => result.current.handleAddMonitorToSelected(1));

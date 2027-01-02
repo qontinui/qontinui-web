@@ -753,6 +753,10 @@ describe("an annotation on a screenshot of one monitor", () => {
           ),
         })
       );
+      // Drawing it again on the same screenshot gives the same numbers
+      expect(toast.warning.mock.calls[0]![1].description).toContain(
+        "Draw it on a screenshot captured from a known display."
+      );
     });
 
     it("is still marked after it was a region in between", async () => {
