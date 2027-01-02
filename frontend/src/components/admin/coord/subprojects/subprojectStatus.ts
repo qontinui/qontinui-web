@@ -20,6 +20,7 @@
  */
 
 import type { Attention } from "@/components/console/attention";
+import { countText } from "@/components/console/FilterTabs";
 import { attentionOf } from "@/components/console/attention";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import {
@@ -545,11 +546,6 @@ export function foldedReason(
   return null;
 }
 
-/** A count for a badge or a tab: `null` is a dash, never a zero (R6). */
-export function countText(n: number | null | undefined): string {
-  return typeof n === "number" ? String(n) : "–";
-}
-
 /** `live/total` for a row; either half may be unknown. */
 export function sessionsText(
   c: Pick<SubprojectSummary["sessions"], "live" | "total">
@@ -993,9 +989,15 @@ function deriveHealthArm(
   }
   const loud: string[] = [];
   if (needs.value !== null && needs.value > 0)
-    loud.push(plural(needs.value, "needs_you"));
+    loud.push(
+      needs.value === 1 ? "1 group needs you" : `${needs.value} groups need you`
+    );
   if (stalled.value !== null && stalled.value > 0)
-    loud.push(plural(stalled.value, "stalled"));
+    loud.push(
+      stalled.value === 1
+        ? "1 group has stalled"
+        : `${stalled.value} groups have stalled`
+    );
   const gaps = [
     countGap("needs-you", needs),
     countGap("stalled", stalled),

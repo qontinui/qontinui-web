@@ -2,6 +2,7 @@
 
 import { planTitle } from "@/app/(app)/admin/coord/plans/planList";
 import type { BlockState } from "@/app/(app)/admin/coord/work-units/useWorkUnits";
+import { askWords } from "./asks";
 import { blockedWords } from "./blockedWords";
 import type { OldPlan } from "./oldestStopped";
 import type { PlanListId } from "./planLists";
@@ -22,6 +23,8 @@ import { msOf, withoutMarks } from "./words";
 export interface PlanLine {
   slug: string;
   title: string;
+  /** What it asks the operator, for the search. */
+  asks: readonly string[];
   /** What is confirmed of it: "3 of 4 phases". */
   mark: string | null;
   /** Why it stands in this list, or what it is missing. */
@@ -75,6 +78,7 @@ export function planLine(
   return {
     slug: row.slug,
     title,
+    asks: (row.asks ?? []).map((ask) => askWords(ask).text),
     mark: phasesMark(row),
     reason: reasonIn(list, row),
     repos: row.repos,
@@ -92,6 +96,7 @@ export function planLine(
 export const namedLine = (slug: string, title: string): PlanLine => ({
   slug,
   title,
+  asks: [],
   mark: null,
   reason: "",
   repos: [],
@@ -130,10 +135,14 @@ export function blockedPlanLine(
       : planLine("blocked", row, now);
   const since = typeof block === "object" ? block.since : null;
   const reason = blockedReason(block);
+  // "Marked as blocked …" says less than the reason. Any other first sentence,
+  // such as a question to the operator, matters more than the reason does.
+  const onlyBlocked =
+    row !== null && readPlanRow(row, now).state.kind === "blocked";
   return {
     ...line,
     reason,
-    says: [reason, ...line.says.slice(1)],
+    says: [reason, ...line.says.slice(onlyBlocked ? 1 : 0)],
     time: since === null ? line.time : { at: since, was: "blocked" },
   };
 }
@@ -149,6 +158,7 @@ export function findLines(
       line.title,
       line.slug,
       line.reason,
+      ...line.asks,
       ...line.repos,
       ...line.missing,
     ]

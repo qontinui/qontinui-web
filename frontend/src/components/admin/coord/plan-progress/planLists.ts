@@ -48,7 +48,7 @@ const OF_THE_STOPPED: Record<StoppedSectionId, PlanListWords> = {
     says: "Every phase is confirmed. Nobody marked these plans as shipped.",
   },
   say_finished: {
-    title: "Say they are finished",
+    title: "Say they are finished or replaced",
     says: "Their own text says so, but nothing confirms every phase. They need a check, not work.",
   },
 };
@@ -68,8 +68,8 @@ export const PLAN_LIST_WORDS: Record<PlanListId, PlanListWords> = {
   },
   ...OF_THE_STOPPED,
   ends_after_wait: {
-    title: "Waiting, but nothing starts afterwards",
-    says: "What they wait for can still happen. Afterwards nothing is set to start them. They are not counted as stopped.",
+    title: "Waiting, then nothing",
+    says: "They wait for something, and afterwards nothing is set to start them. They are not counted as stopped.",
   },
 };
 

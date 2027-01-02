@@ -26,6 +26,7 @@ import {
   type UnfinishedPullRequest,
 } from "./planFacts";
 import {
+  DOCUMENT_BADGE,
   DOCUMENT_WORDS,
   type DocumentSays,
   type StatusKind,
@@ -378,6 +379,7 @@ function saysFinished(f: PlanFacts, says: DocumentSays): PlanState {
         ? "but it names no phases, so nothing confirms it"
         : `but ${notConfirmedWords(confirmed)}`;
   return state("says_finished", {
+    badge: DOCUMENT_BADGE[says],
     sentence: `${DOCUMENT_WORDS[says]}, ${but}.`,
     detail: [
       "Nothing is set to start it.",

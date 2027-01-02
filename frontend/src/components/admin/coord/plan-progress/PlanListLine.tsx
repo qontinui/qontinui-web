@@ -94,6 +94,7 @@ export function PlanListLine({
           />
         )
       }
+      attention={badge ? planStatus(badge).attention : undefined}
       expanded={expanded}
       onToggle={onToggle}
       rowKey={rowKey}

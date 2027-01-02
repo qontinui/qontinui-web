@@ -9,7 +9,7 @@
  * of plans, `?tab=` for the groups, `?q=` for a search.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -39,6 +39,7 @@ import { COORD_DASHBOARD_POLL_OPTIONS } from "@/components/operations/coordPollE
 import { fetchSubprojects } from "@/lib/api/operations/coordSubprojects";
 import {
   FoundPlans,
+  OF_THE_STOPPED,
   OnePlanList,
   PlansOverview,
   shownFirst,
@@ -59,11 +60,15 @@ async function readStalledGroups(): Promise<number | null> {
 }
 
 /** The view and the search stand in the address, so that a link, a reload and
- *  the Back button mean what they say. Next follows `replaceState`. */
-function writeAddress(change: (params: URLSearchParams) => void) {
+ *  the Back button mean what they say: Back leads to the view before, and not
+ *  to every word that was typed. Next follows both calls. */
+function writeAddress(
+  how: "pushState" | "replaceState",
+  change: (params: URLSearchParams) => void
+) {
   const url = new URL(window.location.href);
   change(url.searchParams);
-  window.history.replaceState(null, "", url);
+  window.history[how](null, "", url);
 }
 
 export default function CoordSubprojectsPage() {
@@ -83,13 +88,12 @@ export default function CoordSubprojectsPage() {
   const lists = usePlanLists(wants);
   const groups = useSlot(readStalledGroups, LISTS_EVERY_MS);
   const { blocked } = lists;
-  // Each reason is a read of its own: only those that can be on the screen.
+  // Each reason is a read of its own: only those that can be on the screen, or
+  // that a search looks through.
   const shownBlocked = useMemo(() => {
-    const { plans = [], startsKnown = false } = blocked.value ?? {};
-    const units = plans.map((plan) => plan.unit);
-    return view === "overview" && (words === "" || startsKnown)
-      ? units.slice(0, shownFirst("blocked") + 1)
-      : units;
+    const units = (blocked.value?.plans ?? []).map((plan) => plan.unit);
+    if (view === "blocked") return units;
+    return words === "" ? units.slice(0, shownFirst("blocked") + 1) : units;
   }, [blocked.value, view, words]);
   const reasons = useBlockReasons(shownBlocked, blocked.at);
   const contents = useMemo(
@@ -99,26 +103,39 @@ export default function CoordSubprojectsPage() {
 
   const show = useCallback((next: string) => {
     setChosen((n) => n + 1);
-    writeAddress((address) => {
+    writeAddress("pushState", (address) => {
       for (const key of ["tab", "show", "q"]) address.delete(key);
       if (next === "groups") address.set("tab", "stalled");
       else if (next !== "overview") address.set("show", next);
     });
   }, []);
   const search = useCallback((next: string) => {
-    writeAddress((address) => {
+    writeAddress("replaceState", (address) => {
       if (next === "") address.delete("q");
       else address.set("q", next);
     });
   }, []);
 
+  const openedByLink = useRef(false);
+  const onSeeAll = useCallback(() => {
+    openedByLink.current = true;
+  }, []);
+
+  /** What the number of a tab does not say by itself. */
+  const noteOn = (late: boolean): string | null =>
+    late
+      ? "From an earlier read: the last refresh failed."
+      : words !== ""
+        ? "All plans of the list, not only those that were found."
+        : null;
   const tabOf = (list: PlanListId): FilterTab<string> => {
-    const { total, atLeast } = contents.of(list);
+    const { total, atLeast, late } = contents.of(list);
     return {
       id: list,
       label: PLAN_LIST_WORDS[list].title,
       count: total,
       countIsFloor: atLeast,
+      countNote: noteOn(late),
     };
   };
   const counted =
@@ -126,13 +143,22 @@ export default function CoordSubprojectsPage() {
       ? lists.stopped.value.answer.counts.needs_operator
       : null;
   // While the list is read, the number is that of its rows. Elsewhere it is
-  // coord's count, because the list that was read before grows old.
-  const needs = wants("needs_you")
-    ? (contents.of("needs_you").total ?? counted)
-    : counted;
-  const tabs: FilterTab<string>[] = [
+  // coord's count, because the list that was read before grows old. That count
+  // also stands in for a list that could not be read again.
+  const ofRows = contents.of("needs_you");
+  const rowsHold =
+    wants("needs_you") &&
+    ofRows.total !== null &&
+    (!ofRows.late || counted === null || lists.stopped.failed);
+  const needs = rowsHold ? ofRows.total : counted;
+  const tabsWith = (stalled: number | null): FilterTab<string>[] => [
     { id: "overview", label: "Overview", uncounted: true },
-    { ...tabOf("needs_you"), count: needs },
+    {
+      ...tabOf("needs_you"),
+      count: needs,
+      countNote: noteOn(rowsHold ? ofRows.late : lists.stopped.failed),
+      attention: (needs ?? 0) > 0,
+    },
     tabOf("stopped"),
     // A list that was opened from its section has a tab while it is open.
     ...(view === "overview" ||
@@ -144,12 +170,12 @@ export default function CoordSubprojectsPage() {
     {
       id: "groups",
       label: "Session groups",
-      count: groups.value === null ? null : `${groups.value} stalled`,
+      count: stalled === null ? null : `${stalled} stalled`,
     },
   ];
-  const pageTabs = (
+  const pageTabs = (stalled: number | null) => (
     <PageTabs
-      tabs={tabs}
+      tabs={tabsWith(stalled)}
       active={view}
       onChange={show}
       label="What to show"
@@ -157,19 +183,34 @@ export default function CoordSubprojectsPage() {
     />
   );
 
-  if (view === "groups") return <SessionGroups pageTabs={pageTabs} />;
+  if (view === "groups")
+    return (
+      <SessionGroups
+        pageTabs={(stalled) => pageTabs(stalled ?? groups.value)}
+      />
+    );
 
   const searched =
     view === "overview"
       ? [lists.stopped, lists.needsYou, lists.endsAfterWait, blocked]
       : [];
+  const onThisView: PlanListId[] =
+    view === "overview" ? ["needs_you", "blocked", "ends_after_wait"] : [view];
+  const unread =
+    lists.stopped.value !== null &&
+    onThisView.some((list) => contents.of(list).state === "not_read");
   return (
     <div
       className="space-y-4 p-3 sm:p-6"
       data-testid="coord-subprojects-plans"
       data-ui-bridge-id="coord-subprojects"
     >
-      <PlansStrip slot={lists.stopped} needs={needs} now={now} />
+      <PlansStrip
+        slot={lists.stopped}
+        needs={needs}
+        unread={unread}
+        now={now}
+      />
       <div className="flex items-center gap-2">
         <SearchBox
           key={chosen}
@@ -192,22 +233,34 @@ export default function CoordSubprojectsPage() {
           data-testid="coord-subprojects-plans-refresh"
         />
       </div>
-      {pageTabs}
+      {pageTabs(groups.value)}
       {words !== "" ? (
         <FoundPlans
           key={`${view}:${words}`}
           words={words}
           lines={view === "overview" ? contents.all() : contents.of(view).lines}
+          asking={view === "needs_you" ? contents.needsYou : null}
           complete={
             view === "overview"
               ? searched.every((slot) => slot.value !== null)
               : contents.of(view).state === "read"
           }
+          // Of the stopped plans the coloured line says it.
+          late={onThisView.some(
+            (list) => !OF_THE_STOPPED.has(list) && contents.of(list).late
+          )}
+          now={now}
         />
       ) : view === "overview" ? (
-        <PlansOverview contents={contents} now={now} />
+        <PlansOverview contents={contents} now={now} onSeeAll={onSeeAll} />
       ) : (
-        <OnePlanList key={view} list={view} contents={contents} now={now} />
+        <OnePlanList
+          key={view}
+          list={view}
+          contents={contents}
+          now={now}
+          takesFocus={openedByLink}
+        />
       )}
     </div>
   );

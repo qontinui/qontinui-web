@@ -375,8 +375,8 @@ export default function CoordTopicsPage() {
           {notReady || typeof state.list.unassigned_subprojects !== "number"
             ? "How many open subprojects are in no topic is unknown."
             : `Not covered here: ${state.list.unassigned_subprojects.toLocaleString("en-US")} open ${state.list.unassigned_subprojects === 1 ? "subproject is" : "subprojects are"} in no topic.`}{" "}
-          <Link className="underline" href="/admin/coord/subprojects">
-            See all subprojects
+          <Link className="underline" href="/admin/coord/subprojects?tab=open">
+            See the open subprojects
           </Link>
         </p>
       )}

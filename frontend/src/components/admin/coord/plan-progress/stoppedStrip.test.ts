@@ -134,6 +134,51 @@ describe("the coloured line of the stopped plans", () => {
   });
 });
 
+describe("what it says beside an answer that is missing or old", () => {
+  it.each<[StoppedReading, string]>([
+    [{ kind: "reading" }, "Reading which plans have stopped…"],
+    [
+      { kind: "not_read" },
+      "How many plans have stopped is not known: the list could not be read.",
+    ],
+  ])("names the plans that wait for the operator (%o)", (reading, rest) => {
+    const strip = stoppedStrip(reading, 5);
+    expect(strip.level).toBe("red");
+    expect(textOf(strip.headline)).toBe(`5 plans wait for you. ${rest}`);
+  });
+
+  it("is not calm on an old answer, nor beside a list that was not read", () => {
+    const calm = counted(0, 0);
+    expect(stoppedStrip(calm, 0).level).toBe("neutral");
+    expect(stoppedStrip(calm, 0, { old: true }).level).toBe("amber");
+    const strip = stoppedStrip(calm, 0, { unread: true });
+    expect(strip.level).toBe("amber");
+    expect(strip.detail.map(textOf)).toEqual([
+      "A list on this page could not be read.",
+    ]);
+    expect(stoppedStrip({ kind: "reading" }, 0, { unread: true }).level).toBe(
+      "neutral"
+    );
+  });
+
+  it("says how many of the stopped plans a session is on", () => {
+    const answer = listOf("stopped", [
+      row({ slug: "a", working_now: true }),
+      row({ slug: "b" }),
+    ]);
+    expect(stoppedStrip({ kind: "read", answer }).detail.map(textOf)).toContain(
+      "A session is on 1 of them."
+    );
+  });
+
+  it("gives its links a name that says where they lead", () => {
+    const [, link] = stoppedStrip(counted(3, 597)).headline.filter(
+      (p) => typeof p !== "string"
+    );
+    expect(link).toMatchObject({ text: "597", label: "597: Stopped" });
+  });
+});
+
 describe("the small text under it", () => {
   const detailOf = (reading: StoppedReading) =>
     stoppedStrip(reading).detail.map(textOf);
@@ -149,13 +194,13 @@ describe("the small text under it", () => {
   it("says how many may be finished and how many were not read", () => {
     const strip = stoppedStrip({ kind: "read", answer });
     expect(strip.detail.map(textOf)).toEqual([
-      "2 of them may be finished: 1 only needs closing, and 1 says so in its own text.",
+      "2 of them may need no more work: 1 only needs closing, and 1 says in its own text that it is finished or replaced.",
       "What 2 of them are missing could not be read.",
     ]);
     expect(strip.detail.flatMap(linksOf)).toEqual([
       ["1 only needs closing", "/admin/coord/subprojects?show=needs_closing"],
       [
-        "1 says so in its own text",
+        "1 says in its own text that it is finished or replaced",
         "/admin/coord/subprojects?show=say_finished",
       ],
       ["2 of them", "/admin/coord/subprojects?show=could_not_read"],
@@ -167,23 +212,31 @@ describe("the small text under it", () => {
       26,
       192,
       [
-        "218 of them may be finished: 26 only need closing, and 192 say so in their own text.",
+        "218 of them may need no more work: 26 only need closing, and 192 say in their own text that they are finished or replaced.",
       ],
     ],
     [26, 0, ["26 of them only need closing."]],
     [1, 0, ["1 of them only needs closing."]],
-    [0, 192, ["192 of them say in their own text that they are finished."]],
-    [0, 1, ["1 of them says in its own text that it is finished."]],
+    [
+      0,
+      192,
+      ["192 of them say in their own text that they are finished or replaced."],
+    ],
+    [0, 1, ["1 of them says in its own text that it is finished or replaced."]],
     [0, 0, []],
     [
       26,
       null,
       [
         "26 of them only need closing.",
-        "Plans that say they are finished could not be told apart.",
+        "Plans that say they are finished or replaced could not be told apart.",
       ],
     ],
-    [0, null, ["Plans that say they are finished could not be told apart."]],
+    [
+      0,
+      null,
+      ["Plans that say they are finished or replaced could not be told apart."],
+    ],
   ])("%s to close, %s say so", (closing, say, words) => {
     const some = (n: number, more: Parameters<typeof row>[0]) =>
       Array.from({ length: n }, (_, i) => row({ slug: `${i}`, ...more }));

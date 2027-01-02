@@ -87,7 +87,18 @@ describe("the state of a plan in a list", () => {
       "pull_request_open",
       "A pull request has not landed. Nothing is set to start afterwards.",
     ],
-    ["blocked", { status: "blocked", class: "blocked" }, "blocked", null],
+    [
+      "blocked, which coord's class calls waiting for another plan",
+      { status: "blocked", class: "blocked_on_dependency" },
+      "blocked",
+      "Marked as blocked, and nothing is set to start it.",
+    ],
+    [
+      "waiting for another plan",
+      { class: "blocked_on_dependency" },
+      "waits_then_stops",
+      "It waits for another plan. After that, nothing is set to start.",
+    ],
   ])("is %s", (_name, more, kind, sentence) => {
     const state = stateOf(more);
     expect(state.kind).toBe(kind);

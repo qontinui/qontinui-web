@@ -71,6 +71,13 @@ export function documentSays(
   return isTerminalPlanStatus(first) ? "given_up" : null;
 }
 
+/** The same, in a badge. */
+export const DOCUMENT_BADGE: Record<DocumentSays, string> = {
+  finished: "Says it is finished",
+  replaced: "Says it was replaced",
+  given_up: "Says it is not needed",
+};
+
 export const DOCUMENT_WORDS: Record<DocumentSays, string> = {
   finished: "Its own text says it is finished",
   replaced: "Its own text says another plan replaced it",

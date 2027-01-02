@@ -317,10 +317,7 @@ export function GroupPage({ id }: { id: string }) {
           size="sm"
           className="justify-self-start text-muted-foreground"
         >
-          <Link
-            href="/admin/coord/subprojects"
-            data-testid="coord-subproject-back"
-          >
+          <Link href={ALL_GROUPS} data-testid="coord-subproject-back">
             <ArrowLeft className="size-3.5" aria-hidden />
             Subprojects
           </Link>

@@ -3,6 +3,7 @@
 /** Small parts that the sections of a plan's page share. */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { githubPrUrl } from "@/components/admin/coord/subprojects/subprojectStatus";
@@ -20,6 +21,18 @@ export function useShown<T>(items: readonly T[], first: number, what: string) {
   const most = first + extra;
   const shown = items.slice(0, items.length <= most + 1 ? undefined : most);
   const rest = items.length - shown.length;
+  // The last press takes the button away. Then the first new line is where
+  // somebody at a keyboard goes on. The list stands directly before `more`.
+  const showMore = (button: HTMLElement) => {
+    const list = button.parentElement?.previousElementSibling;
+    flushSync(() => setExtra(extra + STEP));
+    if (button.isConnected) return;
+    const line = list?.children[shown.length];
+    (line?.matches("a, button")
+      ? (line as HTMLElement)
+      : line?.querySelector<HTMLElement>("a, button, [tabindex]")
+    )?.focus();
+  };
   const more =
     rest > 0 ? (
       <div className="flex items-center gap-3">
@@ -27,7 +40,7 @@ export function useShown<T>(items: readonly T[], first: number, what: string) {
           type="button"
           variant="ghost"
           size="sm"
-          onClick={() => setExtra(extra + STEP)}
+          onClick={(e) => showMore(e.currentTarget)}
         >
           Show {Math.min(rest, STEP)} more
         </Button>

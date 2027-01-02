@@ -91,6 +91,9 @@ describe("how many plans a list has", () => {
           plans: [{ unit: { slug: "b" } as never, row: null }],
           unknown: 0,
           startsKnown: true,
+          more: false,
+          reading: false,
+          late: false,
           ...more,
         }),
       }).of("blocked");
@@ -100,8 +103,12 @@ describe("how many plans a list has", () => {
       note: "For 2 more blocked plans it is not known whether something is set to start them.",
     });
     expect(blocked({})).toMatchObject({ atLeast: false, note: null });
+    expect(blocked({ more: true })).toMatchObject({ total: 1, atLeast: true });
+    expect(blocked({ late: true })).toMatchObject({ late: true });
   });
 });
+
+const FRESH = { more: false, reading: false, late: false };
 
 describe("where coord answers its list of stopped plans with a 404", () => {
   const old = (slug: string) => ({
@@ -135,6 +142,7 @@ describe("where coord answers its list of stopped plans with a 404", () => {
         plans: [{ unit: { slug: "stuck" } as never, row: null }],
         unknown: 0,
         startsKnown: false,
+        ...FRESH,
       }),
     });
     expect(all().map((line) => line.slug)).toEqual([
@@ -150,7 +158,10 @@ describe("a list whose last refresh failed", () => {
     const answer = listOf("needs_operator", PLANS);
     const { of } = contents({
       needsYou: slot(answer, true),
-      blocked: slot({ plans: [], unknown: 0, startsKnown: true }, true),
+      blocked: slot(
+        { plans: [], unknown: 0, startsKnown: true, ...FRESH },
+        true
+      ),
     });
     expect(of("needs_you")).toMatchObject({ state: "read", late: true });
     expect(of("blocked")).toMatchObject({ state: "read", late: true });
@@ -178,6 +189,7 @@ describe("every plan of the page", () => {
         ],
         unknown: 0,
         startsKnown: true,
+        ...FRESH,
       }),
     });
     expect(all().map((line) => line.slug)).toEqual(["one", "two", "b"]);

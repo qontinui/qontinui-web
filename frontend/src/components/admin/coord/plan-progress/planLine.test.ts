@@ -131,6 +131,7 @@ describe("one plan in a list", () => {
     ).toEqual({
       slug: "old",
       title: "An old plan",
+      asks: [],
       mark: null,
       reason: "",
       repos: ["qontinui-web"],
@@ -146,7 +147,11 @@ describe("one plan in a list", () => {
 
 describe("a blocked plan in its list", () => {
   const unit = { slug: "stuck", title: "Plan: Stuck", status: "blocked" };
-  const held = row({ slug: "stuck", status: "blocked", class: "blocked" });
+  const held = row({
+    slug: "stuck",
+    status: "blocked",
+    class: "blocked_on_dependency",
+  });
   const block = {
     why: "Coord's note: The runner is not reachable.",
     raw: null,
@@ -169,6 +174,17 @@ describe("a blocked plan in its list", () => {
       line.reason,
       ...planLine("found", held, NOW).says.slice(1),
     ]);
+  });
+
+  it("says what it asks the operator too, when it asks something", () => {
+    const asks = { ...held, asks: [ask({ text: "May it go on?" })] };
+    expect(blockedPlanLine({ unit, row: asks }, block, NOW).says).toEqual([
+      "Coord's note: “The runner is not reachable.”",
+      ...planLine("found", asks, NOW).says,
+    ]);
+    expect(planLine("found", asks, NOW).says[0]).toBe(
+      "It waits for your approval: “May it go on?”"
+    );
   });
 
   it.each<[Parameters<typeof blockedPlanLine>[1], string]>([

@@ -19,6 +19,7 @@
 
 import type { Attention } from "@/components/console/attention";
 import { attentionOf } from "@/components/console/attention";
+import { countText } from "@/components/console/FilterTabs";
 import type { RowStatus, StatusPalette } from "@/components/console/statusRow";
 import {
   AUTHOR_RED,
@@ -29,7 +30,6 @@ import {
 } from "@/components/console/statusRow";
 import {
   SUBPROJECT_HEADLINE_LABEL,
-  countText,
   headlineKindOf,
   type SubprojectHeadlineKind,
   type SubprojectReadFailure,

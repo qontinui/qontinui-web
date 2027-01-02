@@ -42,7 +42,11 @@ function confirmedOf(row: PlanRow): ConfirmedPhases | null {
 export function waitsFor(row: PlanRow): string | null {
   const n = row.waits_count;
   if (n > 0) return n === 1 ? "one thing" : `${n} things`;
-  return row.class === "blocked_on_dependency" ? "another plan" : null;
+  // Coord puts every plan that is marked as blocked into this class too.
+  return row.class === "blocked_on_dependency" &&
+    statusKindOf(row.status) !== "blocked"
+    ? "another plan"
+    : null;
 }
 
 function outlookOfRow(row: PlanRow): Outlook {

@@ -140,15 +140,15 @@ export function planListContents(
 
   function ofBlocked(): Held {
     if (blocked === null) return without(lists.blocked);
-    const { unknown, startsKnown, plans } = blocked;
+    const { unknown, startsKnown, plans, more } = blocked;
     return {
       state: "read",
-      late: lists.blocked.failed,
+      late: lists.blocked.failed || blocked.late,
       lines: plans.map((plan) =>
         blockedPlanLine(plan, reasons.get(plan.unit.slug), now)
       ),
       total: plans.length,
-      atLeast: unknown > 0,
+      atLeast: unknown > 0 || more,
       ...(!startsKnown && {
         says: "Marked as blocked. They are not counted as stopped. Whether something is set to start them is not known here.",
       }),
@@ -179,6 +179,11 @@ export function planListContents(
 
   function all(): PlanLine[] {
     const lines = new Map<string, PlanLine>();
+    const whyBlocked = new Map(
+      blocked === null
+        ? []
+        : of("blocked").lines.map((line) => [line.slug, line] as const)
+    );
     const rows = [
       ...needsYou,
       ...(stopped?.rows ?? []),
@@ -186,8 +191,14 @@ export function planListContents(
       ...(blocked?.plans ?? []).flatMap(({ row }) => row ?? []),
     ];
     for (const row of rows)
-      if (!lines.has(row.slug))
-        lines.set(row.slug, planLine("found", row, now));
+      if (!lines.has(row.slug)) {
+        const line = planLine("found", row, now);
+        const reason = whyBlocked.get(row.slug);
+        lines.set(
+          row.slug,
+          reason === undefined ? line : { ...reason, badge: line.badge }
+        );
+      }
     // Of these only the name and the age are known.
     for (const line of [
       ...(reading?.kind === "oldest" ? of("stopped").lines : []),

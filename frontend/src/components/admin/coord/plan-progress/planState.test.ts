@@ -355,10 +355,14 @@ describe("the state of a plan", () => {
     });
     expect(
       stateOf({ record: read(record({}, { documentStatus: "superseded" })) })
-        .sentence
-    ).toBe(
-      "Its own text says another plan replaced it, but it is still open here."
-    );
+    ).toMatchObject({
+      badge: "Says it was replaced",
+      sentence:
+        "Its own text says another plan replaced it, but it is still open here.",
+    });
+    expect(
+      stateOf({ record: read(record({}, { documentStatus: "obsolete" })) })
+    ).toMatchObject({ badge: "Says it is not needed" });
   });
 
   it("15 takes the place of 10, 12, 16 and 17, and of no other", () => {

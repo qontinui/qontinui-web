@@ -17,16 +17,21 @@ import {
   clockWords,
 } from "@/components/admin/coord/plan-progress/words";
 
-/** For a read that brings no rule of its own. */
+/** The rule of a coord that serves no list and so no rule. */
 const STOPPED_MEANS =
-  "A plan counts as stopped when it was started, nothing has changed on it for 14 days, no pull request of it is open, and it waits for nothing that could start it.";
+  "A plan counts as stopped when it is in progress, its status has not changed for 14 days, no pull request of it is open, and it waits for nothing.";
 
 function Words({ sentence }: { sentence: Sentence }) {
   return sentence.map((part, i) =>
     typeof part === "string" ? (
       <Fragment key={i}>{part}</Fragment>
     ) : (
-      <Link key={i} href={part.href} className="underline underline-offset-2">
+      <Link
+        key={i}
+        href={part.href}
+        aria-label={part.label}
+        className="underline underline-offset-2"
+      >
         {part.text}
       </Link>
     )
@@ -43,18 +48,24 @@ function readWords({ at, failed }: Slot<unknown>, now: number): string | null {
 export function PlansStrip({
   slot,
   needs,
+  unread,
   now,
 }: {
   slot: Slot<StoppedReading>;
   /** How many plans ask the operator for something; null when not known. */
   needs: number | null;
+  /** A list of this view could not be read. */
+  unread: boolean;
   now: number;
 }) {
   const [explained, setExplained] = useState(false);
   const reading: StoppedReading = slot.value ?? {
     kind: slot.failed ? "not_read" : "reading",
   };
-  const { level, headline, detail } = stoppedStrip(reading, needs);
+  const { level, headline, detail } = stoppedStrip(reading, needs, {
+    old: slot.value !== null && slot.failed,
+    unread,
+  });
   const read = readWords(slot, now);
   const rule = reading.kind === "read" ? reading.answer.rule : null;
   return (
@@ -70,7 +81,9 @@ export function PlansStrip({
                   <Words sentence={sentence} />{" "}
                 </Fragment>
               ))}
-              {read}{" "}
+              {/* A screen reader says the line again when it changes, but not
+                  for every minute that passes. */}
+              <span aria-live="off">{read}</span>{" "}
               <TextButton
                 expanded={explained}
                 onClick={() => setExplained(!explained)}

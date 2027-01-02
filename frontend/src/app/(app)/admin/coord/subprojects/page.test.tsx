@@ -69,12 +69,17 @@ for (const name of ["pushState", "replaceState"] as const) {
   };
 }
 vi.mock("next/link", () => ({
-  default: ({ href, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  default: ({
+    href,
+    onClick,
+    ...rest
+  }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
     <a
       href={href}
       {...rest}
       onClick={(e) => {
         e.preventDefault();
+        onClick?.(e);
         window.history.pushState(null, "", href);
       }}
     />
@@ -199,14 +204,14 @@ function full() {
         slug: "stuck",
         title: "Plan: Stuck",
         status: "blocked",
-        class: "blocked",
+        class: "blocked_on_dependency",
         group: null,
       }),
       row({
         slug: "resumes",
         starts_next: true,
         status: "blocked",
-        class: "blocked",
+        class: "blocked_on_dependency",
         group: null,
       }),
     ],
@@ -275,7 +280,7 @@ describe("the overview", () => {
       "5 plans wait for you. 18 have stopped, and nothing is set to start them."
     );
     expect(strip()).toHaveTextContent(
-      "4 of them may be finished: 2 only need closing, and 2 say so in their own text."
+      "4 of them may need no more work: 2 only need closing, and 2 say in their own text that they are finished or replaced."
     );
     expect(strip()).toHaveTextContent(
       "What 1 of them is missing could not be read."
@@ -320,7 +325,11 @@ describe("the overview", () => {
     );
     expect(window.location.search).toBe("?show=one_left");
     expect(sections()).toEqual(["one_left"]);
-    expect(linesIn(await section("one_left"))).toHaveLength(7);
+    const whole = await section("one_left");
+    expect(linesIn(whole)).toHaveLength(7);
+    // The link that was pressed is gone: a keyboard goes on at the list.
+    expect(whole).toHaveFocus();
+    expect(whole).toHaveAccessibleName("One phase not confirmed");
     expect(pressed()).toEqual(["One phase not confirmed7"]);
   });
 
@@ -407,6 +416,10 @@ describe("the overview", () => {
     expect(strip()).toHaveTextContent(
       "No plan waits for you, and none has stopped."
     );
+    for (const list of Object.keys(server.lists) as (keyof typeof none)[])
+      server.lists[list as "stopped"] = new Fails(502);
+    await refresh();
+    expect(strip()).toHaveAttribute("data-health-level", "amber");
   });
 });
 
@@ -534,7 +547,7 @@ describe("the order of the blocked plans", () => {
         slug,
         title: `Plan: ${slug}`,
         group: null,
-        class: "blocked",
+        class: "blocked_on_dependency",
         status: "blocked",
         last_change: { at: daysAgo(20 - i), kind: "status" },
       })
@@ -579,6 +592,17 @@ describe("one list", () => {
     fireEvent.click(within(list).getByText("Show 20 more"));
     expect(linesIn(list)).toHaveLength(70);
     expect(list).toHaveTextContent("70 of 75 plans shown");
+    fireEvent.click(within(list).getByText("Show 5 more"));
+    expect(linesIn(list)).toHaveLength(75);
+    // The button is gone: a keyboard goes on at the first new line.
+    expect(linesIn(list)[70]).toContainElement(
+      document.activeElement as HTMLElement
+    );
+  });
+
+  it("does not take the focus when the page opens with it", async () => {
+    await open("?show=one_left");
+    expect(await section("one_left")).not.toHaveFocus();
   });
 
   it("says so when it holds no plan any more", async () => {
@@ -597,6 +621,36 @@ describe("one list", () => {
         "3 more plans may belong here: whether a pull request of them is open is not known."
       )
     );
+  });
+
+  it("shows what coord leaves out also when it holds no plan", async () => {
+    server.lists.ends_without_restart = listOf("ends_without_restart", [], {
+      counts,
+      left_out: 3,
+    });
+    await open();
+    const later = await section("ends_after_wait");
+    await waitFor(() =>
+      expect(later).toHaveTextContent("3 more plans may belong here")
+    );
+    fireEvent.click(tab("stopped"));
+    window.history.replaceState(null, "", `${PAGE}?show=ends_after_wait`);
+    await waitFor(async () =>
+      expect(await section("ends_after_wait")).toHaveTextContent(
+        /^3 more plans may belong here: [^.]*\.$/
+      )
+    );
+  });
+
+  it("is a step of its own for the Back button, and typing is none", async () => {
+    await open();
+    const steps = window.history.length;
+    fireEvent.click(tab("stopped"));
+    expect(window.history.length).toBe(steps + 1);
+    search("nearly");
+    await screen.findByTestId("coord-plans-found");
+    expect(window.location.search).toBe("?show=stopped&q=nearly");
+    expect(window.history.length).toBe(steps + 1);
   });
 
   it("is left for another one by a press on its tab", async () => {
@@ -665,6 +719,43 @@ describe("a search", () => {
     );
   });
 
+  it("finds a question, and the reason of a blocked plan", async () => {
+    await open("?q=which+of+the+two");
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-plans-found")).toHaveTextContent("First")
+    );
+    search("old runner");
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-plans-found")).toHaveTextContent("Stuck")
+    );
+    const [line] = linesIn(screen.getByTestId("coord-plans-found"));
+    expect(line).toHaveTextContent("Blocked");
+    expect(line?.querySelector("[data-attention=author]")).not.toBeNull();
+  });
+
+  it("keeps the questions and their buttons in the list of them", async () => {
+    await open("?show=needs_you&q=second");
+    const found = await screen.findByTestId("coord-plans-found");
+    await waitFor(() => expect(found).toHaveTextContent("May Second go on?"));
+    expect(within(found).getAllByTestId("coord-plan-needs-you")).toHaveLength(
+      1
+    );
+    expect(
+      within(found).getByRole("link", { name: "Open the approval" })
+    ).toBeVisible();
+    expect(tab("needs_you")).toHaveTextContent(
+      "All plans of the list, not only those that were found."
+    );
+  });
+
+  it("says so when it cannot have found all", async () => {
+    server.lists.needs_operator = new Fails(502);
+    await open("?q=nearly");
+    expect(await screen.findByTestId("coord-plans-found")).toHaveTextContent(
+      "7 plans found so far."
+    );
+  });
+
   it("stays inside the list that is open", async () => {
     await open("?show=several_left&q=1");
     const found = screen.getByTestId("coord-plans-found");
@@ -695,10 +786,10 @@ describe("a part that could not be read", () => {
     server.lists.stopped = new Fails(500);
     await open();
     await waitFor(() =>
-      expect(strip()).toHaveAttribute("data-health-level", "amber")
+      expect(strip()).toHaveAttribute("data-health-level", "red")
     );
     expect(strip()).toHaveTextContent(
-      "How many plans have stopped is not known: the list could not be read."
+      "5 plans wait for you. How many plans have stopped is not known: the list could not be read."
     );
     expect(tab("stopped")).toHaveTextContent("Stopped–");
     expect(await section("stopped")).toHaveTextContent(
@@ -728,6 +819,28 @@ describe("a part that could not be read", () => {
     }
   );
 
+  it("takes coord's newer count for a list that failed", async () => {
+    await open();
+    await section("needs_you");
+    server.lists.needs_operator = new Fails(502);
+    server.lists.stopped = listOf("stopped", STOPPED, {
+      counts: { ...counts, needs_operator: 3 },
+    });
+    await refresh();
+    expect(strip()).toHaveTextContent("3 plans wait for you.");
+    expect(tab("needs_you")).toHaveTextContent("Need you3");
+  });
+
+  it("says on its tab that the number is an earlier one", async () => {
+    await open();
+    expect(tab("stopped")).not.toHaveTextContent("earlier read");
+    server.lists.stopped = new Fails(502);
+    await refresh();
+    expect(tab("stopped")).toHaveTextContent(
+      "From an earlier read: the last refresh failed."
+    );
+  });
+
   it("says beside another list that it may be out of date", async () => {
     await open();
     await section("blocked");
@@ -753,7 +866,7 @@ describe("a part that could not be read", () => {
     await section("one_left");
     expect(sections()).not.toContain("say_finished");
     expect(strip()).toHaveTextContent(
-      "Plans that say they are finished could not be told apart."
+      "Plans that say they are finished or replaced could not be told apart."
     );
   });
 });
@@ -910,6 +1023,13 @@ describe("the session groups", () => {
       "true"
     );
     expect(pressed()).toEqual(["Session groups12 stalled"]);
+    // The view counts them itself: one page shows one number of them.
+    fetchSubprojects.mockResolvedValue({ items: [], total: 9 });
+    fireEvent.click(screen.getByTestId("coord-subprojects-refresh"));
+    await waitFor(() =>
+      expect(tab("groups")).toHaveTextContent("Session groups9 stalled")
+    );
+    expect(screen.getByTestId("coord-subprojects-filter-select")).toBeDefined();
     fireEvent.click(tab("overview"));
     expect(window.location.search).toBe("");
     expect(strip()).toBeVisible();
@@ -942,5 +1062,21 @@ describe("the session groups", () => {
     expect(askedFor("view=stopped")).toBe(1);
     expect(askedFor("view=needs_operator")).toBe(0);
     expect(askedFor("status=blocked")).toBe(0);
+  });
+
+  it("read no reason of a blocked plan", async () => {
+    await open();
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-plans-blocked")).toHaveTextContent(
+        "The old runner"
+      )
+    );
+    const reads = () => askedFor("plans/stuck");
+    const before = reads();
+    expect(before).toBeGreaterThan(0);
+    fireEvent.click(tab("stopped"));
+    await refresh();
+    await refresh();
+    expect(reads()).toBe(before);
   });
 });

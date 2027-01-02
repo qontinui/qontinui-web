@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { paletteDisagreements } from "@/components/console/attention";
+import { countText } from "@/components/console/FilterTabs";
 import type { SubprojectSummary } from "@/lib/api/operations/coordSubprojects";
 import {
   NO_COUNTS,
@@ -12,7 +13,6 @@ import {
   classifySubprojectReadFailure,
   combineTopicsAvailability,
   countNoteOf,
-  countText,
   countsFromFacet,
   defaultContinueRepos,
   deriveSubprojectStatus,
@@ -883,7 +883,7 @@ describe("the list's health strip (R1, R6)", () => {
     });
     expect(h).toMatchObject({
       level: "red",
-      headline: "1 needs you · 2 stalled",
+      headline: "1 group needs you · 2 groups have stalled",
       readIsCurrent: true,
     });
   });
@@ -933,7 +933,9 @@ describe("the list's health strip (R1, R6)", () => {
       stalled: failedCount(v(3), UNREACHABLE),
     });
     expect(staleRed.level).toBe("amber");
-    expect(staleRed.headline).toBe("At the last good read: 3 stalled");
+    expect(staleRed.headline).toBe(
+      "At the last good read: 3 groups have stalled"
+    );
     // A failed read with no number ever taken is unknown, not "nothing".
     const staleUnknown = deriveSubprojectsHealth({
       ...ALL_ZERO,

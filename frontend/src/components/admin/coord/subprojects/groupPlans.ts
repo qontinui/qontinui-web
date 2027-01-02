@@ -15,6 +15,7 @@ import {
   type PlanLine,
 } from "@/components/admin/coord/plan-progress/planLine";
 import type { NamedPlans } from "@/components/admin/coord/plan-progress/planRows";
+import { statusKindOf } from "@/components/admin/coord/plan-progress/statusWords";
 import {
   lookOf,
   type PlanStateKind,
@@ -220,7 +221,10 @@ const COUNTED: Record<PlanStateKind, readonly [one: string, many: string]> = {
   working: ["is being worked on", "are being worked on"],
   reading: ["is still being read", "are still being read"],
   needs_closing: ["only needs closing", "only need closing"],
-  says_finished: ["says it is finished", "say they are finished"],
+  says_finished: [
+    "says it is finished or replaced",
+    "say they are finished or replaced",
+  ],
   put_back: ["was put back", "were put back"],
   not_started: ["has not started", "have not started"],
   shipped: ["is shipped", "are shipped"],
@@ -258,8 +262,11 @@ function unreadPlan(
 
 /** Of these only a word and the phases that are left are known. */
 function planByClass(unit: SubprojectMemberUnit): GroupPlan {
+  // Coord's class says "waits for another plan" of these too.
   const kind =
-    KIND_OF_CLASS[unit.project_state_class ?? ""] ?? "unknown_status";
+    statusKindOf(unit.status) === "blocked"
+      ? "blocked"
+      : (KIND_OF_CLASS[unit.project_state_class ?? ""] ?? "unknown_status");
   const { badge } = lookOf(kind);
   const left = phasesRemainingWords(unit.phases_remaining);
   return {

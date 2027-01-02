@@ -58,6 +58,8 @@ export interface TestServer {
   others: Record<string, Answer<Record<string, unknown>>>;
   /** What Home reads. */
   projectState: Answer<unknown>;
+  /** The addresses that answer 502, whatever the parts above say. */
+  fails: (address: string) => boolean;
   /** Every address that was asked for, in order. */
   asked: string[];
 }
@@ -102,6 +104,7 @@ export function testServer(more: Partial<TestServer> = {}): TestServer {
     blocked: [],
     others: {},
     projectState: new Fails(404),
+    fails: () => false,
     asked: [],
     ...more,
   };
@@ -162,7 +165,9 @@ export function httpClientOf(server: () => TestServer) {
   async function fetch(address: string): Promise<Response> {
     const s = server();
     s.asked.push(address);
-    const answer = answerTo(s, new URL(address, "http://web.test"));
+    const answer = s.fails(address)
+      ? new Fails(502)
+      : answerTo(s, new URL(address, "http://web.test"));
     if (answer === WAITS) return new Promise(() => {});
     return answer instanceof Fails
       ? new Response('{"error":"it_failed"}', { status: answer.status })

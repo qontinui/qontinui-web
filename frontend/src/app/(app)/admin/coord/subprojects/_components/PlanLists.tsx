@@ -2,7 +2,7 @@
 
 /** The plans of this page: in sections, as one list, or found by a search. */
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { RecordList } from "@/components/console";
 import { planSearchHref } from "@/components/admin/coord/plan-progress/links";
@@ -37,7 +37,7 @@ const LINK = "underline underline-offset-2 hover:text-foreground";
 const SMALL = "text-xs text-muted-foreground";
 
 /** Of the stopped plans the coloured line says it. */
-const OF_THE_STOPPED: ReadonlySet<PlanListId> = new Set([
+export const OF_THE_STOPPED: ReadonlySet<PlanListId> = new Set([
   "stopped",
   ...STOPPED_SECTIONS,
 ]);
@@ -129,10 +129,12 @@ function Without({
 function Section({
   list,
   contents,
+  onSeeAll,
   children,
 }: {
   list: PlanListId;
   contents: ListContents;
+  onSeeAll: () => void;
   /** The first of its plans. */
   children: (first: number) => ReactNode;
 }) {
@@ -155,6 +157,7 @@ function Section({
           {all && (
             <Link
               href={planListHref(list)}
+              onClick={onSeeAll}
               className="shrink-0 text-xs text-primary underline-offset-4 hover:underline"
               aria-label={`See all ${lines.length}${atLeast ? "+" : ""}: ${title}`}
             >
@@ -163,7 +166,9 @@ function Section({
             </Link>
           )}
         </div>
-        {state === "read" && <p className={SMALL}>{says}</p>}
+        {state === "read" && lines.length > 0 && (
+          <p className={SMALL}>{says}</p>
+        )}
         {note && <p className={SMALL}>{note}</p>}
         <Late list={list} late={late} />
       </div>
@@ -182,15 +187,18 @@ function Section({
 
 /** Nothing is said about a list that is known to be empty, or that coord does
  *  not serve: the coloured line says that once for all of them. */
-const isThere = ({ state, lines }: ListContents): boolean =>
-  state === "read" ? lines.length > 0 : state !== "not_served";
+const isThere = ({ state, lines, note }: ListContents): boolean =>
+  state === "read" ? lines.length > 0 || note !== null : state !== "not_served";
 
 export function PlansOverview({
   contents,
   now,
+  onSeeAll,
 }: {
   contents: PlanListContents;
   now: number;
+  /** "See all" was pressed: the list takes the place of this view. */
+  onSeeAll: () => void;
 }) {
   const stopped = contents.of("stopped");
   const lists: PlanListId[] = [
@@ -204,17 +212,24 @@ export function PlansOverview({
     <div className="@container/plans">
       <div className="grid items-start gap-x-8 gap-y-6 @min-[100rem]/plans:grid-cols-2">
         {isThere(needsYou) && (
-          <Section list="needs_you" contents={needsYou}>
-            {(first) => (
-              <Entries rows={contents.needsYou.slice(0, first)} now={now} />
-            )}
+          <Section list="needs_you" contents={needsYou} onSeeAll={onSeeAll}>
+            {(first) =>
+              contents.needsYou.length > 0 && (
+                <Entries rows={contents.needsYou.slice(0, first)} now={now} />
+              )
+            }
           </Section>
         )}
         {lists.map((list) => {
           const held = list === "stopped" ? stopped : contents.of(list);
           return (
             isThere(held) && (
-              <Section key={list} list={list} contents={held}>
+              <Section
+                key={list}
+                list={list}
+                contents={held}
+                onSeeAll={onSeeAll}
+              >
                 {(first) => <Lines lines={held.lines.slice(0, first)} />}
               </Section>
             )
@@ -229,18 +244,34 @@ export function OnePlanList({
   list,
   contents,
   now,
+  takesFocus,
 }: {
   list: PlanListId;
   contents: PlanListContents;
   now: number;
+  /** True once after "See all": the link that was pressed is gone, and a
+   *  keyboard goes on here. */
+  takesFocus: RefObject<boolean>;
 }) {
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!takesFocus.current) return;
+    takesFocus.current = false;
+    section.current?.focus();
+  }, [takesFocus]);
   const held = contents.of(list);
   const ofYou = list === "needs_you";
   const lines = useShown(held.lines, MOST_LINES, "plans");
   const entries = useShown(contents.needsYou, MOST_ENTRIES, "plans");
   const { state, says, note, late } = held;
   return (
-    <section className="space-y-2" data-testid={`coord-plans-${list}`}>
+    <section
+      ref={section}
+      tabIndex={-1}
+      className="space-y-2 outline-none"
+      aria-label={PLAN_LIST_WORDS[list].title}
+      data-testid={`coord-plans-${list}`}
+    >
       <div>
         {state === "read" && held.lines.length > 0 && (
           <p className={SMALL}>{says}</p>
@@ -255,9 +286,11 @@ export function OnePlanList({
           lines={lines.shown}
           loaded={state !== "reading"}
           empty={
-            <p className="text-sm text-muted-foreground">
-              <Without list={list} state={state} />
-            </p>
+            state === "read" && note !== null ? null : (
+              <p className="text-sm text-muted-foreground">
+                <Without list={list} state={state} />
+              </p>
+            )
           }
         />
       )}
@@ -270,20 +303,35 @@ export function OnePlanList({
 export function FoundPlans({
   words,
   lines,
+  asking = null,
   complete,
+  late,
+  now,
 }: {
   words: string;
   lines: readonly PlanLine[];
+  /** The plans behind the lines, where each of them asks the operator. */
+  asking?: readonly PlanRow[] | null;
   /** Every list that is searched was read. */
   complete: boolean;
+  /** One of them is an old answer. */
+  late: boolean;
+  now: number;
 }) {
-  const found = findLines(lines, words);
+  // An entry shows its question, and not why it stopped or what it misses.
+  const found = findLines(
+    asking === null
+      ? lines
+      : lines.map((line) => ({ ...line, reason: "", missing: [] })),
+    words
+  );
   const { shown, more } = useShown(found, MOST_LINES, "plans");
+  const names = new Set(shown.map((line) => line.slug));
   return (
     <section className="space-y-2" data-testid="coord-plans-found">
       <p className="text-sm" role="status">
         {found.length > 0
-          ? `${counted(found.length, "plan")} found.`
+          ? `${counted(found.length, "plan")} found${complete ? "" : " so far"}.`
           : complete
             ? "No plan on this page has these words."
             : "No plan that was read so far has these words."}{" "}
@@ -291,7 +339,17 @@ export function FoundPlans({
           Search all plans for “{words}”
         </Link>
       </p>
-      {found.length > 0 && <Lines lines={shown} />}
+      {late && (
+        <p className={SMALL}>
+          The last refresh failed. This may be out of date.
+        </p>
+      )}
+      {found.length > 0 &&
+        (asking === null ? (
+          <Lines lines={shown} />
+        ) : (
+          <Entries rows={asking.filter((r) => names.has(r.slug))} now={now} />
+        ))}
       {more}
     </section>
   );

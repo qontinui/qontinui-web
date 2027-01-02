@@ -1,6 +1,6 @@
 /** The coloured line over the stopped plans, and the small text under it. */
 
-import { planListHref, type PlanListId } from "./planLists";
+import { PLAN_LIST_WORDS, planListHref, type PlanListId } from "./planLists";
 import type { OldestStopped } from "./oldestStopped";
 import {
   leftOutWords,
@@ -16,7 +16,15 @@ export type StoppedReading =
   | { kind: "oldest"; oldest: OldestStopped };
 
 /** Words, and between them words that lead somewhere. */
-export type Sentence = readonly (string | { text: string; href: string })[];
+export type Sentence = readonly (
+  | string
+  | {
+      text: string;
+      href: string;
+      /** Its name for a screen reader: a number alone says nothing. */
+      label?: string;
+    }
+)[];
 
 export interface StoppedStrip {
   level: "red" | "amber" | "neutral";
@@ -27,6 +35,7 @@ export interface StoppedStrip {
 const to = (list: PlanListId, text: string) => ({
   text,
   href: planListHref(list),
+  label: `${text}: ${PLAN_LIST_WORDS[list].title}`,
 });
 
 function needsWords(needs: number | null): Sentence {
@@ -64,14 +73,14 @@ function finishedWords(closing: number, say: number): Sentence[] {
   if (closing > 0 && say > 0)
     return [
       [
-        `${closing + say} of them may be finished: `,
+        `${closing + say} of them may need no more work: `,
         to("needs_closing", `${closing} only ${need} closing`),
         ", and ",
         to(
           "say_finished",
           say === 1
-            ? "1 says so in its own text"
-            : `${say} say so in their own text`
+            ? "1 says in its own text that it is finished or replaced"
+            : `${say} say in their own text that they are finished or replaced`
         ),
         ".",
       ],
@@ -85,8 +94,8 @@ function finishedWords(closing: number, say: number): Sentence[] {
     [
       to("say_finished", `${say} of them`),
       say === 1
-        ? " says in its own text that it is finished."
-        : " say in their own text that they are finished.",
+        ? " says in its own text that it is finished or replaced."
+        : " say in their own text that they are finished or replaced.",
     ],
   ];
 }
@@ -115,7 +124,11 @@ function ofTheStopped(answer: PlansProgressAnswer): {
     plans.sections.find((s) => s.id === id)?.rows.length ?? 0;
   const detail = finishedWords(held("needs_closing"), held("say_finished"));
   if (!plans.libraryRead)
-    detail.push(["Plans that say they are finished could not be told apart."]);
+    detail.push([
+      "Plans that say they are finished or replaced could not be told apart.",
+    ]);
+  const atWork = plans.rows.filter((row) => row.working_now === true).length;
+  if (atWork > 0) detail.push([`A session is on ${atWork} of them.`]);
   const unread = held("could_not_read");
   if (unread > 0)
     detail.push([
@@ -132,24 +145,47 @@ function ofTheStopped(answer: PlansProgressAnswer): {
   return { total, leftOut, detail: [...detail, ...more] };
 }
 
-/** `needs`: how many plans ask the operator, when a newer answer says so. */
+/** A calm line vouches for what it says, so it must rest on fresh answers. */
 export function stoppedStrip(
   reading: StoppedReading,
+  /** How many plans ask the operator, when a newer answer says so. */
   needs: number | null = reading.kind === "read"
     ? reading.answer.counts.needs_operator
-    : null
+    : null,
+  /** Something on this view is old or could not be read. */
+  { old = false, unread = false } = {}
 ): StoppedStrip {
+  const strip = stripOf(reading, needs);
+  return {
+    ...strip,
+    level:
+      strip.level === "neutral" && reading.kind !== "reading" && (old || unread)
+        ? "amber"
+        : strip.level,
+    detail: unread
+      ? [...strip.detail, ["A list on this page could not be read."]]
+      : strip.detail,
+  };
+}
+
+function stripOf(reading: StoppedReading, needs: number | null): StoppedStrip {
+  // Who waits for the operator comes from an answer of its own.
+  const waiting = needs !== null && needs > 0;
   switch (reading.kind) {
     case "reading":
       return {
-        level: "neutral",
-        headline: ["Reading which plans have stopped…"],
+        level: waiting ? "red" : "neutral",
+        headline: [
+          ...(waiting ? needsWords(needs) : []),
+          "Reading which plans have stopped…",
+        ],
         detail: [],
       };
     case "not_read":
       return {
-        level: "amber",
+        level: waiting ? "red" : "amber",
         headline: [
+          ...(waiting ? needsWords(needs) : []),
           "How many plans have stopped is not known: the list could not be read.",
         ],
         detail: [],

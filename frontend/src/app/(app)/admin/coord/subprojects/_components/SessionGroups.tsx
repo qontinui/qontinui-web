@@ -14,7 +14,7 @@
  * - **R1** — a `HealthStrip` over the counts the tabs show: red when anything
  *   needs you or is stalled, amber when a count is stale, failed or not taken
  *   or a verdict is unknown, green only on a measured zero.
- * - **R6** — `FilterTabs` with live counts — Open · Needs you · Stalled ·
+ * - **R6** — `PageTabs` with live counts — Open · Needs you · Stalled ·
  *   Working · Waiting · Done · All — each coord's own count for its view, `–`
  *   until read. Open (the default) is every open subproject that is not done.
  *   One-offs, scheduled and merged subprojects are listed under All only; a
@@ -42,8 +42,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
-  FilterTabs,
   HealthStrip,
+  PageTabs,
   RecordDetail,
   RecordList,
   RecordRow,
@@ -53,12 +53,12 @@ import {
   StatusBadge,
   type HealthBadge,
 } from "@/components/console";
+import { countText } from "@/components/console/FilterTabs";
 import {
   SUBPROJECT_HEADLINE_PALETTE,
   SUBPROJECT_TABS,
   SUBPROJECT_TAB_LABEL,
   countNoteOf,
-  countText,
   deriveSubprojectStatus,
   deriveSubprojectsHealth,
   describeEmptyView,
@@ -98,7 +98,13 @@ function badgeTone(r: CountReading, loud: "attention" | "waiting") {
   return r.value !== null && r.value > 0 ? loud : "muted";
 }
 
-export function SessionGroups({ pageTabs }: { pageTabs: ReactNode }) {
+export function SessionGroups({
+  pageTabs,
+}: {
+  /** The tabs of the page, with the number of stalled groups that this view
+   *  read: two numbers of the same thing would differ for a while. */
+  pageTabs: ((stalled: number | null) => ReactNode) | null;
+}) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -237,12 +243,13 @@ export function SessionGroups({ pageTabs }: { pageTabs: ReactNode }) {
         />
       </div>
 
-      {pageTabs}
+      {pageTabs?.(list.counts.stalled.value)}
 
-      <FilterTabs
+      <PageTabs
         tabs={tabs}
         active={tab}
         onChange={setTab}
+        label="Which groups"
         testIdPrefix="coord-subprojects-filter"
       />
 

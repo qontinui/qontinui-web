@@ -233,7 +233,9 @@ describe("/admin/coord/subprojects", () => {
     render(<SessionGroups pageTabs={null} />);
     const strip = await screen.findByTestId("coord-subprojects-strip");
     await waitFor(() =>
-      expect(strip).toHaveTextContent("1 needs you · 2 stalled")
+      expect(strip).toHaveTextContent(
+        "1 group needs you · 2 groups have stalled"
+      )
     );
     expect(within(tabCount("stalled")).getByText("2")).toBeInTheDocument();
     // Open is every headline but done: 1 + 2 + 1 + 2 + 0.
