@@ -79,6 +79,7 @@ const hisQuestion = new Map([
   ["q", read({ text: "Which table may go?", forOperator: true, open: true })],
 ]);
 const failedStart = gate({
+  continuation_expired_reason: "ttl_7d_elapsed",
   verdict: "cleared",
   cleared_at: daysAgo(30),
   continuation_action: "run_skill",

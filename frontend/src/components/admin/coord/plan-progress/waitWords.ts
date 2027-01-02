@@ -25,7 +25,7 @@ export function waitsHeading(part: Part<WaitReading>): string {
 /** How many others a session also waits for; 0 when it needs none of them. */
 function othersOf(wait: Wait, starts: readonly Start[]): number {
   const counts = starts
-    .filter((s) => s.waits.includes(wait))
+    .filter((s) => s.possible && s.waits.includes(wait))
     .map((s) => s.waits.length - 1);
   return counts.length > 0 ? Math.min(...counts) : 0;
 }

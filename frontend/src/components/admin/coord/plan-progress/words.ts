@@ -53,10 +53,13 @@ export function dayAndTimeWords(ms: number): string {
 export function onDayWords(ms: number, now: number): string {
   const day = new Date(ms).toDateString();
   if (day === new Date(now).toDateString()) return `today at ${clockWords(ms)}`;
-  if (day === new Date(now + DAY).toDateString())
-    return `tomorrow at ${clockWords(ms)}`;
-  if (day === new Date(now - DAY).toDateString())
-    return `yesterday at ${clockWords(ms)}`;
+  const beside = (days: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + days);
+    return d.toDateString();
+  };
+  if (day === beside(1)) return `tomorrow at ${clockWords(ms)}`;
+  if (day === beside(-1)) return `yesterday at ${clockWords(ms)}`;
   return `on ${dayWords(ms, now)}`;
 }
 
@@ -185,7 +188,8 @@ export function sessionName(raw: string | null | undefined): string | null {
 
 /** "A change arrives" reads "a change arrives" after "when" and "until". */
 export function afterWhen(line: string): string {
-  return line.replace(/^(?:An?|The|Another|All|Somebody|Something)\b/, (word) =>
-    word.toLowerCase()
+  return line.replace(
+    /^(?:An?|The|Another|All|Somebody|Something|You|Directly|Version|Coord)\b/,
+    (word) => word.toLowerCase()
   );
 }

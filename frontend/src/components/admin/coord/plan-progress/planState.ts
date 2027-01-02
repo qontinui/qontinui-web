@@ -175,7 +175,9 @@ function needsYou(
     ? waits.replace(/^It/, `${over}${ago(since, f.now)}, but it still`)
     : waits;
   return state("needs_you", {
-    sentence: `${lead} “${askedWords(ask.text, 200)}”`,
+    sentence: ask.text
+      ? `${lead} “${askedWords(ask.text, 200)}”`
+      : `${lead} something that has no text.`,
     detail: [
       ask.since !== null &&
         `It has waited for you for ${spanWords(f.now - ask.since)}.`,

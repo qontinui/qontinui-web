@@ -74,14 +74,14 @@ const KINDS: ReadonlyMap<string, readonly [WaitKind, string]> = new Map([
   ["ci_green", ["tests", "The tests of a version pass"]],
   ["pr_head_first_verdict", ["tests", "The first test result is there"]],
   ["pr_ci_red", ["tests", "The tests of a pull request fail"]],
-  ["commit_live", ["release", "A new version runs"]],
+  ["commit_live", ["change", "A change reaches the main branch"]],
   ["deploy_healthy", ["release", "A new version runs"]],
   ["runner_served_sha", ["release", "A new version runs on a computer"]],
   ["release_in_sync", ["release", "The published version is the newest one"]],
   ["claim_terminal", ["session", "Another session finishes its work"]],
   ["schema_object_exists", ["database", "The database has a new part"]],
   ["migration_at_head", ["database", "The database has its newest form"]],
-  ["sql_count", ["database", "A count in the database is high enough"]],
+  ["sql_count", ["database", "A count in the database reaches its mark"]],
   ["metric_threshold", ["measurement", "A measured value reaches its mark"]],
   ["gate_cleared", ["other", "Another wait ends"]],
   ["alert_open", ["other", "An alert is raised"]],
@@ -125,7 +125,7 @@ export interface ConditionContext {
   /** The other plan it waits for, when coord served its title. */
   otherPlan: ServedPlanWait | null;
   /** The question it waits for, when that was read. */
-  question: { text: string; forOperator: boolean } | null;
+  question: { text: string; forOperator: boolean; open: boolean } | null;
 }
 
 /** What `clear` is for a kind whose parts are missing or not text. */
@@ -166,8 +166,9 @@ function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1) || path;
 }
 
-/** The pull request that took over from a closed one, and is still open. */
-const SUCCESSOR = /declared successor ([\w.-]+\/[\w.-]+)#(\d+) \(open\)/g;
+/** The pull requests that took over from a closed one. */
+const SUCCESSOR =
+  /declared successor ([\w.-]+\/[\w.-]+)#(\d+) (\(open\)|landed)/g;
 
 function pullRequestCondition(g: GateRow): Condition {
   const repo = text(g.predicate.repo);
@@ -178,13 +179,19 @@ function pullRequestCondition(g: GateRow): Condition {
   // Coord goes on waiting for the one that replaced a closed pull request and
   // says so only in this text.
   const closed = CLOSED.test(reason);
-  const successors = closed
+  const named = closed
     ? [...reason.matchAll(SUCCESSOR)].map((m) => ({
         repo: m[1] ?? repo,
         number: Number(m[2]),
+        landed: m[3] === "landed",
       }))
     : [];
-  const waitsFor = successors.length > 0 ? successors : [{ repo, number }];
+  const stillOpen = named.filter((p) => !p.landed);
+  const successors = stillOpen.length > 0 ? stillOpen : named;
+  const landed = successors.length > 0 && stillOpen.length === 0;
+  const waitsFor = (
+    successors.length > 0 ? successors : [{ repo, number }]
+  ).map((p) => ({ repo: p.repo, number: p.number }));
   const names = listWords(
     waitsFor
       .map((p) => `#${p.number}`)
@@ -194,7 +201,9 @@ function pullRequestCondition(g: GateRow): Condition {
   return condition(
     "pull_request",
     waitsFor.map((p) => `${p.repo}#${p.number}`.toLowerCase()).join("+"),
-    `${names} ${waitsFor.length === 1 ? "lands" : "land"} in ${where}`,
+    landed
+      ? `Coord notices that ${names} landed in ${where}`
+      : `${names} ${waitsFor.length === 1 ? "lands" : "land"} in ${where}`,
     {
       pullRequests: waitsFor,
       explain:
@@ -202,11 +211,11 @@ function pullRequestCondition(g: GateRow): Condition {
           ? [
               `${successors.length === 1 ? "It" : "They"} replaced #${number}, which was closed without landing.`,
             ]
-          : [],
-      impossible:
-        closed && successors.length === 0
-          ? "it was closed without landing"
-          : null,
+          : closed
+            ? [
+                `#${number} was closed without landing. Coord looks for the one that replaces it.`,
+              ]
+            : [],
     }
   );
 }
@@ -308,6 +317,9 @@ const REACHES: Readonly<Record<string, string>> = {
   obsolete: "is given up",
 };
 
+export const reachesWords = (status: string): string =>
+  REACHES[status] ?? `reaches the status “${status}”`;
+
 /** Statuses after which a plan can no longer ship. */
 const GIVEN_UP: Readonly<Record<string, string>> = {
   superseded: "another plan replaced it",
@@ -321,7 +333,7 @@ export function planWaitCondition(
   wantedWord: string | null
 ): Condition {
   const wanted = (other?.wanted ?? wantedWord ?? "shipped").toLowerCase();
-  const reaches = REACHES[wanted] ?? `reaches the status “${wanted}”`;
+  const reaches = reachesWords(wanted);
   // Two gates may want different things of one plan: those are two waits.
   const wait = (plan: string) => `${plan}:${wanted}`;
   if (!other) return condition("plan", wait(key), `Another plan ${reaches}`);
@@ -361,7 +373,11 @@ function questionCondition(g: GateRow, asked: ConditionContext): Condition {
   return condition(
     "question",
     id,
-    question.forOperator ? `You answer ${words}` : `An agent answers ${words}`,
+    !question.open
+      ? `Coord notices that the question ${words} was answered`
+      : question.forOperator
+        ? `You answer ${words}`
+        : `An agent answers ${words}`,
     { explain: [question.text] }
   );
 }
@@ -381,12 +397,22 @@ function approvalCondition(g: GateRow): Condition {
   });
 }
 
+/** Coord looks whether the commit is on the main branch, not whether it runs. */
+function commitCondition(g: GateRow): Condition {
+  const repo = text(g.predicate.repo) ?? NOT_SAID;
+  const sha = text(g.predicate.commit_sha) ?? "";
+  const ref = (text(g.predicate.on_ref) ?? "").replace(/^refs\/heads\//, "");
+  return condition(
+    "change",
+    `commit:${repo}:${sha}:${ref}`.toLowerCase(),
+    `A change reaches ${ref ? `the branch ${ref}` : "the main branch"} of ${repoName(repo)}`,
+    { apart: sha ? sha.slice(0, 7) : null }
+  );
+}
+
 function releaseCondition(g: GateRow): Condition {
   const sha =
-    text(g.predicate.expected_rev) ??
-    text(g.predicate.expected_sha) ??
-    text(g.predicate.commit_sha) ??
-    "";
+    text(g.predicate.expected_rev) ?? text(g.predicate.expected_sha) ?? "";
   const device = text(g.predicate.device_id);
   const what =
     text(g.predicate.service) ?? repoName(text(g.predicate.repo) ?? NOT_SAID);
@@ -430,13 +456,20 @@ function sessionCondition(g: GateRow, slug: string): Condition {
       key,
       "The session that works on this plan stops"
     );
-  return condition("session", key, "Another session finishes its work", {
-    apart: key,
-  });
+  return condition("session", key, "Another session finishes its work");
 }
 
+const COUNT_MARK: Readonly<Record<string, string>> = {
+  gte: "reaches",
+  gt: "goes above",
+  lte: "falls to",
+  lt: "falls below",
+  eq: "is",
+};
+
 function databaseCondition(g: GateRow): Condition {
-  const { kind } = g.predicate;
+  const { kind, n } = g.predicate;
+  const op = text(g.predicate.op) ?? "gte";
   if (kind === "migration_at_head")
     return condition(
       "database",
@@ -446,9 +479,10 @@ function databaseCondition(g: GateRow): Condition {
   if (kind === "sql_count")
     return condition(
       "database",
-      `count:${text(g.predicate.query_id) ?? g.gate_id}:${String(g.predicate.n)}`,
-      "A count in the database is high enough",
-      { apart: text(g.predicate.query_id) }
+      `count:${text(g.predicate.query_id) ?? g.gate_id}:${String(g.predicate.op)}:${String(g.predicate.n)}`,
+      typeof n === "number"
+        ? `A count in the database ${COUNT_MARK[op] ?? "reaches the mark of"} ${n}`
+        : "A count in the database reaches its mark"
     );
   const object = text(g.predicate.object) ?? NOT_SAID;
   const column = text(g.predicate.column);
@@ -469,7 +503,6 @@ function measurementCondition(g: GateRow): Condition {
     `${metric}:${labels}:${String(g.predicate.op)}:${String(g.predicate.value)}`,
     "A measured value reaches its mark",
     {
-      apart: metric,
       explain: /^metric_family_undeclared/.test(g.verdict_reason ?? "")
         ? ["Nothing reports this value at the moment."]
         : [],
@@ -508,6 +541,7 @@ export function conditionOf(g: GateRow, context: ConditionContext): Condition {
     case "pr_head_first_verdict":
       return testsCondition(g);
     case "commit_live":
+      return commitCondition(g);
     case "deploy_healthy":
     case "runner_served_sha":
       return releaseCondition(g);
@@ -557,7 +591,7 @@ export function conditionOf(g: GateRow, context: ConditionContext): Condition {
 /** How coord's text begins when a check could not run. It says nothing about
  *  the work. Coord serves no field for it. */
 const COULD_NOT_RUN =
-  /^(?:cannot evaluate:|claim liveness unknown\b|\/metrics assemble exceeded|probe could not be trusted\b|repo_intake UNKNOWN\b|deployed rev unknown\b|indeterminate \()/;
+  /^(?:cannot evaluate:|claim liveness unknown\b|\/metrics assemble exceeded|probe could not be trusted\b|repo_intake UNKNOWN\b|deployed rev unknown\b|indeterminate \()|declared-successor probe could not be trusted|land of declared successor \S+ could not be read/;
 /** How it begins when coord stopped trying and closed the gate. */
 const GAVE_UP = /^unevaluable for \d+ consecutive evaluations/;
 

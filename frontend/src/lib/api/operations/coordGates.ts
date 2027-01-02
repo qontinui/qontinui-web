@@ -68,8 +68,13 @@ export interface GateListEntry {
   continuation_consumed_at?: string | null;
   continuation_consumed_outcome?: string | null;
   continuation_deferred_reason?: string | null;
+  continuation_deferred_at?: string | null;
+  continuation_deferred_count?: number | null;
+  continuation_expired_reason?: string | null;
   /** The open gates a cleared one still waits for before its session starts. */
   dispatch_held_by?: string[] | null;
+  /** The gates it came from, and the one that took its place. */
+  lineage?: { direction: string; replacement_gate_id?: string | null }[] | null;
 }
 
 /**

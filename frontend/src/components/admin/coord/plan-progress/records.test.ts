@@ -89,6 +89,19 @@ describe("what the operator is asked", () => {
     ]);
   });
 
+  it("says so when an approval has no text", () => {
+    for (const prompt of ["", { a: 1 }])
+      expect(
+        progress({
+          gates: read(
+            gatesOf([
+              approval({ predicate: { kind: "operator_approval", prompt } }),
+            ])
+          ),
+        }).state.sentence
+      ).toBe("It waits for your approval: something that has no text.");
+  });
+
   it("is not known when nothing was read", () => {
     expect(progress({ gates: NOT_READ }).asks.state).toBe("not_read");
   });

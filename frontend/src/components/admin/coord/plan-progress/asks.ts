@@ -63,7 +63,7 @@ function askOfGate(
     return {
       ...ask,
       kind: "approval",
-      text: String(prompt ?? ""),
+      text: typeof prompt === "string" ? prompt.trim() : "",
       question_id: null,
     };
   if (kind !== "question_answered" || typeof id !== "string") return null;

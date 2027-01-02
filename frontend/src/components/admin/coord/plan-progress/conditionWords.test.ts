@@ -82,12 +82,42 @@ describe("what a gate waits for, in words", () => {
     ],
     [
       "a running version",
-      { kind: "commit_live", service: "coord", expected_sha: "4608d187e" },
+      { kind: "deploy_healthy", service: "coord", expected_rev: "4608d187e" },
       "The new version of coord runs",
     ],
     [
+      "a commit on the main branch, which says nothing about what runs",
+      { kind: "commit_live", repo: WEB, commit_sha: "4608d187e" },
+      "A change reaches the main branch of qontinui-web",
+    ],
+    [
+      "a commit on another branch",
+      {
+        kind: "commit_live",
+        repo: WEB,
+        commit_sha: "4608d187e",
+        on_ref: "refs/heads/next",
+      },
+      "A change reaches the branch next of qontinui-web",
+    ],
+    [
+      "a count that must fall",
+      { kind: "sql_count", query_id: "stale_rows", op: "lte", n: 0 },
+      "A count in the database falls to 0",
+    ],
+    [
+      "a count that must rise",
+      { kind: "sql_count", query_id: "rows", op: "gte", n: 5 },
+      "A count in the database reaches 5",
+    ],
+    [
       "a running version on a computer",
-      { kind: "runner_served_sha", repo: WEB, device_id: "d", commit_sha: "a" },
+      {
+        kind: "runner_served_sha",
+        repo: WEB,
+        device_id: "d",
+        expected_sha: "a",
+      },
       "The new version of qontinui-web runs on the computer that needs it",
     ],
     [
@@ -189,10 +219,29 @@ describe("a pull request that was closed", () => {
     expect(wait.impossible).toBeNull();
   });
 
-  it("can no longer land when nothing replaced it", () => {
-    expect(closed("PR closed without merging").impossible).toBe(
-      "it was closed without landing"
+  it("is no dead wait while coord keeps the gate open", () => {
+    const wait = closed("PR closed without merging");
+    expect(wait.impossible).toBeNull();
+    expect(wait.explain).toEqual([
+      "#4760 was closed without landing. Coord looks for the one that replaces it.",
+    ]);
+  });
+
+  it("names the one that replaced it also when that has landed", () => {
+    const wait = closed(
+      "pr qontinui/qontinui-coord#4760 closed unmerged; declared successor qontinui/qontinui-coord#4790 landed; coord moves this gate onto it on the next tick"
     );
+    expect(wait.line).toBe("Coord notices that #4790 landed in qontinui-coord");
+    expect(wait.pullRequests).toEqual([
+      { repo: "qontinui/qontinui-coord", number: 4790 },
+    ]);
+  });
+
+  it.each([
+    "pr a/b#1 closed unmerged, but the declared-successor probe could not be trusted (timeout)",
+    "pr a/b#1 closed unmerged, but the land of declared successor a/b#2 could not be read (x) — deferring rather than failing (fail-safe)",
+  ])("was not checked when coord says so: %s", (verdict_reason) => {
+    expect(couldNotBeChecked({ verdict_reason })).toBe(true);
   });
 });
 
@@ -262,12 +311,13 @@ describe("a question and an approval", () => {
     const predicate = { kind: "question_answered", question_id: "q" };
     const text = "Which table may go?";
     expect(words(predicate).line).toBe("A question gets its answer");
-    expect(
-      words(predicate, { question: { text, forOperator: true } }).line
-    ).toBe("You answer “Which table may go?”");
-    expect(
-      words(predicate, { question: { text, forOperator: false } }).line
-    ).toBe("An agent answers “Which table may go?”");
+    const line = (forOperator: boolean, open = true) =>
+      words(predicate, { question: { text, forOperator, open } }).line;
+    expect(line(true)).toBe("You answer “Which table may go?”");
+    expect(line(false)).toBe("An agent answers “Which table may go?”");
+    expect(line(true, false)).toBe(
+      "Coord notices that the question “Which table may go?” was answered"
+    );
   });
 
   it("says who approves", () => {

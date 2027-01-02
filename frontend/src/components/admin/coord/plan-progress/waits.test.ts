@@ -95,6 +95,32 @@ describe("what counts as a wait", () => {
     expect(says([own])).toBeNull();
   });
 
+  it("names the status of the plan after which a session starts", () => {
+    const own = gate({
+      gate_id: "own",
+      predicate: {
+        kind: "unit_ready",
+        work_unit_id: UNIT_ID,
+        ready_status: "vetted",
+      },
+      ...STARTS,
+    });
+    const served = answer({
+      starts: {
+        state: "read",
+        items: [{ gate_id: "own", ended_at: null, needs_gate_ids: [] }],
+      },
+    });
+    for (const more of [{}, { answer: read(served) }])
+      expect(waitsOf([own], more)).toMatchObject({
+        waits: [],
+        starts: [],
+        afterwards: [
+          "When this plan is checked and ready to build, one more session starts.",
+        ],
+      });
+  });
+
   it("does not let it wait for itself through a second gate either", () => {
     const own = gate({
       gate_id: "own",
@@ -150,8 +176,9 @@ describe("what counts as a wait", () => {
     );
   });
 
-  it("ends when two gates wait for each other", () => {
+  it("can never end when two gates wait for each other", () => {
     const a = gate({
+      ...STARTS,
       gate_id: "a",
       predicate: { kind: "gate_cleared", gate_id: "b" },
     });
@@ -159,7 +186,29 @@ describe("what counts as a wait", () => {
       gate_id: "b",
       predicate: { kind: "gate_cleared", gate_id: "a" },
     });
-    expect(waitsOf([a, b]).waits).toEqual([]);
+    expect(waitsOf([a, b]).waits).toHaveLength(1);
+    expect(says([a, b])).toBe(
+      "It waits until another wait of this plan ends, but the two wait for each other."
+    );
+  });
+
+  it("goes on with the gate that took the place of another", () => {
+    const moved = gate({
+      gate_id: "old",
+      verdict: "withdrawn",
+      lineage: [{ direction: "superseded_by", replacement_gate_id: "new" }],
+    } as never);
+    const next = gate({ gate_id: "new", predicate: landing(4790) });
+    const behind = gate({
+      ...STARTS,
+      predicate: { kind: "gate_cleared", gate_id: "old" },
+    });
+    expect(says([moved, next, behind])).toBe(
+      "The next session is set to start when #4790 lands in qontinui-coord."
+    );
+    expect(says([{ ...moved, lineage: [] }, next, behind])).toMatch(
+      /nothing is set to start\.$/
+    );
   });
 
   it("tells two things apart whose lines read the same", () => {
@@ -207,6 +256,18 @@ describe("when the next session starts", () => {
     expect(says([gate({ ...STARTS, ...more })])).toMatch(
       /nothing is set to start\.$/
     );
+  });
+
+  it("is never before the end of a pause of its own gate", () => {
+    const paused = { ...STARTS, snoozed_until: inDays(18) };
+    expect(says([gate(paused)])).toBe(
+      "The next session is set to start when #4760 lands in qontinui-coord, and not before 20 January."
+    );
+    // Another gate for the same date is paused, and this one is not.
+    const due = inDays(4);
+    expect(
+      says([date(due, STARTS), date(due, { snoozed_until: inDays(18) })])
+    ).toBe("The next session is set to start on 6 January.");
   });
 
   it("names the day of a date", () => {
@@ -294,14 +355,86 @@ describe("a session that is due", () => {
     expect(waitsOf([putAway]).starts).toEqual([]);
   });
 
-  it("is none while a gate that cannot move the plan holds it back", () => {
+  it("says that coord holds it back when the gate that does so has no line", () => {
     const alarm = gate({
       gate_id: "holder",
       predicate: { kind: "alert_open", alert_key: "x" },
     });
+    const held = ended({ dispatch_held_by: ["holder"] });
+    for (const rows of [[alarm, held], [held]])
+      expect(says(rows)).toBe(
+        "A session has been due since 09:00. It has not started yet: coord holds it back until another wait ends."
+      );
+  });
+
+  it.each([
+    "operator force-clear: no longer needed",
+    "agent force-clear (x): done by hand",
+    "backfilled by gate-doctor: coord ff-land provenance (work already landed)",
+  ])("is none after a gate that was ended by force: %s", (verdict_reason) => {
+    for (const hours of [0.3, 72])
+      expect(
+        waitsOf([ended({ verdict_reason, cleared_at: hoursAgo(hours) })])
+      ).toMatchObject({ starts: [], due: null, failed: null });
+  });
+
+  it.each([
+    ["out_of_focus:r3", "this project does other work first"],
+    ["all_online_drained", "no computer takes new work at the moment"],
+    ["something_new", "coord holds it back, and this page cannot say why"],
+  ])("has words of its own for %s", (note, words) => {
     expect(
-      waitsOf([alarm, ended({ dispatch_held_by: ["holder"] })])
-    ).toMatchObject({ starts: [], due: null, failed: null });
+      says([ended({ continuation_deferred_reason: `coord_hold.${note}` })])
+    ).toContain(`It has not started yet: ${words}.`);
+  });
+
+  it.each([
+    ["sent 20 minutes ago", 0.33, {}, "no computer took it"],
+    [
+      "turned down 58 times",
+      30,
+      {
+        continuation_deferred_count: 58,
+        continuation_deferred_at: hoursAgo(1),
+      },
+      "it was turned down 58 times",
+    ],
+    [
+      "turned down, the last time 4 days ago",
+      120,
+      {
+        continuation_deferred_count: 2,
+        continuation_deferred_at: hoursAgo(96),
+      },
+      "it was turned down, and no computer looks at it any more",
+    ],
+  ])("did not start when it was %s", (_name, hours, more, reason) => {
+    const found = waitsOf([
+      ended({
+        cleared_at: hoursAgo(hours),
+        continuation_dispatched_at: hoursAgo(hours),
+        ...(Object.keys(more).length > 0
+          ? { continuation_deferred_reason: "at_cap:64" }
+          : {}),
+        ...more,
+      }),
+    ]);
+    expect(found.due).toBeNull();
+    expect(found.failed?.reason).toBe(reason);
+  });
+
+  it("is still due while a computer may yet take it", () => {
+    const sent = (more: Partial<GateRow>) =>
+      waitsOf([ended({ continuation_dispatched_at: hoursAgo(0.1), ...more })]);
+    expect(sent({}).due).not.toBeNull();
+    expect(
+      sent({
+        continuation_dispatched_at: hoursAgo(5),
+        continuation_deferred_reason: "at_cap:64",
+        continuation_deferred_count: 5,
+        continuation_deferred_at: hoursAgo(1),
+      }).due
+    ).not.toBeNull();
   });
 
   it.each([
@@ -354,7 +487,7 @@ describe("a session that did not start", () => {
     });
 
   it.each([
-    ["expired", null, "no computer took it within 7 days"],
+    ["expired", null, "coord gave it up"],
     ["spawn_failed", "never started", "the computer could not start it"],
     [
       "spawn_failed",
@@ -368,6 +501,53 @@ describe("a session that did not start", () => {
     expect(found.failed && didNotStartWords(found.failed, NOW)).toBe(
       `A session was due on 3 December, but it did not start: ${reason}.`
     );
+  });
+
+  it.each([
+    ["ttl_7d_elapsed", "no computer took it within 7 days"],
+    ["never_dispatched_at_clearance", "coord never sent it to a computer"],
+  ])("because it expired (%s)", (continuation_expired_reason, reason) => {
+    expect(waitsOf([failed({ continuation_expired_reason })]).failed).toEqual({
+      at: Date.parse(daysAgo(30)),
+      reason,
+    });
+  });
+
+  it("is forgotten once any session has gone on, but not after an alarm", () => {
+    const sessions = (gate_id: string | null) =>
+      read(
+        answer({
+          sessions: {
+            state: "read",
+            total: 1,
+            unresolved: 0,
+            items: [
+              {
+                session_id: "s-1",
+                name: null,
+                computer: null,
+                via: "gate",
+                gate_id,
+                phase_name: null,
+                started_at: daysAgo(2),
+                last_report_at: null,
+                ended_at: null,
+                end: null,
+                closing_line: null,
+              },
+            ],
+          },
+        })
+      );
+    const alarm = gate({
+      ...DID_START,
+      gate_id: "alarm",
+      predicate: { kind: "pr_ci_red", repo: WEB, pr_number: 1 },
+    });
+    expect(waitsOf([failed()], { answer: sessions(null) }).failed).toBeNull();
+    expect(
+      waitsOf([failed(), alarm], { answer: sessions("alarm") }).failed
+    ).not.toBeNull();
   });
 
   it("is forgotten once a later one has started", () => {
@@ -395,6 +575,31 @@ describe("a wait that can never end", () => {
       sentence:
         "It waits until #4760 lands in qontinui-coord, but it was closed without landing.",
     });
+  });
+
+  it("promises no session in its own line, nor beside it", () => {
+    const [wait] = waitsOf([dead]).waits;
+    expect(wait?.follows).toBe("nothing");
+    const pair = answer({
+      starts: {
+        state: "read",
+        items: [{ gate_id: "a", ended_at: null, needs_gate_ids: ["dead"] }],
+      },
+    });
+    const both = waitsOf(
+      [
+        gate({ ...STARTS, gate_id: "a", predicate: landing(1) }),
+        { ...dead, gate_id: "dead" },
+      ],
+      { answer: read(pair) }
+    );
+    expect(both.waits.map((w) => w.follows)).toEqual(["nothing", "nothing"]);
+  });
+
+  it("is two when two things cannot happen", () => {
+    expect(
+      says([dead, { ...dead, gate_id: "x", predicate: landing(4761) }])
+    ).toMatch(/The other thing it waits for cannot happen either\.$/);
   });
 
   it("is known by the gate that failed, whatever it waited for", () => {

@@ -19,7 +19,7 @@ export type Outlook =
 
 /** "when #4760 lands in qontinui-coord", "3 days after #4760 lands in …". */
 function whenWords(w: Wait): string {
-  return w.kind === "date" ? w.line : `when ${afterWhen(w.line)}`;
+  return w.kind === "date" ? afterWhen(w.line) : `when ${afterWhen(w.line)}`;
 }
 
 /** When a start that hangs on dates alone takes place. */
@@ -56,12 +56,12 @@ function whenItStarts(starts: readonly Start[], now: number): string {
   const waits = new Set(others.flatMap((s) => s.waits));
   const [start] = others;
   const [thing] = waits;
+  if (others.length === 1 && start && start.together !== null)
+    return afterAll(start, now);
   if (waits.size === 1 && thing)
     return `The next session is set to start ${whenWords(thing)}.`;
-  if (others.length === 1 && start)
-    return start.together === null
-      ? `A session starts after one or all of the ${waits.size} things below. Which is not known yet.`
-      : afterAll(start, now);
+  if (others.length === 1)
+    return `A session starts after one or all of the ${waits.size} things below. Which is not known yet.`;
   return `The next session is set to start after ${
     others.every((s) => s.waits.length === 1) ? "any one" : "some"
   } of the ${waits.size} things below. No date is known.`;
@@ -77,7 +77,9 @@ function whyNot(waits: readonly Wait[]): string {
   const only = `It waits until ${thing}, but ${first.impossible}.`;
   return waits.length === 1
     ? only
-    : `${only} The other ${waits.length - 1} things it waits for cannot happen either.`;
+    : `${only} The other ${
+        waits.length === 2 ? "thing" : `${waits.length - 1} things`
+      } it waits for cannot happen either.`;
 }
 
 function waitsOnly(open: readonly Wait[]): string {

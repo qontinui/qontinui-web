@@ -12,7 +12,7 @@ import {
   whyNotChecked,
   type Condition,
 } from "./conditionWords";
-import { isFailedGate, isOpenGate, leaderId } from "./gateRoles";
+import { isFailedGate, isOpenGate, leaderId, successorOf } from "./gateRoles";
 import { phasesNamedBy } from "./phaseLabels";
 import {
   servedPart,
@@ -88,6 +88,8 @@ export class WaitBook {
   private readonly waits = new Map<string, Wait>();
   /** Null for a gate that has nothing left to wait for. */
   private readonly ofGate = new Map<string, Wait | null>();
+  /** The gates on the way to the one that is looked at. */
+  private readonly onTheWay = new Set<string>();
   private readonly otherPlans: ReadonlyMap<string, ServedPlanWait>;
 
   constructor(
@@ -106,12 +108,12 @@ export class WaitBook {
   of(g: GateRow): Wait | null {
     const known = this.ofGate.get(g.gate_id);
     if (known !== undefined) return known;
-    this.ofGate.set(g.gate_id, null); // two gates that wait for each other
+    this.onTheWay.add(g.gate_id);
     const condition = this.conditionFor(g);
-    if (condition === null) return null;
-    const wait = this.add(condition);
+    this.onTheWay.delete(g.gate_id);
+    const wait = condition && this.add(condition);
     this.ofGate.set(g.gate_id, wait);
-    addGate(wait, g);
+    if (wait) addGate(wait, g);
     return wait;
   }
 
@@ -147,8 +149,15 @@ export class WaitBook {
   /** What a gate waits for that follows another gate; null when that ended. */
   private followed(g: GateRow): Condition | null {
     const id = leaderId(g) ?? "";
-    const leader = this.byId.get(id);
-    if (!leader) return plain(`outside:${id}`, "A wait outside this plan ends");
+    const named = this.byId.get(id);
+    if (!named) return plain(`outside:${id}`, "A wait outside this plan ends");
+    const leader = successorOf(named, this.byId);
+    if (this.onTheWay.has(leader.gate_id))
+      return plain(
+        `circle:${leader.gate_id}`,
+        "Another wait of this plan ends",
+        "the two wait for each other"
+      );
     const group = gateVerdictGroupOf(leader.verdict);
     if (group === "cleared") return null;
     if (isOpenGate(leader)) return this.of(leader);
@@ -193,7 +202,9 @@ function addGate(wait: Wait, g: GateRow): void {
   for (const phase of phasesNamedBy(g.phase_name))
     if (!wait.phases.includes(phase)) wait.phases.push(phase);
   wait.since = earlier(wait.since, msOf(g.created_at));
-  wait.wakesAt = later(wait.wakesAt, msOf(g.snoozed_until));
+  // It is paused only while every gate that waits for it is.
+  const pauses = wait.gates.map((o) => msOf(o.snoozed_until) ?? 0);
+  wait.wakesAt = Math.min(...pauses) || null;
   wait.checkedAt = later(wait.checkedAt, msOf(g.evaluated_at));
   if (isFailedGate(g)) {
     wait.gaveUp ||= checkWasGivenUp(g);

@@ -41,6 +41,15 @@ describe("dates and spans", () => {
     expect(onDayWords(at(2027, 0, 3, 3, 7), NOW)).toBe("tomorrow at 03:07");
     expect(onDayWords(at(2027, 0, 1, 18, 2), NOW)).toBe("yesterday at 18:02");
     expect(onDayWords(at(2027, 0, 29, 3, 7), NOW)).toBe("on 29 January");
+    // The day on which the clocks change has 23 hours.
+    for (const month of [2, 9])
+      for (let day = 24; day <= 31; day++)
+        expect(
+          onDayWords(
+            at(2027, month, day + 2, 0, 15),
+            at(2027, month, day, 23, 30)
+          )
+        ).toMatch(/^on /);
   });
 
   it("says since when, and for how long once that is days ago", () => {
@@ -124,6 +133,11 @@ describe("texts", () => {
     expect(listWords(["a", "b", "c"])).toBe("a, b and c");
     expect(afterWhen("A change arrives")).toBe("a change arrives");
     expect(afterWhen("#4760 lands")).toBe("#4760 lands");
+    expect(afterWhen("You answer “Which?”")).toBe("you answer “Which?”");
+    expect(afterWhen("Version v3 of X is published")).toBe(
+      "version v3 of X is published"
+    );
+    expect(afterWhen("Youth has room")).toBe("Youth has room");
     expect(repoName("qontinui/qontinui-coord")).toBe("qontinui-coord");
   });
 });
