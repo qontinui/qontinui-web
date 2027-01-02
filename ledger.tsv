@@ -29,3 +29,5 @@
 2027-01-01T20:04:52Z	gates	2							close_gate=009d870b-c0a1-4da7-b6a5-d723c5db7fc9 backstop_gate=790a14a0-01b9-4ae8-8f8b-aecf19a7395f pr_gate=none
 2027-01-02T08:15:41Z	drop	2	2027-01-01-a-create-links-a-row-only-to-a-project-the-caller-may-edit	954f8ff99bb455d66445e18abda048a72aa25b2a	f7e0597c3b1e03b4b834266d27519fa4687018b2				ref=lane-evict/2027-01-01-a-create-links-a-row-only-to-a-project-the-caller-may-edit/f7e0597c session=dfebd5a0-b95c-4408-9df0-ead00d796bb7 conflicts_with=159927f3fc61e234f16dc8268b90b4ffb3b74fd1 reason=does_not_apply_on_origin/main_6fac1b261:_conflicts_in_backend/tests/test_refusal_ratchet.py_and_frontend/config/proxy-body-limit.test.mjs;_built_again_in_a_fresh_lane
 2027-01-02T08:15:41Z	guard	2						needs_the_lane.sh_of_origin/main	
+2027-01-02T08:15:47Z	open	2						6fac1b26137eb15acaaf59b81c62f57661d110fa	base=main emptied=1
+2027-01-02T08:15:47Z	guard	2						needs_the_lane.sh_of_origin/main	
