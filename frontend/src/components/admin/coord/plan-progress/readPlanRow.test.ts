@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   missingWords,
   phaseLeftOf,
+  phaseWords,
   phasesMark,
   readPlanRow,
 } from "./readPlanRow";
@@ -154,6 +155,14 @@ describe("a phase that is left", () => {
     [{ number: 7, label: null, name: null }, "7", ""],
   ])("%j", (left, number, name) => {
     expect(phaseLeftOf(left)).toEqual({ number, name });
+  });
+
+  it("stands there with its name alone when it has no number", () => {
+    expect(phaseWords({ number: "", name: "The proof" })).toBe("The proof");
+    expect(phaseWords({ number: "", name: "" })).toBe("a phase without a name");
+    expect(phaseWords({ number: "4", name: "The rest" })).toBe(
+      "Phase 4: The rest"
+    );
   });
 });
 

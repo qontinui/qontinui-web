@@ -77,15 +77,19 @@ export function planAnswer(
     document_status: documentStatus,
     document_status_read: true,
     citations: more.citations?.state === "read" ? more.citations.value : [],
+    ...(more.citations?.state === "not_read" && { citations_error: "timeout" }),
+    ...(more.proof?.state === "not_read" && { delivery_error: "timeout" }),
     delivery:
       more.proof?.state === "read"
         ? more.proof.value
-        : {
-            phases_declared_indices: [1, 2, 3, 4],
-            phases_delivered: [1],
-            phases_attested: [],
-            phases_remaining: [2, 3, 4],
-          },
+        : more.proof
+          ? null
+          : {
+              phases_declared_indices: [1, 2, 3, 4],
+              phases_delivered: [1],
+              phases_attested: [],
+              phases_remaining: [2, 3, 4],
+            },
     ...rest,
   };
 }

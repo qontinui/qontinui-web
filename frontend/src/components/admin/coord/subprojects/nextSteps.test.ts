@@ -134,3 +134,13 @@ describe("the next steps of a group", () => {
     expect(nextStepsOf(group({ next_steps: undefined })).steps).toBeNull();
   });
 });
+
+describe("a step that only programs read", () => {
+  it("keeps its text for a press", () => {
+    const text = '{"error": "deadline"}';
+    expect(one({ source: "odd", text, refs: [] })).toMatchObject({
+      words: "Coord's note on it has no plain words.",
+      raw: text,
+    });
+  });
+});

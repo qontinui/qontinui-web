@@ -48,8 +48,15 @@ function endsWords(lines: SessionReading["lines"], of: string): string {
     : `All${of} have ended.`;
 }
 
+const COMMITS = {
+  reading: "Whether work landed without one is still being read.",
+  not_read: "Whether work landed without one could not be read.",
+} as const;
+
 export function pullRequestsLine(
-  part: Part<readonly PlanPullRequest[]>
+  part: Part<readonly PlanPullRequest[]>,
+  /** Whether the commits are known that landed without one. */
+  commitsRead: Part<unknown>["state"] = "read"
 ): string {
   if (part.state !== "read") return MISSING[part.state];
   const pullRequests = part.value.filter((p) => p.number !== null);
@@ -61,7 +68,9 @@ export function pullRequestsLine(
     `${counted(commits, "commit")} landed without a pull request`;
   if (pullRequests.length === 0 && landed) return landed;
   if (pullRequests.length === 0)
-    return "None names this plan. One may exist that does not.";
+    return commitsRead === "read"
+      ? "None names this plan. One may exist that does not."
+      : `None names this plan. ${COMMITS[commitsRead]}`;
   const count = (state: PlanPullRequest["state"]) =>
     pullRequests.filter((p) => p.state === state).length;
   const parts = [
@@ -74,7 +83,13 @@ export function pullRequestsLine(
     .filter(([n]) => n > 0)
     .map(([n, words]) => `${n} ${words}`)
     .join(", ");
-  return `${counted(pullRequests.length, "pull request")}: ${counts}${landed ? `. ${landed}` : ""}`;
+  return `${counted(pullRequests.length, "pull request")}: ${counts}${
+    commitsRead !== "read"
+      ? `. ${COMMITS[commitsRead]}`
+      : landed
+        ? `. ${landed}`
+        : ""
+  }`;
 }
 
 /** What the list of changes leaves out; null when it is complete. */
@@ -101,5 +116,5 @@ export function changesLine(changes: ChangeReading, now: number): string {
   const words = `${ago === "just now" ? "Just now" : `Last ${ago}`}: ${last.what}`;
   return missing === null
     ? words
-    : `${words}. ${changes.unread.length > 0 ? "Not every change is known." : "More is being read."}`;
+    : `${/[.!?…]$/.test(words) ? words : `${words}.`} ${changes.unread.length > 0 ? "Not every change is known." : "More is being read."}`;
 }

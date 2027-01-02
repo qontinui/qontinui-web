@@ -192,6 +192,7 @@ const example = ({ subproject, ...more }: Parts = {}) =>
       member({ agent_session_id: "s-2", name: "Repair", joined_via: "anchor" }),
     ],
     work_units: unitsOf(ROWS),
+    verdict: { headline: "stalled" },
     members_read: 25,
     members_total: 64,
     ...more,
@@ -248,10 +249,9 @@ describe("a group with plans", () => {
     expect(
       asks.getByText("Which of the two doors shall stay?")
     ).toBeInTheDocument();
-    expect(asks.getByRole("link", { name: "Answer" })).toHaveAttribute(
-      "href",
-      "/admin/coord/questions/q-1"
-    );
+    expect(
+      asks.getByRole("link", { name: "Answer: Needs him" })
+    ).toHaveAttribute("href", "/admin/coord/questions/q-1");
   });
 
   it("asks him three things at first, and says how many more there are", async () => {
@@ -272,11 +272,11 @@ describe("a group with plans", () => {
     serve(rows);
     await page(group({ work_units: unitsOf(rows) }));
     const asks = within(part("asks"));
-    expect(asks.getAllByRole("link", { name: "Answer" })).toHaveLength(3);
+    expect(asks.getAllByRole("link", { name: /^Answer: / })).toHaveLength(3);
     expect(asks.getByText("waiting for 20 days · 2 more")).toBeInTheDocument();
     expect(asks.getByText("3 of 6 waiting for you shown")).toBeInTheDocument();
     fireEvent.click(asks.getByRole("button", { name: /^Show 3 more / }));
-    expect(asks.getAllByRole("link", { name: "Answer" })).toHaveLength(6);
+    expect(asks.getAllByRole("link", { name: /^Answer: / })).toHaveLength(6);
   });
 
   it("gives the plan that it is named after its own line", async () => {
@@ -483,7 +483,10 @@ describe("the states of a group's plans", () => {
 
 describe("a group without a plan", () => {
   const alone = ({ verdict, ...more }: Parts = {}) =>
-    group({ verdict: { reasons: [calledOff], ...verdict }, ...more });
+    group({
+      verdict: { headline: "stalled", reasons: [calledOff], ...verdict },
+      ...more,
+    });
 
   it("says why nothing moves it, and that it has no plan", async () => {
     await page(alone());

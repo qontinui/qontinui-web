@@ -83,7 +83,13 @@ function StateLine({
   const old = late && readAt !== null && now - readAt > TOO_OLD;
   return (
     <ToneStrip
-      tone={old && state.tone !== "red" ? "amber" : state.tone}
+      // Green vouches for the plan, so everything must be read and fresh.
+      tone={
+        (old && state.tone !== "red") ||
+        (state.tone === "green" && (late || missing.length > 0))
+          ? "amber"
+          : state.tone
+      }
       headline={stateWords(state)}
       detail={detail}
       data-testid="coord-plan-state"
@@ -102,13 +108,15 @@ function AskOfYou({ asks }: { asks: readonly AskReading[] }) {
         <Button asChild size="sm">
           <Link href={askHref(first.ask)}>{askVerb(first.open)}</Link>
         </Button>
-        {others.map(({ ask, open }) => (
+        {others.map(({ ask, open }, i) => (
           <Link
             key={`${ask.question_id} ${ask.gate_id}`}
             href={askHref(ask)}
             className="min-h-6 text-sm underline underline-offset-2 [overflow-wrap:anywhere]"
           >
-            {askVerb(open)}: {askedWords(ask.text, 60)}
+            {askVerb(open)}:{" "}
+            {askedWords(ask.text, 60) ||
+              `something that has no text (no. ${i + 2})`}
           </Link>
         ))}
       </div>
@@ -238,13 +246,25 @@ function TextOfPlan({
   );
 }
 
-function UnknownPlan({ slug }: { slug: string }) {
+function UnknownPlan({
+  slug,
+  reading: { readAt, late, now },
+}: {
+  slug: string;
+  reading: PlanReading;
+}) {
   return (
     <div className="space-y-2 text-sm" data-testid="coord-plan-unknown">
       <p>
         There is no plan with this address in this project. It may have been
         renamed or removed, or the link is wrong.
       </p>
+      {readAt !== null && (
+        <p className="text-xs text-muted-foreground">
+          Read {agoWords(readAt, now)}.
+          {late && " The last try to read it again failed."}
+        </p>
+      )}
       <p>
         <Link
           href={planSearchHref(slug)}
@@ -361,7 +381,7 @@ export function PlanPage({ slug }: { slug: string }) {
       </div>
 
       {unknown ? (
-        <UnknownPlan slug={slug} />
+        <UnknownPlan slug={slug} reading={reading} />
       ) : (
         <>
           {(summary !== null || sessions !== null) && (
@@ -409,7 +429,11 @@ export function PlanPage({ slug }: { slug: string }) {
                 now={now}
               />
               <PlanSessions part={progress.sessions} wide={wide} />
-              <PlanPullRequests part={progress.pullRequests} wide={wide} />
+              <PlanPullRequests
+                part={progress.pullRequests}
+                commits={progress.commits}
+                wide={wide}
+              />
               <PlanChanges changes={progress.changes} now={now} wide={wide} />
             </div>
           </div>

@@ -78,7 +78,7 @@ export function PlansStrip({
       headline={
         <>
           <Words sentence={headline} />
-          {read !== null && (
+          {(read !== null || detail.length > 0) && (
             <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
               {detail.map((sentence, i) => (
                 <Fragment key={i}>
@@ -87,13 +87,17 @@ export function PlansStrip({
               ))}
               {/* A screen reader says the line again when it changes, but not
                   for every minute that passes. */}
-              <span aria-live="off">{read}</span>{" "}
-              <TextButton
-                expanded={explained}
-                onClick={() => setExplained(!explained)}
-              >
-                What does “stopped” mean?
-              </TextButton>
+              {read !== null && (
+                <>
+                  <span aria-live="off">{read}</span>{" "}
+                  <TextButton
+                    expanded={explained}
+                    onClick={() => setExplained(!explained)}
+                  >
+                    What does “stopped” mean?
+                  </TextButton>
+                </>
+              )}
               {explained && (
                 <span
                   className="mt-1 block max-w-[80ch]"

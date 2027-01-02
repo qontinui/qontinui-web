@@ -747,3 +747,63 @@ describe("the words of a status", () => {
     expect(words).toBe("1 of 2 phases is confirmed. Missing: The reader.");
   });
 });
+
+describe("what stands beside the state", () => {
+  const working = read([
+    {
+      session_id: "s",
+      name: "build the second part",
+      reported_at: new Date(NOW - HOUR / 5).toISOString(),
+    },
+  ]);
+
+  it("is a session that works on a plan that is over", () => {
+    const at = "But build the second part reported work on it 12 minutes ago.";
+    const closed = read(record({ status: "superseded" }));
+    for (const plan of [shipped, closed])
+      expect(stateOf({ record: plan, workingNow: working }).detail).toContain(
+        at
+      );
+    expect(stateOf({ record: shipped }).detail).not.toContain(at);
+  });
+
+  it("is that another session starts beside the question", () => {
+    const asked = (start: GateRow) =>
+      stateOf({
+        gates: gates(question, start),
+        questions: hisQuestion,
+      }).detail.join(" ");
+    const will = asked(gate({ ...STARTS, phase_name: "Phase 3" }));
+    expect(will).toContain("session");
+    expect(will).not.toContain("Nothing is set to start afterwards.");
+  });
+
+  it("offers to close a blocked plan of which every phase is confirmed", () => {
+    const blocked = read(record({ status: "blocked" }));
+    expect(stateOf({ record: blocked, proof: allConfirmed }).action).toBe(
+      "check_and_close"
+    );
+  });
+
+  it("is that traces of sessions could not be placed", () => {
+    const sessions = {
+      state: "read",
+      total: 0,
+      unresolved: 3,
+      items: [],
+    } as const;
+    const { sentence } = stateOf({
+      record: moved("vetted", "in_progress", 2),
+      answer: read(
+        answer({
+          sessions,
+          class: "in_flight",
+          last_change: { state: "read", at: daysAgo(2), kind: "status" },
+        })
+      ),
+    });
+    expect(sentence).toBe(
+      "Whether 3 sessions worked on it is not known, and none is set to start."
+    );
+  });
+});

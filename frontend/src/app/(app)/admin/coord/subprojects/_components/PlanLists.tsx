@@ -142,11 +142,16 @@ function Section({
   /** The first of its plans. */
   children: (first: number) => ReactNode;
 }) {
-  const { state, lines, atLeast, says, note, late } = contents;
+  const { state, lines, total, atLeast, says, note, late } = contents;
   const { title } = PLAN_LIST_WORDS[list];
   const first = shownFirst(list);
   // One plan alone is shown, not counted: the link would take its place.
   const all = lines.length > first + 1;
+  // Where the list holds only some of them the link promises no more.
+  const open =
+    total !== null && lines.length < total
+      ? `See these ${lines.length}`
+      : `See all ${lines.length}${atLeast ? "+" : ""}`;
   return (
     <section
       className="min-w-0 space-y-2"
@@ -167,10 +172,9 @@ function Section({
                   onSeeAll();
               }}
               className="shrink-0 text-xs text-primary underline-offset-4 hover:underline"
-              aria-label={`See all ${lines.length}${atLeast ? "+" : ""}: ${title}`}
+              aria-label={`${open}: ${title}`}
             >
-              See all {lines.length}
-              {atLeast && "+"}
+              {open}
             </Link>
           )}
         </div>

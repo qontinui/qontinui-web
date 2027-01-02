@@ -32,6 +32,7 @@ import {
   type DocumentSays,
   type StatusKind,
 } from "./statusWords";
+import { unreadPlansWords } from "./waitWords";
 import {
   agoWords,
   askedWords,
@@ -186,7 +187,12 @@ function needsYou(
       ask.then === "session" && `${then} a session is set to start.`,
       ask.then === "session_with_others" &&
         `${then} other things must happen too before a session starts.`,
-      ask.then === "nothing" && "Nothing is set to start afterwards.",
+      ask.then === "nothing" &&
+        (f.outlook?.kind === "will_start"
+          ? f.outlook.sentence
+          : f.outlook?.kind === "due"
+            ? "Another session is due to start."
+            : "Nothing is set to start afterwards."),
       others.length > 0 &&
         `${counted(others.length, "more thing waits", "more things wait")} for you.`,
       f.asksUnread &&
@@ -250,6 +256,15 @@ function doubtAboutShipped(
     : "it names no phases, so nothing confirms it";
 }
 
+/** A session is at work on a plan that coord keeps as over. */
+function workedOn({ working, now }: PlanFacts): string | false {
+  const [first] = working ?? [];
+  return (
+    first !== undefined &&
+    `But ${first.name ?? "a session"} reported work on it ${first.at === null ? "within the last hour" : agoWords(first.at, now)}.`
+  );
+}
+
 function shippedState(f: PlanFacts): PlanState {
   const { confirmed, unfinished, outlook } = f;
   if (outlook === null) return notKnown(f, "gates");
@@ -257,7 +272,7 @@ function shippedState(f: PlanFacts): PlanState {
   if (unfinished === null) return notKnown(f, "pull_requests");
   const doubt = doubtAboutShipped(confirmed, unfinished, outlook);
   const when = ago(f.status?.since ?? null, f.now);
-  const detail = [progressWords(confirmed)];
+  const detail = [workedOn(f), progressWords(confirmed)];
   return doubt === null
     ? state("shipped", { sentence: `Shipped${when}.`, detail })
     : state("marked_shipped", {
@@ -280,6 +295,7 @@ function closedState(f: PlanFacts, replaced: boolean): PlanState {
     detail: [
       starts && "But a session is still set to start for it.",
       kind === "waits_only" && "But it still waits for something.",
+      workedOn(f),
       !!f.unfinished?.some((p) => p.open) && unfinishedWords(f.unfinished),
       f.confirmed !== null && progressWords(f.confirmed),
     ],
@@ -374,6 +390,9 @@ function blockedState(f: PlanFacts): PlanState {
       textSays(f),
       ...moreWords(f, { withAge: false }),
     ],
+    ...(f.confirmed !== null && everyPhaseConfirmed(f.confirmed)
+      ? { action: "check_and_close" }
+      : {}),
   });
 }
 
@@ -421,6 +440,8 @@ function lastReportWords(f: PlanFacts): string {
     return f.unreadPlans !== 0
       ? "No session is set to start."
       : "It waits for nothing, and no session is set to start.";
+  if (!last && f.unplaced > 0)
+    return `Whether ${f.unplaced === 1 ? "a session" : `${f.unplaced} sessions`} worked on it is not known, and none is set to start.`;
   if (!last)
     return "No session is known to have worked on it, and none is set to start.";
   if (last.over !== true && last.lastAt !== null && last.lastWas === "started")
@@ -502,7 +523,11 @@ function beforeWorkState(
       sentence: f.status?.wasStarted
         ? `Put back to ${word}${ago(since, f.now)}, and nothing is set to start it.`
         : `Work on it is recorded, but its status is still ${word}. Nothing is set to start it.`,
-      detail: [textSays(f), ...moreWords(f)],
+      detail: [
+        textSays(f),
+        !!f.unfinished?.length && unfinishedWords(f.unfinished),
+        ...moreWords(f),
+      ],
     });
   // Work on it can still turn up in what is on its way.
   if (f.untouched === null && f.reading !== null) return notKnown(f, "record");
@@ -512,6 +537,7 @@ function beforeWorkState(
       textSays(f),
       since !== null && `${became} ${agoWords(since, f.now)}.`,
       f.untouched === null && "Whether anybody worked on it is not known.",
+      unreadPlansWords(f.unreadPlans),
       f.working === null && "Whether a session works on it now is not known.",
     ],
   });
@@ -580,6 +606,7 @@ export function planStateOf(f: PlanFacts): PlanState {
       sentence: `${progressWords(f.confirmed).replace(/\.$/, "")}, but nobody marked the plan as shipped.`,
       detail: [
         "Nothing is set to start it.",
+        !!f.unfinished?.length && unfinishedWords(f.unfinished),
         f.failedStart !== null && didNotStartWords(f.failedStart, f.now),
         f.outlook.kind === "cannot" && f.outlook.sentence,
         f.working === null && "Whether a session works on it now is not known.",

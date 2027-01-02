@@ -404,7 +404,9 @@ export function usePlanProgress(slug: string): PlanReading {
           (id) => reads.questions.get(id) ?? []
         )
       : [];
-    const times = used.flatMap((key) => reads[key].at ?? []);
+    const times = [...used.map((key) => reads[key]), ...asked].flatMap(
+      (slot) => slot.at ?? []
+    );
     return {
       progress: readPlanProgress(input),
       unknown: reads.record.value === "no_such_plan",

@@ -124,8 +124,11 @@ export function PlanListLine({
             <div className="space-y-1 text-sm">
               <p>Not confirmed:</p>
               <ul className="list-disc space-y-0.5 pl-5">
-                {missing.map((phase) => (
-                  <li key={phase} className="[overflow-wrap:anywhere]">
+                {missing.map((phase, i) => (
+                  <li
+                    key={`${i} ${phase}`}
+                    className="[overflow-wrap:anywhere]"
+                  >
                     {phase}
                   </li>
                 ))}

@@ -114,6 +114,13 @@ export function readPullRequests(
   );
 }
 
+/** What became of one. */
+export const PULL_REQUEST_STATE: Readonly<Record<PullRequestState, string>> = {
+  landed: "landed",
+  open: "open",
+  closed: "closed without landing",
+};
+
 /** "#4760 in qontinui-coord", or "a commit in qontinui-coord". */
 export function pullRequestWords(
   p: Pick<PlanPullRequest, "repo" | "number">

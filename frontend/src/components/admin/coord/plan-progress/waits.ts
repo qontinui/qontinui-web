@@ -21,7 +21,7 @@ import {
   type PlanProgressInput,
   type ServedPlanWait,
 } from "./types";
-import { afterWhen, dayAndTimeWords, msOf, spanWords } from "./words";
+import { afterWhen, dayAndTimeWords, durationWords, msOf } from "./words";
 
 /** What happens when a wait has ended. */
 export type Follows =
@@ -200,7 +200,7 @@ export class WaitBook {
     if (seconds === 0) return first;
     return {
       ...own,
-      line: `${spanWords(seconds * 1000)} after ${afterWhen(first.line)}`,
+      line: `${durationWords(seconds * 1000)} after ${afterWhen(first.line)}`,
       dueAt: first.dueAt === null ? null : first.dueAt + seconds * 1000,
       impossible: first.impossible,
     };

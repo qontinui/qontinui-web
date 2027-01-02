@@ -32,7 +32,7 @@ import {
   testServer,
   WAITS,
 } from "./testServer";
-import { read } from "./types";
+import { NOT_READ, read } from "./types";
 
 let server = testServer();
 vi.mock("@/services/service-factory", async () => ({
@@ -1089,5 +1089,69 @@ describe("the plan's own words", () => {
     expect(textOf(part("text"))).toContain("The rest of the text.");
     press("Close the plan's text");
     expect(screen.queryByTestId("coord-plan-text")).toBeNull();
+  });
+});
+
+describe("a mark and a name that say no more than is known", () => {
+  const shipped = { record: read(record({ status: "shipped" })) };
+
+  it("is green only while everything was read and is fresh", async () => {
+    const all = {
+      delivery: {
+        phases_declared_indices: [1, 2, 3, 4],
+        phases_delivered: [1, 2, 3, 4],
+        phases_attested: [],
+      },
+    };
+    server.plan = planAnswer(shipped, all);
+    const view = await page();
+    expect(part("state")).toHaveAttribute("data-health-level", "green");
+    view.unmount();
+    server.plan = planAnswer({ ...shipped, citations: NOT_READ }, all);
+    await page();
+    expect(part("state")).toHaveAttribute("data-health-level", "amber");
+  });
+
+  it("says when it was read that no plan has this address", async () => {
+    server.gates = new Fails(404);
+    server.plan = new Fails(404);
+    render(<PlanPage slug={SLUG} />);
+    await waitFor(() => expect(textOf(part("unknown"))).toContain("Read "));
+  });
+
+  it("gives each thing that it asks a name, also without a text", async () => {
+    const approval = (gate_id: string) =>
+      gate({
+        gate_id,
+        clearance_audience: "operator",
+        predicate: { kind: "operator_approval", prompt: null },
+      });
+    server.gates = { gates: [approval("a"), approval("b")] };
+    await page();
+    expect(
+      within(part("ask"))
+        .getAllByRole("link")
+        .map((a) => textOf(a))
+    ).toEqual([
+      "Open the approval",
+      expect.stringMatching(/^Open the approval: \S/),
+    ]);
+  });
+
+  it("says of a phase why its wait can never end", async () => {
+    server.gates = {
+      gates: [
+        gate({
+          ...STARTS,
+          phase_name: "Phase 3",
+          verdict: "failed",
+          verdict_reason: "PR closed unmerged",
+        }),
+      ],
+    };
+    await page();
+    const third = parts("phase")[2] as HTMLElement;
+    fireEvent.click(within(third).getByRole("button"));
+    expect(textOf(third)).toMatch(/It waited for this: .*, but \S/);
   });
 });

@@ -13,10 +13,14 @@ const NUMBER = String.raw`\d{1,3}(?:\.\d+)?[a-z]?\b`;
 /** "B", "C1", "A17": how coord reads a phase with a letter. */
 const LETTER = String.raw`[A-Z]\d*\b`;
 /** "3, 7-day soak", "5 + 2 follow-ups": that number counts something. */
-const COUNTS = String.raw`(?!%|[-–\s]*(?:seconds?|secs?|minutes?|mins?|hours?|days?|weeks?|months?|more|others?|follow-?ups)\b)`;
+const COUNTS = String.raw`(?!%|[-–\s]*(?:seconds?|secs?|minutes?|mins?|hours?|days?|weeks?|months?|more|others?|follow-?ups|repos|repositories|PRs|pull requests|sessions)\b)`;
+const JOINED = String.raw`\s*(?:\/|,\s*and\b|,|\+|&|\band\b|[-–]|\bto\b)\s*`;
+/** "2, 24h soak", "2 and 3d of quiet": a time, and no phase. "3c, 3d" are two
+ *  phases. */
+const NO_TIME = String.raw`(?:(?<=\d[a-z]${JOINED}(?:${PHASE}\s*)?)|(?!\d+\s?(?:h|d|w|min)\b))`;
 /** "3", "10, 11 and 12", "4 and Phase 5", "3-6", "A to C". */
 const listPattern = (one: string, counted = "") =>
-  `${one}(?:${String.raw`\s*(?:\/|,\s*and\b|,|\+|&|\band\b|[-–]|\bto\b)\s*`}(?:${PHASE}\\s*)?${one}${counted})*`;
+  `${one}(?:${JOINED}(?:${PHASE}\\s*)?${NO_TIME}${one}${counted})*`;
 const NUMBERED = new RegExp(
   String.raw`\b${PHASE}[\s-]*(${listPattern(NUMBER, COUNTS)})`,
   "g"

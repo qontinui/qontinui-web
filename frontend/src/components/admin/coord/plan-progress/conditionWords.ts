@@ -15,10 +15,10 @@ import {
   askedWords,
   counted,
   dayAndTimeWords,
+  durationWords,
   listWords,
   msOf,
   repoName,
-  spanWords,
   withoutMarks,
 } from "./words";
 
@@ -181,11 +181,18 @@ function pullRequestCondition(g: GateRow): Condition {
   // says so only in this text.
   const closed = CLOSED.test(reason);
   const named = closed
-    ? [...reason.matchAll(SUCCESSOR)].map((m) => ({
-        repo: m[1] ?? repo,
-        number: Number(m[2]),
-        landed: m[3] === "landed",
-      }))
+    ? [...reason.matchAll(SUCCESSOR)]
+        .map((m) => ({
+          repo: m[1] ?? repo,
+          number: Number(m[2]),
+          landed: m[3] === "landed",
+        }))
+        // The text can name one twice.
+        .filter(
+          (p, i, all) =>
+            all.findIndex((o) => o.repo === p.repo && o.number === p.number) ===
+            i
+        )
     : [];
   const stillOpen = named.filter((p) => !p.landed);
   const successors = stillOpen.length > 0 ? stillOpen : named;
@@ -262,7 +269,7 @@ function dateCondition(g: GateRow): Condition {
     return condition(
       "date",
       `${text(g.predicate.since_gate) ?? g.gate_id}+${ms}`,
-      `${ms === 0 ? "Directly" : spanWords(ms)} after another wait ends`,
+      `${ms === 0 ? "Directly" : durationWords(ms)} after another wait ends`,
       { explain: ["The time is counted from the end of another wait."] }
     );
   }

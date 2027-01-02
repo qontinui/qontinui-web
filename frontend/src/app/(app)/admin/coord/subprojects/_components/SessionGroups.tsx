@@ -351,6 +351,9 @@ export function SessionGroups({
               data-testid="coord-subprojects-empty"
             >
               {emptyText}
+              {rows.failure && !rows.loaded && (
+                <RawTexts texts={[readFailureWords(rows.failure)]} />
+              )}
             </p>
           }
           renderRow={(s, ctx) => (
@@ -423,8 +426,8 @@ export function SessionGroups({
         </div>
       )}
 
-      <p
-        className="m-0 text-xs text-muted-foreground"
+      <div
+        className="text-xs text-muted-foreground"
         data-testid="coord-subprojects-unattached"
       >
         Work units that belong to no subproject:{" "}
@@ -433,8 +436,8 @@ export function SessionGroups({
         </span>
         {unattached.failure
           ? unattached.value !== null
-            ? ` — the last good count; the latest read failed (${readFailureWords(unattached.failure)}).`
-            : ` — could not be read (${readFailureWords(unattached.failure)}).`
+            ? " — the last good count; the latest read failed."
+            : " — could not be read."
           : unattached.value === null
             ? unattached.answered
               ? " — coord did not count them (unknown, not zero)."
@@ -445,7 +448,10 @@ export function SessionGroups({
                   .map(([cls, n]) => `${projectStateWords(cls)} ${n}`)
                   .join(", ")})`
               : ""}
-      </p>
+        {unattached.failure && (
+          <RawTexts texts={[readFailureWords(unattached.failure)]} />
+        )}
+      </div>
     </div>
   );
 }

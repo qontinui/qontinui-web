@@ -95,6 +95,8 @@ function startOf(
 interface PromisedStarts {
   starts: Start[];
   due: DueStart | null;
+  /** Gates on the plan's own status that hold back such a start. */
+  afterOwn?: GateRow[];
 }
 
 /** A start whose turn has come; the one that waits longest counts. */
@@ -115,23 +117,48 @@ function comesLater(g: GateRow, ended: boolean, book: WaitBook): boolean {
   return role === "not_a_wait" || (role === "own_status" && !ended);
 }
 
+/** It can still hold a start back: nobody ended it or put it away. */
+const isStillThere = (g: GateRow): boolean => isOpenGate(g) || isFailedGate(g);
+
 /** As coord itself lists them, with the gates that must end together. */
 function startsOfAnswer(
   served: readonly ServedStart[],
   book: WaitBook,
   now: number
 ): PromisedStarts {
-  const found: PromisedStarts = { starts: [], due: null };
+  const found: Required<PromisedStarts> = {
+    starts: [],
+    due: null,
+    afterOwn: [],
+  };
   for (const s of served) {
     const own = book.byId.get(s.gate_id);
+    // The gate itself knows better that its session started, or that it was
+    // called off.
+    if (own && !isStillThere(own) && !(hasEnded(own) && promisesSession(own)))
+      continue;
     const ended = s.ended_at !== null || (own !== undefined && hasEnded(own));
     if (own && (comesLater(own, ended, book) || whyStartWasLost(own, now)))
       continue;
     // The gates can be newer than coord's answer.
-    const needs = [s.gate_id, ...s.needs_gate_ids].filter((id) => {
+    const needs = [
+      ...(ended ? [] : [s.gate_id]),
+      ...s.needs_gate_ids
+        .filter((id) => id !== s.gate_id)
+        .flatMap((id) => {
+          const g = book.byId.get(id);
+          const now = g && successorOf(g, book.byId);
+          return !now ? [id] : isStillThere(now) ? [now.gate_id] : [];
+        }),
+    ];
+    const ofThePlan = needs.flatMap((id) => {
       const g = book.byId.get(id);
-      return id === s.gate_id ? !ended : !g || !hasEnded(g);
+      return g && roleOf(g, book.byId) === "own_status" ? [g] : [];
     });
+    if (ofThePlan.length > 0) {
+      found.afterOwn.push(...ofThePlan.slice(0, 1));
+      continue;
+    }
     if (needs.length === 0)
       found.due = dueOf(
         found.due,
@@ -279,10 +306,9 @@ function firstOf(
 
 /** "When this plan ships, one more session starts." */
 function afterwardsLine(
-  gates: readonly GateRow[],
+  starting: readonly GateRow[],
   byId: WaitBook["byId"]
 ): string[] {
-  const starting = gates.filter(promisesSession);
   if (starting.length === 0) return [];
   const wanted = new Set(
     starting.map((g) => {
@@ -404,7 +430,7 @@ export function readWaits(input: PlanProgressInput): WaitReading | null {
   );
 
   const served = servedPart(input.answer, "starts");
-  const { starts, due } = served
+  const { starts, due, afterOwn } = served
     ? startsOfAnswer(served.items, book, input.now)
     : startsOfGates(waiting, rows, book, input.now);
   for (const g of failed) {
@@ -419,7 +445,12 @@ export function readWaits(input: PlanProgressInput): WaitReading | null {
     due,
     failed: failedStart(rows, lastStart, input.now),
     afterwards: afterwardsLine(
-      open.filter((g) => role.get(g) === "own_status"),
+      [
+        ...open.filter(
+          (g) => role.get(g) === "own_status" && promisesSession(g)
+        ),
+        ...(afterOwn ?? []),
+      ],
       book.byId
     ),
     unreadDependencies,

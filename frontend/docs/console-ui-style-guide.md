@@ -2042,7 +2042,7 @@ comes from pure functions in `components/admin/coord/subprojects/` (`groupPlans.
 
 `/admin/coord/topics` and its `[id]` detail (plan
 `2026-11-16-subproject-topics-agents-and-coord-group-subprojects-into-topics-without-the-operator`
-Phase 8, D9) compose `HealthStrip`, `FilterTabs`, `RecordList`/`RecordRow`/
+Phase 8, D9) compose `HealthStrip`, `PageTabs`, `RecordList`/`RecordRow`/
 `RecordDetail`, `StatusBadge`, `RowTime`, `CollapsiblePanel` and
 `RefreshButton`, and register one palette in `CONSOLE_PALETTES` from
 `components/admin/coord/topics/topicStatus.ts`: a topic's rolled-up headline,

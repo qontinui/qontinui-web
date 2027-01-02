@@ -86,6 +86,8 @@ export interface PlanFacts {
   /** How many of its last sessions ended without saying that their work is
    *  complete, in a row. */
   incompleteSessions: number;
+  /** Sessions of which coord does not know whether they belong to it. */
+  unplaced: number;
   /** Nothing at all is recorded about work on it; null when that is not
    *  known. */
   untouched: boolean | null;

@@ -515,7 +515,7 @@ describe("the empty slot says what is true of THIS view", () => {
   it("is unknown when nothing answered, and dated when a kept read failed", () => {
     const failure: SubprojectReadFailure = { kind: "migration_pending" };
     expect(describeEmptyView(emptyInput({ loaded: false, failure }))).toMatch(
-      /^Whether any subproject is in this view is unknown: coord's subproject tables are not migrated yet/
+      /^Whether any subproject is in this view is not known: the list could not be read/
     );
     expect(
       describeEmptyView(emptyInput({ tab: "stalled", stale: true, failure }))

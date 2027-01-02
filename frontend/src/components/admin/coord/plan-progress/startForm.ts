@@ -61,9 +61,8 @@ const MOST_WAITS = 10;
 
 /** Each open wait with the phases it is for. */
 function waitsLeft(waits: PlanProgress["waits"]): string[] {
-  const open = (valueOf(waits)?.waits ?? []).filter(
-    (w) => w.impossible === null
-  );
+  const reading = valueOf(waits);
+  const open = (reading?.waits ?? []).filter((w) => w.impossible === null);
   const more = open.length - MOST_WAITS;
   return [
     ...open.slice(0, MOST_WAITS).map(({ line, phases }) => {
@@ -71,6 +70,9 @@ function waitsLeft(waits: PlanProgress["waits"]): string[] {
       return `- ${line}${named ? ` (for ${named})` : ""}`;
     }),
     ...(more > 0 ? [`- and ${more} more`] : []),
+    ...(open.length > 0 && reading?.complete === false
+      ? ["- and maybe more: not all of it could be read"]
+      : []),
   ];
 }
 

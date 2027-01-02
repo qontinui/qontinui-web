@@ -16,6 +16,12 @@ const client = await import("./coordPlanProgress");
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
+const LIST = {
+  plans: [],
+  counts: { stopped: 0 },
+  progress_known: { known: 0, total: 0 },
+};
+
 describe("coordPlanProgress client", () => {
   afterEach(() => {
     fetchMock.mockReset();
@@ -33,7 +39,7 @@ describe("coordPlanProgress client", () => {
   });
 
   it("reads one view, or plans by name, and never both", async () => {
-    fetchMock.mockImplementation(async () => json({ plans: [] }));
+    fetchMock.mockImplementation(async () => json(LIST));
     await client.fetchPlansProgress({ view: "stopped", limit: 2000 });
     await client.fetchPlansProgress({ view: "needs_operator" });
     await client.fetchPlansProgress({ slugs: ["one", "two"] });
@@ -44,8 +50,20 @@ describe("coordPlanProgress client", () => {
     ]);
   });
 
+  it.each([
+    ["no list", { ...LIST, plans: null }],
+    ["no counts", { ...LIST, counts: undefined }],
+    ["not how many were read", { ...LIST, progress_known: undefined }],
+    ["nothing at all", null],
+  ])("fails when the answer holds %s", async (_name, body) => {
+    fetchMock.mockResolvedValueOnce(json(body));
+    await expect(
+      client.fetchPlansProgress({ view: "stopped" })
+    ).rejects.toThrow("the answer holds no list of plans");
+  });
+
   it("keeps a full read of the longest names below the server's limit", async () => {
-    fetchMock.mockResolvedValueOnce(json({ plans: [] }));
+    fetchMock.mockResolvedValueOnce(json(LIST));
     // The hundred longest names of today have 119 letters each on average.
     // 2.2 KB of the 16 KB are left for cookies and the other headers.
     const longest = Array.from({ length: client.MOST_SLUGS }, () =>

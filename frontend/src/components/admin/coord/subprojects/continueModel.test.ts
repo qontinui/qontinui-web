@@ -57,7 +57,7 @@ describe("the default effort", () => {
         "The document has 2 spawn-effort blocks; the first is used."
       );
     expect(describeEffortDefault(d)).toBe(
-      "Default max: the implementation profile of agent_playbook/spawn-effort-profiles. The document has 2 spawn-effort blocks; the first is used."
+      "Default max: usual for this kind of work."
     );
   });
 
@@ -128,13 +128,14 @@ describe("the default effort", () => {
   it("names a failed read, never presenting the fallback as the profile", () => {
     const d = effortDefaultAfterReadFailure("HTTP 403");
     expect(describeEffortDefault(d)).toBe(
-      "Default high: the effort profiles could not be read (HTTP 403)."
+      "Default high: what is usual for this kind of work could not be read."
     );
+    expect(d).toMatchObject({
+      reason: "the effort profiles could not be read (HTTP 403)",
+    });
     expect(
       describeEffortDefault(effortDefaultFromProfiles(playbook(SERVED_BLOCK)))
-    ).toBe(
-      "Default max: the implementation profile of agent_playbook/spawn-effort-profiles."
-    );
+    ).toBe("Default max: usual for this kind of work.");
   });
 
   it("offers exactly coord's effort levels", () => {

@@ -87,6 +87,16 @@ export const CONFIRMED_BY: Record<Proof, string> = {
 const hasGap = (proof: DeliveryView, gap: RegExp) =>
   proof.evidence_gaps?.some((text) => gap.test(text)) ?? false;
 
+/** "… for phase 2 could not be resolved": this gap is about that one. */
+const OF_ONE_PHASE = /UNESTABLISHED ATTESTATION.*\bfor phase (\d+)\b/;
+
+const proofOfOneWasRead = (proof: DeliveryView, index: number | null) =>
+  !proof.evidence_gaps?.some((text) => {
+    if (!/UNESTABLISHED ATTESTATION/.test(text)) return false;
+    const one = OF_ONE_PHASE.exec(text)?.[1];
+    return one === undefined || Number(one) === index;
+  });
+
 /** Did coord read what was recorded as proof? */
 export const recordedProofWasRead = (proof: DeliveryView | null): boolean =>
   proof !== null && !hasGap(proof, /UNESTABLISHED ATTESTATION/);
@@ -106,7 +116,9 @@ function confirmationOf(
   if (proof.phases_complete_scope === true) return "whole_plan";
   const coordKnowsIt =
     index !== null || proof.phases_declared_labels?.includes(number);
-  return coordKnowsIt && recordedProofWasRead(proof) ? "nothing" : "not_read";
+  return coordKnowsIt && proofOfOneWasRead(proof, index)
+    ? "nothing"
+    : "not_read";
 }
 
 export interface ReadPhase extends DeclaredPhase {

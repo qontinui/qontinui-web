@@ -43,7 +43,7 @@ function answerFor(
   };
 }
 
-/** A group of this size exists. */
+/** More than one read takes. */
 const NAMES = Array.from({ length: 153 }, (_, i) => `plan-${i}`);
 
 describe("plans asked for by name", () => {

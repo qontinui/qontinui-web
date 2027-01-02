@@ -28,7 +28,7 @@ import {
   SessionLink,
   useShown,
 } from "./planPageParts";
-import type { PlanPullRequest } from "./pullRequests";
+import { PULL_REQUEST_STATE, type PlanPullRequest } from "./pullRequests";
 import type { SessionLine, SessionReading } from "./sessions";
 import { valueOf, type Part } from "./types";
 import { counted, dayAndTimeWords, iso, repoName } from "./words";
@@ -234,12 +234,6 @@ export function PlanSessions({
   );
 }
 
-const STATE_WORDS = {
-  landed: "landed",
-  open: "open",
-  closed: "closed without landing",
-} as const;
-
 /** What it says it delivers; null when that is not known. */
 function deliversWords(p: PlanPullRequest): string | null {
   if (p.planTextOnly) return "Changed only the plan's text";
@@ -266,7 +260,7 @@ function PullRequestRow({
       ? undefined
       : p.state === null
         ? "whether it landed is not known"
-        : STATE_WORDS[p.state];
+        : PULL_REQUEST_STATE[p.state];
   const repo = repoName(p.repo);
   const delivers = deliversWords(p);
   const name = p.title ?? delivers;
@@ -330,9 +324,12 @@ function PullRequestRow({
 
 export function PlanPullRequests({
   part,
+  commits,
   wide,
 }: {
   part: Part<readonly PlanPullRequest[]>;
+  /** Whether the commits are known that landed without one. */
+  commits: Part<unknown>["state"];
   wide: boolean;
 }) {
   const pullRequests = valueOf(part);
@@ -344,7 +341,7 @@ export function PlanPullRequests({
   return (
     <ClosedPart
       title="Pull requests"
-      line={pullRequestsLine(part)}
+      line={pullRequestsLine(part, commits)}
       wide={wide}
       testId="coord-plan-pull-requests"
     >
@@ -358,7 +355,7 @@ export function PlanPullRequests({
       )}
       <RecordList
         items={shown}
-        itemKey={(p, i) => `${p.repo}#${p.number ?? `commit-${i}`}`}
+        itemKey={(p, i) => `${p.repo}#${p.number ?? p.commit ?? `commit-${i}`}`}
         renderRow={(pullRequest, { expanded, onToggle }) => (
           <PullRequestRow
             pullRequest={pullRequest}

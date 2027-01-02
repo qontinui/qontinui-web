@@ -567,7 +567,7 @@ export interface EmptyViewInput {
 export function describeEmptyView(i: EmptyViewInput): string {
   const next = i.more ? " More may be on the next page: Load more." : "";
   if (i.failure && !i.loaded)
-    return `Whether any subproject is in this view is unknown: ${readFailureWords(i.failure)}.`;
+    return "Whether any subproject is in this view is not known: the list could not be read.";
   if (i.folded > 0) {
     const what = i.query
       ? `${i.folded === 1 ? "subproject" : "subprojects"} matching "${i.query}"`
@@ -579,7 +579,7 @@ export function describeEmptyView(i: EmptyViewInput): string {
   if (i.query && i.loadedRows > 0 && i.matched === 0)
     return `No subproject on this page matches "${i.query}".${next}`;
   if (i.stale && i.failure)
-    return `${EMPTY_VIEW[i.tab]} at the last good read; the latest read failed — ${readFailureWords(i.failure)}.`;
+    return `${EMPTY_VIEW[i.tab]} at the last good read; the latest read failed.`;
   return `${EMPTY_VIEW[i.tab]}.${next}`;
 }
 

@@ -86,7 +86,12 @@ export function AskEntry({
         )}
       </div>
       <Button asChild size="sm" variant="outline">
-        <Link href={askHref(ask)}>{askVerb(open)}</Link>
+        <Link
+          href={askHref(ask)}
+          aria-label={`${askVerb(open)}: ${plan?.title ?? askedWords(open.text, 60)}`}
+        >
+          {askVerb(open)}
+        </Link>
       </Button>
     </li>
   );

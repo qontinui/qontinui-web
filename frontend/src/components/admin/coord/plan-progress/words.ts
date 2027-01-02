@@ -86,6 +86,17 @@ export function spanWords(ms: number): string {
     : counted(Math.floor(hours / 24), "day");
 }
 
+/** A time that somebody set, as exactly as it was set: "36 hours". */
+export function durationWords(ms: number): string {
+  for (const [size, name] of [
+    [DAY, "day"],
+    [HOUR, "hour"],
+    [MINUTE, "minute"],
+  ] as const)
+    if (ms >= size && ms % size === 0) return counted(ms / size, name);
+  return spanWords(ms);
+}
+
 /** "12 minutes ago". A clock that runs a little ahead reads "just now". */
 export function agoWords(ms: number, now: number): string {
   return now - ms < MINUTE ? "just now" : `${spanWords(now - ms)} ago`;
@@ -146,16 +157,24 @@ export function askedWords(text: string, most: number): string {
 const SESSION_OR_PLAN =
   /(?<=[(,;])\s*(?:session|plan)\s+(?:[0-9a-f]{8}[\w-]*|\d{4}-\d{2}-\d{2}-[\w-]+)/g;
 const IDS = /\s*\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{22,}\b/g;
+const ONE_GATE = String.raw`gates?\s+[0-9a-f]{8}[0-9a-f-]*(?:\s*\([^)]*\))?`;
 /** "; resume gate 6bd95fa5-… (pr_merged)", but not what follows it. */
-const GATE_NAMES =
-  /(?:[;,]\s*|\s+|^)(?:(?:resume|recheck|sibling)\s+)?gates?\s+[0-9a-f]{8}[0-9a-f-]*(?:\s*\([^)]*\))?/gi;
+const GATE_ADDED = new RegExp(
+  String.raw`(?:[;,]\s*(?:(?:resume|recheck|sibling)\s+)?|^|(?:\s+|^)(?:resume|recheck|sibling)\s+)${ONE_GATE}`,
+  "gi"
+);
+/** "Held until gate 6bd95fa5 clears": without it the sentence breaks. */
+const GATE_IN_SENTENCE = new RegExp(String.raw`\b${ONE_GATE}`, "gi");
 
 /** A reason somebody recorded, without the names of sessions and gates. */
 export function reasonWords(text: string): string {
   return withoutMarks(text)
-    .replace(GATE_NAMES, "")
+    .replace(GATE_ADDED, "")
+    .replace(GATE_IN_SENTENCE, "another wait")
     .replace(SESSION_OR_PLAN, "")
-    .replace(IDS, "")
+    .replace(IDS, (_id, at: number, whole: string) =>
+      /(?:^|[(,;:])\s*$/.test(whole.slice(0, at)) ? "" : " …"
+    )
     .replace(/[\s,;]+(?=\))/g, "")
     .replace(/\s*\(\)/g, "")
     .replace(/\s+/g, " ")
@@ -183,7 +202,7 @@ export function sessionName(raw: string | null | undefined): string | null {
   const label = STARTED_BY_A_GATE.exec(name)?.[1];
   if (label) return `Session “${label}”`;
   const [, repo, number] = STARTED_FOR_A_CHANGE.exec(name) ?? [];
-  if (repo && number) return `Work on #${number} in ${repoName(repo)}`;
+  if (repo && number) return `The session for #${number} in ${repoName(repo)}`;
   return name.startsWith("gate-continuation:") || ONLY_AN_ID.test(name)
     ? null
     : name || null;

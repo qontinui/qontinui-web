@@ -94,9 +94,14 @@ export function GroupSessions({
   const sessions = groupSessions(detail, now);
   const actionOf = (session: SessionLine) => {
     const { id, name } = session;
-    if (id === null) return undefined;
-    const member = detail.sessions?.find((s) => s.agent_session_id === id);
+    const member = detail.sessions?.find((s) =>
+      id === null
+        ? s.agent_session_id === null && s.coord_session_id === session.key
+        : s.agent_session_id === id
+    );
     const from = member && cameFrom(member);
+    // Only a session that reported can be moved.
+    if (id === null) return from && <LinkTo {...from} />;
     return (
       <>
         {from && <LinkTo {...from} />}

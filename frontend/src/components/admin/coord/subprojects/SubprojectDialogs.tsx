@@ -56,6 +56,7 @@ import {
   readFailureWords,
   classifySubprojectReadFailure,
 } from "./subprojectStatus";
+import { RawTexts } from "../plan-progress/planPageParts";
 import { capitalised } from "../plan-progress/words";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -322,11 +323,12 @@ function SubprojectPicker({
         {choices.state === "loading"
           ? "Reading the open groups…"
           : choices.state === "failed"
-            ? `The open groups could not be read (${choices.reason}); type the id.`
+            ? "The open groups could not be read. Type the id of the group."
             : choices.items.length === 0 && !typed
               ? "No other open group was found; type an id to use another."
               : "Type the id of the group."}
       </p>
+      {choices.state === "failed" && <RawTexts texts={[choices.reason]} />}
     </div>
   );
 }
@@ -370,7 +372,7 @@ export function MergeDialog({
       }}
     >
       <DialogContent
-        className="sm:max-w-lg"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
         data-testid="subproject-merge-dialog"
       >
         <DialogHeader>
@@ -514,7 +516,7 @@ export function MoveDialog({
       }}
     >
       <DialogContent
-        className="sm:max-w-lg"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
         data-testid="subproject-move-dialog"
       >
         <DialogHeader>

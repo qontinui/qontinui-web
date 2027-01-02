@@ -112,7 +112,11 @@ export default function CoordSubprojectsPage() {
   const now = useClock(ROWS_TICK_MS);
 
   const wants = useCallback(
-    (list: PlanListId) => view === "overview" || view === list,
+    (list: PlanListId) =>
+      view === "overview" ||
+      view === list ||
+      // The coloured line names them on every list.
+      (list === "blocked" && view !== "groups"),
     [view]
   );
   const lists = usePlanLists(wants);
@@ -243,14 +247,22 @@ export default function CoordSubprojectsPage() {
       />
     );
 
-  const searched =
-    view === "overview"
-      ? [lists.stopped, lists.needsYou, lists.endsAfterWait, blocked]
-      : [];
   // A search looks through the reasons of the blocked plans too.
   const everyReasonRead = (blocked.value?.plans ?? []).every(
     ({ unit }) => typeof reasons.get(unit.slug) === "object"
   );
+  /** Every plan of the list is there to be found. */
+  const holdsAll = (list: PlanListId): boolean => {
+    const { state, lines, total, atLeast } = contents.of(list);
+    return (
+      (state === "read" && !atLeast && lines.length >= (total ?? 0)) ||
+      state === "not_served"
+    );
+  };
+  const searched: PlanListId[] =
+    view === "overview"
+      ? ["stopped", "needs_you", "ends_after_wait", "blocked"]
+      : [view];
   const onThisView: PlanListId[] =
     view === "overview" ? ["needs_you", "blocked", "ends_after_wait"] : [view];
   const unread =
@@ -299,10 +311,8 @@ export default function CoordSubprojectsPage() {
           lines={view === "overview" ? contents.all() : contents.of(view).lines}
           asking={view === "needs_you" ? contents.needsYou : null}
           complete={
-            view === "overview"
-              ? searched.every((slot) => slot.value !== null) && everyReasonRead
-              : contents.of(view).state === "read" &&
-                (view !== "blocked" || everyReasonRead)
+            searched.every(holdsAll) &&
+            (!searched.includes("blocked") || everyReasonRead)
           }
           // Of the stopped plans the coloured line says it.
           late={onThisView.some(

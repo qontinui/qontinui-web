@@ -292,10 +292,7 @@ const PHASE_BARE_RE = /^(\d{1,3})[a-z]?(?:\.?$|\s*:(?!\d))/i;
  *  alone ("4", "4b", "4: rollout"). Anything else (a date, a range with a
  *  dash or slash like "Phase 4-5", a sub-phase like "Phase 4.2", a count)
  *  returns `undefined` so the caller OMITS the key: no number is better than
- *  a wrong one, and a string would 422.
- *
- *  Keep in step with the mobile app's `spawnBody.ts`, which does not read
- *  "Wave". */
+ *  a wrong one, and a string would 422. */
 export function parsePlanPhase(phase: string): number | undefined {
   const digits = (PHASE_WORD_RE.exec(phase) ??
     WAVE_WORD_RE.exec(phase) ??

@@ -48,7 +48,8 @@ function afterAll(start: Start, now: number): string {
 }
 
 function whenItStarts(starts: readonly Start[], now: number): string {
-  if (starts.some((s) => s.waits.length === 0))
+  // One that waits for nothing else can still be paused.
+  if (starts.some((s) => s.waits.length === 0 && (s.dueAt ?? 0) <= now))
     return "The next session is due now.";
   const dates = starts.flatMap((s) => (s.dueAt === null ? [] : [s.dueAt]));
   const others = starts.filter((s) => s.dueAt === null);

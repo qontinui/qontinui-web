@@ -300,7 +300,7 @@ describe("the sessions of a plan", () => {
   it("have a plain name when coord made theirs out of ids", () => {
     const name = "gate-continuation:claim:pr:qontinui/qontinui-coord#143";
     expect(last(session({ name }))).toBe(
-      "Work on #143 in qontinui-coord worked on it last, 16 days ago."
+      "The session for #143 in qontinui-coord worked on it last, 16 days ago."
     );
   });
 
@@ -345,11 +345,15 @@ describe("the sessions of a plan", () => {
       total: 2,
       exact: false,
     });
-    expect(last(session(), other, session(forgotten))).toBe(
-      "build the second part worked on it last, 16 days ago. Up to 2 others before."
+    expect(
+      last(session({ last_report_at: daysAgo(15) }), other, session(forgotten))
+    ).toBe(
+      "build the second part worked on it last, 15 days ago. Up to 2 others before."
     );
-    expect(last(session(), session(forgotten))).toBe(
-      "build the second part worked on it last, 16 days ago. Up to 1 other before."
+    expect(
+      last(session({ last_report_at: daysAgo(15) }), session(forgotten))
+    ).toBe(
+      "build the second part worked on it last, 15 days ago. Up to 1 other before."
     );
   });
 
@@ -501,10 +505,19 @@ describe("what happened to a plan", () => {
     [
       "implement-plan started by session eeac576c-4fe2-416e-b45d-8f6b790af857",
       null,
-      null,
+      "implement-plan started by session eeac576c-4fe2-416e-b45d-8f6b790af857",
     ],
-    ["implement-plan started, session 32cf8993", null, null],
-    ["implementation started in plan lane web/auto-16 batch 1", null, null],
+    ["implement-plan started.", null, null],
+    [
+      "implement-plan started, session 32cf8993",
+      null,
+      "implement-plan started, session 32cf8993",
+    ],
+    [
+      "implementation started in plan lane web/auto-16 batch 1 because the other is full",
+      null,
+      "implementation started in plan lane web/auto-16 batch 1 because the other is full",
+    ],
     // What agents write for each other stands as it is, behind a press.
     [
       "vet-imp: checked by a fresh-context subagent",
@@ -703,5 +716,64 @@ describe("what only part of the answers tell", () => {
       ),
     });
     expect(changes.items[0]?.raw).toBe(note);
+  });
+});
+
+describe("one session with two lines", () => {
+  const line = (more: Partial<ServedSession>): ServedSession => ({
+    session_id: "s-1",
+    name: null,
+    computer: "node3",
+    via: "gate",
+    gate_id: "g-1",
+    phase_name: "Phase 2",
+    started_at: daysAgo(9),
+    last_report_at: daysAgo(1),
+    ended_at: daysAgo(8),
+    end: "finished",
+    closing_line: "The second part is done.",
+    ...more,
+  });
+  const both = progress({
+    answer: read(
+      answer({
+        sessions: {
+          state: "read",
+          total: 1,
+          unresolved: 0,
+          items: [
+            line({}),
+            line({
+              gate_id: "g-2",
+              phase_name: "Phase 3",
+              name: "build it",
+              started_at: daysAgo(3),
+              ended_at: daysAgo(1),
+              end: "gave_up",
+              closing_line: "No access",
+            }),
+          ],
+        },
+      })
+    ),
+  });
+
+  it("ended as the later one says, and worked on the phases of both", () => {
+    const sessions = valueOf(both.sessions);
+    expect(sessions?.lines).toHaveLength(1);
+    expect(sessions?.lines[0]).toMatchObject({
+      name: "build it",
+      phases: ["2", "3"],
+      end: "gave up",
+      closingLine: "No access",
+    });
+    expect(sessions?.entries).toHaveLength(2);
+  });
+
+  it("is told of each phase by its own line", () => {
+    const of = (number: string) =>
+      both.phases.lines.find((l) => l.number === number)?.sessions;
+    expect(of("2")).toHaveLength(1);
+    expect(of("3")).toHaveLength(1);
   });
 });

@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { RawTexts } from "@/components/admin/coord/plan-progress/planPageParts";
+import { shortened } from "@/components/admin/coord/plan-progress/words";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -83,6 +84,9 @@ import {
   type EffortDefault,
 } from "./continueModel";
 import { noStepsWords, type NextSteps } from "./nextSteps";
+
+/** A note can be thousands of characters long. */
+const MOST_OF_A_STEP = 400;
 
 export interface ContinueDialogProps {
   open: boolean;
@@ -501,7 +505,11 @@ export function ContinueDialog({
                       <span className="text-muted-foreground">
                         {step.kind}:{" "}
                       </span>
-                      {step.words}
+                      <span className="[overflow-wrap:anywhere]">
+                        {shortened(step.words, MOST_OF_A_STEP)}
+                      </span>
+                      {step.words.length > MOST_OF_A_STEP &&
+                        step.raw === null && <RawTexts texts={[step.words]} />}
                       {step.raw !== null && <RawTexts texts={[step.raw]} />}
                     </li>
                   ))}

@@ -885,3 +885,95 @@ describe("what must not go missing", () => {
     expect(waitsOf([], { answer: read(served) }).waits).toHaveLength(2);
   });
 });
+
+describe("what coord's answer and its gates say together", () => {
+  const served = (...items: [string, string | null, ...string[]][]) =>
+    read(
+      answer({
+        starts: {
+          state: "read",
+          items: items.map(([gate_id, ended_at, ...needs_gate_ids]) => ({
+            gate_id,
+            ended_at,
+            needs_gate_ids,
+          })),
+        },
+      })
+    );
+  const ended = { verdict: "cleared", cleared_at: hoursAgo(1) } as const;
+
+  it("is no start once its gate says that the session started", () => {
+    const began = gate({
+      gate_id: "a",
+      ...STARTS,
+      ...ended,
+      continuation_will_dispatch: false,
+      continuation_state: "work_completed",
+      continuation_dispatched_at: hoursAgo(1),
+      continuation_consumed_at: hoursAgo(1),
+    });
+    expect(
+      waitsOf([began], { answer: served(["a", hoursAgo(1)]) })
+    ).toMatchObject({ starts: [], due: null });
+  });
+
+  it("does not hold a start for a gate that somebody withdrew", () => {
+    const a = gate({ gate_id: "a", ...STARTS });
+    const gone = gate({
+      gate_id: "b",
+      verdict: "withdrawn",
+      predicate: landing(4761),
+    });
+    expect(says([a, gone], { answer: served(["a", null, "b"]) })).toBe(
+      "The next session is set to start when #4760 lands in qontinui-coord."
+    );
+  });
+
+  it("is no wait for the plan's own status, but follows it", () => {
+    const own = gate({
+      gate_id: "own",
+      predicate: {
+        kind: "unit_ready",
+        work_unit_id: UNIT_ID,
+        ready_status: "vetted",
+      },
+    });
+    const a = gate({ gate_id: "a", ...STARTS });
+    expect(
+      waitsOf([own, a], { answer: served(["a", null, "own"]) })
+    ).toMatchObject({
+      starts: [],
+      afterwards: [
+        "When this plan is checked and ready to build, one more session starts.",
+      ],
+    });
+  });
+
+  it("is not due before the pause of the gate behind it is over", () => {
+    const first = gate({ gate_id: "first", ...ended });
+    const paused = gate({
+      predicate: { kind: "gate_cleared", gate_id: "first" },
+      ...STARTS,
+      snoozed_until: inDays(18),
+    });
+    expect(says([first, paused])).toBe(
+      "The next session is set to start on 20 January."
+    );
+  });
+
+  it("says a wait of 36 hours in hours", () => {
+    const first = gate({ gate_id: "first" });
+    const later = gate({
+      predicate: {
+        kind: "time_elapsed",
+        since: "9999-12-31T00:00:00Z",
+        since_gate: "first",
+        duration_secs: 36 * 3600,
+      },
+      ...STARTS,
+    });
+    expect(says([first, later])).toBe(
+      "The next session is set to start 36 hours after #4760 lands in qontinui-coord."
+    );
+  });
+});

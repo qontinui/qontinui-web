@@ -10,7 +10,7 @@ import type {
 } from "@/lib/api/operations/coordPlans";
 import { blockWords } from "@/app/(app)/admin/coord/work-units/blockReason";
 import { isMachineNote } from "./blockedWords";
-import type { DeclaredPhase } from "./phaseProof";
+import { recordedProofWasRead, type DeclaredPhase } from "./phaseProof";
 import type { PlanPullRequest } from "./pullRequests";
 import type { SessionLine, SessionReading } from "./sessions";
 import { CHECKED, statusKindOf } from "./statusWords";
@@ -28,9 +28,11 @@ export interface Change {
   raw?: string | null;
 }
 
-/** Who started the work and when says the change itself already. */
-const SAYS_NOTHING_MORE =
-  /^implement(?:-plan|ation) started(?:\s*[,(]?\s*(?:by|in|on|with|session)\b.{0,80})?\.?$/is;
+/** That the work started says the change itself already. */
+const SAYS_NOTHING_MORE = /^implement(?:-plan|ation) started\.?$/i;
+/** Who started it and when is for somebody who looks for the cause, and a
+ *  reason can stand after it. */
+const SAYS_WHO = /^implement(?:-plan|ation) started\b/i;
 /** What agents write when a plan was checked, the names of their commands and
  *  fields, and the beginning of an id. */
 const FOR_AGENTS =
@@ -42,11 +44,13 @@ function ofNote(note: string): Pick<Change, "reason" | "raw"> {
   if (note.trim() === "" || isMachineNote(note) || SAYS_NOTHING_MORE.test(note))
     return { reason: null };
   const known = blockWords(note)?.says;
-  if (known) return { reason: known };
+  // What it waited for then can be over by now.
+  if (known) return { reason: `The reason then: ${known}` };
   const plain = withoutMarks(note).replace(/\s+/g, " ").trim();
   // With an id taken out a sentence can lose its end.
   return reasonWords(note) !== plain ||
     FOR_AGENTS.test(plain) ||
+    SAYS_WHO.test(plain) ||
     plain.length > MOST_OF_A_NOTE
     ? { reason: null, raw: note.trim() }
     : { reason: `Coord's note: “${plain}”` };
@@ -142,9 +146,16 @@ interface ChangeSources {
   /** The phases as the page numbers them. */
   phases: readonly DeclaredPhase[];
   sessions: Part<SessionReading>;
+  /** Whether the commits are known that landed without a pull request. */
+  commits: Part<unknown>["state"];
   /** Coord's answer about this plan: it names the days. */
   answer: Part<unknown>;
 }
+
+/** Coord read what was recorded, and sent the days of it. */
+const proofIsWhole = (proof: DeliveryView): boolean =>
+  recordedProofWasRead(proof) &&
+  (!proof.phases_attested?.length || !!proof.phases_attested_detail);
 
 /** How much of each source is there. */
 function partsOfChanges(s: ChangeSources): [string, Part<unknown>["state"]][] {
@@ -155,13 +166,23 @@ function partsOfChanges(s: ChangeSources): [string, Part<unknown>["state"]][] {
     ["pull requests", s.pullRequests.state],
     [
       "the days its pull requests landed",
-      !landed?.some((p) => p.landedAt === null)
+      !landed?.some((p) => p.number !== null && p.landedAt === null)
         ? "read"
         : s.answer.state === "reading"
           ? "reading"
           : "not_read",
     ],
-    ["proof of its phases", s.proof.state],
+    ["commits that landed without a pull request", s.commits],
+    [
+      "the days its commits landed",
+      landed?.some((p) => p.number === null) ? "not_read" : "read",
+    ],
+    [
+      "proof of its phases",
+      s.proof.state === "read" && !proofIsWhole(s.proof.value)
+        ? "not_read"
+        : s.proof.state,
+    ],
     [
       sessions ? "sessions that its gates did not start" : "sessions",
       sessions ? sessions.others : s.sessions.state,
@@ -178,7 +199,7 @@ export function readChanges(sources: ChangeSources): ChangeReading {
       ...(valueOf(sources.history) ?? []).flatMap(ofStatus),
       ...(valueOf(sources.pullRequests) ?? []).flatMap(ofPullRequest),
       ...ofProof(valueOf(sources.proof), sources.phases),
-      ...(valueOf(sources.sessions)?.lines ?? []).flatMap(ofSession),
+      ...(valueOf(sources.sessions)?.entries ?? []).flatMap(ofSession),
     ].sort((a, b) => b.at - a.at),
     onTheWay: inState("reading"),
     unread: inState("not_read"),

@@ -112,9 +112,7 @@ describe("ContinueDialog", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("subproject-continue-effort-source")
-      ).toHaveTextContent(
-        "Default max: the implementation profile of agent_playbook/spawn-effort-profiles."
-      )
+      ).toHaveTextContent("Default max: usual for this kind of work.")
     );
     expect(fetchPromptDocument).toHaveBeenCalledWith(
       "agent_playbook",
@@ -136,7 +134,7 @@ describe("ContinueDialog", () => {
       expect(
         screen.getByTestId("subproject-continue-effort-source")
       ).toHaveTextContent(
-        /^Default high: the effort profiles could not be read/
+        /^Default high: what is usual for this kind of work could not be read/
       )
     );
     expect(screen.getByTestId("subproject-continue-submit")).toHaveTextContent(

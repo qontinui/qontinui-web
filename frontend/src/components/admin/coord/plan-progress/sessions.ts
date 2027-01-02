@@ -1,7 +1,7 @@
 /**
  * The sessions that worked on a plan, the newest first.
  *
- * Coord's read for one plan names all of them. Without it only those are
+ * Coord's read for one plan names the first 100 and counts the rest. Without it only those are
  * known that the plan's gates started, and the page says so.
  */
 
@@ -70,7 +70,10 @@ export interface SessionReading {
   atLeast?: boolean;
   /** Sessions that coord cannot place in this project. Not in `total`. */
   unresolved: number;
+  /** One line for each session. */
   lines: SessionLine[];
+  /** What each of them did for the plan, which can be more than one thing. */
+  entries: SessionLine[];
 }
 
 export const NEVER = "never reported";
@@ -119,7 +122,7 @@ function ofServed(s: ServedSession, index: number): SessionLine {
   const phases = s.via === "gate" ? phasesNamedBy(s.phase_name) : [];
   const end = SERVED_END[s.end ?? ""];
   return {
-    key: s.session_id ?? `${s.gate_id ?? "session"}-${index}`,
+    key: `${s.session_id ?? "session"}-${s.gate_id ?? index}`,
     id: s.session_id,
     name: sessionName(s.name),
     computer: s.computer,
@@ -168,46 +171,82 @@ function ofGate(g: GateRow): SessionLine {
   };
 }
 
-/** A session that answered two gates is sent twice: its newest line stays. */
-function onceEach(lines: readonly SessionLine[]): SessionLine[] {
+/** The newest first. Coord gives all lines of one session the same last
+ *  report, so the later start decides between them. */
+const newestFirst = (a: SessionLine, b: SessionLine) =>
+  (b.lastAt ?? 0) - (a.lastAt ?? 0) || (b.startedAt ?? 0) - (a.startedAt ?? 0);
+
+/** The first line of each key; those without one all stay. */
+function firstOfEach(
+  lines: readonly SessionLine[],
+  keyOf: (line: SessionLine) => string | null
+): SessionLine[] {
   const seen = new Set<string>();
-  return lines.filter(({ id }) => {
-    if (id === null || !seen.has(id)) {
-      if (id !== null) seen.add(id);
-      return true;
-    }
-    return false;
+  return lines.filter((line) => {
+    const key = keyOf(line);
+    if (key === null) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 }
 
-const newestFirst = (a: SessionLine, b: SessionLine) =>
-  (b.lastAt ?? 0) - (a.lastAt ?? 0);
+/** A session that answered two gates is sent twice. It ended as the one that
+ *  began last says, and it worked on the phases of both. */
+function onceEach(entries: readonly SessionLine[]): SessionLine[] {
+  return firstOfEach(entries, ({ id }) => id).map((line) => {
+    if (line.id === null) return line;
+    const phases = [
+      ...new Set(
+        entries.filter((e) => e.id === line.id).flatMap((e) => e.phases)
+      ),
+    ].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const started = line.what.startsWith("started");
+    return {
+      ...line,
+      key: line.id,
+      phases,
+      what: started ? startedFor(phases) : line.what,
+    };
+  });
+}
 
 /** From coord's read for one plan; until that is there, from the gates. */
 export function readSessions(input: PlanProgressInput): Part<SessionReading> {
   const served = partOfAnswer(input.answer, "sessions");
   return eitherPart(
     mapPart(served, ({ total, unresolved, items }): SessionReading => {
-      const lines = onceEach(items.map(ofServed).sort(newestFirst));
+      const entries = firstOfEach(
+        items.map(ofServed).sort(newestFirst),
+        ({ id, phases, what }) => id && [id, what, ...phases].join(" ")
+      );
+      const lines = onceEach(entries);
       return {
         others: "read",
         // Coord counts entries, and these are fewer sessions.
         total: total - (items.length - lines.length),
         exact:
-          total === items.length && items.every((s) => s.session_id !== null),
+          total === items.length &&
+          // One alone cannot be counted twice.
+          (total < 2 || items.every((s) => s.session_id !== null)),
         unresolved,
         lines,
+        entries,
       };
     }),
     mapPart(input.gates, ({ rows, complete }): SessionReading => {
-      const started = rows.filter((g) => startedAt(g) !== null);
+      const started = rows
+        .filter((g) => startedAt(g) !== null)
+        .map(ofGate)
+        .sort(newestFirst);
       return {
         others: served.state,
         total: started.length,
         exact: true,
         atLeast: !complete,
         unresolved: 0,
-        lines: started.map(ofGate).sort(newestFirst),
+        lines: started,
+        entries: started,
       };
     })
   );
@@ -221,7 +260,7 @@ export function incompleteInARow(lines: readonly SessionLine[]): number {
 
 /** In quotes, and with one full stop, whether or not the text brought its own. */
 function quoted(text: string): string {
-  const words = shortened(text, 200).replace(/\.$/, "");
+  const words = shortened(text, 200).replace(/\.+$/, "");
   return /[?!…]$/.test(words) ? `“${words}”` : `“${words}”.`;
 }
 

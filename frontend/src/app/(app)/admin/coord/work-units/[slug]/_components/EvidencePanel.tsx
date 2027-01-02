@@ -163,7 +163,7 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
 
       {readFailed && data && (
         <p
-          className="mb-2 text-xs text-destructive"
+          className="mb-2 text-xs text-amber-200"
           data-testid="coord-plan-evidence-stale"
         >
           The last re-read failed, so what is shown below may be out of date.
@@ -175,7 +175,7 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
         <div className="space-y-3">
           {data.delivery_error != null && (
             <p
-              className="text-xs text-destructive"
+              className="text-xs text-amber-200"
               data-testid="coord-plan-evidence-delivery-error"
             >
               coord could not derive delivery: {String(data.delivery_error)}
@@ -206,9 +206,9 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
                   </td>
                 </tr>
               )}
-              {phases.map((p) => (
+              {phases.map((p, place) => (
                 <tr
-                  key={`${p.index}-${p.number}`}
+                  key={`${place}-${p.number}`}
                   data-testid="coord-plan-evidence-phase-row"
                 >
                   <td className="pr-2 py-0.5">{phaseWords(p)}</td>
@@ -301,7 +301,7 @@ export function EvidencePanel({ slug, metadata }: EvidencePanelProps) {
                   >
                     <span className="font-mono">
                       {c.pr_number === null
-                        ? `a commit in ${c.repo}`
+                        ? `commit ${c.commit_sha?.slice(0, 8) ?? "without a name"} in ${c.repo}`
                         : `${c.repo}#${c.pr_number}`}
                     </span>
                     <Badge variant="outline">{describeCitation(c)}</Badge>

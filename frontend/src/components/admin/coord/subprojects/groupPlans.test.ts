@@ -189,7 +189,10 @@ describe("a name that coord made out of ids", () => {
       gate,
     ]);
     const change = "gate-continuation:claim:pr:qontinui/qontinui-web#143";
-    expect(called(change)).toEqual(["Work on #143 in qontinui-web", change]);
+    expect(called(change)).toEqual([
+      "The session for #143 in qontinui-web",
+      change,
+    ]);
     expect(called(gate)).toEqual(["A group without a name", gate]);
     const id = "132fc978-0000-4000-8000-000000000001";
     expect(called(id)).toEqual(["A group without a name", id]);
@@ -207,7 +210,10 @@ describe("the other name of a group with a plan", () => {
       "gate-continuation:unit:13e31111-0000-4000-8000-000000000001:Phase 5";
     expect(named(ids)).toEqual(["Session “Phase 5”", ids]);
     const change = "gate-continuation:claim:pr:qontinui/qontinui-web#143";
-    expect(named(change)).toEqual(["Work on #143 in qontinui-web", change]);
+    expect(named(change)).toEqual([
+      "The session for #143 in qontinui-web",
+      change,
+    ]);
     expect(named("gallant-straw")).toEqual(["gallant-straw", null]);
   });
 });
@@ -500,7 +506,7 @@ describe("where coord answers its list by name with a 404", () => {
       headline: "1 of its 6 plans has stopped.",
       detail: [
         "1 is in progress, 2 wait, 1 is marked as shipped.",
-        "Whether 1 other needs you could not be read.",
+        "How far 1 other got is not known.",
         "Whether one of them needs you, or will not start, is not known here. Open a plan to see.",
       ],
     });
@@ -965,5 +971,34 @@ describe("the line about a group without a plan", () => {
       headline: "An approval waits for you.",
       detail: ["The last activity was 12 days ago.", "It belongs to no plan."],
     });
+  });
+});
+
+describe("a group whose plans are all shipped", () => {
+  const ROW = [row({ slug: "a", ...DONE })];
+  const state = (verdict: Parameters<typeof group>[0]["verdict"]) =>
+    read(group({ work_units: units(ROW), verdict }), named(ROW)).line;
+
+  it("is green only while coord finds nothing that stands still", () => {
+    expect(state({ headline: "done" }).tone).toBe("green");
+    const still = state({
+      headline: "stalled",
+      reasons: [
+        because("source_unreadable", "raw"),
+        because("continuation_not_running", "raw", {
+          detail: { continuation_state: "cancelled" },
+        }),
+      ],
+    });
+    expect(still.tone).toBe("amber");
+    expect(still.detail.join(" ")).toContain("But coord found this: ");
+    expect(state({ headline: "needs_you" }).tone).toBe("amber");
+    for (const headline of ["unknown", null as unknown as string])
+      expect(state({ headline }).tone).toBe("grey");
+  });
+
+  it("vouches for nothing that was not read", () => {
+    expect(state({ sources: [unreadPart("work_units")] }).tone).toBe("amber");
+    expect(state({ sources: [unreadPart("sessions")] }).tone).toBe("grey");
   });
 });

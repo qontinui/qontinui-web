@@ -205,3 +205,17 @@ it("keeps what is still being read apart from what could not be read", () => {
     );
   }
 });
+
+describe("work that landed without a pull request", () => {
+  it("is not said to be absent while nobody knows", () => {
+    expect(pullRequestsLine(read([]), "read")).toBe(
+      "None names this plan. One may exist that does not."
+    );
+    expect(pullRequestsLine(read([]), "not_read")).toBe(
+      "None names this plan. Whether work landed without one could not be read."
+    );
+    expect(pullRequestsLine(read([]), "reading")).toBe(
+      "None names this plan. Whether work landed without one is still being read."
+    );
+  });
+});

@@ -151,7 +151,7 @@ export function group({
       created_at: daysAgo(37),
       updated_at: daysAgo(12),
       closed_at: null,
-      headline: "stalled",
+      headline: "done",
       top_reason: null,
       reasons_count: 0,
       sessions: { live: 0, total: 1 },
@@ -164,7 +164,7 @@ export function group({
       ...subproject,
     },
     verdict: {
-      headline: "stalled",
+      headline: "done",
       reasons: [],
       sources: [],
       as_of: daysAgo(0),

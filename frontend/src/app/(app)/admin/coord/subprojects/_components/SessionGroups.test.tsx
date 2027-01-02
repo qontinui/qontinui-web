@@ -478,7 +478,7 @@ describe("/admin/coord/subprojects", () => {
     render(<SessionGroups pageTabs={null} />);
     await waitFor(() =>
       expect(screen.getByTestId("coord-subprojects-empty")).toHaveTextContent(
-        /^Whether any subproject is in this view is unknown/
+        /^Whether any subproject is in this view is not known/
       )
     );
     expect(queries()).not.toContain("status=open&headline=stalled&limit=100");
@@ -835,7 +835,7 @@ describe("/admin/coord/subprojects", () => {
     await waitFor(() => expect(strip).toHaveTextContent(/not migrated/));
     expect(strip).toHaveAttribute("data-health-level", "amber");
     const empty = await screen.findByTestId("coord-subprojects-empty");
-    expect(empty).toHaveTextContent(/is unknown/);
+    expect(empty).toHaveTextContent(/is not known/);
     expect(empty).not.toHaveTextContent(/^No subproject/);
     expect(within(tabCount("all")).getByText("–")).toBeInTheDocument();
   });
@@ -856,7 +856,7 @@ describe("/admin/coord/subprojects", () => {
     rerender(<SessionGroups pageTabs={null} />);
     await waitFor(() =>
       expect(screen.getByTestId("coord-subprojects-empty")).toHaveTextContent(
-        /^Whether any subproject is in this view is unknown/
+        /^Whether any subproject is in this view is not known/
       )
     );
     expect(screen.queryByText("an-open-row")).not.toBeInTheDocument();

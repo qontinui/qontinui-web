@@ -94,7 +94,7 @@ export function planListContents(
         says: "Nothing is set to start these plans. The oldest change comes first.",
         note:
           lines.length < total
-            ? `${lines.length} of ${total} shown: the ${ofEach} oldest of each repository. They are the oldest, not the most important.`
+            ? `Only ${lines.length} of ${total} are known here: the ${ofEach} oldest of each repository. They are the oldest, not the most important.`
             : null,
       };
     }

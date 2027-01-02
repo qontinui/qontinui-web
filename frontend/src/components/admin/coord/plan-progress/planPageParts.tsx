@@ -175,12 +175,11 @@ export function RawNames({ children }: { children: string }) {
   // The rest of a long one is one press away.
   if (children.length > MOST_RAW) return <RawTexts texts={[children]} />;
   return (
-    <p
-      className="m-0 line-clamp-3 break-all font-mono text-[11px] text-muted-foreground"
-      title={children}
-    >
-      {children}
-    </p>
+    <Clamped
+      text={children}
+      clamp="line-clamp-3"
+      className="m-0 break-all font-mono text-[11px] text-muted-foreground"
+    />
   );
 }
 

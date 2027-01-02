@@ -68,6 +68,8 @@ export interface GroupPlan {
   /** What coord's list says of it; null when it says nothing. */
   row: PlanRow | null;
   kind: PlanStateKind;
+  /** Nothing is known of it because a read failed. */
+  unread?: boolean;
 }
 
 export interface GroupAsk {
@@ -306,6 +308,7 @@ function unreadPlan(
     unit,
     row: null,
     kind,
+    unread: kind === "not_known",
     line: { ...namedLine(unit.slug, titleOf(unit)), reason, says: [reason] },
   };
 }
@@ -405,7 +408,17 @@ function countKinds(plans: readonly GroupPlan[]): KindCount[] {
 
 const plansWords = (n: number) => (n === 1 ? "its plan" : `its ${n} plans`);
 
-function headlineOf({ kind, n, words }: KindCount, all: number): string {
+function headlineOf(
+  { kind, n, words }: KindCount,
+  all: number,
+  /** How many of them could not be read. */
+  unread: number
+): string {
+  // These were read, and the answer does not tell how far they are.
+  if (kind === "not_known" && unread === 0)
+    return all === 1
+      ? "How far its plan got is not known."
+      : `How far ${n === all ? `its ${all} plans` : `${n} of its ${all} plans`} got is not known.`;
   if (kind === "not_known")
     return all === 1
       ? "Not known whether its plan needs you: it could not be read."
@@ -464,7 +477,26 @@ function inTheEnd(
         `, but ${waits(stuck)} and nothing is known to move ${stuck === 1 ? "it" : "them"}.`
       ),
     };
-  return asksMayBeMissing(detail) ? { ...line, tone: "grey" } : line;
+  if (!wasRead(detail, "work_units")) return { ...line, tone: "amber" };
+  const { headline, reasons } = detail.verdict ?? {};
+  const [reason] = (reasons ?? []).filter((r) => !failedCheck(r));
+  if (headline === "stalled" || headline === "needs_you")
+    return {
+      ...line,
+      tone: "amber",
+      detail: [
+        ...line.detail,
+        reason
+          ? `But coord found this: ${reasonAlone(reason, detail)}`
+          : "But coord's own check says that something in it stands still.",
+      ],
+    };
+  return asksMayBeMissing(detail) ||
+    !wasRead(detail, "sessions") ||
+    !headline ||
+    headline === "unknown"
+    ? { ...line, tone: "grey" }
+    : line;
 }
 
 const ASKS_ONE = {
@@ -497,8 +529,15 @@ function lineOfPlans(
   const counts = countKinds(plans);
   const [top, ...others] = counts;
   if (top === undefined) return first([], "grey", "It has no plan.");
-  const unread = others.find((c) => c.kind === "not_known")?.n ?? 0;
+  const unreadOnes = plans.filter((p) => p.unread).length;
+  const unread = top.kind === "not_known" ? 0 : unreadOnes;
+  const unsaid =
+    top.kind === "not_known"
+      ? 0
+      : plans.filter((p) => p.kind === "not_known" && !p.unread).length;
   const rest = [
+    unsaid > 0 &&
+      `How far ${unsaid === 1 ? "1 other" : `${unsaid} others`} got is not known.`,
     unread > 0 &&
       (unread === 1
         ? "Whether 1 other needs you could not be read."
@@ -513,7 +552,9 @@ function lineOfPlans(
     !wasRead(detail, "work_units") && "Not all of its plans could be read.",
     asksMayBeMissing(detail) &&
       (loose.length > 0 || top.kind === "needs_you" ? MAY_ASK_MORE : MAY_ASK),
-    top.kind === "not_known" && "The page asks again every minute.",
+    top.kind === "not_known" &&
+      unreadOnes > 0 &&
+      "The page asks again every minute.",
   ].filter((s): s is string => !!s);
 
   if (top.kind !== "needs_you" && asksYou !== null)
@@ -522,7 +563,7 @@ function lineOfPlans(
       headline: asksYou,
       detail: [
         all === 1 || top.kind === "not_known"
-          ? headlineOf(top, all)
+          ? headlineOf(top, all, unreadOnes)
           : `Of its ${all} plans ${countsWords(counts)}`,
         ...rest,
       ],
@@ -539,7 +580,7 @@ function lineOfPlans(
   return inTheEnd(
     {
       tone: calm && tone === "amber" ? "grey" : tone,
-      headline: headlineOf(top, all).replace(/\.$/, also),
+      headline: headlineOf(top, all, unreadOnes).replace(/\.$/, also),
       detail: [
         ...(all === 1
           ? plans[0]?.row
@@ -571,7 +612,7 @@ function closedByHand(
     (g) => g.open === true
   ).length;
   const sessions = (groupSessions(detail, now) ?? []).filter(
-    (s) => s.over === false
+    (s) => s.over === false && s.id !== null
   ).length;
   const open = [
     gates > 0 && waits(gates),

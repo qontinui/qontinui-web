@@ -89,7 +89,7 @@ function foundFor(names: readonly string[], s: PhaseSources): FoundForPhase {
       s.pullRequests?.filter(
         (r) => !r.planTextOnly && (r.wholePlan || isNamedIn(r.phases))
       ) ?? [],
-    sessions: s.sessions?.lines.filter((l) => isNamedIn(l.phases)) ?? [],
+    sessions: s.sessions?.entries.filter((l) => isNamedIn(l.phases)) ?? [],
   };
 }
 
@@ -170,15 +170,11 @@ function markOfFound(
 
 /** The mark of a phase that nothing names. */
 function markOfNothing(s: PhaseSources): Pick<Mark, "state"> & Partial<Mark> {
-  // Only coord's answer about one plan says what its pull requests are for.
-  const someNameNone = !!s.pullRequests?.some(
-    (r) => !r.planTextOnly && !r.wholePlan && r.phases === null
-  );
   if (
     !s.waits?.complete ||
     s.sessions === null ||
     s.pullRequests === null ||
-    (someNameNone && s.onTheWay)
+    s.onTheWay
   )
     return {
       state: "not_read",
@@ -189,6 +185,10 @@ function markOfNothing(s: PhaseSources): Pick<Mark, "state"> & Partial<Mark> {
         `Nothing confirms this phase. ${s.onTheWay ? "What holds it is still being read." : "Not everything about it was read."}`,
       ],
     };
+  // Only coord's answer about one plan says what its pull requests are for.
+  const someNameNone = s.pullRequests.some(
+    (r) => !r.planTextOnly && !r.wholePlan && r.phases === null
+  );
   return {
     state: "nothing_recorded",
     explain: [

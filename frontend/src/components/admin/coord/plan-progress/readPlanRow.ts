@@ -42,7 +42,8 @@ function confirmedOf(row: PlanRow): ConfirmedPhases | null {
 export function waitsFor(row: PlanRow): string | null {
   const n = row.waits_count;
   if (n > 0) return n === 1 ? "one thing" : `${n} things`;
-  // Coord puts every plan that is marked as blocked into this class too.
+  // Coord puts a plan that is marked as blocked, and has no open gate, into
+  // this class too.
   return row.class === "blocked_on_dependency" &&
     statusKindOf(row.status) !== "blocked"
     ? "another plan"
@@ -122,6 +123,7 @@ export function factsOfRow(row: PlanRow, now: number): PlanFacts {
     unreadPlans: 0,
     blockedBecause: null,
     incompleteSessions: 0,
+    unplaced: 0,
     untouched: isUntouched(row, confirmed),
   };
 }
@@ -149,6 +151,7 @@ export function phasesMark(row: PlanRow): string | null {
 /** "Phase 4: The last part". */
 export function phaseWords(left: PhaseLeft): string {
   const { number, name } = phaseLeftOf(left);
+  if (!number) return name || "a phase without a name";
   return name ? `Phase ${number}: ${name}` : `Phase ${number}`;
 }
 

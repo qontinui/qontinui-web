@@ -48,19 +48,19 @@ export function usePlanDocument({
           const qs = new URLSearchParams({
             kind: "plan",
             [key]: slug,
-            limit: "1",
+            limit: key === "slug" ? "20" : "1",
           });
           const found = await httpClient.get<WorkArtifactListResponse>(
             `${LIBRARY_API}?${qs}`
           );
           // Nobody waits for the rest once the page was left.
           if (!isWanted()) return;
-          const [first] = found.items;
           // A document that only has the name can belong to another plan.
-          const own =
-            key === "work_unit_slug" ||
-            (first?.work_unit_slug ?? slug) === slug;
-          id = first && own ? first.id : null;
+          const own = found.items.find(
+            (d) =>
+              key === "work_unit_slug" || (d.work_unit_slug ?? slug) === slug
+          );
+          id = own?.id ?? null;
         }
         if (id === null) return settle({ state: "none" });
         const detail = await httpClient.get<WorkArtifactDetail>(

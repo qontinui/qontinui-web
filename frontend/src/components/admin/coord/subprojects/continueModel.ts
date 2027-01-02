@@ -188,8 +188,8 @@ export function effortDefaultAfterReadFailure(detail: string): EffortDefault {
 /** The line beside the effort select. */
 export function describeEffortDefault(d: EffortDefault): string {
   return d.source === "profile"
-    ? `Default ${d.effort}${d.ultracode ? " with ultracode" : ""}: the ${d.profile} profile of agent_playbook/spawn-effort-profiles.${d.note ? ` ${d.note}` : ""}`
-    : `Default ${d.effort}: ${d.reason}.`;
+    ? `Default ${d.effort}${d.ultracode ? " with ultracode" : ""}: usual for this kind of work.`
+    : `Default ${d.effort}: what is usual for this kind of work could not be read.`;
 }
 
 /** Repos as typed: commas, spaces or new lines; trimmed; first one wins. */

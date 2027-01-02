@@ -431,6 +431,11 @@ describe("the overview", () => {
     expect(strip()).toHaveAttribute("data-health-level", "amber");
   });
 
+  it("names the blocked plans on every list, not only on its first view", async () => {
+    await open("?show=one_left");
+    await waitFor(() => expect(strip()).toHaveTextContent(/blocked/));
+  });
+
   it("is not calm over a blocked plan that nothing starts", async () => {
     const none = { stopped: 0, ends_without_restart: 0, needs_operator: 0 };
     server.lists = {
@@ -485,7 +490,7 @@ describe("the plans that wait for him", () => {
       ["Answer", "/admin/coord/questions/q-1"],
     ]);
     expect(
-      within(second!).getByRole("link", { name: "Open the approval" })
+      within(second!).getByRole("link", { name: "Open the approval: Second" })
     ).toHaveAttribute("href", "/admin/coord/gates?gate=Second");
   });
 
@@ -738,7 +743,8 @@ describe("a search", () => {
     search("nearly 1");
     const found = await screen.findByTestId("coord-plans-found");
     expect(window.location.search).toBe("?q=nearly+1");
-    expect(found).toHaveTextContent("1 plan found.");
+    // Three more may belong to one of the lists.
+    expect(found).toHaveTextContent("1 plan found so far.");
     expect(linesIn(found)[0]).toHaveTextContent("Stopped");
     search("later");
     await waitFor(() =>
@@ -753,7 +759,7 @@ describe("a search", () => {
     await open("?q=no+such%20plan");
     await waitFor(() =>
       expect(screen.getByTestId("coord-plans-found")).toHaveTextContent(
-        "No plan on this page has these words."
+        "No plan that was read so far has these words."
       )
     );
     expect(
@@ -810,7 +816,7 @@ describe("a search", () => {
       1
     );
     expect(
-      within(found).getByRole("link", { name: "Open the approval" })
+      within(found).getByRole("link", { name: "Open the approval: Second" })
     ).toBeVisible();
     expect(tab("needs_you")).toHaveTextContent(
       "All plans of the list, not only those that were found."
@@ -822,6 +828,18 @@ describe("a search", () => {
     await open("?q=nearly");
     expect(await screen.findByTestId("coord-plans-found")).toHaveTextContent(
       "7 plans found so far."
+    );
+  });
+
+  it("knows that it found all where every list is whole", async () => {
+    const list = server.lists.ends_without_restart;
+    server.lists.ends_without_restart = { ...(list as object), left_out: 0 };
+    server.blocked = server.blocked.filter((p) => p.slug === "stuck");
+    await open("?q=nearly+1");
+    await waitFor(() =>
+      expect(screen.getByTestId("coord-plans-found")).toHaveTextContent(
+        "1 plan found."
+      )
     );
   });
 
@@ -1030,8 +1048,12 @@ describe("where coord answers its lists with a 404", () => {
     const stopped = await section("stopped");
     expect(stopped).toHaveTextContent("The oldest change comes first.");
     expect(stopped).toHaveTextContent(
-      "3 of 523 shown: the 2 oldest of each repository. They are the oldest, not the most important."
+      "Only 3 of 523 are known here: the 2 oldest of each repository. They are the oldest, not the most important."
     );
+    for (const link of within(stopped).queryAllByRole("link", {
+      name: /^See /,
+    }))
+      expect(link).toHaveTextContent("See these 3");
     expect(linesIn(stopped).map((l) => l.textContent)).toEqual([
       "Lonelychanged 80d ago",
       "Olderqontinui-webchanged 70d ago",

@@ -163,3 +163,14 @@ describe("how far the plans of a group got", () => {
     expect(result.current.late).toBe(false);
   });
 });
+
+describe("a later read that fails as a whole", () => {
+  it("is late too, and keeps the plans", async () => {
+    const { result } = open(["a"]);
+    await pass(0);
+    asked.mockRejectedValue(new TypeError("no plans in it"));
+    await pass(2 * SLOT_TICK_MS);
+    expect(states(result)).toEqual(["a read"]);
+    expect(result.current.late).toBe(true);
+  });
+});

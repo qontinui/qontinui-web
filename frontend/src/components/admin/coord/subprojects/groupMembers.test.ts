@@ -180,10 +180,10 @@ describe("the sessions of a group", () => {
 
   it("gives it a plain name when coord made its own out of ids", () => {
     const name = "gate-continuation:claim:pr:qontinui/qontinui-coord#143";
-    expect(one({ name })?.name).toBe("Work on #143 in qontinui-coord");
+    expect(one({ name })?.name).toBe("The session for #143 in qontinui-coord");
     expect(
       sessionOf(group({ sessions: [member({ name })] }), FIRST_SESSION).name
-    ).toBe("Work on #143 in qontinui-coord");
+    ).toBe("The session for #143 in qontinui-coord");
   });
 
   it("gives its name, its computer, its times and its last words", () => {

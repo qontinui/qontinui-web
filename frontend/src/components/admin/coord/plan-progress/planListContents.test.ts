@@ -141,7 +141,7 @@ describe("where coord answers its list of stopped plans with a 404", () => {
     expect(of("stopped")).toMatchObject({
       state: "read",
       total: 9,
-      note: "2 of 9 shown: the 5 oldest of each repository. They are the oldest, not the most important.",
+      note: "Only 2 of 9 are known here: the 5 oldest of each repository. They are the oldest, not the most important.",
     });
     expect(of("one_left")).toMatchObject({ state: "not_served", total: null });
     expect(contents(oldest(2)).of("stopped").note).toBeNull();

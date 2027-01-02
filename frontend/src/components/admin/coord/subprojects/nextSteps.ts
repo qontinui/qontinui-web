@@ -123,6 +123,9 @@ function wordsOf(
   }
 }
 
+/** JSON, or an id: nothing that a person reads. */
+const FOR_PROGRAMS = /[{}]|\b[0-9a-f]{8}-[0-9a-f]{4}\b/;
+
 export function nextStepsOf(detail: SubprojectDetailResponse): NextSteps {
   return {
     mayMiss:
@@ -132,16 +135,23 @@ export function nextStepsOf(detail: SubprojectDetailResponse): NextSteps {
     steps: !Array.isArray(detail.next_steps)
       ? null
       : detail.next_steps.map((step) => {
-          const links = linksOf(step.refs, detail);
+          const links = linksOf(step.refs, detail).filter(
+            (l, i, all) => all.findIndex((o) => o.href === l.href) === i
+          );
           const words = wordsOf(step, links, detail);
+          const plain = withoutMarks(step.text);
           return {
             kind:
               named(ASKS_FOR, step.remedy_kind ?? "") ??
               named(COMES_FROM, step.source) ??
               "From coord",
-            words: words ?? withoutMarks(step.text),
+            words:
+              words ??
+              (FOR_PROGRAMS.test(plain)
+                ? "Coord's note on it has no plain words."
+                : plain),
             links,
-            raw: words === null ? null : step.text,
+            raw: words === null && !FOR_PROGRAMS.test(plain) ? null : step.text,
           };
         }),
   };

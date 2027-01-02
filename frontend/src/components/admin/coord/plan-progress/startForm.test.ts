@@ -116,6 +116,10 @@ describe("the text of the start form", () => {
         "- #4761 lands in qontinui-coord",
       ].join("\n")
     );
+    expect(text).not.toContain("maybe more");
+    expect(textFor({ gates: read(gatesOf([gate()], false)) })).toContain(
+      "- and maybe more: not all of it could be read"
+    );
   });
 
   it("does not say that a plan has no phases when they were not read", () => {

@@ -54,6 +54,8 @@ export interface PlanProgress {
   phases: PhaseReading;
   waits: Part<WaitReading>;
   pullRequests: Part<PlanPullRequest[]>;
+  /** Whether the commits are known that landed without a pull request. */
+  commits: Part<unknown>["state"];
   sessions: Part<SessionReading>;
   changes: ChangeReading;
   /** The newest change that is known. */
@@ -194,6 +196,7 @@ function isUntouched(
     return false;
   return confirmed !== null &&
     sessions?.others === "read" &&
+    sessions.unresolved === 0 &&
     pullRequests !== null
     ? true
     : null;
@@ -211,6 +214,9 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
   const inOrder = readWaits(input);
   const pullRequestsPart = readPullRequests(input);
   const pullRequests = valueOf(pullRequestsPart);
+  // They stand among the citations only, whatever coord's answer holds.
+  const commits =
+    pullRequestsPart.state === "read" ? input.citations.state : "read";
   const sessionsPart = readSessions(input);
   const sessions = valueOf(sessionsPart);
   const asksPart = readAsks(input, inOrder);
@@ -288,6 +294,7 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     unreadPlans: waits ? waits.unreadDependencies : 0,
     blockedBecause: blockedBecause(record),
     incompleteSessions: incompleteInARow(everySession ?? []),
+    unplaced: sessions?.unresolved ?? 0,
     untouched: isUntouched(phases.confirmed, sessions, pullRequests),
   };
   return {
@@ -297,8 +304,10 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     phases,
     waits: waits === null ? missing(input.gates) : read(waits),
     pullRequests: pullRequestsPart,
+    commits,
     sessions: sessionsPart,
     changes: readChanges({
+      commits,
       history:
         record?.history === null
           ? NOT_READ

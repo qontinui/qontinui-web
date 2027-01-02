@@ -22,7 +22,7 @@ import {
   useShown,
 } from "./planPageParts";
 import type { Start } from "./starts";
-import type { PullRequestState } from "./types";
+import { PULL_REQUEST_STATE, pullRequestWords } from "./pullRequests";
 import { followsSentence } from "./waitWords";
 import { dayWords, iso } from "./words";
 
@@ -45,12 +45,6 @@ export interface PhaseContext {
   now: number;
 }
 
-const PULL_REQUEST_END: Record<PullRequestState, string> = {
-  landed: "landed",
-  open: "open",
-  closed: "closed without landing",
-};
-
 function PhaseFacts({ line, known }: { line: PhaseLine; known: PhaseContext }) {
   const { pullRequests, sessions } = line;
   return (
@@ -61,7 +55,9 @@ function PhaseFacts({ line, known }: { line: PhaseLine; known: PhaseContext }) {
       {line.waits.map((w) => (
         <p key={w.key}>
           {w.impossible ? "It waited for this" : "It waits for this"}: {w.line}
-          {w.note && ` (${w.note})`}. {followsSentence(w, known.starts)}
+          {w.note && ` (${w.note})`}
+          {w.impossible && `, but ${w.impossible}`}.{" "}
+          {followsSentence(w, known.starts)}
         </p>
       ))}
       {pullRequests.length > 0 && (
@@ -72,7 +68,8 @@ function PhaseFacts({ line, known }: { line: PhaseLine; known: PhaseContext }) {
               {i > 0 && ", "}
               <PullRequestLink repo={p.repo} number={p.number} /> (
               {[
-                p.state ? PULL_REQUEST_END[p.state] : "not known",
+                p.state ? PULL_REQUEST_STATE[p.state] : "not known",
+                p.replacedBy && `replaced by ${pullRequestWords(p.replacedBy)}`,
                 p.wholePlan && "for the whole plan",
               ]
                 .filter(Boolean)

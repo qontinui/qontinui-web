@@ -215,8 +215,8 @@ export interface PlansProgressAnswer {
   /** For how many of these plans coord knows how far they are. While it is
    *  still reading others, the same request gets more a little later. */
   progress_known: { plans: number; known: number; reading: boolean };
-  /** Plans that are missing from "ends_without_restart" only because nobody
-   *  knows whether one of their pull requests is open; null for other views. */
+  /** Plans that are missing from the view only because nobody knows whether one
+   *  of their pull requests is open; null where that cannot happen. */
   left_out: number | null;
   total: number | null;
   shown: number;
@@ -253,5 +253,12 @@ export async function fetchPlansProgress(
     method: "GET",
     idempotent: true,
   });
-  return readJson<PlansProgressAnswer>(res, `GET ${url}`);
+  const answer = await readJson<Partial<PlansProgressAnswer>>(
+    res,
+    `GET ${url}`
+  );
+  // The proxy hands on whatever coord sent. Without these there is no list.
+  if (!Array.isArray(answer?.plans) || !answer.counts || !answer.progress_known)
+    throw new Error(`GET ${url}: the answer holds no list of plans`);
+  return answer as PlansProgressAnswer;
 }

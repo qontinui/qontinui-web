@@ -11,6 +11,7 @@ import {
   dayAndTimeWords,
   dayWords,
   DAY,
+  durationWords,
   HOUR,
   listWords,
   msOf,
@@ -115,6 +116,27 @@ describe("texts", () => {
     ).toBe("HELD behind #12. The vendor signs on Friday.");
   });
 
+  it.each([
+    [
+      "HELD until gate 556a577e-c513-4bab-9891-b27e14808fda clears, then Phase 2",
+      "HELD until another wait clears, then Phase 2",
+    ],
+    ["It waits; recheck gate 556a577e is armed", "It waits is armed"],
+    [
+      "Waits for 5e5cd665-a4c2-4bdb-923c-31c8118f00b6 to end",
+      "Waits for … to end",
+    ],
+    ["Waits (5e5cd665-a4c2-4bdb-923c-31c8118f00b6)", "Waits"],
+  ])("leaves a whole sentence where a name stood in it: %s", (raw, words) => {
+    expect(reasonWords(raw)).toBe(words);
+  });
+
+  it("says a time as exactly as somebody set it", () => {
+    expect(durationWords(36 * HOUR)).toBe("36 hours");
+    expect(durationWords(3 * DAY)).toBe("3 days");
+    expect(durationWords(90 * 60_000)).toBe("90 minutes");
+  });
+
   it("shows no mark of the runner as a session's last sentence", () => {
     for (const mark of [
       "relayed_gate_outcome: pass",
@@ -155,7 +177,7 @@ describe("a session's name", () => {
     [
       "the pull request that it was started for",
       `${made}claim:pr:qontinui/qontinui-coord#143`,
-      "Work on #143 in qontinui-coord",
+      "The session for #143 in qontinui-coord",
     ],
     [
       "no name, when it is a mark of coord that no rule knows",
@@ -221,6 +243,12 @@ describe("the phases a label is for", () => {
     ["Phase 6, part 1: compare the numbers", ["6"]],
     ["when Phase 2 has landed, Phase 3", ["3"]],
     ["waits for phase 2", ["2"]],
+    // A time and a number of something are no phases.
+    ["Phase 2, 24h soak", ["2"]],
+    ["Phase 2 and 3d of quiet", ["2"]],
+    ["Phase 2, 3 repositories", ["2"]],
+    ["Phase 2 and 4 PRs", ["2"]],
+    ["Phase 3c/3d", ["3c", "3d"]],
     ["vet→implement safety net", []],
     ["phase", []],
     [null, []],

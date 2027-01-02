@@ -57,6 +57,22 @@ describe("the document of a plan", () => {
     expect(await documentOf()).toBe("named");
   });
 
+  it("is its own one behind another plan's with the same name", async () => {
+    get.mockImplementation(async (url: string) => {
+      const { pathname, searchParams } = new URL(url, "http://x");
+      if (!searchParams.has("kind"))
+        return { id: pathname.split("/").pop(), body: "text" };
+      if (searchParams.has("work_unit_slug")) return { items: [] };
+      return {
+        items: [
+          { id: "theirs", work_unit_slug: "another-plan" },
+          { id: "ours", work_unit_slug: null },
+        ].slice(0, Number(searchParams.get("limit"))),
+      };
+    });
+    expect(await documentOf()).toBe("ours");
+  });
+
   it("stays when a later read fails, and is called late then", async () => {
     library({ linked: "linked" });
     const { result } = renderHook(() =>
