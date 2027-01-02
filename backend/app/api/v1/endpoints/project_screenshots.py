@@ -117,6 +117,14 @@ async def upload_screenshot(
     )
     db.add(screenshot)
     await flush_row_or_delete_files(db, s3_key)
+    await db.commit()
+    await db.refresh(screenshot)
+
+    # Built before the usage is tracked: a failure there expires the row.
+    response = project_screenshot_service.build_screenshot_response(
+        screenshot,
+        presigned_url=project_screenshot_service.generate_presigned_url(s3_key) or url,
+    )
 
     await project_screenshot_service.track_upload(
         db=db,
@@ -127,16 +135,7 @@ async def upload_screenshot(
         metadata={"screenshot_id": screenshot_id, "name": name, "source": source},
     )
 
-    await db.commit()
-    await db.refresh(screenshot)
-
-    presigned_url = project_screenshot_service.generate_presigned_url(s3_key)
-    if not presigned_url:
-        presigned_url = url
-
-    return project_screenshot_service.build_screenshot_response(
-        screenshot, presigned_url=presigned_url
-    )
+    return response
 
 
 @router.get("/{project_id}/screenshots")

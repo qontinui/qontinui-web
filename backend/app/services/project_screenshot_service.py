@@ -260,7 +260,9 @@ class ProjectScreenshotService:
                 s3_key=s3_key,
                 error=str(e),
             )
-            # Don't fail the upload if tracking fails
+            # Don't fail the upload if tracking fails. A failed statement leaves
+            # the session unusable until it is rolled back.
+            await db.rollback()
 
     async def delete_storage_record(
         self,

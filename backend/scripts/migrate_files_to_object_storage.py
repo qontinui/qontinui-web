@@ -197,7 +197,9 @@ class FileMigrator:
                 if not screenshot:
                     result = await db.execute(
                         select(ProjectScreenshot).filter(
-                            ProjectScreenshot.extra_metadata["uploaded_filename"].astext
+                            ProjectScreenshot.extra_metadata[
+                                "uploaded_filename"
+                            ].as_string()
                             == filename
                         )
                     )

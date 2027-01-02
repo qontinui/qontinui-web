@@ -379,27 +379,53 @@ async def test_deleting_another_users_screenshot_clears_their_usage(
 
 
 @pytest.mark.asyncio
-async def test_a_recorded_image_is_answered_when_its_usage_cannot_be_tracked(
+@pytest.mark.parametrize("kind", ["image", "screenshot"])
+async def test_a_recorded_upload_is_answered_when_its_usage_cannot_be_tracked(
     client: httpx.AsyncClient,
     async_db_session: AsyncSession,
     project: Project,
     monkeypatch: pytest.MonkeyPatch,
+    kind: str,
 ) -> None:
     """A 500 here would make the browser retry and store the image twice."""
+    model: type = ProjectImage if kind == "image" else ProjectScreenshot
     recorded: list[int] = []
 
     async def fail_in_the_database(db: AsyncSession, **_: object) -> None:
-        recorded.append(await _count(db, ProjectImage))
+        recorded.append(await _count(db, model))
         db.add(StorageUsage(file_path=None))
         await db.commit()
 
     monkeypatch.setattr(StorageService, "track_upload", fail_in_the_database)
-    response = await _upload(client, project.id)
+    response = await client.post(
+        f"/api/v1/projects/{project.id}/{kind}s/upload",
+        files={"file": ("i.png", PNG, "image/png")},
+        params={"name": "a"},
+    )
     assert response.status_code == 200, response.text
     assert response.json()["created_at"]
     assert recorded == [1]
     # The failed statement was rolled back, so the session still answers.
     assert (await async_db_session.execute(select(1))).scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_an_edit_of_an_images_metadata_is_saved(
+    client: httpx.AsyncClient, async_db_session: AsyncSession, project: Project
+) -> None:
+    image_id = (await _upload(client, project.id)).json()["image_id"]
+    url = f"/api/v1/projects/{project.id}/images/{image_id}"
+
+    edit = {"description": "d", "tags": ["t"], "metadata": {"purpose": "p"}}
+    response = await client.patch(url, json=edit)
+    assert response.status_code == 200, response.text
+    # Read from the stored row, not from the object the edit changed.
+    async_db_session.expunge_all()
+
+    image = (await client.get(url)).json()
+    assert (image["description"], image["tags"]) == ("d", ["t"])
+    assert image["metadata"]["purpose"] == "p"
+    assert image["metadata"]["mime_type"] == "image/png"
 
 
 @pytest.mark.asyncio
@@ -694,6 +720,11 @@ async def test_deleting_an_image_keeps_a_file_another_project_names(
     stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
     assert [p.relative_to(tmp_path).as_posix() for p in stored] == [key]
     assert await _count(async_db_session, ProjectImage) == 0
+
+    # Nor does the count go when the project it was uploaded to does.
+    response = await client.delete(f"/api/v1/projects/{project.id}")
+    assert response.status_code == 200, response.text
+    assert await _count(async_db_session, StorageUsage) == 1
 
 
 @pytest.mark.asyncio

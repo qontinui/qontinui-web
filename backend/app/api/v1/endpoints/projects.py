@@ -640,14 +640,20 @@ async def delete_existing_project(
     )
 
     in_use = await other_configurations_naming(db, project_id)
-    kept_keys = [key for key in s3_keys if key in in_use]
-    for key in kept_keys:
+    for key in [key for key in s3_keys if key in in_use]:
         del s3_keys[key]
     # A file another project names stays stored, and so stays counted: its usage
-    # row must not go with this project.
+    # row must not go with this project. Read from the usage rows, as the image
+    # may have been deleted from this project before.
+    counted = await db.scalars(
+        select(StorageUsage.file_path).where(StorageUsage.project_id == project_id)
+    )
     await db.execute(
         update(StorageUsage)
-        .where(StorageUsage.file_path.in_(kept_keys))
+        .where(
+            StorageUsage.project_id == project_id,
+            StorageUsage.file_path.in_([path for path in counted if path in in_use]),
+        )
         .values(project_id=None)
     )
 

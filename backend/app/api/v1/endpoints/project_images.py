@@ -379,15 +379,13 @@ async def update_image(
     if "name" in update_dict:
         image.name = update_dict["name"]
 
-    if image.extra_metadata is None:
-        image.extra_metadata = {}
-
-    for field in ["description", "image_type", "tags", "metadata"]:
+    # A new dict: the column does not see a change made inside the old one.
+    extra_metadata = dict(image.extra_metadata or {})
+    for field in ["description", "image_type", "tags"]:
         if field in update_dict:
-            if field == "metadata":
-                image.extra_metadata.update(update_dict["metadata"])
-            else:
-                image.extra_metadata[field] = update_dict[field]
+            extra_metadata[field] = update_dict[field]
+    extra_metadata.update(update_dict.get("metadata") or {})
+    image.extra_metadata = extra_metadata
 
     await db.commit()
     await db.refresh(image)
