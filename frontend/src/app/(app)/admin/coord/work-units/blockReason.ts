@@ -152,7 +152,7 @@ function endsText(raw: string): string | null {
 }
 
 /** A text can name a second thing it waits for, after the first. */
-const OPERATOR_TOO = /operator|approv|question|\byour\b/i;
+const OPERATOR_TOO = /operator|approv|question|\b(?:you|your|human|owner)\b/i;
 /** "operator question 6bd95fa5 and aed42b7b": the second has no name. */
 const MORE_IDS =
   /\bquestions? [0-9a-f]{8}[0-9a-f-]*\s*(?:,|and|or|&|\+|\/)\s*(?:and )?[0-9a-f]{8}\b/i;
@@ -184,6 +184,11 @@ function beside(
   return SETTLED.test(rest)
     ? null
     : { says: `${says} ${ALSO_ANSWER}`, question };
+}
+
+/** The first question a text names that is shown as it was written. */
+export function questionNamed(raw: string): string | null {
+  return /(?<!\bno )\boperator question ([0-9a-f]{8})/i.exec(raw)?.[1] ?? null;
 }
 
 /** What `says` waits for besides the operator's answer, or `null`. */

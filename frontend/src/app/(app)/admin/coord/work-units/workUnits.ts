@@ -17,7 +17,12 @@ import type {
   WorkUnitOverview,
 } from "@/lib/api/operations/coordPlans";
 import { planTitle, readWork, type LivePlanRow } from "../plans/planList";
-import { APPROVAL, blockWords, copiedFromPlan } from "./blockReason";
+import {
+  APPROVAL,
+  blockWords,
+  copiedFromPlan,
+  questionNamed,
+} from "./blockReason";
 import { overviewTotalFor } from "./planWalk";
 import { SHEPHERD_SLUG_PREFIX } from "./plansHealth";
 
@@ -292,7 +297,8 @@ export function inWords(
         why: `Coord's note: ${written}`,
         raw: null,
         ends: null,
-        question: null,
+        // Looked up like any other: only one that is still open is counted.
+        question: questionNamed(written),
       };
 }
 

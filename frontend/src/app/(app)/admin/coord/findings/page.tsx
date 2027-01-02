@@ -354,7 +354,7 @@ export default function CoordFindingsPage() {
   const isNew = (r: CoordFindingRow) =>
     previousVisit === null || (createdMs(r) ?? 0) > previousVisit;
   const forYouNew = showForYou ? forYou.rows.filter(isNew) : [];
-  // Each title stands once on the page, with everything loaded under it.
+  // Findings that repeat (title, sort, recipient and dossier) are one row.
   const pool = [
     ...(linkedRow ? [linkedRow] : []),
     ...(showForYou ? forYou.rows : []),

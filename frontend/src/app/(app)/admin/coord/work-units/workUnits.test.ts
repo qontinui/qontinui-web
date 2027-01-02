@@ -33,6 +33,27 @@ it("says how many blocks name the operator without a question to look up", () =>
   expect(notedForYou([])).toEqual([]);
 });
 
+it("still looks up the question of a note that is shown as it was written", () => {
+  for (const [note, question] of [
+    [
+      "HELD behind operator question 6bd95fa5; operator question aed42b7b",
+      "6bd95fa5",
+    ],
+    [
+      "HELD behind operator question 6bd95fa5; the operator asked to keep it",
+      "6bd95fa5",
+    ],
+    ["STOPPED by the rule: no operator question 6bd95fa5", null],
+  ] as const) {
+    const read = inWords(note);
+    expect(read.why).toBe(`Coord's note: ${note}`);
+    expect(read.question).toBe(question);
+  }
+  expect(inWords("HELD behind disk budget; waiting for you").why).toBe(
+    "Coord's note: HELD behind disk budget; waiting for you"
+  );
+});
+
 const pr = (metadata: Record<string, unknown>) => ({
   slug: "shepherd-acme-widget-12",
   metadata,

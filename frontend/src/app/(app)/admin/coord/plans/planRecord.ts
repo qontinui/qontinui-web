@@ -22,6 +22,11 @@ const STANDS_STILL =
 /** The same of a plan under way, or of a part of it: "Phase 4 HELD". */
 const THEN_HELD =
   /^(?!SHIPPED|SUPERSEDED|OBSOLETE).*\b(?:HELD|BLOCKED|ON HOLD|PAUSED|PARKED|STOPPED)\b/;
+/** An order not to start, wherever in the record it stands, in any case. */
+const DO_NOT_START =
+  /\b(?:do|must|should) not (?:yet )?(?:be )?(?:implement|build|start)(?:ed)?\b(?! (?:on|from|with)\b)|(?<!\b(?:was|were|been|is|are|be) )\bheld(?: until\b| behind\b|:| ?[—–] )/i;
+/** The plan is over: what once held it does not matter. */
+const OVER = /^(?:shipped|superseded|obsolete|implemented|complete|done)\b/i;
 /** A verdict that is none or not a good one. In capitals: it is a stamp. */
 const NO_PASS =
   /\b(?:REFUTED|UNKNOWN|UNVETTED|INCONCLUSIVE|FALSIFIED|REJECTED|FAILED|NOT[ _]VETTED|NOT[ _]READY)\b/;
@@ -127,6 +132,7 @@ export function splitRecord(text: string): SplitText {
   const status = statusText(parts[0]!.lines.join("\n"));
   const stays = (p: Part) =>
     p.kind === "plan" ||
+    (!OVER.test(status) && DO_NOT_START.test(plainLines(p.lines.join(" ")))) ||
     (p.kind === "status" &&
       (STANDS_STILL.test(status) ||
         THEN_HELD.test(status) ||

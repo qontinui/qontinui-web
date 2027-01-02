@@ -88,6 +88,19 @@ describe("what is not folded", () => {
     ).toBe("> HELD: behind the gate.\n\n## Why\n\nText.");
   });
 
+  it("keeps an order not to start, until the plan is over", () => {
+    const hold = "> Gates: Held — do not implement until gate 92009421 clears.";
+    const text = (status: string) =>
+      `> **Status: ${status} 2026-12-11.**\n${hold}\n${check}`;
+    expect(rest(text("VETTED"))).toContain(hold);
+    expect(rest(text("SUPERSEDED"))).not.toContain(hold);
+    expect(
+      rest(
+        `> **Status: DRAFT.**\n> Note: the lock was held until noon.\n${check}`
+      )
+    ).not.toContain("until noon");
+  });
+
   it("keeps a sentence of its own under the status, not a wrapped one", () => {
     const wide =
       "> The second sentence of this line goes on until the page is full and";

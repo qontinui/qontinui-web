@@ -436,9 +436,10 @@ export function describeSpawnRefusal(
     };
   }
 
-  // Any other server error without coord's own code: the request may have been
-  // carried out and only its answer lost, so "not started" would be a guess.
-  if (status >= 500 && code === "") {
+  // Any other server error without coord's own code (none, or the one the web
+  // backend puts on every error): the request may have been carried out and
+  // only its answer lost, so "not started" would be a guess.
+  if (status >= 500 && (code === "" || code === "INTERNAL_SERVER_ERROR")) {
     return outcomeUnknownRefusal(
       (body !== null
         ? str(body.message) || str(body.detail) || text

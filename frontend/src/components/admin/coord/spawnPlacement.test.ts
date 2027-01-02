@@ -494,6 +494,13 @@ describe("describeSpawnRefusal — the rest", () => {
       expect(r.kind).toBe("outcome_unknown");
       expect(r.detail).toBe("upstream broke");
     }
+    const wrapped = describeSpawnRefusal(
+      500,
+      envelope({ error: "INTERNAL_SERVER_ERROR", message: "upstream broke" }),
+      pin
+    );
+    expect(wrapped.kind).toBe("outcome_unknown");
+    expect(wrapped.detail).toBe("upstream broke");
     expect(
       describeSpawnRefusal(500, envelope({ error: "db_down" }), pin).kind
     ).toBe("other");
