@@ -5,49 +5,34 @@
  * Plan `2026-10-23-the-overlord-keeps-no-record-of-session-flow-so-its-development-runs-on-anecdote`
  * Phase 4. The page renders coord's `GET /coord/overlord/flow` answer; every
  * number on it is coord's, and this module only narrows the wire shape, words
- * it, and decides what is UNKNOWN.
+ * it, and decides what is not known. Coord calls a round a "pass", a message a
+ * "nudge" and a state a "verdict", and so do the names here that follow its
+ * answer. The page does not.
  *
  * ## Three states per number, never two
  *
  * - a **number** — coord measured it;
  * - **`null`** — coord ANSWERED and said "not measurable" (a median over no
- *   closed session, a rate over no nudge, a share over an empty pass). It
- *   renders as an explicit, labelled "no data" — never a `0`, which would
- *   claim a measurement;
+ *   closed session, a rate over no nudge, a share over an empty pass). It reads
+ *   "not known" with the reason — never a `0`, which would claim a measurement;
  * - **`undefined`** — the field did not arrive (a coord build that predates
- *   it, a drifted shape) or the read failed. It renders as `–` with an
- *   "unknown" title: we do not know, which is a different sentence from
- *   "coord had nothing to measure" (style guide R6, *"a read can SUCCEED and
- *   not carry the number"*).
+ *   it, a drifted shape) or the read failed. It reads "not known" and no more,
+ *   because the reason is not known either (style guide R6, *"a read can
+ *   SUCCEED and not carry the number"*).
  */
 
 import type { HealthBadge, HealthStripLevel } from "@/components/console";
-import {
-  readIsUnknown,
-  staleDetail,
-  UNKNOWN_COUNTS_DETAIL,
-} from "@/components/console";
-import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
+import type { ActivityHours } from "@/lib/api/operations/overlordActivity";
 import type {
   FlowLastIntervention,
   FlowUnchangedSession,
 } from "@/lib/api/operations/overlordFlow";
-
-// ---------------------------------------------------------------------------
-// Window picker
-// ---------------------------------------------------------------------------
-
-export const FLOW_WINDOWS = [
-  { id: "24h", hours: 24, words: "the last 24 hours" },
-  { id: "7d", hours: 168, words: "the last 7 days" },
-  { id: "30d", hours: 720, words: "the last 30 days" },
-] as const;
-
-export type FlowWindowId = (typeof FLOW_WINDOWS)[number]["id"];
-
-export function flowWindow(id: FlowWindowId) {
-  return FLOW_WINDOWS.find((w) => w.id === id) ?? FLOW_WINDOWS[1];
-}
+import { sessionName, shortId } from "../../_lib/lineWords";
+import { WINDOW_WORDS } from "../../_lib/stateLine";
+import { NOT_KNOWN, counted } from "../../_lib/words";
+import { atTime } from "../../_shared/atTime";
+import { ACTIVITY_PAGE } from "../../_shared/links";
+import { stateCounts } from "./tabWords";
 
 /**
  * How many consecutive FULL passes a session must hold the same verdict and
@@ -58,9 +43,9 @@ export function flowWindow(id: FlowWindowId) {
 export const UNCHANGED_MIN_PASSES = 3;
 
 /** The query string asked of the proxy for a window. */
-export function flowQuery(id: FlowWindowId): string {
+export function flowQuery(hours: ActivityHours): string {
   const qs = new URLSearchParams();
-  qs.set("window_hours", String(flowWindow(id).hours));
+  qs.set("window_hours", String(hours));
   qs.set("unchanged_min_passes", String(UNCHANGED_MIN_PASSES));
   // Adds `groups` beside the same blocks, so the per-version comparison reads
   // the page's one payload rather than a second fetch of the same window.
@@ -68,16 +53,9 @@ export function flowQuery(id: FlowWindowId): string {
   return qs.toString();
 }
 
-/** Whether an EMPTY unchanged list can be read as "nothing is stuck". */
-export interface UnchangedCoverage {
-  /** True only when EVERY runner in the window ran enough full passes. */
-  everyRunnerCovered: boolean;
-  /** Why, in words — one clause, no trailing punctuation (strip and list). */
-  sentence: string;
-}
-
 /**
- * Could an unchanged session have been SEEN on every runner?
+ * Why an EMPTY unchanged list does not mean that no session stayed the same, or
+ * `null` when it does.
  *
  * Unchanged is decided per `(device_id, runner_port)` over consecutive FULL
  * passes (filtered passes never count), so the question is per runner: a
@@ -91,102 +69,80 @@ export interface UnchangedCoverage {
  * the tenant-wide `full_passes_considered` is never consulted for it.
  *
  * The health strip's green and the list's empty sentence both read this one
- * verdict, so they cannot disagree.
+ * answer, so they cannot disagree.
  */
-export function unchangedCoverage(
+export function unchangedGap(
   view: FlowView,
-  windowWords: string
-): UnchangedCoverage {
-  const runners = view.runnerPasses;
-  const n = view.unchangedMinPasses;
+  hours: ActivityHours
+): string | null {
+  const { runnerPasses: runners, unchangedMinPasses: least } = view;
   // A capped (or possibly capped) read, or one that did not say how many
   // passes it covered, can have missed the stuck session: never confirmation.
   if (view.truncated !== false) {
-    return {
-      everyRunnerCovered: false,
-      sentence:
-        view.truncated === true
-          ? "coord capped the rows it read — unchanged cannot be confirmed"
-          : "coord did not say whether it capped the rows — unchanged cannot be confirmed",
-    };
+    return view.truncated
+      ? "Not all rounds could be read."
+      : "It is not known whether all rounds were read.";
   }
   // An empty list stands for "nothing is stuck" only if it is the whole list.
   if (view.unchangedTruncated !== false) {
-    return {
-      everyRunnerCovered: false,
-      sentence:
-        view.unchangedTruncated === true
-          ? "coord cut the unchanged list — unchanged cannot be confirmed"
-          : "coord did not say whether it cut the unchanged list — unchanged cannot be confirmed",
-    };
+    return view.unchangedTruncated
+      ? "The list was cut short."
+      : "It is not known whether the list is complete.";
   }
   if (view.passesConsidered === undefined) {
-    return {
-      everyRunnerCovered: false,
-      sentence:
-        "how many passes were read is unknown — unchanged cannot be confirmed",
-    };
+    return "It is not known how many rounds were read.";
   }
-  if (runners === undefined) {
-    return {
-      everyRunnerCovered: false,
-      sentence:
-        "per-runner full-pass counts not served — unchanged cannot be confirmed",
-    };
-  }
-  if (runners === null) {
-    return {
-      everyRunnerCovered: false,
-      sentence:
-        "per-runner full-pass counts could not be read — unchanged cannot be confirmed",
-    };
-  }
+  if (!runners) return "It is not known how many rounds each runner had.";
   if (runners.length === 0) {
+    return `No runner had a round in the last ${WINDOW_WORDS[hours]}.`;
+  }
+  const short = runners.filter((r) => r.fullPasses < least).length;
+  return short > 0
+    ? `${short} of ${counted(runners.length, "runner", "runners")} had fewer than ${least} rounds over all open tabs.`
+    : null;
+}
+
+/** Why no session is listed. Only the last arm says that there is none. */
+export function emptyListWords(
+  view: FlowView | null,
+  /** The newest read failed; `view` is then the one before it. */
+  failed: boolean,
+  hours: ActivityHours
+): { id: string; words: string } {
+  if (view === null) {
     return {
-      everyRunnerCovered: false,
-      sentence: `no runner reported a pass in ${windowWords} — unchanged cannot be confirmed`,
+      id: "unknown",
+      words: "Not known: the records could not be read.",
     };
   }
-  const short = runners.filter((r) => r.fullPasses < n).length;
-  if (short > 0) {
-    const of = `${short} of ${runners.length} ${runners.length === 1 ? "runner" : "runners"}`;
+  if (view.unchanged === null) {
+    return { id: "absent", words: "Not known: this list could not be read." };
+  }
+  const stale = failed
+    ? " The last refresh failed, so this may no longer hold."
+    : "";
+  if (view.passesConsidered === 0) {
     return {
-      everyRunnerCovered: false,
-      sentence: `${of} ran fewer than ${n} full passes — their sessions cannot be judged unchanged`,
+      id: "no-pass",
+      words: `No round in the last ${WINDOW_WORDS[hours]}, so nothing can be said.${stale}`,
+    };
+  }
+  const gap = unchangedGap(view, hours);
+  if (gap !== null) {
+    return {
+      id: "not-confirmed",
+      words: `None is listed, but that does not mean that there is none. ${gap}${stale}`,
     };
   }
   return {
-    everyRunnerCovered: true,
-    sentence: `every runner ran at least ${n} full passes`,
+    id: failed ? "stale-empty" : "empty",
+    words: `No session has stayed the same in the last ${view.unchangedMinPasses} rounds.${stale}`,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Narrowing the wire shape
 // ---------------------------------------------------------------------------
-
-/**
- * What `/next-move` last judged about an unchanged session, in words, or `null`
- * when there is nothing to say: a coord predating the join (field absent) says
- * nothing either way, and a session with no proven id has nothing to join on,
- * which the row already says.
- */
-export function lastInterventionWords(
-  row: FlowUnchangedSession,
-  formatTime: (iso: string) => string
-): string | null {
-  const last = row.last_intervention;
-  if (last === undefined || !row.claude_session_id) return null;
-  if (last === null)
-    return "No /next-move judgment is recorded for this session.";
-  let how = last.mode;
-  if (last.mode === "live" && last.executed !== true) {
-    how +=
-      last.executed === false ? ", not executed" : ", execution not recorded";
-  }
-  const outcome = last.outcome ? `, outcome ${last.outcome}` : "";
-  return `Last /next-move: class ${last.stop_class}, ${last.verb} (${how})${outcome}, ${formatTime(last.observed_at)}.`;
-}
 
 /** A measured number, coord's explicit `null`, or `undefined` (unknown). */
 export type Metric = number | null | undefined;
@@ -212,8 +168,8 @@ export function str(v: unknown): string | null {
 
 /**
  * The latest pass's UNKNOWN share as the page holds it. `share` is a
- * {@link Metric}: coord's explicit `null` (an empty pass) is "no data", while a
- * share that did not arrive or is not a number is unknown — never "no data".
+ * {@link Metric}: coord's explicit `null` is an empty pass, while a share that
+ * did not arrive or is not a number is unknown.
  */
 export interface LatestUnknownShare {
   passId: string;
@@ -457,13 +413,11 @@ function flag(v: unknown): boolean | undefined {
 
 /**
  * A list's length as a count, or as a floor when coord cut the list or did
- * not say it kept all of it (`cut`). A floor is spelled `≥N` (style guide:
- * "a total over a source that did not answer is a floor"), and a floor of 0
- * says nothing, so it renders `–` rather than a number.
+ * not say it kept all of it (`cut`). A floor of 0 says nothing.
  */
 export function countWords(n: number, cut: boolean): string {
   if (!cut) return String(n);
-  return n === 0 ? "–" : `≥${n}`;
+  return n === 0 ? NOT_KNOWN : `at least ${n}`;
 }
 
 /** A timestamp that can be ordered and worded, else `null`. */
@@ -570,10 +524,21 @@ function versionsOf(raw: unknown): Record<string, string> | null | undefined {
   return out;
 }
 
+/** What the overlord is made of, by the names under which a pass records it. */
+const PARTS = new Map([
+  ["triage-sessions.py", "the round itself"],
+  ["nudge-stopped-sessions.py", "how it finds stopped sessions"],
+  ["close-finished-sessions.py", "how it closes finished sessions"],
+  ["next-move.md", "/next-move"],
+  ["runner-layout.py", "the arrangement of the tabs"],
+  ["runner_git_sha", "the runner"],
+  ["qontinui-claude-config", "the repository that holds it"],
+]);
+
 /**
  * What differs between a version group and the nearest OLDER group with a
- * readable map: the entries whose sha changed, plus any entry only one side
- * recorded (an entry one map lacks was not read there, so it MAY differ).
+ * readable map, in words: the entries whose sha changed, plus any entry only one
+ * side recorded (an entry one map lacks was not read there, so it MAY differ).
  * `null` = nothing to compare against: the first known group, an unknown
  * group, or a map not served.
  */
@@ -587,21 +552,13 @@ export function versionChanges(
     const prev = groups[i]?.versions;
     if (!prev) continue;
     const keys = new Set([...Object.keys(prev), ...Object.keys(cur)]);
-    return [...keys].filter((k) => prev[k] !== cur[k]).sort();
+    const changed = [...keys].filter((k) => prev[k] !== cur[k]);
+    const known = [...PARTS].flatMap(([key, words]) =>
+      changed.includes(key) ? [words] : []
+    );
+    return known.length < changed.length ? [...known, "other parts"] : known;
   }
   return null;
-}
-
-/** A version map as `name sha10` entries, for a tooltip. */
-export function versionMapWords(
-  versions: Record<string, string> | null | undefined
-): string | null {
-  if (!versions) return null;
-  const entries = Object.entries(versions).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0
-  );
-  if (entries.length === 0) return null;
-  return entries.map(([k, v]) => `${k} ${v.slice(0, 10)}`).join(" · ");
 }
 
 /** `full` / `filtered` as sent; anything else is unknown, never a default. */
@@ -772,140 +729,70 @@ export function readFlowBody(body: unknown): FlowView | null {
 // Words
 // ---------------------------------------------------------------------------
 
-/** The explicit label for coord's `null` — "not measurable", never a zero. */
-export const NO_DATA = "no data";
-
-/** What a formatter renders for a number it cannot format: unknown, `–`. */
-export const UNKNOWN_VALUE = "–";
-
-/** `5400` → `1h 30m`. Seconds under a minute stay seconds. */
+/** `5400` → "1 hour and 30 minutes": its two largest units. */
 export function durationWords(secs: number): string {
-  if (!Number.isFinite(secs)) return UNKNOWN_VALUE;
-  const s = Math.max(0, Math.round(secs));
-  if (s < 60) return `${s}s`;
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600);
-  const minutes = Math.floor((s % 3600) / 60);
-  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
-  return `${minutes}m`;
+  const minutes = Math.floor(secs / 60);
+  if (minutes < 1) return "less than a minute";
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const units: Array<[number, string]> =
+    days > 0
+      ? [
+          [days, "day"],
+          [hours % 24, "hour"],
+        ]
+      : [
+          [hours, "hour"],
+          [minutes % 60, "minute"],
+        ];
+  return units
+    .filter(([n]) => n > 0)
+    .map(([n, unit]) => counted(n, unit, `${unit}s`))
+    .join(" and ");
 }
 
 /** `0.4` → `40%`, rounded to a whole percent, kept off 0%/100% unless exact. */
 export function percentWords(fraction: number): string {
-  if (!Number.isFinite(fraction)) return UNKNOWN_VALUE;
   if (fraction <= 0) return "0%";
   if (fraction >= 1) return "100%";
   const pct = Math.round(fraction * 100);
-  if (pct === 0) return "<1%";
-  if (pct === 100) return ">99%";
+  if (pct === 0) return "less than 1%";
+  if (pct === 100) return "more than 99%";
   return `${pct}%`;
 }
 
-/**
- * A metric as a stat value: the formatted number, `NO_DATA` for coord's
- * `null`, and `null` (which the primitives render as `–`) for unknown.
- */
-export function metricValue(
+/** A metric in words; `why` is the reason for coord's `null`, if there is one. */
+export function metricWords(
   m: Metric,
-  format: (n: number) => string
-): string | null {
-  if (m === undefined) return null;
-  if (m === null) return NO_DATA;
-  return format(m);
+  format: (n: number) => string,
+  why: string | null
+): string {
+  if (typeof m === "number") return format(m);
+  return m === null && why ? `${NOT_KNOWN}: ${why}` : NOT_KNOWN;
 }
 
 /**
  * Why a nudge rate is `null`, which is not always "no nudge". `progress_rate`
  * is `null` when no nudge had a progress measurement, however many were sent,
  * and a delivered nudge coord has not seen an effect of yet is `pending`, which
- * `nudged` excludes. `finish_rate` can be `null` over sent nudges too, when none
- * has a known outcome (a session lost across a runner restart).
+ * `nudged` excludes. `finish_rate` is `null` over sent nudges when every one of
+ * those sessions was lost across a runner restart.
  */
-export function nudgeNoDataWhy(
+export function messageGap(
   nudge: Pick<FlowView["nudge"], "nudged" | "pending">,
   rate: "progress" | "finish"
-): string {
+): string | null {
   if (nudge.nudged !== undefined && nudge.nudged > 0) {
     return rate === "progress"
-      ? "no nudge in this window has a progress measurement yet"
-      : "no nudge in this window has a known outcome";
+      ? "no later round measured it"
+      : "the tabs are gone after a restart";
   }
   if (nudge.pending !== undefined && nudge.pending > 0) {
-    return `${nudge.pending} delivered, and no later pass has seen those sessions yet`;
+    return "no round has looked again yet";
   }
   return nudge.nudged === 0 && nudge.pending === 0
-    ? "no nudge was delivered in this window"
-    : "no nudge has been measured in this window";
-}
-
-/** The hover for a metric, so `–` and "no data" each say what they mean. */
-export function metricTitle(m: Metric, noDataWhy: string): string | undefined {
-  if (m === undefined)
-    return "unknown — coord's answer did not carry this number";
-  if (m === null) return `no data — ${noDataWhy}`;
-  return undefined;
-}
-
-/** A verdict, as a label. The vocabulary is open, so the word is shown as sent. */
-export function verdictWords(verdict: string): string {
-  return verdict.toLowerCase().replace(/-/g, " ");
-}
-
-// ---------------------------------------------------------------------------
-// Read failure — coord's typed refusal, recovered from the thrown message
-// ---------------------------------------------------------------------------
-
-export interface FlowReadFailure {
-  /** HTTP status, or `null` when the read never got an answer. */
-  status: number | null;
-  /** coord's `error` code, when its body carried one. */
-  code: string | null;
-  /** coord's `detail` or `field`, when it sent one. */
-  detail: string | null;
-  /** The read landed but its body was not a flow answer. */
-  malformed?: boolean;
-}
-
-export const MALFORMED_FAILURE: FlowReadFailure = {
-  status: 200,
-  code: null,
-  detail: null,
-  malformed: true,
-};
-
-/** Parse `httpClient`'s rejection through the console's one status reader. */
-export function parseFlowReadFailure(err: unknown): FlowReadFailure {
-  const status = httpStatusOf(err);
-  if (status === null) return { status: null, code: null, detail: null };
-  let code: string | null = null;
-  let detail: string | null = null;
-  try {
-    const parsed: unknown = JSON.parse(httpBodyOf(err) ?? "");
-    if (isObj(parsed)) {
-      code = str(parsed.error);
-      detail = str(parsed.detail) ?? str(parsed.field);
-    }
-  } catch {
-    // A non-JSON error body (a proxy page): the status is all we know.
-  }
-  return { status, code, detail };
-}
-
-/** A failure, in the operator's words. Never a code on its own. */
-export function failureSentence(f: FlowReadFailure): string {
-  if (f.malformed) return "coord answered in a shape this page does not know";
-  if (f.code === "schema_migration_pending") {
-    return "coord's pass ledger is not provisioned in this database yet (a migration is pending)";
-  }
-  if (f.code === "db_unavailable")
-    return "coord's database did not answer the read";
-  if (f.status === 422 || f.status === 400) {
-    return `coord refused the query${f.detail ? ` (${f.detail})` : ""}`;
-  }
-  return f.status === null
-    ? "coord could not be reached"
-    : `coord answered HTTP ${f.status}`;
+    ? "no message was sent"
+    : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -915,42 +802,40 @@ export function failureSentence(f: FlowReadFailure): string {
 export interface FlowHealth {
   level: HealthStripLevel;
   headline: string;
-  detail: string;
+  /** One whole sentence; `null` when the headline says it all. */
+  detail: string | null;
   badges: HealthBadge[];
 }
 
-function dash(n: number | undefined): string {
-  return n === undefined ? "–" : String(n);
-}
-
-function flowBadges(view: FlowView | null): HealthBadge[] {
+function flowBadges(view: FlowView): HealthBadge[] {
+  const { unchanged, unchangedTruncated } = view;
+  const same =
+    unchanged && countWords(unchanged.length, unchangedTruncated !== false);
   return [
     {
       key: "passes",
-      label: `passes ${dash(view?.passesConsidered)}`,
-      title: "triage passes recorded in this window",
+      label: `rounds ${view.passesConsidered ?? NOT_KNOWN}`,
+      title: "All rounds in this time.",
       "data-testid": "overlord-flow-badge-passes",
     },
     {
       key: "full",
-      label: `full ${dash(view?.fullPassesConsidered)}`,
-      title: "passes that set out to screen every terminal",
+      label: `over all open tabs ${view.fullPassesConsidered ?? NOT_KNOWN}`,
+      title: "Rounds that set out to look at every open tab.",
       "data-testid": "overlord-flow-badge-full",
     },
     {
       key: "census",
-      label: `census ${dash(view?.censusPassesConsidered)}`,
+      label: `complete ${view.censusPassesConsidered ?? NOT_KNOWN}`,
       title:
-        "full passes with stored rows and no failed run — only these count absence and unchanged",
+        "Rounds over all open tabs that ran to their end. Only these show what stayed the same and what is gone.",
       "data-testid": "overlord-flow-badge-census",
     },
     {
       key: "unchanged",
-      label: `unchanged ${view?.unchanged ? countWords(view.unchanged.length, view.unchangedTruncated !== false) : "–"}`,
-      tone:
-        view?.unchanged && view.unchanged.length > 0 ? "waiting" : "default",
-      title:
-        "sessions whose verdict and reasons did not move across consecutive full passes",
+      label: `unchanged ${same ?? NOT_KNOWN}`,
+      tone: unchanged && unchanged.length > 0 ? "waiting" : "default",
+      title: `Sessions that each of the last ${view.unchangedMinPasses} rounds found in the same state, for the same reasons.`,
       "data-testid": "overlord-flow-badge-unchanged",
     },
   ];
@@ -959,112 +844,99 @@ function flowBadges(view: FlowView | null): HealthBadge[] {
 /**
  * The strip's verdict.
  *
- * - **UNKNOWN first** (`readIsUnknown`): a failed read before any answer.
+ * - **Not known first**: a failed read before any answer.
  * - **Reading** while nothing has answered.
- * - **STALE**: a refresh failed after a good read — the numbers stay, the dot
- *   is never green, and the detail says so (style guide R6).
+ * - **Stale**: a refresh failed after a good read — the numbers stay, the dot
+ *   is never green, and the headline says so (style guide R6).
  * - **Amber** for an empty window (nothing was measured — not an all-clear),
- *   a truncated read, or any session stuck unchanged; the overlord, not the
- *   operator, is what clears those, so none of them is red (R3).
- * - **Green** only for a measured window with no unchanged session.
+ *   a truncated read, or any session that stayed the same; the overlord, not
+ *   the operator, is what clears those, so none of them is red (R3).
+ * - **Green** only for a measured window with no such session.
  */
-export function deriveFlowHealth(input: {
+export function deriveFlowHealth({
+  view,
+  error,
+  hours,
+  now,
+}: {
   view: FlowView | null;
-  loaded: boolean;
-  failed: boolean;
-  failure: FlowReadFailure | null;
-  windowId: FlowWindowId;
+  /** Why the newest read failed; `view` is then the one before it. */
+  error: string | null;
+  hours: ActivityHours;
+  now: number;
 }): FlowHealth {
-  const { view, loaded, failed, failure, windowId } = input;
-  const words = flowWindow(windowId).words;
-
-  if (readIsUnknown(loaded, failed)) {
-    return {
-      level: "amber",
-      headline: "Session flow is unknown",
-      detail: failure
-        ? `${failureSentence(failure)} — the numbers are a dash, not a zero`
-        : UNKNOWN_COUNTS_DETAIL,
-      badges: flowBadges(null),
-    };
-  }
-  if (!loaded || !view) {
-    return {
-      level: "amber",
-      headline: "Reading the pass ledger…",
-      detail:
-        "nothing has answered yet, so the numbers are a dash rather than a zero",
-      badges: flowBadges(null),
-    };
-  }
-
-  const windowSentence = `over ${words}`;
-  const unchanged = view.unchanged?.length;
-
-  if (failed) {
-    return {
-      level: "amber",
-      headline: "Session flow at the last good read",
-      detail: staleDetail(windowSentence),
-      badges: flowBadges(view),
-    };
-  }
-  if (view.passesConsidered === 0) {
-    return {
-      level: "amber",
-      headline: `No triage pass recorded in ${words}`,
-      detail:
-        "nothing was measured, so no flow number can be stated — this is not an all-clear",
-      badges: flowBadges(view),
-    };
-  }
-  if (view.passesConsidered === undefined || view.unchanged === null) {
-    return {
-      level: "amber",
-      headline: "Session flow is partly unknown",
-      detail: "coord's answer did not carry every count this strip needs",
-      badges: flowBadges(view),
-    };
-  }
-  if (view.truncated !== false) {
+  if (view === null) {
     return {
       level: "amber",
       headline:
-        view.truncated === true
-          ? "Session flow over a truncated read"
-          : "Whether this read was capped is unknown",
-      detail:
-        view.truncated === true
-          ? `coord capped the rows it read ${windowSentence}, so every number below is over that subset`
-          : "coord did not say whether it capped the rows, so every number below may be over a subset",
-      badges: flowBadges(view),
+        error === null
+          ? "Reading the records…"
+          : "Not known: the records could not be read.",
+      detail: error,
+      badges: [],
     };
   }
-  if (unchanged && unchanged > 0) {
-    return {
-      level: "amber",
-      headline: `${view.unchangedTruncated !== false ? "At least " : ""}${unchanged} ${unchanged === 1 ? "session has" : "sessions have"} not moved across consecutive full passes`,
-      detail: `same verdict and reasons pass after pass, ${windowSentence}`,
-      badges: flowBadges(view),
-    };
+  const say = (
+    level: HealthStripLevel,
+    headline: string,
+    detail: string | null
+  ): FlowHealth => ({ level, headline, detail, badges: flowBadges(view) });
+  const span = `the last ${WINDOW_WORDS[hours]}`;
+  const rounds = `the last ${view.unchangedMinPasses} rounds`;
+
+  if (error !== null) {
+    const then = view.until ? atTime(view.until, now) : "before";
+    return say(
+      "amber",
+      `The last refresh failed: this is how it stood ${then}.`,
+      error
+    );
   }
-  const coverage = unchangedCoverage(view, words);
-  if (!coverage.everyRunnerCovered) {
-    // An empty list is an all-clear only when every runner ran enough full
-    // passes to have produced an unchanged row — never on a tenant total.
-    return {
-      level: "amber",
-      headline: "Unchanged sessions cannot be confirmed",
-      detail: coverage.sentence,
-      badges: flowBadges(view),
-    };
+  if (view.passesConsidered === 0) {
+    return say(
+      "amber",
+      `No round in ${span}.`,
+      "So nothing is known about the open tabs."
+    );
   }
-  return {
-    level: "green",
-    headline: "No session is stuck unchanged",
-    detail: `${view.passesConsidered} ${view.passesConsidered === 1 ? "pass" : "passes"} ${windowSentence}`,
-    badges: flowBadges(view),
-  };
+  if (view.passesConsidered === undefined || view.unchanged === null) {
+    return say("amber", "Some of the records could not be read.", null);
+  }
+  if (view.truncated !== false) {
+    return view.truncated
+      ? say(
+          "amber",
+          "Only the newest rounds could be read.",
+          `There were too many in ${span}. Every number here covers only the newest.`
+        )
+      : say(
+          "amber",
+          "It is not known whether all rounds were read.",
+          "Every number here may cover only some of them."
+        );
+  }
+  const same = view.unchanged.length;
+  if (same > 0) {
+    const some = counted(same, "session has", "sessions have");
+    return say(
+      "amber",
+      `${view.unchangedTruncated === false ? "" : "At least "}${some} stayed the same in ${rounds}.`,
+      `Each round found ${same === 1 ? "it" : "them"} in the same state, for the same reasons.`
+    );
+  }
+  const gap = unchangedGap(view, hours);
+  if (gap !== null) {
+    return say(
+      "amber",
+      "It is not known whether a session has stayed the same.",
+      gap
+    );
+  }
+  return say(
+    "green",
+    `No session has stayed the same in ${rounds}.`,
+    `${counted(view.passesConsidered, "round", "rounds")} in ${span}.`
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,7 +946,7 @@ export function deriveFlowHealth(input: {
 /**
  * The verdicts that get their own categorical slot, in slot order. The
  * verdict vocabulary is open (contract §2), so every other verdict folds into
- * "other" — its own words stay in the tooltip and the table. A slot follows
+ * "other", and has its own words in the tooltip and the table. A slot follows
  * the VERDICT, never its rank, so a window that drops one never repaints the
  * rest.
  */
@@ -1099,7 +971,7 @@ export interface HistogramPoint {
   counts: Record<string, number>;
   /** The topmost NON-ZERO segment of this bar (the one whose top is rounded). */
   topSeries: string | null;
-  /** The full histogram, sorted by count — for the tooltip and the table. */
+  /** The full histogram in words, largest first, for the tooltip and the table. */
   breakdown: Array<[string, number]>;
 }
 
@@ -1121,9 +993,6 @@ export function histogramPoints(series: VerdictPass[]): HistogramPoint[] {
           : OTHER_SERIES;
       counts[bucket] = (counts[bucket] ?? 0) + n;
     }
-    const breakdown = Object.entries(p.histogram).sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
-    );
     const topSeries =
       [...STACK_ORDER].reverse().find((k) => (counts[k] ?? 0) > 0) ?? null;
     return {
@@ -1134,7 +1003,7 @@ export function histogramPoints(series: VerdictPass[]): HistogramPoint[] {
       total,
       counts,
       topSeries,
-      breakdown,
+      breakdown: stateCounts(p.histogram),
     };
   });
 }
@@ -1150,9 +1019,16 @@ export function scopeCounts(points: HistogramPoint[]): {
   };
 }
 
-/** A pass's scope or mode in words; one this build does not know is "unknown". */
-export function passWord(value: PassScope | PassMode): string {
-  return value ?? "unknown";
+/** Which tabs a round looked at. */
+export function scopeWords(scope: PassScope): string {
+  if (scope === null) return "not known which tabs";
+  return scope === "full" ? "all open tabs" : "some of the tabs";
+}
+
+/** Whether a round could change something, or wrote down only what it saw. */
+export function modeWords(mode: PassMode): string {
+  if (mode === null) return "not known whether it acted";
+  return mode === "act" ? "acted" : "only looked";
 }
 
 /** The transparent gap between stacked segments, in px. */
@@ -1176,23 +1052,6 @@ export function insetSegment(
   return { y: y + (height - drawn), height: drawn };
 }
 
-/** Where the per-session console view is, when a Claude session id was proven. */
-export function sessionHref(row: FlowUnchangedSession): string | null {
-  return row.claude_session_id
-    ? `/sessions/${encodeURIComponent(row.claude_session_id)}`
-    : null;
-}
-
-/**
- * Coord's `key` is the Claude session id, or `terminal:<id>` when none was
- * proven, so a `terminal:` key has no session page to open.
- */
-export function closedSessionHref(key: string): string | null {
-  return key.startsWith("terminal:")
-    ? null
-    : `/sessions/${encodeURIComponent(key)}`;
-}
-
 /**
  * Coord breaks ties on `runner_port`, so one session can hold a row per runner.
  * `key` alone would give those two rows one React key and one expanded state.
@@ -1207,13 +1066,29 @@ export function closedRowKey(row: ClosedSession): string {
 }
 
 /**
- * The closed row's label. The wire carries no session name here, and a bare
- * UUID is not something to lead a row with (style guide R8).
+ * What a row calls its session: its name, else the start of its id, and the tab
+ * where no session is known.
  */
-export function closedSessionLabel(key: string): string {
-  return key.startsWith("terminal:")
-    ? `terminal ${key.slice("terminal:".length)}`
-    : `session ${key.slice(0, 8)}`;
+export function rowName(
+  name: string | null,
+  sessionId: string | null,
+  terminalId: string | null
+): string {
+  return sessionId === null && name === null && terminalId !== null
+    ? `Tab ${shortId(terminalId)}`
+    : sessionName({ id: sessionId, coord_id: null, title: name });
+}
+
+/** Coord's `key` names a Claude session, or `terminal:<id>` when none was proven. */
+export function closedIds(key: string): {
+  sessionId: string | null;
+  terminalId: string | null;
+} {
+  const tab = key.startsWith("terminal:");
+  return {
+    sessionId: tab ? null : key,
+    terminalId: tab ? key.slice("terminal:".length) : null,
+  };
 }
 
 /**
@@ -1221,7 +1096,7 @@ export function closedSessionLabel(key: string): string {
  * derived from them is over that subset, whatever a list's own cut flag says.
  */
 export const CAPPED_READ_NOTE =
-  "Coord capped the passes it read over this window, keeping the newest, so this covers only those.";
+  "There were too many rounds to read them all. This covers only the newest.";
 
 /** Said when the tile's count and the list beside it cannot both be whole. */
 export function closedCountMismatch(
@@ -1231,32 +1106,23 @@ export function closedCountMismatch(
   if (closed.truncated !== false || total === closed.sessions.length) {
     return null;
   }
-  return `Coord counted ${total ?? "an unknown number of"} closed sessions but listed ${closed.sessions.length} without saying it cut the list, so this may not be all of them.`;
+  return total === undefined
+    ? "It is not known whether these are all of them."
+    : `${counted(total, "session was", "sessions were")} closed, but ${closed.sessions.length} are listed here: some may be missing.`;
 }
 
-/** The time-to-close tile's own words for who closed a session. */
-export function closedByWords(closedBy: string): string {
-  if (closedBy === "triage") return "by triage";
-  if (closedBy === "absent") return "gone from a full pass";
-  return closedBy;
-}
-
-/**
- * A blob sha, short enough for a table cell. The full sha is its title. `null`
- * is coord saying none was recorded; `undefined` is that we were not told.
- */
-export function versionWords(version: string | null | undefined): string {
-  if (version === undefined) return "unknown";
-  return version === null ? "none recorded" : version.slice(0, 10);
+/** How a stopped session came to be closed; `null` for a way this page does not know. */
+export function closedByWords(closedBy: string): string | null {
+  if (closedBy === "triage") return "closed by a round";
+  return closedBy === "absent" ? "gone in a later round" : null;
 }
 
 /**
- * A version group's digest, short enough for a table cell. Its `null` is not
- * "none recorded": coord puts a pass there that missed reading an entry its
- * runner had read before, too, so the version is unknown.
+ * A version group's digest, short enough for a table cell. Coord's `null` holds
+ * the passes that recorded no version or missed a part of it.
  */
 export function groupVersionWords(version: string | null): string {
-  return version === null ? "not read" : version.slice(0, 10);
+  return version === null ? NOT_KNOWN : version.slice(0, 10);
 }
 
 /**
@@ -1275,13 +1141,17 @@ export function laterStopAt(row: ClosedSession): string | null {
 }
 
 /**
- * The operator label form, prefilled with the session's last `/next-move`
- * judgment — or `null` when there is no judgment to label: none recorded
- * (`null`), a coord predating the join (`undefined`), or no proven session id
- * to have joined on (the same rule `lastInterventionWords` applies).
+ * The Activity page, opened at the session's last `/next-move` judgment, where
+ * the operator says whether it was right — or `null` when there is no judgment:
+ * none recorded (`null`), a coord predating the join (`undefined`), or no proven
+ * session id to have joined on (the same rule `lastLookWords` applies).
  */
-export function labelHref(row: FlowUnchangedSession): string | null {
+export function judgmentHref(row: FlowUnchangedSession): string | null {
   const last = row.last_intervention;
   if (!last || !row.claude_session_id) return null;
-  return `/admin/coord/overlord/label?intervention_id=${encodeURIComponent(last.intervention_id)}`;
+  const address = new URLSearchParams({
+    decision: last.intervention_id,
+    session: row.claude_session_id,
+  });
+  return `${ACTIVITY_PAGE}?${address}`;
 }

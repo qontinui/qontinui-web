@@ -10,22 +10,34 @@
 
 import { GitCompare } from "lucide-react";
 import { CollapsiblePanel } from "@/components/console";
+import { NOT_KNOWN, counted } from "../../_lib/words";
 import {
   CAPPED_READ_NOTE,
-  NO_DATA,
   countWords,
   durationWords,
-  metricTitle,
-  metricValue,
+  groupVersionWords,
+  metricWords,
   percentWords,
   versionChanges,
-  versionMapWords,
-  groupVersionWords,
   type Metric,
   type VersionGroup,
 } from "../_lib/overlordFlowStatus";
+import { PanelTitle } from "./PanelTitle";
 
-const UNKNOWN = "–";
+const HEADS = [
+  "version",
+  "what changed",
+  "rounds",
+  "complete",
+  "closed",
+  "half of them within",
+  "nine of ten within",
+  "messages",
+  "went on",
+  "finished",
+  "stayed the same",
+  "could not be read, last round",
+];
 
 /**
  * A `0` needs passes that could have shown one: unchanged takes this many census
@@ -41,17 +53,6 @@ function unchangedState(
   return g.censusPasses >= minPasses ? "count" : "too-few";
 }
 
-/** Title for a version cell: its map, or why there is none. */
-function versionTitle(g: VersionGroup): string {
-  if (g.version === null) {
-    return "unknown version — these passes recorded none, or missed reading one their runner had read before";
-  }
-  return (
-    versionMapWords(g.versions) ??
-    `${g.version} — coord did not say which versions this is over`
-  );
-}
-
 /** What changed since the previous version, in words. */
 function ChangedCell({
   groups,
@@ -61,37 +62,43 @@ function ChangedCell({
   index: number;
 }) {
   const changed = versionChanges(groups, index);
+  const words =
+    changed === null
+      ? groups[index]?.versions
+        ? "the oldest here"
+        : NOT_KNOWN
+      : changed.join(", ") || "nothing";
   return (
     <td
-      className="py-1 pr-3 font-mono"
+      className="min-w-40 py-1 pr-3"
       data-testid="overlord-flow-versions-changed"
       title={
-        changed === null
-          ? "nothing to compare against: the first version with a readable map, an unknown version, or a map coord did not serve"
-          : "entries that differ from the previous version; one that only one side recorded may differ"
+        changed?.length
+          ? "Compared with the version before it. A part that only one of the two recorded may be the same."
+          : undefined
       }
     >
-      {changed === null
-        ? UNKNOWN
-        : changed.length === 0
-          ? "same map"
-          : changed.join(", ")}
+      {words}
     </td>
   );
 }
 
+/** A number; where there is none, the reason stands in the title. */
 function MetricCell({
   m,
   format,
-  noData,
+  why,
 }: {
   m: Metric;
   format: (n: number) => string;
-  noData: string;
+  why: string;
 }) {
   return (
-    <td className="py-1 pr-3 tabular-nums" title={metricTitle(m, noData)}>
-      {metricValue(m, format) ?? UNKNOWN}
+    <td
+      className="whitespace-nowrap py-1 pr-3 tabular-nums"
+      title={m === null ? metricWords(m, format, why) : undefined}
+    >
+      {metricWords(m, format, null)}
     </td>
   );
 }
@@ -105,17 +112,8 @@ function CountCell({
   cut?: boolean;
 }) {
   return (
-    <td
-      className="py-1 pr-3 tabular-nums"
-      title={
-        n === undefined
-          ? "unknown — coord's answer did not carry this number"
-          : cut
-            ? "at least this many — coord cut this list, or did not say it kept all of it"
-            : undefined
-      }
-    >
-      {n === undefined ? UNKNOWN : countWords(n, cut === true)}
+    <td className="whitespace-nowrap py-1 pr-3 tabular-nums">
+      {n === undefined ? NOT_KNOWN : countWords(n, cut === true)}
     </td>
   );
 }
@@ -137,7 +135,7 @@ export function VersionComparisonPanel({
 }) {
   return (
     <CollapsiblePanel
-      title="By overlord version"
+      title={<PanelTitle>By version of the overlord</PanelTitle>}
       titleAs="h2"
       icon={
         <GitCompare className="h-4 w-4 text-muted-foreground" aria-hidden />
@@ -150,8 +148,8 @@ export function VersionComparisonPanel({
           {reading
             ? "reading…"
             : groups === null
-              ? "not read — unknown"
-              : `${groups.length} ${groups.length === 1 ? "version" : "versions"}`}
+              ? NOT_KNOWN
+              : counted(groups.length, "version", "versions")}
         </span>
       }
       storageKey="coord-overlord-flow-versions-open"
@@ -162,22 +160,21 @@ export function VersionComparisonPanel({
           className="text-sm text-muted-foreground m-0"
           data-testid="overlord-flow-versions-reading"
         >
-          Reading the pass ledger…
+          Reading the records…
         </p>
       ) : groups === null ? (
         <p
           className="text-sm text-muted-foreground italic m-0"
           data-testid="overlord-flow-versions-unknown"
         >
-          No readable per-version numbers from coord — this is unknown, not an
-          overlord that never changed.
+          Not known: the numbers of each version could not be read.
         </p>
       ) : groups.length === 0 ? (
         <p
           className="text-sm text-muted-foreground italic m-0"
           data-testid="overlord-flow-versions-empty"
         >
-          No triage pass in this window, so there is no version to compare.
+          No round in this time, so there is no version to compare.
         </p>
       ) : (
         <div className="space-y-1">
@@ -193,54 +190,27 @@ export function VersionComparisonPanel({
           <div
             className="overflow-x-auto"
             role="region"
-            aria-label="Flow numbers per overlord version"
+            aria-label="The numbers of each version of the overlord"
             tabIndex={0}
           >
             <table
-              className="w-full text-left text-xs"
+              className="relative w-full text-left text-xs"
               data-testid="overlord-flow-versions-table"
             >
               <caption className="sr-only">
-                Flow numbers per overlord version, oldest version first
+                The numbers of each version of the overlord, the oldest first
               </caption>
               <thead className="text-muted-foreground">
                 <tr>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    version
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    changed
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    passes
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    census
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    closed
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    median
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    p90
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    nudged
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    progressed
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    finished
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    unchanged
-                  </th>
-                  <th scope="col" className="font-normal pb-1">
-                    unknown, latest
-                  </th>
+                  {HEADS.map((head) => (
+                    <th
+                      key={head}
+                      scope="col"
+                      className="min-w-16 font-normal pb-1 pr-3 align-bottom"
+                    >
+                      {head}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -252,7 +222,11 @@ export function VersionComparisonPanel({
                     <th
                       scope="row"
                       className="font-mono font-normal py-1 pr-3"
-                      title={versionTitle(g)}
+                      title={
+                        g.version === null
+                          ? "These rounds did not record their version, or missed a part of it."
+                          : undefined
+                      }
                     >
                       {groupVersionWords(g.version)}
                     </th>
@@ -263,30 +237,30 @@ export function VersionComparisonPanel({
                     <MetricCell
                       m={g.medianSecs}
                       format={durationWords}
-                      noData="no session closed within this version's passes"
+                      why="none closed"
                     />
                     <MetricCell
                       m={g.p90Secs}
                       format={durationWords}
-                      noData="no session closed within this version's passes"
+                      why="none closed"
                     />
                     <CountCell n={g.nudged} />
                     <MetricCell
                       m={g.progressRate}
                       format={percentWords}
-                      noData="no nudge under this version has a progress measurement"
+                      why="no message that a later round measured"
                     />
                     <MetricCell
                       m={g.finishRate}
                       format={percentWords}
-                      noData="no nudge under this version has been measured"
+                      why="no message whose end is known"
                     />
                     {unchangedState(g, unchangedMinPasses) === "too-few" ? (
                       <td
-                        className="py-1 pr-3"
-                        title={`no data — fewer than ${unchangedMinPasses} census passes, too few to show an unchanged session`}
+                        className="whitespace-nowrap py-1 pr-3"
+                        title={`${NOT_KNOWN}: it takes ${unchangedMinPasses} complete rounds to see it`}
                       >
-                        {NO_DATA}
+                        {NOT_KNOWN}
                       </td>
                     ) : (
                       <CountCell
@@ -301,7 +275,7 @@ export function VersionComparisonPanel({
                     <MetricCell
                       m={g.latestUnknownShare}
                       format={percentWords}
-                      noData="this version's latest pass screened no terminal"
+                      why="the last round has no tabs"
                     />
                   </tr>
                 ))}
@@ -312,20 +286,11 @@ export function VersionComparisonPanel({
             className="text-[11px] text-muted-foreground m-0"
             data-testid="overlord-flow-versions-caption"
           >
-            A version is a digest over every script, the /next-move brief and
-            the runner build a pass recorded, oldest first; hover it for the
-            shas, and &ldquo;changed&rdquo; names what differs from the version
-            before. &ldquo;not read&rdquo; is an unknown version: a pass that
-            recorded none, or missed one its runner had read before. Each line
-            is worked out from that version&apos;s own passes as if no others
-            ran, so a stop or close seen under another version does not count
-            here. A session that stopped before this version ran and closed
-            under it can show a shorter time than its real one, or none. An
-            unchanged 0 is per version too: it does not prove every runner ran
-            enough passes. &ldquo;no data&rdquo; means coord had nothing to
-            measure for that version, a dash means the number did not arrive or
-            is a cut list with no rows, and a ≥ means a list coord cut, so the
-            count is a floor.
+            A new version starts when a part of the overlord or the runner
+            changes; the oldest stands first. Each line counts only its own
+            rounds, so what another version saw is missing in it: a time can be
+            shorter than it really was, and a 0 under &ldquo;stayed the
+            same&rdquo; does not prove that there was none.
           </p>
         </div>
       )}

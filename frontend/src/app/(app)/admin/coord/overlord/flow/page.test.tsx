@@ -1,7 +1,7 @@
 /**
- * `/admin/coord/overlord/flow` — coord's flow answer reaches the screen, a
- * `null` metric reaches it as a labelled "no data", and every shape of
- * not-knowing reaches it as UNKNOWN — never as a zero or an empty list.
+ * `/admin/coord/overlord/flow` — coord's flow answer reaches the screen in plain
+ * words, a `null` metric with the reason why it is not known, and every shape of
+ * not-knowing as "not known" — never as a zero or an empty list.
  *
  * The derivations are pinned in `_lib/overlordFlowStatus.test.ts`; this file
  * proves the page WIRES them.
@@ -10,6 +10,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { WRITTEN_CODES, WRITTEN_STATES } from "./__fixtures__/codes";
 import {
   FULL_FLOW,
   NULL_FLOW,
@@ -31,6 +32,11 @@ vi.mock("@/lib/api/operations/overlordFlow", () => ({
   fetchOverlordPasses: (query: string) => fetchPasses(query),
   fetchOverlordPass: (id: string) => fetchPass(id),
 }));
+const fetchTitles = vi.fn();
+vi.mock("@/lib/api/operations/coordSubprojects", async (original) => ({
+  ...(await original<object>()),
+  fetchSubprojectsBySessions: (ids: string[]) => fetchTitles(ids),
+}));
 
 import CoordOverlordFlowPage from "./page";
 
@@ -46,10 +52,43 @@ async function strip() {
   return screen.findByTestId("coord-overlord-flow-health");
 }
 
+async function openPanel(testId: string, name: RegExp) {
+  const user = userEvent.setup();
+  const panel = await screen.findByTestId(testId);
+  await user.click(within(panel).getByRole("button", { name }));
+  return { user, panel };
+}
+
+/**
+ * All that a reader can see, one line for each text and each title. Left out are
+ * the raw lines of an opened row, which show a record as it is, and the title of
+ * a row's time, which the browser words.
+ */
+function seenIn(container: HTMLElement): string {
+  const copy = container.cloneNode(true) as HTMLElement;
+  for (const el of copy.querySelectorAll(
+    "[data-console-raw], [data-testid=row-time]"
+  )) {
+    el.remove();
+  }
+  const texts = (node: Node): string[] =>
+    node instanceof Text
+      ? [node.data]
+      : Array.from(node.childNodes).flatMap(texts);
+  const named = Array.from(copy.querySelectorAll("[title], [aria-label]"));
+  return [
+    ...texts(copy),
+    ...named.map((el) => el.getAttribute("title") ?? ""),
+    ...named.map((el) => el.getAttribute("aria-label") ?? ""),
+  ].join("\n");
+}
+
 beforeEach(() => {
   fetchFlow.mockReset();
   fetchPasses.mockReset();
   fetchPass.mockReset();
+  fetchTitles.mockReset();
+  fetchTitles.mockResolvedValue({ items: {}, missing: [] });
   window.localStorage.clear();
 });
 
@@ -60,7 +99,7 @@ describe("/admin/coord/overlord/flow", () => {
 
     await waitFor(() =>
       expect(screen.getByTestId("overlord-flow-ttc-median")).toHaveTextContent(
-        "median1h 30m"
+        "half of them within1 hour and 30 minutes"
       )
     );
     expect(fetchFlow).toHaveBeenCalledTimes(1);
@@ -68,67 +107,49 @@ describe("/admin/coord/overlord/flow", () => {
       "window_hours=168&unchanged_min_passes=3&group_by=overlord_version"
     );
 
-    // Time to close: median, p90, count and the closed_by split.
-    expect(screen.getByTestId("overlord-flow-ttc-p90")).toHaveTextContent(
-      "p905h 33m"
-    );
-    expect(screen.getByTestId("overlord-flow-ttc-count")).toHaveTextContent(
-      "closed4"
-    );
-    expect(screen.getByTestId("overlord-flow-ttc-triage")).toHaveTextContent(
-      "by triage3"
-    );
-    expect(screen.getByTestId("overlord-flow-ttc-absent")).toHaveTextContent(
-      "gone from a full pass1"
-    );
-    expect(
-      screen.getByTestId("overlord-flow-ttc-absent-unproven")
-    ).toHaveTextContent("gone across a restart2");
-    expect(
-      screen.getByTestId("overlord-flow-nudge-finish-unproven")
-    ).toHaveTextContent("gone across a restart2");
+    // The unknown share is the LATEST pass's (5%), not the older one's (50%).
+    for (const [id, words] of [
+      ["ttc-p90", "nine of ten within5 hours and 33 minutes"],
+      ["ttc-count", "closed4"],
+      ["ttc-triage", "closed by a round3"],
+      ["ttc-absent", "gone in a later round1"],
+      ["ttc-absent-unproven", "gone after a restart2"],
+      ["nudge-progress-rate", "went on40%"],
+      ["nudge-counts", "messages with work after them4 of 10"],
+      ["nudge-unmeasured", "not known if it went on3"],
+      ["nudge-pending", "not looked at again yet1"],
+      ["nudge-finish-rate", "finished25%"],
+      ["nudge-finish-counts", "messages with a finish after them2 of 8"],
+      ["nudge-finish-unproven", "gone after a restart2"],
+      ["unknown-share", "could not be read5%"],
+      ["unknown-rows", "tabs2 of 40"],
+    ] as const) {
+      expect(screen.getByTestId(`overlord-flow-${id}`).textContent).toBe(words);
+    }
 
-    // Nudge rates with their counts and the unmeasured remainder.
-    expect(
-      screen.getByTestId("overlord-flow-nudge-progress-rate")
-    ).toHaveTextContent("progressed40%");
-    expect(screen.getByTestId("overlord-flow-nudge-counts")).toHaveTextContent(
-      "of nudged4/10"
-    );
-    expect(
-      screen.getByTestId("overlord-flow-nudge-unmeasured")
-    ).toHaveTextContent("unmeasured3");
-    expect(
-      screen.getByTestId("overlord-flow-nudge-finish-rate")
-    ).toHaveTextContent("finished25%");
-    expect(
-      screen.getByTestId("overlord-flow-nudge-finish-counts")
-    ).toHaveTextContent("of known outcome2/8");
-
-    // UNKNOWN share is the LATEST pass's (5%), not the older one's (50%).
-    expect(screen.getByTestId("overlord-flow-unknown-share")).toHaveTextContent(
-      "unknown5%"
-    );
-    expect(screen.getByTestId("overlord-flow-unknown-rows")).toHaveTextContent(
-      "of rows2/40"
-    );
-
-    // The strip: two sessions unchanged → amber, never green.
+    // The strip: two sessions stayed the same → amber, never green.
     const s = await strip();
     expect(s).toHaveAttribute("data-health-level", "amber");
-    expect(s).toHaveTextContent("2 sessions have not moved");
-    expect(s).toHaveTextContent("passes 3");
-    expect(s).toHaveTextContent("full 2");
+    expect(s).toHaveTextContent(
+      "2 sessions have stayed the same in the last 3 rounds."
+    );
+    expect(s).toHaveTextContent("rounds 3");
+    expect(s).toHaveTextContent("over all open tabs 2");
     expect(s).toHaveTextContent("unchanged 2");
 
     // The unchanged list: one row per session, the proven one linking to the
-    // per-session console view, the unproven one showing its full terminal id.
+    // per-session console view, the unproven one named by its tab.
     const rows = screen.getAllByTestId("overlord-flow-unchanged-row");
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent("STOPPED");
+    expect(rows[0]).toHaveTextContent("stopped");
     expect(rows[0]).toHaveTextContent("1234 fix the flaky gate");
-    expect(rows[0]).toHaveTextContent("×3");
-    expect(rows[1]).toHaveTextContent("terminal term-9");
+    expect(rows[0]).toHaveTextContent("the same in 3 rounds");
+    expect(rows[0]).toHaveTextContent(
+      "The last message changed nothing, and the wait after it is over."
+    );
+    expect(rows[1]).toHaveTextContent("stopped by the usage limit");
+    expect(rows[1]).toHaveTextContent("Tab term-9");
+    expect(rows[1]).toHaveTextContent("No reason is recorded.");
 
     await userEvent.click(within(rows[0]!).getByRole("button"));
     expect(screen.getByTestId("overlord-flow-unchanged-open")).toHaveAttribute(
@@ -138,14 +159,16 @@ describe("/admin/coord/overlord/flow", () => {
     expect(
       screen.getByTestId("overlord-flow-unchanged-judgment")
     ).toHaveTextContent(
-      "Last /next-move: class A, nudge (live), outcome did_work"
+      /^Last look by \/next-move .*: work left, and it told the session to go on\. The session went on\.$/
     );
-    expect(screen.getByTestId("overlord-flow-unchanged-label")).toHaveAttribute(
+    const judgment = screen.getByTestId("overlord-flow-unchanged-label");
+    expect(judgment).toHaveTextContent("Open this look");
+    expect(judgment).toHaveAttribute(
       "href",
-      "/admin/coord/overlord/label?intervention_id=0190aaaa-0000-7000-8000-000000000001"
+      `/admin/coord/overlord?decision=0190aaaa-0000-7000-8000-000000000001&session=${SESSION_ID}`
     );
     expect(rows[0]).toHaveTextContent(
-      "intervention 0190aaaa-0000-7000-8000-000000000001"
+      "look 0190aaaa-0000-7000-8000-000000000001 (A, nudge, live)"
     );
     await userEvent.click(
       within(
@@ -154,7 +177,7 @@ describe("/admin/coord/overlord/flow", () => {
     );
     expect(
       screen.getByTestId("overlord-flow-unchanged-no-session")
-    ).toHaveTextContent("terminal term-9");
+    ).toHaveTextContent("No session is known in this tab");
     expect(screen.queryByTestId("overlord-flow-unchanged-open")).toBeNull();
     expect(screen.queryByTestId("overlord-flow-unchanged-label")).toBeNull();
 
@@ -166,48 +189,35 @@ describe("/admin/coord/overlord/flow", () => {
       "p-new",
     ]);
     expect(passes[2]).toHaveTextContent(
-      "BUSY 33, STOPPED 3, LIMITED 2, UNKNOWN 2"
+      "33 counted as working · 3 stopped · 2 could not be read · 2 stopped by the usage limit"
     );
     expect(
       screen.getByTestId("overlord-flow-histogram-caption")
-    ).toHaveTextContent("1 of the 3 passes were filtered");
+    ).toHaveTextContent("1 of the 3 rounds looked at some of the tabs only.");
   });
 
-  it("renders null metrics as an explicit 'no data', never 0", async () => {
+  it("says why a number is not known, and never 0", async () => {
     fetchFlow.mockResolvedValue(NULL_FLOW);
     render(<CoordOverlordFlowPage />);
 
     const median = await screen.findByTestId("overlord-flow-ttc-median");
-    await waitFor(() => expect(median).toHaveTextContent("medianno data"));
-    expect(median).toHaveAttribute(
-      "title",
-      expect.stringMatching(/^no data — /)
+    await waitFor(() =>
+      expect(median).toHaveTextContent("not known: none closed")
     );
-    expect(screen.getByTestId("overlord-flow-ttc-p90")).toHaveTextContent(
-      "p90no data"
-    );
-    expect(
-      screen.getByTestId("overlord-flow-nudge-progress-rate")
-    ).toHaveTextContent("progressedno data");
-    expect(
-      screen.getByTestId("overlord-flow-nudge-finish-rate")
-    ).toHaveTextContent("finishedno data");
-    expect(screen.getByTestId("overlord-flow-unknown-share")).toHaveTextContent(
-      "unknownno data"
-    );
+    for (const [id, why] of [
+      ["ttc-p90", "none closed"],
+      ["nudge-progress-rate", "no message was sent"],
+      ["nudge-finish-rate", "no message was sent"],
+      ["unknown-share", "the last round has no tabs"],
+    ] as const) {
+      expect(screen.getByTestId(`overlord-flow-${id}`).textContent).toMatch(
+        new RegExp(`\\Dnot known: ${why}$`)
+      );
+    }
     // Counts coord DID measure stay numbers: zero closed is a real zero.
     expect(screen.getByTestId("overlord-flow-ttc-count")).toHaveTextContent(
       "closed0"
     );
-    for (const id of [
-      "overlord-flow-ttc-median",
-      "overlord-flow-ttc-p90",
-      "overlord-flow-nudge-progress-rate",
-      "overlord-flow-nudge-finish-rate",
-      "overlord-flow-unknown-share",
-    ]) {
-      expect(screen.getByTestId(id).textContent).not.toMatch(/0%|\b0s\b/);
-    }
   });
 
   it("divides finished by the rate's own denominator, nudged when coord sends no unproven count", async () => {
@@ -221,53 +231,55 @@ describe("/admin/coord/overlord/flow", () => {
     const counts = await screen.findByTestId(
       "overlord-flow-nudge-finish-counts"
     );
-    await waitFor(() => expect(counts).toHaveTextContent("of nudged2/10"));
+    await waitFor(() => expect(counts).toHaveTextContent("after them2 of 10"));
     expect(
       screen.getByTestId("overlord-flow-nudge-finish-unproven")
-    ).not.toHaveTextContent(/restart\d/);
+    ).toHaveTextContent("gone after a restartnot known");
   });
 
-  it("renders a 503 schema_migration_pending as UNKNOWN everywhere", async () => {
+  it("renders a 503 schema_migration_pending as not known everywhere", async () => {
     fetchFlow.mockRejectedValue(
       rejection(503, { error: "schema_migration_pending", detail: "42P01" })
     );
     render(<CoordOverlordFlowPage />);
 
     const s = await strip();
-    await waitFor(() => expect(s).toHaveTextContent("Session flow is unknown"));
+    await waitFor(() =>
+      expect(s).toHaveTextContent("Not known: the records could not be read.")
+    );
     expect(s).toHaveAttribute("data-health-level", "amber");
-    expect(s).toHaveTextContent("migration is pending");
-    expect(s).toHaveTextContent("passes –");
-    expect(s).toHaveTextContent("unchanged –");
+    expect(s).toHaveTextContent(
+      "Coord's database is not ready for these records yet."
+    );
 
     expect(screen.getByTestId("overlord-flow-unknown")).toHaveTextContent(
-      "Unknown — coord's pass ledger is not provisioned"
+      "No number below is known. That does not mean zero."
     );
     for (const id of [
       "overlord-flow-ttc-median",
       "overlord-flow-ttc-count",
       "overlord-flow-nudge-progress-rate",
+      "overlord-flow-nudge-counts",
       "overlord-flow-unknown-share",
     ]) {
-      const el = screen.getByTestId(id);
-      expect(el).toHaveTextContent("–");
-      expect(el.textContent).not.toMatch(/\d|no data/);
+      // Without a reason of its own: the strip gives the one that holds.
+      expect(screen.getByTestId(id).textContent).toMatch(/\Dnot known$/);
     }
     expect(
       screen.getByTestId("overlord-flow-unchanged-unknown")
-    ).toHaveTextContent("This is not an empty list");
+    ).toHaveTextContent("Not known: the records could not be read.");
     expect(screen.queryByTestId("overlord-flow-unchanged-empty")).toBeNull();
     expect(
       screen.getByTestId("overlord-flow-histogram-unknown")
     ).toBeInTheDocument();
   });
 
-  it("treats a body that is not a flow answer as UNKNOWN, not empty", async () => {
+  it("treats a body that is not a flow answer as not known, not empty", async () => {
     fetchFlow.mockResolvedValue({ unexpected: true });
     render(<CoordOverlordFlowPage />);
     const s = await strip();
     await waitFor(() =>
-      expect(s).toHaveTextContent("shape this page does not know")
+      expect(s).toHaveTextContent("The answer has an unknown form.")
     );
     expect(
       screen.getByTestId("overlord-flow-unchanged-unknown")
@@ -282,66 +294,67 @@ describe("/admin/coord/overlord/flow", () => {
     });
     render(<CoordOverlordFlowPage />);
     const empty = await screen.findByTestId("overlord-flow-unchanged-empty");
-    expect(empty).toHaveTextContent("in the last 7 days");
+    expect(empty.textContent).toBe(
+      "No session has stayed the same in the last 3 rounds."
+    );
     expect(screen.queryAllByTestId("overlord-flow-unchanged-row")).toHaveLength(
       0
     );
     const s = await strip();
     expect(s).toHaveAttribute("data-health-level", "green");
-    expect(s).toHaveTextContent("No session is stuck unchanged");
+    expect(s).toHaveTextContent("No session has stayed the same");
     expect(s).toHaveTextContent("unchanged 0");
   });
 
-  it("says 'no data' for both latest-pass stats when no pass was recorded", async () => {
+  it("says that there was no round to read a share from", async () => {
     fetchFlow.mockResolvedValue({ ...NULL_FLOW, unknown_share: [] });
     render(<CoordOverlordFlowPage />);
     const share = await screen.findByTestId("overlord-flow-unknown-share");
-    await waitFor(() => expect(share).toHaveTextContent("unknownno data"));
-    const rows = screen.getByTestId("overlord-flow-unknown-rows");
-    expect(rows).toHaveTextContent("of rowsno data");
-    expect(rows.textContent).not.toContain("–");
+    await waitFor(() =>
+      expect(share).toHaveTextContent("not known: no round in this time")
+    );
+    expect(screen.getByTestId("overlord-flow-unknown-rows")).toHaveTextContent(
+      "tabsnot known"
+    );
   });
 
   it.each([
     [
       "two runners with 2 full passes each (total 4)",
       { full_passes_considered: 4, full_passes_by_runner: RUNNERS_TWO_SHORT },
-      "2 of 2 runners ran fewer than 3 full passes — their sessions cannot be judged unchanged",
+      "2 of 2 runners had fewer than 3 rounds over all open tabs.",
     ],
     [
       "absent per-runner counts",
       { full_passes_considered: 9, full_passes_by_runner: undefined },
-      "per-runner full-pass counts not served — unchanged cannot be confirmed",
+      "It is not known how many rounds each runner had.",
     ],
   ])(
-    "does not read an empty unchanged list over %s as an all-clear",
+    "does not read an empty list over %s as good news",
     async (_label, body, sentence) => {
       fetchFlow.mockResolvedValue({ ...FULL_FLOW, ...body, unchanged: [] });
       render(<CoordOverlordFlowPage />);
       const slot = await screen.findByTestId(
         "overlord-flow-unchanged-not-confirmed"
       );
-      // One sentence, no doubled "so".
       expect(slot.textContent).toBe(
-        `None listed, but ${sentence}. This is not an all-clear.`
+        `None is listed, but that does not mean that there is none. ${sentence}`
       );
       expect(screen.queryByTestId("overlord-flow-unchanged-empty")).toBeNull();
       const s = await strip();
       expect(s).toHaveAttribute("data-health-level", "amber");
-      expect(s).toHaveTextContent("Unchanged sessions cannot be confirmed");
+      expect(s).toHaveTextContent(
+        "It is not known whether a session has stayed the same."
+      );
       expect(s).toHaveTextContent(sentence);
-      expect(s).not.toHaveTextContent("No session is stuck unchanged");
     }
   );
 
   it.each([
-    [true, "coord capped the rows it read — unchanged cannot be confirmed"],
-    [
-      undefined,
-      "coord did not say whether it capped the rows — unchanged cannot be confirmed",
-    ],
+    [true, "Not all rounds could be read."],
+    [undefined, "It is not known whether all rounds were read."],
   ])(
-    "does not state an all-clear over a read whose truncation is %s, even with every runner covered",
+    "gives no good news over a read whose truncation is %s, even with every runner covered",
     async (truncated, sentence) => {
       fetchFlow.mockResolvedValue({
         ...FULL_FLOW,
@@ -354,16 +367,16 @@ describe("/admin/coord/overlord/flow", () => {
         "overlord-flow-unchanged-not-confirmed"
       );
       expect(slot.textContent).toBe(
-        `None listed, but ${sentence}. This is not an all-clear.`
+        `None is listed, but that does not mean that there is none. ${sentence}`
       );
       expect(screen.queryByTestId("overlord-flow-unchanged-empty")).toBeNull();
       const s = await strip();
       expect(s).toHaveAttribute("data-health-level", "amber");
-      expect(s).not.toHaveTextContent("No session is stuck unchanged");
+      expect(s).not.toHaveTextContent("No session has stayed the same");
     }
   );
 
-  it("does not read an empty unchanged list over NO pass as an all-clear", async () => {
+  it("does not read an empty list over no round as good news", async () => {
     fetchFlow.mockResolvedValue({
       ...NULL_FLOW,
       passes_considered: 0,
@@ -374,13 +387,12 @@ describe("/admin/coord/overlord/flow", () => {
     render(<CoordOverlordFlowPage />);
     const noPass = await screen.findByTestId("overlord-flow-unchanged-no-pass");
     expect(noPass).toHaveTextContent(
-      "No triage pass recorded in the last 7 days"
+      "No round in the last 7 days, so nothing can be said."
     );
-    expect(noPass).toHaveTextContent("not an all-clear");
     expect(screen.queryByTestId("overlord-flow-unchanged-empty")).toBeNull();
   });
 
-  it("renders a pass scope it does not know as unknown, not as full", async () => {
+  it("does not take a scope it does not know for all open tabs", async () => {
     fetchFlow.mockResolvedValue({
       ...FULL_FLOW,
       verdict_series: [
@@ -396,14 +408,14 @@ describe("/admin/coord/overlord/flow", () => {
     render(<CoordOverlordFlowPage />);
     const [pass] = await screen.findAllByTestId("overlord-flow-histogram-pass");
     const cells = within(pass!).getAllByRole("cell");
-    expect(cells[0]).toHaveTextContent("unknown");
-    expect(cells[1]).toHaveTextContent("unknown");
+    expect(cells[0]).toHaveTextContent("not known which tabs");
+    expect(cells[1]).toHaveTextContent("not known whether it acted");
     const caption = screen.getByTestId("overlord-flow-histogram-caption");
     expect(caption).toHaveTextContent(
-      "1 of the 1 passes sent a scope this page does not know"
+      "For 1 of the 1 rounds it is not known which tabs were looked at."
     );
     expect(caption).not.toHaveTextContent(
-      "Every pass shown screened every terminal"
+      "Every round looked at all open tabs"
     );
   });
 
@@ -420,14 +432,13 @@ describe("/admin/coord/overlord/flow", () => {
       )
     );
     // The 7d rows must not survive as the 24h answer: the new read failed
-    // before any 24h answer, so it is UNKNOWN.
+    // before any 24h answer, so it is not known.
     await screen.findByTestId("overlord-flow-unchanged-unknown");
     expect(screen.queryAllByTestId("overlord-flow-unchanged-row")).toHaveLength(
       0
     );
-    expect(screen.getByTestId("overlord-flow-unknown")).toHaveTextContent(
-      "coord could not be reached"
-    );
+    expect(screen.getByTestId("overlord-flow-unknown")).toBeInTheDocument();
+    expect(await strip()).toHaveTextContent("No connection to the server.");
 
     fetchFlow.mockResolvedValueOnce(NULL_FLOW);
     await userEvent.click(screen.getByTestId("overlord-flow-window-30d"));
@@ -443,19 +454,19 @@ describe("/admin/coord/overlord/flow", () => {
     );
     await waitFor(() =>
       expect(screen.getByTestId("overlord-flow-ttc-median")).toHaveTextContent(
-        "medianno data"
+        "not known: none closed"
       )
     );
     expect(screen.queryByTestId("overlord-flow-unknown")).toBeNull();
     // NULL_FLOW's one runner ran 2 full passes: too few to see one.
     expect(
       screen.getByTestId("overlord-flow-unchanged-not-confirmed")
-    ).toHaveTextContent("1 of 1 runner ran fewer than 3 full passes");
+    ).toHaveTextContent("1 of 1 runner had fewer than 3 rounds");
     expect(screen.getByTestId("overlord-flow-histogram")).toHaveTextContent(
-      "1 pass in the last 30 days"
+      "1 round in the last 30 days"
     );
     expect(await strip()).toHaveTextContent(
-      "Unchanged sessions cannot be confirmed"
+      "It is not known whether a session has stayed the same."
     );
   });
 
@@ -470,19 +481,21 @@ describe("/admin/coord/overlord/flow", () => {
     await userEvent.click(screen.getByTestId("overlord-flow-refresh"));
     const s = await strip();
     await waitFor(() =>
-      expect(s).toHaveTextContent("Session flow at the last good read")
+      expect(s).toHaveTextContent(
+        "The last refresh failed: this is how it stood"
+      )
     );
     expect(s).toHaveAttribute("data-health-level", "amber");
-    expect(s).toHaveTextContent("Last refresh failed");
+    expect(s).toHaveTextContent("Coord's database did not answer.");
     expect(screen.getAllByTestId("overlord-flow-unchanged-row")).toHaveLength(
       2
     );
     expect(screen.getByTestId("overlord-flow-ttc-median")).toHaveTextContent(
-      "1h 30m"
+      "1 hour and 30 minutes"
     );
   });
 
-  it("never turns a not-confirmed empty list into a stale all-clear on a failed refresh", async () => {
+  it("never turns a not-confirmed empty list into old good news on a failed refresh", async () => {
     // The last good read was empty but NOT confirmed (runners short).
     fetchFlow.mockResolvedValueOnce({
       ...FULL_FLOW,
@@ -497,12 +510,12 @@ describe("/admin/coord/overlord/flow", () => {
     );
     await userEvent.click(screen.getByTestId("overlord-flow-refresh"));
     const s = await strip();
-    await waitFor(() =>
-      expect(s).toHaveTextContent("Session flow at the last good read")
-    );
+    await waitFor(() => expect(s).toHaveTextContent("The last refresh failed"));
     const slot = screen.getByTestId("overlord-flow-unchanged-not-confirmed");
-    expect(slot).toHaveTextContent("This is not an all-clear.");
-    expect(slot).toHaveTextContent("the latest refresh failed");
+    expect(slot).toHaveTextContent("that does not mean that there is none");
+    expect(slot).toHaveTextContent(
+      "The last refresh failed, so this may no longer hold."
+    );
     expect(
       screen.queryByTestId("overlord-flow-unchanged-stale-empty")
     ).toBeNull();
@@ -523,18 +536,192 @@ describe("/admin/coord/overlord/flow", () => {
     await userEvent.click(screen.getByTestId("overlord-flow-refresh"));
     expect(
       await screen.findByTestId("overlord-flow-unchanged-stale-empty")
-    ).toHaveTextContent("None at the last good read");
+    ).toHaveTextContent("The last refresh failed, so this may no longer hold.");
     expect(screen.queryByTestId("overlord-flow-unchanged-empty")).toBeNull();
   });
 
-  describe("what the first read left unread", () => {
-    async function openPanel(testId: string, name: RegExp) {
-      const user = userEvent.setup();
-      const panel = await screen.findByTestId(testId);
-      await user.click(within(panel).getByRole("button", { name }));
-      return { user, panel };
-    }
+  it("shows no reason code and no word in capitals in any row, closed or opened", async () => {
+    const rows = [
+      ...WRITTEN_STATES.map((verdict, i) => ({
+        verdict,
+        reason_codes: WRITTEN_CODES.filter(
+          (_code, n) => n % WRITTEN_STATES.length === i
+        ),
+      })),
+      // What a later version of the scripts may write.
+      { verdict: "PARKED", reason_codes: ["parked.by_hand"] },
+    ].map((row, i) => ({
+      ...row,
+      key: `terminal:t${i}`,
+      terminal_id: `t${i}`,
+    }));
+    const histogram = Object.fromEntries(rows.map((r) => [r.verdict, 1]));
+    const [unchanged] = FULL_FLOW.unchanged;
+    const [closed] = FULL_FLOW.time_to_close.sessions;
+    const [pass] = PASS_LIST.passes;
+    fetchFlow.mockResolvedValue({
+      ...FULL_FLOW,
+      unchanged: rows.map((row) => ({ ...unchanged, ...row })),
+      verdict_series: [{ ...FULL_FLOW.verdict_series[0], histogram }],
+      time_to_close: {
+        ...FULL_FLOW.time_to_close,
+        sessions: ["triage", "absent", "EVICTED"].map((closed_by, i) => ({
+          ...closed,
+          key: `terminal:t${i}`,
+          closed_by,
+        })),
+      },
+    });
+    fetchPasses.mockResolvedValue({
+      ...PASS_LIST,
+      passes: [{ ...pass, verdict_histogram: histogram }],
+    });
+    const actions = [
+      ["none", null],
+      ["close", "done"],
+      ["limit_handoff", "sent_unconfirmed"],
+      ["name", "skipped"],
+      ["nudge", "failed"],
+      ["layout", "unknown"],
+      ["MERGE", "HALF_DONE"],
+    ];
+    fetchPass.mockResolvedValue({
+      ok: true,
+      pass: {
+        ...pass,
+        skipped_steps: ["close", "limit", "name", "layout", "nudge", "DANCE"],
+        rows: rows.map((row, i) => ({
+          ...PASS_DETAIL.pass.rows[0],
+          ...row,
+          action: actions[i % actions.length]![0],
+          action_outcome: actions[i % actions.length]![1],
+        })),
+      },
+    });
+    const { container } = render(<CoordOverlordFlowPage />);
+    const expectPlainWords = () => {
+      const seen = seenIn(container);
+      expect(seen).toContain("in another state");
+      expect(seen).not.toMatch(/\b[A-Z]{2,}\b/);
+      expect(seen).not.toMatch(/[a-z]\.[a-z]|_/);
+    };
 
+    const { user } = await openPanel("overlord-flow-closed", /closed/i);
+    await openPanel("overlord-flow-passes", /rounds/i);
+    await screen.findByTestId("overlord-flow-pass");
+    expectPlainWords();
+    for (const [testId, many] of [
+      ["overlord-flow-unchanged-row", rows.length],
+      ["overlord-flow-closed-row", 3],
+      ["overlord-flow-pass", 1],
+    ] as const) {
+      const list = screen.getAllByTestId(testId);
+      expect(list).toHaveLength(many);
+      for (const row of list) {
+        await user.click(within(row).getByRole("button"));
+        expectPlainWords();
+      }
+    }
+    expect(await screen.findAllByTestId("overlord-flow-pass-row")).toHaveLength(
+      rows.length
+    );
+    expectPlainWords();
+  });
+
+  it("shows a state and a code without words in the opened row, as they are", async () => {
+    fetchFlow.mockResolvedValue({
+      ...FULL_FLOW,
+      unchanged: [
+        {
+          ...FULL_FLOW.unchanged[0],
+          verdict: "PARKED",
+          reason_codes: ["busy.tool_shell", "parked.by_hand"],
+        },
+      ],
+    });
+    render(<CoordOverlordFlowPage />);
+    const row = await screen.findByTestId("overlord-flow-unchanged-row");
+    expect(row).toHaveTextContent("in another state");
+    expect(
+      screen.getByTestId("overlord-flow-unchanged-reasons").textContent
+    ).toBe("A command is running in it.");
+    await userEvent.click(within(row).getByRole("button"));
+    expect(row).toHaveTextContent("recorded as PARKED, parked.by_hand");
+  });
+
+  it("calls a session by its name, else by its title on the Activity page, else by its id", async () => {
+    const [OWN, TITLED, NEITHER] = ["a", "b", "c"].map(
+      (c) => `${c.repeat(8)}-4b5a-4978-8a9b-0c1d2e3f4a5b`
+    ) as [string, string, string];
+    fetchTitles.mockResolvedValue({
+      items: Object.fromEntries(
+        [OWN, TITLED].map((id) => [
+          id,
+          { id: "s", title: "replay the merge", headline: "unknown" },
+        ])
+      ),
+      missing: [NEITHER],
+    });
+    fetchFlow.mockResolvedValue({
+      ...FULL_FLOW,
+      unchanged: [OWN, TITLED, NEITHER].map((id) => ({
+        ...FULL_FLOW.unchanged[0],
+        key: id,
+        claude_session_id: id,
+        session_name: id === OWN ? "fix the gate" : null,
+      })),
+      time_to_close: {
+        ...FULL_FLOW.time_to_close,
+        sessions: [{ ...FULL_FLOW.time_to_close.sessions[0], key: TITLED }],
+      },
+    });
+    fetchPasses.mockResolvedValue(PASS_LIST);
+    fetchPass.mockResolvedValue({
+      ok: true,
+      pass: {
+        ...PASS_DETAIL.pass,
+        rows: [
+          {
+            ...PASS_DETAIL.pass.rows[0],
+            claude_session_id: TITLED,
+            session_name: null,
+          },
+        ],
+      },
+    });
+    render(<CoordOverlordFlowPage />);
+    const rows = await screen.findAllByTestId("overlord-flow-unchanged-row");
+    await waitFor(() => expect(rows[1]).toHaveTextContent("replay the merge"));
+    expect(rows[0]).toHaveTextContent("fix the gate");
+    expect(rows[2]).toHaveTextContent("Session cccccccc");
+
+    const { user } = await openPanel("overlord-flow-closed", /closed/i);
+    await waitFor(() =>
+      expect(screen.getByTestId("overlord-flow-closed-row")).toHaveTextContent(
+        "replay the merge"
+      )
+    );
+    await openPanel("overlord-flow-passes", /rounds/i);
+    const [pass] = await screen.findAllByTestId("overlord-flow-pass");
+    await user.click(within(pass!).getByRole("button"));
+    expect(
+      await screen.findByRole("link", { name: "replay the merge" })
+    ).toHaveAttribute("href", `/sessions/${TITLED}`);
+  });
+
+  it("names a session by its id when the titles cannot be read", async () => {
+    fetchTitles.mockRejectedValue(rejection(503, { error: "db_unavailable" }));
+    fetchFlow.mockResolvedValue({
+      ...FULL_FLOW,
+      unchanged: [{ ...FULL_FLOW.unchanged[0], session_name: null }],
+    });
+    render(<CoordOverlordFlowPage />);
+    const row = await screen.findByTestId("overlord-flow-unchanged-row");
+    await waitFor(() => expect(fetchTitles).toHaveBeenCalled());
+    expect(row).toHaveTextContent("Session 6f1c2d3e");
+  });
+
+  describe("what the first read left unread", () => {
     it("traces the time-to-close tile to its sessions, newest close first", async () => {
       fetchFlow.mockResolvedValue(FULL_FLOW);
       render(<CoordOverlordFlowPage />);
@@ -548,8 +735,8 @@ describe("/admin/coord/overlord/flow", () => {
         /closed sessions/i
       );
       const rows = screen.getAllByTestId("overlord-flow-closed-row");
-      expect(rows[0]).toHaveTextContent("terminal term-3");
-      expect(rows[0]).toHaveTextContent("30m");
+      expect(rows[0]).toHaveTextContent("Tab term-3");
+      expect(rows[0]).toHaveTextContent("30 minutes");
       await user.click(within(rows[0]).getByRole("button"));
       expect(
         screen.getByTestId("overlord-flow-closed-no-session")
@@ -561,10 +748,10 @@ describe("/admin/coord/overlord/flow", () => {
       );
       expect(
         screen.getByTestId("overlord-flow-closed-later-stop")
-      ).toHaveTextContent("it may not have been stopped for all of this time");
+      ).toHaveTextContent("it may not have stood still all this time");
       expect(
         screen.getByTestId("overlord-flow-closed-caption")
-      ).toHaveTextContent("first stop seen in this window");
+      ).toHaveTextContent("the first stop that a round saw in the last 7 days");
     });
 
     it("says a cut closed list is cut, and how many the tile counted", async () => {
@@ -580,11 +767,11 @@ describe("/admin/coord/overlord/flow", () => {
       await waitFor(() =>
         expect(
           screen.getByTestId("overlord-flow-closed-summary")
-        ).toHaveTextContent("≥4 in")
+        ).toHaveTextContent("at least 4 in")
       );
       await openPanel("overlord-flow-closed", /closed sessions/i);
       expect(screen.getByTestId("overlord-flow-closed-cut")).toHaveTextContent(
-        "The 4 that first stopped most recently, of 10 closed sessions"
+        "Only the 4 of 10 that stopped last are listed."
       );
     });
 
@@ -597,7 +784,7 @@ describe("/admin/coord/overlord/flow", () => {
       await waitFor(() =>
         expect(
           screen.getByTestId("overlord-flow-closed-summary")
-        ).toHaveTextContent("not read — unknown")
+        ).toHaveTextContent("not known")
       );
       await openPanel("overlord-flow-closed", /closed sessions/i);
       expect(
@@ -611,9 +798,9 @@ describe("/admin/coord/overlord/flow", () => {
       const rows = await screen.findAllByTestId("overlord-flow-versions-row");
       expect(rows).toHaveLength(2);
       expect(rows[0]).toHaveTextContent("9f86d08188");
-      expect(rows[0]).toHaveTextContent("no data");
-      expect(rows[1]).toHaveTextContent("not read");
-      expect(rows[1]).toHaveTextContent("1h 30m");
+      expect(rows[0]).toHaveTextContent("the oldest here");
+      expect(rows[1].textContent).toMatch(/^not knownnot known/);
+      expect(rows[1]).toHaveTextContent("1 hour and 30 minutes");
       expect(fetchFlow).toHaveBeenCalledTimes(1);
     });
 
@@ -625,7 +812,7 @@ describe("/admin/coord/overlord/flow", () => {
       ).toBeInTheDocument();
     });
 
-    it("says no nudge was sent only when none was", async () => {
+    it("says that no message was sent only when none was", async () => {
       fetchFlow.mockResolvedValue({
         ...NULL_FLOW,
         nudge: { ...NULL_FLOW.nudge, nudged: 3, unmeasured_progress: 3 },
@@ -634,19 +821,8 @@ describe("/admin/coord/overlord/flow", () => {
       const rate = await screen.findByTestId(
         "overlord-flow-nudge-progress-rate"
       );
-      await waitFor(() => expect(rate).toHaveTextContent("no data"));
-      expect(rate.getAttribute("title")).toBe(
-        "no data — no nudge in this window has a progress measurement yet"
-      );
-    });
-
-    it("shows nudges still awaiting a later pass", async () => {
-      fetchFlow.mockResolvedValue(FULL_FLOW);
-      render(<CoordOverlordFlowPage />);
       await waitFor(() =>
-        expect(
-          screen.getByTestId("overlord-flow-nudge-pending")
-        ).toHaveTextContent("1")
+        expect(rate).toHaveTextContent("not known: no later round measured it")
       );
     });
 
@@ -665,6 +841,9 @@ describe("/admin/coord/overlord/flow", () => {
       expect(
         screen.getByTestId("overlord-flow-closed-summary")
       ).toHaveTextContent("reading…");
+      expect(screen.getByTestId("overlord-flow-ttc-median").textContent).toBe(
+        "half of them within–"
+      );
     });
 
     it("says unreadable once a first read has failed", async () => {
@@ -680,10 +859,10 @@ describe("/admin/coord/overlord/flow", () => {
       render(<CoordOverlordFlowPage />);
       expect(
         await screen.findByTestId("overlord-flow-versions-capped")
-      ).toHaveTextContent("capped the passes");
+      ).toHaveTextContent("There were too many rounds to read them all.");
       expect(
         screen.getByTestId("overlord-flow-histogram-caption")
-      ).toHaveTextContent("capped the passes");
+      ).toHaveTextContent("There were too many rounds to read them all.");
       await openPanel("overlord-flow-closed", /closed sessions/i);
       expect(
         screen.getByTestId("overlord-flow-closed-capped")
@@ -697,10 +876,10 @@ describe("/admin/coord/overlord/flow", () => {
       });
       render(<CoordOverlordFlowPage />);
       const [row] = await screen.findAllByTestId("overlord-flow-versions-row");
-      expect(row).toHaveTextContent("≥1");
+      expect(row).toHaveTextContent("at least 1");
     });
 
-    it("shows a cut version count with no rows as a dash, not ≥0", async () => {
+    it("shows a cut version count with no rows as not known, not as at least 0", async () => {
       fetchFlow.mockResolvedValue({
         ...FULL_FLOW,
         groups: [
@@ -709,8 +888,7 @@ describe("/admin/coord/overlord/flow", () => {
       });
       render(<CoordOverlordFlowPage />);
       const [row] = await screen.findAllByTestId("overlord-flow-versions-row");
-      expect(row).not.toHaveTextContent("≥0");
-      expect(row).not.toHaveTextContent("0+");
+      expect(Array.from(row.children).at(-2)?.textContent).toBe("not known");
     });
 
     it("does not read a version too short to show one as zero unchanged", async () => {
@@ -722,7 +900,7 @@ describe("/admin/coord/overlord/flow", () => {
       const cells = (row: HTMLElement) =>
         Array.from(row.children).map((c) => c.textContent);
       // census 1, threshold 3: `unchanged` is the second-last column.
-      expect(cells(short).at(-2)).toBe("no data");
+      expect(cells(short).at(-2)).toBe("not known");
       expect(cells(long).at(-2)).toBe("1");
     });
 
@@ -731,7 +909,7 @@ describe("/admin/coord/overlord/flow", () => {
       fetchFlow.mockResolvedValue({ ...FULL_FLOW, groups: [group] });
       render(<CoordOverlordFlowPage />);
       const [row] = await screen.findAllByTestId("overlord-flow-versions-row");
-      expect(Array.from(row.children).at(-2)?.textContent).toBe("–");
+      expect(Array.from(row.children).at(-2)?.textContent).toBe("not known");
     });
 
     it("marks the closed count a floor when coord did not say the list is whole", async () => {
@@ -741,7 +919,7 @@ describe("/admin/coord/overlord/flow", () => {
       await waitFor(() =>
         expect(
           screen.getByTestId("overlord-flow-closed-summary")
-        ).toHaveTextContent("≥4 in")
+        ).toHaveTextContent("at least 4 in")
       );
     });
 
@@ -775,7 +953,7 @@ describe("/admin/coord/overlord/flow", () => {
       render(<CoordOverlordFlowPage />);
       expect(
         await screen.findByTestId("overlord-flow-unchanged-cut")
-      ).toHaveTextContent("these 2 held longest");
+      ).toHaveTextContent("These 2 have stayed the same longest.");
     });
 
     it("says a cut verdict series is cut", async () => {
@@ -787,7 +965,7 @@ describe("/admin/coord/overlord/flow", () => {
       await waitFor(() =>
         expect(
           screen.getByTestId("overlord-flow-histogram-caption")
-        ).toHaveTextContent("only the newest 3 passes are drawn")
+        ).toHaveTextContent("Only the newest 3 rounds are drawn.")
       );
     });
 
@@ -799,31 +977,34 @@ describe("/admin/coord/overlord/flow", () => {
       await screen.findAllByTestId("overlord-flow-versions-row");
       expect(fetchPasses).not.toHaveBeenCalled();
 
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       await waitFor(() => expect(fetchPasses).toHaveBeenCalledTimes(1));
       expect(fetchPasses.mock.calls[0][0]).toMatch(/^since=.*&limit=200$/);
       const passes = await screen.findAllByTestId("overlord-flow-pass");
       expect(passes).toHaveLength(2);
-      expect(passes[0]).toHaveTextContent("3 rows");
+      expect(passes[0]).toHaveTextContent("3 tabs");
       expect(fetchPass).not.toHaveBeenCalled();
 
       await user.click(within(passes[0]).getByRole("button"));
       await waitFor(() => expect(fetchPass).toHaveBeenCalledWith("p-new"));
       const rows = await screen.findAllByTestId("overlord-flow-pass-row");
-      // The terminals the pass could not read lead.
-      expect(rows[0]).toHaveTextContent("UNKNOWN");
-      expect(rows[0]).toHaveTextContent("terminal term-2");
-      const busy = rows.find((r) => r.textContent?.includes("BUSY"));
+      // The tabs that the round could not read lead.
+      expect(rows[0]).toHaveTextContent("could not be read");
+      expect(rows[0]).toHaveTextContent("Tab term-2");
+      const busy = rows.find((r) => r.textContent?.includes("working"));
       expect(within(busy as HTMLElement).getByRole("link")).toHaveAttribute(
         "href",
         `/sessions/${SESSION_ID}`
       );
-      expect(busy).toHaveTextContent("input prompt not found on screen");
-      const nudged = rows.find((r) => r.textContent?.includes("STOPPED"));
-      expect(nudged).toHaveTextContent("nudge (sent_unconfirmed)");
+      // The round's own notes stand behind a control of their own.
+      expect(within(busy as HTMLElement).getByRole("group")).toHaveTextContent(
+        "as recordedinput prompt not found on screen"
+      );
+      const nudged = rows.find((r) => r.textContent?.includes("stuck one"));
+      expect(nudged).toHaveTextContent("send a message: sent, not confirmed");
     });
 
-    it("renders a failed pass list as unknown, and leaves the strip alone", async () => {
+    it("renders a failed list of rounds as not known, and leaves the strip alone", async () => {
       fetchFlow.mockResolvedValue(FULL_FLOW);
       fetchPasses.mockRejectedValue(
         rejection(503, { error: "db_unavailable" })
@@ -831,13 +1012,15 @@ describe("/admin/coord/overlord/flow", () => {
       render(<CoordOverlordFlowPage />);
       const s = await strip();
       await waitFor(() =>
-        expect(s).toHaveTextContent("2 sessions have not moved")
+        expect(s).toHaveTextContent("2 sessions have stayed the same")
       );
-      await openPanel("overlord-flow-passes", /passes/i);
+      await openPanel("overlord-flow-passes", /rounds/i);
       expect(
         await screen.findByTestId("overlord-flow-passes-unknown")
-      ).toHaveTextContent("This is not an empty list");
-      expect(s).toHaveTextContent("2 sessions have not moved");
+      ).toHaveTextContent(
+        "Not known: the rounds could not be read. Coord's database did not answer."
+      );
+      expect(s).toHaveTextContent("2 sessions have stayed the same");
     });
 
     it("keeps the last good pass list on a failed refresh, and says so", async () => {
@@ -847,12 +1030,12 @@ describe("/admin/coord/overlord/flow", () => {
         rejection(503, { error: "db_unavailable" })
       );
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       await screen.findAllByTestId("overlord-flow-pass");
       await user.click(screen.getByTestId("overlord-flow-refresh"));
       expect(
         await screen.findByTestId("overlord-flow-passes-stale")
-      ).toHaveTextContent("last good read");
+      ).toHaveTextContent("The last refresh failed");
       expect(screen.getAllByTestId("overlord-flow-pass")).toHaveLength(2);
     });
 
@@ -870,7 +1053,7 @@ describe("/admin/coord/overlord/flow", () => {
         total_matching: 1,
       });
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       await waitFor(() => expect(fetchPasses).toHaveBeenCalledTimes(1));
       await user.click(screen.getByTestId("overlord-flow-window-24h"));
       await waitFor(() =>
@@ -892,7 +1075,7 @@ describe("/admin/coord/overlord/flow", () => {
       );
       fetchPass.mockReturnValueOnce(new Promise(() => {}));
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       const [first] = await screen.findAllByTestId("overlord-flow-pass");
       const toggle = within(first).getAllByRole("button")[0];
       await user.click(toggle);
@@ -920,7 +1103,7 @@ describe("/admin/coord/overlord/flow", () => {
       );
       fetchPasses.mockResolvedValueOnce(PASS_LIST);
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       await waitFor(() => expect(fetchPasses).toHaveBeenCalledTimes(1));
       await user.click(screen.getByTestId("overlord-flow-refresh"));
       await waitFor(() =>
@@ -942,7 +1125,7 @@ describe("/admin/coord/overlord/flow", () => {
       );
       fetchPass.mockResolvedValueOnce(PASS_DETAIL);
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       const [first] = await screen.findAllByTestId("overlord-flow-pass");
       await user.click(within(first).getAllByRole("button")[0]);
       await waitFor(() => expect(fetchPass).toHaveBeenCalledTimes(1));
@@ -966,7 +1149,7 @@ describe("/admin/coord/overlord/flow", () => {
       );
       fetchPass.mockResolvedValueOnce(PASS_DETAIL);
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       const [first] = await screen.findAllByTestId("overlord-flow-pass");
       await user.click(within(first).getAllByRole("button")[0]);
       await screen.findByTestId("overlord-flow-pass-unknown");
@@ -987,28 +1170,30 @@ describe("/admin/coord/overlord/flow", () => {
         rejection(503, { error: "db_unavailable" })
       );
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       const [first] = await screen.findAllByTestId("overlord-flow-pass");
       await user.click(within(first).getAllByRole("button")[0]);
       await screen.findAllByTestId("overlord-flow-pass-row");
       await user.click(screen.getByTestId("overlord-flow-refresh"));
       expect(
         await screen.findByTestId("overlord-flow-pass-stale")
-      ).toHaveTextContent("last good read");
+      ).toHaveTextContent("The last refresh failed");
       expect(screen.getAllByTestId("overlord-flow-pass-row")).toHaveLength(3);
     });
 
-    it("renders a failed read of one pass as unknown, not as no rows", async () => {
+    it("renders a failed read of one round as not known, not as no tabs", async () => {
       fetchFlow.mockResolvedValue(FULL_FLOW);
       fetchPasses.mockResolvedValue(PASS_LIST);
       fetchPass.mockRejectedValue(rejection(404, { error: "pass_not_found" }));
       render(<CoordOverlordFlowPage />);
-      const { user } = await openPanel("overlord-flow-passes", /passes/i);
+      const { user } = await openPanel("overlord-flow-passes", /rounds/i);
       const passes = await screen.findAllByTestId("overlord-flow-pass");
       await user.click(within(passes[0]).getByRole("button"));
       expect(
         await screen.findByTestId("overlord-flow-pass-unknown")
-      ).toHaveTextContent("which is not the same as it having none");
+      ).toHaveTextContent(
+        "Not known: the tabs of this round could not be read. Coord does not hold this round any more."
+      );
     });
   });
 });

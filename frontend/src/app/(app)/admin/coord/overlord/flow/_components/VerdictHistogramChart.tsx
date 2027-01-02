@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The per-pass verdict histogram over time — one stacked bar per triage pass,
- * oldest first, for `/admin/coord/overlord/flow`.
+ * What each round found, over time — one stacked bar per round, oldest first, for
+ * `/admin/coord/overlord/flow`.
  *
  * Built the way the console's other count charts are (`plans/ThroughputPanel`,
  * `spawns/_components/SpawnRateChart`, recorded under the style guide's
@@ -17,13 +17,13 @@
  *   `verdict_series`), so a FILTERED pass (`--only` / `--tab`) is a short bar
  *   because it screened fewer terminals, not because fewer sessions existed.
  *   The caption counts them, and the tooltip and table name each bar's scope.
- *   A scope or mode this build does not recognise is "unknown" there, and the
+ *   A scope or mode this build does not recognise is "not known" there, and the
  *   caption never claims every pass screened every terminal while one is.
  * - **The verdict vocabulary is open** (contract §2), so three verdicts get
  *   categorical slots (`chartCategorical`, fixed order — a slot follows the
  *   verdict, never its rank), UNKNOWN gets its own muted series, and every
  *   other verdict folds into a neutral "other". The tooltip and the table
- *   carry each pass's full breakdown in coord's own words.
+ *   carry each pass's full breakdown.
  */
 
 import { BarChart3 } from "lucide-react";
@@ -38,52 +38,49 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { CollapsiblePanel, absoluteTime } from "@/components/console";
+import { CollapsiblePanel } from "@/components/console";
 import type { BarShapeProps } from "recharts";
 import { chartCategorical, colors } from "@/config/theme";
+import { NOT_KNOWN, clock, counted, shortTime } from "../../_lib/words";
 import {
   CAPPED_READ_NOTE,
   CHARTED_VERDICTS,
   OTHER_SERIES,
   UNKNOWN_SERIES,
   insetSegment,
-  passWord,
+  modeWords,
   scopeCounts,
-  verdictWords,
+  scopeWords,
   type HistogramPoint,
 } from "../_lib/overlordFlowStatus";
+import { stateWords } from "../_lib/tabWords";
+import { PanelTitle } from "./PanelTitle";
 
 /** Series in stack order (bottom first), each with its fixed colour. */
 const SERIES: ReadonlyArray<{ key: string; name: string; color: string }> = [
   ...CHARTED_VERDICTS.map((v, i) => ({
     key: v,
-    name: verdictWords(v),
+    name: stateWords(v),
     color: chartCategorical[i] ?? colors.text.tertiary,
   })),
+  { key: OTHER_SERIES, name: "other states", color: colors.text.tertiary },
   {
-    key: OTHER_SERIES,
-    name: "every other verdict",
-    color: colors.text.tertiary,
+    key: UNKNOWN_SERIES,
+    name: stateWords(UNKNOWN_SERIES),
+    color: colors.text.muted,
   },
-  { key: UNKNOWN_SERIES, name: "unknown", color: colors.text.muted },
 ];
-
-/** `MM-DD HH:MM UTC` — the pass's start, in UTC so a bar is not misplaced. */
-function passLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
-}
 
 interface TooltipPayload {
   payload?: HistogramPoint & Record<string, unknown>;
 }
 
 function PassTooltip({
+  now,
   active,
   payload,
 }: {
+  now: number;
   active?: boolean;
   payload?: TooltipPayload[];
 }) {
@@ -97,14 +94,14 @@ function PassTooltip({
         borderColor: colors.border.default,
       }}
     >
-      <div className="font-medium">{passLabel(point.startedAt)}</div>
+      <div className="font-medium">{clock(point.startedAt, now)}</div>
       <div className="text-muted-foreground">
-        {passWord(point.scope)} pass · {passWord(point.mode)} · {point.total}{" "}
-        rows
+        {scopeWords(point.scope)} · {modeWords(point.mode)} ·{" "}
+        {counted(point.total, "tab", "tabs")}
       </div>
-      {point.breakdown.map(([verdict, n]) => (
-        <div key={verdict} className="font-mono tabular-nums">
-          {verdict} {n}
+      {point.breakdown.map(([state, n]) => (
+        <div key={state} className="tabular-nums">
+          {n} {state}
         </div>
       ))}
     </div>
@@ -114,6 +111,7 @@ function PassTooltip({
 export function VerdictHistogramChart({
   points,
   windowWords,
+  now,
   truncated,
   reading = false,
   capped = false,
@@ -121,6 +119,7 @@ export function VerdictHistogramChart({
   /** `null` = the series has not been read (or could not be): nothing is drawn. */
   points: HistogramPoint[] | null;
   windowWords: string;
+  now: number;
   /** coord's `verdict_series_truncated`; `undefined` = it did not say. */
   truncated?: boolean;
   /** No read has answered yet, so `points === null` says nothing about coord. */
@@ -133,7 +132,7 @@ export function VerdictHistogramChart({
   const data = points?.map((p) => ({ ...p, ...p.counts })) ?? [];
   return (
     <CollapsiblePanel
-      title="Verdicts per pass"
+      title={<PanelTitle>What the rounds found</PanelTitle>}
       titleAs="h2"
       icon={<BarChart3 className="h-4 w-4 text-muted-foreground" aria-hidden />}
       summary={
@@ -141,8 +140,8 @@ export function VerdictHistogramChart({
           {reading
             ? "reading…"
             : points === null
-              ? "not read — unknown"
-              : `${truncated === true ? "newest " : ""}${points.length} ${points.length === 1 ? "pass" : "passes"} in ${windowWords}`}
+              ? NOT_KNOWN
+              : `${truncated === true ? "the newest " : ""}${counted(points.length, "round", "rounds")} in ${windowWords}`}
         </span>
       }
       storageKey="coord-overlord-flow-histogram-open"
@@ -153,23 +152,21 @@ export function VerdictHistogramChart({
           className="text-sm text-muted-foreground m-0"
           data-testid="overlord-flow-histogram-reading"
         >
-          Reading the pass ledger…
+          Reading the records…
         </p>
       ) : points === null ? (
         <p
           className="text-sm text-muted-foreground italic m-0"
           data-testid="overlord-flow-histogram-unknown"
         >
-          No readable verdict series from coord — the per-pass histogram is
-          unknown, not empty.
+          Not known: what the rounds found could not be read.
         </p>
       ) : points.length === 0 ? (
         <p
           className="text-sm text-muted-foreground italic m-0"
           data-testid="overlord-flow-histogram-empty"
         >
-          No triage pass recorded in {windowWords} — coord answered, and there
-          is nothing to draw.
+          No round in {windowWords}, so there is nothing to draw.
         </p>
       ) : (
         <div className="space-y-1">
@@ -189,7 +186,7 @@ export function VerdictHistogramChart({
                   stroke={colors.text.muted}
                   style={{ fontSize: "10px" }}
                   tickFormatter={(v: unknown) =>
-                    typeof v === "string" ? passLabel(v) : ""
+                    typeof v === "string" ? shortTime(v, now) : ""
                   }
                   minTickGap={24}
                 />
@@ -201,7 +198,7 @@ export function VerdictHistogramChart({
                 <Tooltip
                   isAnimationActive={false}
                   cursor={{ fill: colors.surface.hover }}
-                  content={<PassTooltip />}
+                  content={<PassTooltip now={now} />}
                 />
                 <Legend wrapperStyle={{ fontSize: "11px" }} />
                 {SERIES.map((s) => (
@@ -244,65 +241,66 @@ export function VerdictHistogramChart({
               </BarChart>
             </ResponsiveContainer>
           </div>
-          <table
-            className="sr-only"
-            data-testid="overlord-flow-histogram-table"
-          >
-            <caption>
-              Each triage pass in {windowWords}, oldest first, with the count of
-              terminals it gave each verdict
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">pass started</th>
-                <th scope="col">scope</th>
-                <th scope="col">mode</th>
-                <th scope="col">rows</th>
-                <th scope="col">verdicts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {points.map((p) => (
-                <tr
-                  key={p.passId}
-                  data-testid="overlord-flow-histogram-pass"
-                  data-pass-id={p.passId}
-                >
-                  <th scope="row" title={absoluteTime(p.startedAt)}>
-                    {passLabel(p.startedAt)}
-                  </th>
-                  <td>{passWord(p.scope)}</td>
-                  <td>{passWord(p.mode)}</td>
-                  <td data-series="total">{p.total}</td>
-                  <td data-series="breakdown">
-                    {p.breakdown.length === 0
-                      ? "no rows"
-                      : p.breakdown.map(([v, n]) => `${v} ${n}`).join(", ")}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {/* The box hides it: a hidden table would still widen the page. The outer one
+              holds it in its place: without it, the window would scroll as well. */}
+          <div className="relative">
+            <div className="sr-only">
+              <table data-testid="overlord-flow-histogram-table">
+                <caption>
+                  Each round in {windowWords}, the oldest first, and how many
+                  tabs it found in each state
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">round</th>
+                    <th scope="col">which tabs</th>
+                    <th scope="col">looked or acted</th>
+                    <th scope="col">number of tabs</th>
+                    <th scope="col">what it found</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {points.map((p) => (
+                    <tr
+                      key={p.passId}
+                      data-testid="overlord-flow-histogram-pass"
+                      data-pass-id={p.passId}
+                    >
+                      <th scope="row">{clock(p.startedAt, now)}</th>
+                      <td>{scopeWords(p.scope)}</td>
+                      <td>{modeWords(p.mode)}</td>
+                      <td data-series="total">{p.total}</td>
+                      <td data-series="breakdown">
+                        {p.breakdown.length === 0
+                          ? "nothing recorded"
+                          : p.breakdown
+                              .map(([v, n]) => `${n} ${v}`)
+                              .join(" · ")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
           <p
             className="text-[11px] text-muted-foreground m-0"
             data-testid="overlord-flow-histogram-caption"
           >
-            One bar per pass, from that pass&apos;s own stored histogram.
+            Each bar is one round.
             {capped && ` ${CAPPED_READ_NOTE}`}
             {truncated === true &&
-              ` Coord cut this series: only the newest ${points.length} passes are drawn, so older passes in the window are missing here.`}
+              ` Only the newest ${points.length} rounds are drawn.`}
             {truncated === undefined &&
-              " Coord did not say whether it cut this series, so older passes may be missing here."}
+              " It is not known whether older rounds are missing here."}
             {scopes.filtered > 0 &&
-              ` ${scopes.filtered} of the ${points.length} passes were filtered (--only / --tab): their bars are short because they screened fewer terminals, not because fewer sessions existed.`}
+              ` ${scopes.filtered} of the ${points.length} rounds looked at some of the tabs only. That makes a bar shorter.`}
             {scopes.unknown > 0 &&
-              ` ${scopes.unknown} of the ${points.length} passes sent a scope this page does not know, so whether they screened every terminal is unknown.`}
+              ` For ${scopes.unknown} of the ${points.length} rounds it is not known which tabs were looked at.`}
             {scopes.filtered === 0 &&
               scopes.unknown === 0 &&
-              " Every pass shown screened every terminal."}{" "}
-            Verdicts other than {CHARTED_VERDICTS.map(verdictWords).join(", ")}{" "}
-            and unknown are grouped as &ldquo;every other verdict&rdquo;; hover
-            a bar for its full breakdown.
+              " Every round looked at all open tabs."}{" "}
+            Point at a bar to see every state.
           </p>
         </div>
       )}

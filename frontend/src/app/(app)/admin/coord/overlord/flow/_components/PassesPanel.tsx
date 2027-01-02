@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * The passes behind the numbers: each `/triage-sessions` run in the window, and
- * on opening one, every terminal it screened and what it decided. Reads coord's
+ * The rounds behind the numbers: each `/triage-sessions` run in the window, and
+ * on opening one, every tab it looked at and what it found. Reads coord's
  * pass ledger directly (`GET /coord/overlord/passes[/{pass_id}]`), so a number
  * on the page can be followed down to the rows that made it.
  *
@@ -12,7 +12,6 @@
  * here and does not touch the strip.
  */
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ListTree } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -22,36 +21,31 @@ import {
   RecordList,
   RecordRow,
   RowTime,
-  absoluteTime,
 } from "@/components/console";
+import type { ActivityHours } from "@/lib/api/operations/overlordActivity";
 import {
   fetchOverlordPass,
   fetchOverlordPasses,
 } from "@/lib/api/operations/overlordFlow";
+import { WINDOW_WORDS } from "../../_lib/stateLine";
+import { NOT_KNOWN, counted, upperFirst } from "../../_lib/words";
+import { atTime } from "../../_shared/atTime";
+import { modeWords, scopeWords } from "../_lib/overlordFlowStatus";
 import {
-  MALFORMED_FAILURE,
-  failureSentence,
-  flowWindow,
-  parseFlowReadFailure,
-  passWord,
-  versionWords,
-  type FlowReadFailure,
-  type FlowWindowId,
-} from "../_lib/overlordFlowStatus";
-import {
-  accountWords,
-  actionWords,
   passReason,
-  passRowHref,
   passesQuery,
   readPassDetail,
   readPassList,
-  reasonsWords,
   rowCountMismatch,
+  skippedWords,
   type PassDetail,
   type PassList,
   type PassSummary,
 } from "../_lib/overlordPasses";
+import { UNKNOWN_FORM, whyNotRead } from "../_lib/whyNotRead";
+import { NARROW_ROW } from "./narrowRow";
+import { PanelTitle } from "./PanelTitle";
+import { PassRows } from "./PassRows";
 
 function PassDetailBody({
   passId,
@@ -61,7 +55,7 @@ function PassDetailBody({
   refreshNonce: number;
 }) {
   const [detail, setDetail] = useState<PassDetail | null>(null);
-  const [failure, setFailure] = useState<FlowReadFailure | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -69,14 +63,10 @@ function PassDetailBody({
       try {
         const body = readPassDetail(await fetchOverlordPass(passId));
         if (!live) return;
-        if (body) {
-          setDetail(body);
-          setFailure(null);
-        } else {
-          setFailure(MALFORMED_FAILURE);
-        }
+        if (body) setDetail(body);
+        setError(body ? null : UNKNOWN_FORM);
       } catch (e) {
-        if (live) setFailure(parseFlowReadFailure(e));
+        if (live) setError(whyNotRead(e));
       }
     })();
     return () => {
@@ -84,14 +74,13 @@ function PassDetailBody({
     };
   }, [passId, refreshNonce]);
 
-  if (failure && !detail) {
+  if (error && !detail) {
     return (
       <p
         className="text-xs text-muted-foreground italic m-0"
         data-testid="overlord-flow-pass-unknown"
       >
-        Unknown — {failureSentence(failure)}. This pass&apos;s rows were not
-        read, which is not the same as it having none.
+        Not known: the tabs of this round could not be read. {error}
       </p>
     );
   }
@@ -101,43 +90,37 @@ function PassDetailBody({
         className="text-xs text-muted-foreground m-0"
         data-testid="overlord-flow-pass-reading"
       >
-        Reading this pass&apos;s rows…
+        Reading the tabs of this round…
       </p>
     );
   }
   const mismatch = rowCountMismatch(detail);
+  const now = Date.now();
   return (
     <RecordDetail
       why={
         <div className="space-y-1" data-testid="overlord-flow-pass-meta">
-          {failure && (
+          {error && (
             <p
               className="text-xs text-amber-600 dark:text-amber-400 m-0"
               data-testid="overlord-flow-pass-stale"
             >
-              The latest refresh failed ({failureSentence(failure)}), so these
-              rows are the last good read.
+              The last refresh failed, so this may no longer hold. {error}
             </p>
           )}
           <p className="text-[13px] text-foreground/85 m-0">
-            {passWord(detail.scope)} pass, {passWord(detail.mode)}, started{" "}
-            {absoluteTime(detail.startedAt)}
+            {upperFirst(scopeWords(detail.scope))}, {modeWords(detail.mode)}.
+            Started {atTime(detail.startedAt, now)};{" "}
             {detail.endedAt
-              ? `, ended ${absoluteTime(detail.endedAt)}`
-              : detail.endedAt === null
-                ? ", no end recorded"
-                : ", end unknown"}
+              ? `ended ${atTime(detail.endedAt, now)}`
+              : "when it ended is not known"}
             .
           </p>
           <p
             className="text-xs text-muted-foreground m-0"
             data-testid="overlord-flow-pass-skipped"
           >
-            {detail.skippedSteps === null
-              ? "Skipped steps: unknown."
-              : detail.skippedSteps.length === 0
-                ? "No step was skipped."
-                : `Skipped: ${detail.skippedSteps.join(", ")}.`}
+            {skippedWords(detail)}
           </p>
           {mismatch && (
             <p
@@ -155,88 +138,23 @@ function PassDetailBody({
             className="text-xs text-muted-foreground m-0"
             data-testid="overlord-flow-pass-no-rows"
           >
-            Coord served no row for this pass.
+            No tab is recorded for this round.
           </p>
         ) : (
-          // Focusable: a table with no links in it still has to scroll by keyboard.
-          <div
-            className="max-h-96 w-full overflow-auto"
-            role="region"
-            aria-label="Terminals this pass screened"
-            tabIndex={0}
-          >
-            <table
-              className="w-full text-left text-xs"
-              data-testid="overlord-flow-pass-rows"
-            >
-              <caption className="sr-only">
-                Every terminal this pass screened, unknown verdicts first
-              </caption>
-              <thead className="text-muted-foreground">
-                <tr>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    session
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    verdict
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    account
-                  </th>
-                  <th scope="col" className="font-normal pb-1 pr-3">
-                    action
-                  </th>
-                  <th scope="col" className="font-normal pb-1">
-                    reasons
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.rows.map((r) => {
-                  const href = passRowHref(r);
-                  const name = r.sessionName ?? `terminal ${r.terminalId}`;
-                  return (
-                    <tr
-                      key={r.terminalId}
-                      className="align-top"
-                      data-testid="overlord-flow-pass-row"
-                    >
-                      <th scope="row" className="font-normal py-1 pr-3">
-                        {href ? (
-                          <Link
-                            href={href}
-                            className="text-primary underline-offset-4 hover:underline"
-                          >
-                            {name}
-                          </Link>
-                        ) : (
-                          name
-                        )}
-                      </th>
-                      <td className="font-mono py-1 pr-3">{r.verdict}</td>
-                      <td className="py-1 pr-3">{accountWords(r)}</td>
-                      <td className="py-1 pr-3">{actionWords(r)}</td>
-                      <td className="py-1">{reasonsWords(r)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <PassRows rows={detail.rows} />
         )
       }
       raw={
         <p className="m-0 font-mono text-[10px] text-muted-foreground/60 break-all">
-          pass {detail.passId} · device{" "}
-          {detail.deviceId ?? "none or not served"} · runner port{" "}
-          {detail.runnerPort ?? "unknown"} · build{" "}
-          {detail.runnerBuild === undefined
-            ? "unknown"
-            : (detail.runnerBuild ?? "none recorded")}{" "}
-          · triage-sessions.py{" "}
-          <span title={detail.triageVersion ?? undefined}>
-            {versionWords(detail.triageVersion)}
-          </span>
+          {[
+            `round ${detail.passId}`,
+            `computer ${detail.deviceId ?? NOT_KNOWN}`,
+            `runner port ${detail.runnerPort ?? NOT_KNOWN}`,
+            `runner build ${detail.runnerBuild ?? NOT_KNOWN}`,
+            `triage-sessions.py ${detail.triageVersion ?? NOT_KNOWN}`,
+            `exit code ${detail.exitCode ?? NOT_KNOWN}`,
+            `steps left out: ${detail.skippedSteps?.join(", ") ?? NOT_KNOWN}`,
+          ].join(" · ")}
         </p>
       }
     />
@@ -257,16 +175,17 @@ function PassRecordRow({
   return (
     <RecordRow
       data-testid="overlord-flow-pass"
+      className={NARROW_ROW}
       rowKey={pass.passId}
       expanded={expanded}
       onToggle={onToggle}
       identity={
-        <span className="font-mono text-[11px]">{passWord(pass.scope)}</span>
+        <span className="font-sans text-[11px]">{scopeWords(pass.scope)}</span>
       }
-      label={<span>{passWord(pass.mode)}</span>}
+      label={<span>{modeWords(pass.mode)}</span>}
       status={
-        <Badge variant="outline" className="font-mono text-[11px]">
-          {pass.rowCount} {pass.rowCount === 1 ? "row" : "rows"}
+        <Badge variant="outline" className="text-[11px]">
+          {counted(pass.rowCount, "tab", "tabs")}
         </Badge>
       }
       reason={passReason(pass)}
@@ -279,67 +198,62 @@ function PassRecordRow({
 }
 
 function PassesList({
-  windowId,
+  hours,
   refreshNonce,
 }: {
-  windowId: FlowWindowId;
+  hours: ActivityHours;
   refreshNonce: number;
 }) {
   const [list, setList] = useState<PassList | null>(null);
-  const [failure, setFailure] = useState<FlowReadFailure | null>(null);
+  const [error, setError] = useState<string | null>(null);
   /** Only the newest read may land. */
   const reqRef = useRef(0);
-  const words = flowWindow(windowId).words;
+  const words = `the last ${WINDOW_WORDS[hours]}`;
 
   useEffect(() => {
     const req = ++reqRef.current;
     void (async () => {
       try {
         const body = readPassList(
-          await fetchOverlordPasses(passesQuery(windowId, Date.now()))
+          await fetchOverlordPasses(passesQuery(hours, Date.now()))
         );
         if (reqRef.current !== req) return;
-        if (body) {
-          setList(body);
-          setFailure(null);
-        } else {
-          setFailure(MALFORMED_FAILURE);
-        }
+        if (body) setList(body);
+        setError(body ? null : UNKNOWN_FORM);
       } catch (e) {
-        if (reqRef.current === req) setFailure(parseFlowReadFailure(e));
+        if (reqRef.current === req) setError(whyNotRead(e));
       }
     })();
     return () => {
       // Unmounting (the panel closed) means nothing may land afterwards.
       reqRef.current += 1;
     };
-  }, [windowId, refreshNonce]);
+  }, [hours, refreshNonce]);
 
-  if (failure && !list) {
+  if (error && !list) {
     return (
       <p
         className="text-sm text-muted-foreground italic m-0"
         data-testid="overlord-flow-passes-unknown"
       >
-        Unknown — {failureSentence(failure)}. This is not an empty list.
+        Not known: the rounds could not be read. {error}
       </p>
     );
   }
   const cut =
     list?.truncated === true
-      ? `Newest ${list.passes.length} of ${list.total ?? "an unknown number of"} passes in ${words}.`
+      ? `Only the newest ${list.passes.length}${list.total === undefined ? "" : ` of ${list.total}`} rounds in ${words} are listed.`
       : list && list.truncated === undefined
-        ? "Coord did not say whether it cut this list, so it may not be every pass."
+        ? "It is not known whether this list is complete."
         : null;
   return (
     <div className="space-y-1">
-      {failure && (
+      {error && (
         <p
           className="text-xs text-amber-600 dark:text-amber-400 m-0"
           data-testid="overlord-flow-passes-stale"
         >
-          The latest refresh failed ({failureSentence(failure)}), so this is the
-          last good read.
+          The last refresh failed, so this may no longer hold. {error}
         </p>
       )}
       {cut && (
@@ -368,7 +282,7 @@ function PassesList({
             className="text-sm text-muted-foreground italic m-0"
             data-testid="overlord-flow-passes-empty"
           >
-            No triage pass recorded in {words}.
+            No round in {words}.
           </p>
         }
       />
@@ -377,21 +291,21 @@ function PassesList({
 }
 
 export function PassesPanel({
-  windowId,
+  hours,
   refreshNonce,
 }: {
-  windowId: FlowWindowId;
+  hours: ActivityHours;
   /** Bumped by the page's refresh, which should re-read this list as well. */
   refreshNonce: number;
 }) {
   return (
     <CollapsiblePanel
-      title="Passes"
+      title={<PanelTitle>Rounds</PanelTitle>}
       titleAs="h2"
       icon={<ListTree className="h-4 w-4 text-muted-foreground" aria-hidden />}
       summary={
         <span className="text-xs normal-case tracking-normal text-muted-foreground">
-          each run and the terminals it screened
+          each round and the tabs it looked at
         </span>
       }
       defaultOpen={false}
@@ -399,11 +313,7 @@ export function PassesPanel({
       data-testid="overlord-flow-passes"
     >
       {/* Keyed: a new window owns nothing the old one read. */}
-      <PassesList
-        key={windowId}
-        windowId={windowId}
-        refreshNonce={refreshNonce}
-      />
+      <PassesList key={hours} hours={hours} refreshNonce={refreshNonce} />
     </CollapsiblePanel>
   );
 }

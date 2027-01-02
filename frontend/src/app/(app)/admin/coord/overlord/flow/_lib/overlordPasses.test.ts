@@ -4,21 +4,23 @@ import {
   PASS_LIST_LIMIT,
   accountWords,
   actionWords,
+  asRecorded,
   passReason,
-  passRowHref,
   passesQuery,
   readPassDetail,
   readPassList,
   reasonsWords,
   rowCountMismatch,
+  skippedWords,
   type PassDetail,
   type PassList,
+  type PassRow,
 } from "./overlordPasses";
 
 describe("passesQuery", () => {
   it("starts at the window's beginning and asks for coord's maximum", () => {
     const now = Date.parse("2026-11-02T12:00:00Z");
-    const qs = new URLSearchParams(passesQuery("24h", now));
+    const qs = new URLSearchParams(passesQuery(24, now));
     expect(qs.get("since")).toBe("2026-11-01T12:00:00.000Z");
     expect(qs.get("limit")).toBe(String(PASS_LIST_LIMIT));
   });
@@ -37,7 +39,7 @@ describe("readPassList", () => {
       skippedSteps: [],
     });
     expect(list.passes[1]).toMatchObject({
-      exitCode: null,
+      exitCode: undefined,
       triageVersion: null,
       skippedSteps: ["layout"],
     });
@@ -58,13 +60,9 @@ describe("readPassList", () => {
     ).toBeNull();
   });
 
-  it("keeps an absent truncation flag and exit code unknown", () => {
+  it("keeps an absent truncation flag unknown", () => {
     const { truncated: _t, ...rest } = PASS_LIST;
-    const { exit_code: _e, ...pass } = PASS_LIST.passes[0];
-    const list = readPassList({ ...rest, passes: [pass] }) as PassList;
-    expect(list.truncated).toBeUndefined();
-    expect(list.passes[0].exitCode).toBeUndefined();
-    expect(passReason(list.passes[0])).toContain("exit unknown");
+    expect((readPassList(rest) as PassList).truncated).toBeUndefined();
   });
 
   it.each([
@@ -77,24 +75,6 @@ describe("readPassList", () => {
         passes: [{ ...PASS_LIST.passes[0], ...bad }],
       })
     ).toBeNull();
-  });
-
-  it("keeps a recorded absence apart from a field that did not arrive", () => {
-    const {
-      ended_at: _e,
-      runner_build: _b,
-      overlord_versions: _v,
-      ...pass
-    } = PASS_LIST.passes[0];
-    const absent = (readPassList({ ...PASS_LIST, passes: [pass] }) as PassList)
-      .passes[0];
-    expect(absent.endedAt).toBeUndefined();
-    expect(absent.runnerBuild).toBeUndefined();
-    expect(absent.triageVersion).toBeUndefined();
-    const recorded = (readPassList(PASS_LIST) as PassList).passes[1];
-    expect(recorded.endedAt).toBeNull();
-    expect(recorded.runnerBuild).toBeNull();
-    expect(recorded.triageVersion).toBeNull();
   });
 
   it("does not read an unknown scope or mode as a default", () => {
@@ -118,51 +98,56 @@ describe("readPassDetail", () => {
     ]);
   });
 
-  it("prefers reason codes, and falls back to the screen's prose", () => {
-    const rows = detail().rows;
-    expect(rows[0].reasons).toEqual(["unknown.pid_absent"]);
-    expect(rows[1].reasons).toEqual(["input prompt not found on screen"]);
+  const read = (over: object): PassRow =>
+    (
+      readPassDetail({
+        ok: true,
+        pass: {
+          ...PASS_DETAIL.pass,
+          rows: [{ ...PASS_DETAIL.pass.rows[0], ...over }],
+        },
+      }) as PassDetail
+    ).rows[0]!;
+
+  it("says why in a sentence, and never shows a round's own notes as one", () => {
+    const [unread, busy] = detail().rows;
+    expect(reasonsWords(unread)).toBe(
+      "The program of its tab was not found on the computer."
+    );
+    expect(asRecorded(unread)).toEqual([]);
+    // Rounds before 9 December 2026 wrote notes in place of codes.
+    expect(reasonsWords(busy)).toBeNull();
+    expect(asRecorded(busy)).toEqual(["input prompt not found on screen"]);
   });
 
-  it("keeps no reasons recorded apart from reasons it cannot read", () => {
-    const row = PASS_DETAIL.pass.rows[0];
-    const read = (over: object) =>
-      (
-        readPassDetail({
-          ok: true,
-          pass: { ...PASS_DETAIL.pass, rows: [{ ...row, ...over }] },
-        }) as PassDetail
-      ).rows[0];
-    expect(reasonsWords(read({ detail: {} }))).toBe("none recorded");
-    expect(reasonsWords(read({ detail: { reasons: "x" } }))).toBe(
-      "unknown — could not be read"
-    );
-    expect(reasonsWords(read({ detail: { reasons: [1] } }))).toBe(
-      "unknown — could not be read"
-    );
-    expect(reasonsWords(read({ detail: "x" }))).toBe(
-      "unknown — could not be read"
-    );
-    // A reason code wins, whatever the free-form detail holds.
-    expect(
-      reasonsWords(read({ reason_codes: ["a.b"], detail: { reasons: 1 } }))
-    ).toBe("a.b");
-  });
-
-  it("words a null account as recorded, and a missing one as unknown", () => {
-    const row = PASS_DETAIL.pass.rows[0];
-    const account = (over: object) =>
-      accountWords(
-        (
-          readPassDetail({
-            ok: true,
-            pass: { ...PASS_DETAIL.pass, rows: [{ ...row, ...over }] },
-          }) as PassDetail
-        ).rows[0]
+  it("keeps no reason recorded apart from a reason it cannot read", () => {
+    expect(reasonsWords(read({ detail: {} }))).toBe("no reason recorded");
+    for (const unreadable of [{ reasons: "x" }, { reasons: [1] }, "x"]) {
+      expect(reasonsWords(read({ detail: unreadable }))).toBe(
+        "not known: the reason could not be read"
       );
-    expect(account({ account: "jan" })).toBe("jan");
-    expect(account({ account: null })).toBe("not recorded");
-    expect(account({ account: undefined })).toBe("–");
+    }
+  });
+
+  it("shows what it has no words for only as it was recorded", () => {
+    const row = read({
+      verdict: "PARKED",
+      reason_codes: ["busy.tool_shell", "busy.new_reason"],
+      action: "merge",
+      detail: { reasons: 1 },
+    });
+    expect(reasonsWords(row)).toBe("A command is running in it.");
+    expect(asRecorded(row)).toEqual(["PARKED", "busy.new_reason", "merge"]);
+    expect(
+      reasonsWords(read({ reason_codes: ["busy.new_reason"] }))
+    ).toBeNull();
+  });
+
+  it("does not call an account by a word that stands for none", () => {
+    expect(accountWords(read({ account: "jan" }))).toBe("jan");
+    for (const account of [null, undefined, "unknown"]) {
+      expect(accountWords(read({ account }))).toBe("not known");
+    }
   });
 
   it("makes the whole pass unknown when any row cannot be read", () => {
@@ -185,64 +170,80 @@ describe("readPassDetail", () => {
       pass: { ...PASS_DETAIL.pass, rows: PASS_DETAIL.pass.rows.slice(0, 2) },
     }) as PassDetail;
     expect(rowCountMismatch(short)).toBe(
-      "This pass recorded 3 rows but coord served 2, so this table is not the whole pass."
+      "This round recorded 3 tabs, but 2 are listed here: the table is not complete."
     );
   });
 });
 
-describe("row words", () => {
-  const rows = () => (readPassDetail(PASS_DETAIL) as PassDetail).rows;
+describe("the words of a round", () => {
+  const passWith = (over: object) =>
+    (
+      readPassList({
+        ...PASS_LIST,
+        passes: [{ ...PASS_LIST.passes[0], ...over }],
+      }) as PassList
+    ).passes[0]!;
 
-  it("words an action with its outcome, and no action as nothing", () => {
-    const [unknown, , stopped] = rows();
-    expect(actionWords(unknown)).toBe("no action");
-    expect(actionWords(stopped)).toBe("nudge (sent_unconfirmed)");
-    expect(actionWords({ ...stopped, actionOutcome: null })).toBe("nudge");
-  });
-
-  it("links only a row with a proven session id", () => {
-    const [unknown, busy] = rows();
-    expect(passRowHref(unknown)).toBeNull();
-    expect(passRowHref(busy)).toMatch(/^\/sessions\//);
-  });
-
-  it("words the pass's exit code and its largest verdicts", () => {
-    const list = readPassList(PASS_LIST) as PassList;
-    expect(passReason(list.passes[0])).toBe(
-      "exit 1 · BUSY 1, STOPPED 1, UNKNOWN 1"
+  it("words an action with its outcome", () => {
+    const [unread, , stopped] = (readPassDetail(PASS_DETAIL) as PassDetail)
+      .rows;
+    expect(actionWords(unread)).toBe("nothing");
+    expect(actionWords(stopped)).toBe("send a message: sent, not confirmed");
+    expect(actionWords({ ...stopped, actionOutcome: "unknown" })).toBe(
+      "send a message: outcome not known"
     );
-    expect(passReason(list.passes[1])).toBe("no exit code · no rows");
-  });
-
-  it("always names UNKNOWN, and says what else it left out", () => {
-    const list = readPassList({
-      ...PASS_LIST,
-      passes: [
-        {
-          ...PASS_LIST.passes[0],
-          row_count: 150,
-          verdict_histogram: {
-            BUSY: 61,
-            STOPPED: 49,
-            FINISHED: 21,
-            HELD: 5,
-            UNKNOWN: 2,
-          },
-        },
-      ],
-    }) as PassList;
-    expect(passReason(list.passes[0])).toBe(
-      "exit 1 · BUSY 61, STOPPED 49, FINISHED 21, UNKNOWN 2, +1 more"
+    expect(actionWords({ ...stopped, action: "merge" })).toBe(
+      "something else: sent, not confirmed"
     );
   });
 
-  it("never says no rows of a pass that has rows", () => {
-    const list = readPassList({
-      ...PASS_LIST,
-      passes: [{ ...PASS_LIST.passes[0], verdict_histogram: {} }],
-    }) as PassList;
-    expect(passReason(list.passes[0])).toBe(
-      "exit 1 · no verdict counts recorded"
+  it("names the largest numbers, and always what could not be read", () => {
+    const verdict_histogram = {
+      BUSY: 61,
+      STOPPED: 49,
+      FINISHED: 21,
+      HELD: 5,
+      UNKNOWN: 2,
+    };
+    expect(passReason(passWith({ verdict_histogram, exit_code: 0 }))).toBe(
+      "61 counted as working · 49 stopped · 21 finished · 2 could not be read · 1 other state."
     );
+  });
+
+  it("says how a round ended, unless every step was done", () => {
+    const verdict_histogram = { BUSY: 1 };
+    const ended = (exit_code: number | null) =>
+      passReason(passWith({ verdict_histogram, exit_code }));
+    expect(ended(1)).toBe(
+      "1 counted as working. Something did not work or could not be confirmed."
+    );
+    expect(ended(2)).toBe("1 counted as working. It ended with an error.");
+    expect(ended(null)).toBe(
+      "1 counted as working. How it ended is not known."
+    );
+  });
+
+  it("says that no tab is recorded only when none is", () => {
+    const found = (over: object) =>
+      passReason(passWith({ exit_code: 0, ...over }));
+    expect(found({ verdict_histogram: {} })).toBe(
+      "What it found is not recorded."
+    );
+    expect(found({ verdict_histogram: {}, row_count: 0 })).toBe(
+      "No tab is recorded."
+    );
+    expect(found({ verdict_histogram: { BUSY: "1" } })).toBe(
+      "What it found could not be read."
+    );
+  });
+
+  it("names the steps that were left out", () => {
+    const left = (skipped_steps: unknown) =>
+      skippedWords(passWith({ skipped_steps }));
+    expect(left([])).toBe("No step was left out.");
+    expect(left(["limit", "nudge_send", "dance"])).toBe(
+      "Left out: handing over sessions at their usage limit, sending the messages, another step."
+    );
+    expect(left(undefined)).toBe("Which steps were left out is not known.");
   });
 });

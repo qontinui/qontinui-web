@@ -14,89 +14,95 @@
  *
  * - **R1** — a `<HealthStrip>` DERIVED from that one payload
  *   (`deriveFlowHealth`); no second fetch.
- * - **Window picker** — 24h / 7d / 30d (`window_hours` 24 / 168 / 720).
+ * - **Window picker** — the windows of the Activity page, in its words.
  * - **Metric tiles** — one `<StatCluster>` per metric under its heading, so
  *   the numbers compose the console's existing count vocabulary rather than
  *   minting a tile component (§6.4).
- * - **Unchanged sessions** — `<RecordList>` of `<UnchangedRow>`; each opens to
+ * - **Stayed the same** — `<RecordList>` of `<UnchangedRow>`; each opens to
  *   the per-session console view when a Claude session id was proven.
- * - **Verdicts per pass** — the histogram over time, in a `<CollapsiblePanel>`
- *   with an `sr-only` table (R7).
+ * - **What the rounds found** — the histogram over time, in a
+ *   `<CollapsiblePanel>` with an `sr-only` table (R7).
  * - **Closed sessions** — the sessions behind the time-to-close tile.
- * - **By overlord version** — coord's `groups`, from the same one payload: do
- *   the numbers move when the overlord changes?
- * - **Passes** — the one surface with its own read (coord's pass ledger, on
- *   opening the panel): each run, and on opening one, every terminal it
- *   screened. A failure there stays there; the strip never reads it.
+ * - **By version of the overlord** — coord's `groups`, from the same one
+ *   payload: do the numbers move when the overlord changes?
+ * - **Rounds** — has its own read (coord's pass ledger, on opening the panel):
+ *   each run, and on opening one, every tab it looked at. A failure there stays
+ *   there; the strip never reads it.
  *
- * **Three states per number** (`overlordFlowStatus.ts`): measured; coord's
- * explicit `null`, rendered as a labelled "no data"; and unknown, rendered as
- * `–`. A failed read before any answer is UNKNOWN everywhere
- * (`readIsUnknown`) — never a zero, never an empty list.
+ * The lists that name sessions also read their titles, as the Activity page
+ * does; without one a session goes by the start of its id.
+ *
+ * **Three states per number** (`overlordFlowStatus.ts`): measured; "not known"
+ * with coord's reason; and "not known". A failed read before any answer is
+ * UNKNOWN everywhere (`readIsUnknown`) — never a zero, never an empty list.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   HealthStrip,
+  NAVIGATION_ONLY_PROPS,
   RecordList,
   RefreshButton,
   StatCluster,
   readIsUnknown,
   type Stat,
 } from "@/components/console";
+import {
+  ACTIVITY_WINDOWS,
+  type ActivityHours,
+} from "@/lib/api/operations/overlordActivity";
 import { fetchOverlordFlow } from "@/lib/api/operations/overlordFlow";
+import { WINDOW_WORDS } from "../_lib/stateLine";
+import { NOT_KNOWN } from "../_lib/words";
 import { ClosedSessionsPanel } from "./_components/ClosedSessionsPanel";
 import { PassesPanel } from "./_components/PassesPanel";
 import { UnchangedRow } from "./_components/UnchangedRow";
 import { VersionComparisonPanel } from "./_components/VersionComparisonPanel";
 import { VerdictHistogramChart } from "./_components/VerdictHistogramChart";
+import { useSessionTitles } from "./_hooks/useSessionTitles";
 import {
-  FLOW_WINDOWS,
-  MALFORMED_FAILURE,
-  NO_DATA,
+  UNCHANGED_MIN_PASSES,
   deriveFlowHealth,
   durationWords,
-  failureSentence,
+  emptyListWords,
   flowQuery,
-  flowWindow,
   histogramPoints,
-  metricTitle,
-  metricValue,
-  nudgeNoDataWhy,
-  parseFlowReadFailure,
+  messageGap,
+  metricWords,
   percentWords,
   readFlowBody,
-  unchangedCoverage,
   unchangedRowKey,
-  type FlowReadFailure,
   type FlowView,
-  type FlowWindowId,
 } from "./_lib/overlordFlowStatus";
+import { UNKNOWN_FORM, whyNotRead } from "./_lib/whyNotRead";
 
-function countValue(n: number | undefined): number | null {
-  return n === undefined ? null : n;
-}
-
-const UNKNOWN_TITLE = "unknown — coord's answer did not carry this number";
+const WINDOW_IDS: Record<ActivityHours, string> = {
+  24: "24h",
+  168: "7d",
+  720: "30d",
+};
 
 function MetricTile({
   title,
   explain,
   stats,
+  reading,
   testId,
 }: {
   title: string;
   explain: string;
   stats: Stat[];
+  /** Nothing has answered yet, which is not the same as "not known". */
+  reading: boolean;
   testId: string;
 }) {
   return (
     <section className="space-y-1.5" data-testid={testId}>
-      <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground m-0">
-        {title}
-      </h2>
-      <StatCluster stats={stats} />
+      <h2 className="text-xs font-medium text-muted-foreground m-0">{title}</h2>
+      <StatCluster
+        stats={reading ? stats.map((s) => ({ ...s, value: null })) : stats}
+      />
       <p className="text-[11px] text-muted-foreground m-0">{explain}</p>
     </section>
   );
@@ -104,55 +110,58 @@ function MetricTile({
 
 function timeToCloseStats(v: FlowView | null): Stat[] {
   const t = v?.timeToClose;
-  const noData = "no session that stopped in this window has been closed yet";
   return [
     {
       key: "median",
-      label: "median",
-      value: t ? metricValue(t.medianSecs, durationWords) : null,
-      title: t ? metricTitle(t.medianSecs, noData) : UNKNOWN_TITLE,
+      label: "half of them within",
+      value: metricWords(t?.medianSecs, durationWords, "none closed"),
       "data-testid": "overlord-flow-ttc-median",
     },
     {
       key: "p90",
-      label: "p90",
-      value: t ? metricValue(t.p90Secs, durationWords) : null,
-      title: t ? metricTitle(t.p90Secs, noData) : UNKNOWN_TITLE,
+      label: "nine of ten within",
+      value: metricWords(t?.p90Secs, durationWords, "none closed"),
       "data-testid": "overlord-flow-ttc-p90",
     },
     {
       key: "count",
       label: "closed",
-      value: countValue(t?.count),
+      value: t?.count ?? NOT_KNOWN,
       "data-testid": "overlord-flow-ttc-count",
     },
     {
       key: "triage",
-      label: "by triage",
-      value: countValue(t?.byTriage),
+      label: "closed by a round",
+      value: t?.byTriage ?? NOT_KNOWN,
       tone: "muted",
-      title: "closed by triage's own close action",
       "data-testid": "overlord-flow-ttc-triage",
     },
     {
       key: "absent",
-      label: "gone from a full pass",
-      value: countValue(t?.byAbsent),
+      label: "gone in a later round",
+      value: t?.byAbsent ?? NOT_KNOWN,
       tone: "muted",
       title:
-        "no longer present in a later full pass on the same runner and build",
+        "No longer there in a later round over all open tabs, without a restart of the runner in between.",
       "data-testid": "overlord-flow-ttc-absent",
     },
     {
       key: "absentUnproven",
-      label: "gone across a restart",
-      value: countValue(t?.absentUnproven),
+      label: "gone after a restart",
+      value: t?.absentUnproven ?? NOT_KNOWN,
       tone: "muted",
       title:
-        "stopped, then missing from a later full pass after the runner restarted (a rebuild, or a restart onto the same build) or when either pass could not say which runner it read: a restart ends every session in it, so these are not counted as closed",
+        "No longer there after the runner had restarted, or where it is not known which runner it was. A restart ends every session, so these do not count as closed.",
       "data-testid": "overlord-flow-ttc-absent-unproven",
     },
   ];
+}
+
+/** "4 of 10"; not known when one of the two is. */
+function outOf(part: number | undefined, all: number | undefined): string {
+  return part === undefined || all === undefined
+    ? NOT_KNOWN
+    : `${part} of ${all}`;
 }
 
 function nudgeProgressStats(v: FlowView | null): Stat[] {
@@ -160,144 +169,110 @@ function nudgeProgressStats(v: FlowView | null): Stat[] {
   return [
     {
       key: "rate",
-      label: "progressed",
-      value: n ? metricValue(n.progressRate, percentWords) : null,
-      title: n
-        ? metricTitle(n.progressRate, nudgeNoDataWhy(n, "progress"))
-        : UNKNOWN_TITLE,
+      label: "went on",
+      value: metricWords(
+        n?.progressRate,
+        percentWords,
+        n ? messageGap(n, "progress") : null
+      ),
       "data-testid": "overlord-flow-nudge-progress-rate",
     },
     {
       key: "progressed",
-      label: "of nudged",
-      value:
-        n && n.progressed !== undefined && n.nudged !== undefined
-          ? `${n.progressed}/${n.nudged}`
-          : null,
+      label: "messages with work after them",
+      value: outOf(n?.progressed, n?.nudged),
       "data-testid": "overlord-flow-nudge-counts",
     },
     {
       key: "unmeasured",
-      label: "unmeasured",
-      value: countValue(n?.unmeasured),
+      label: "not known if it went on",
+      value: n?.unmeasured ?? NOT_KNOWN,
       tone: "muted",
       title:
-        "nudges whose following rows never measured progress — counted apart, never as no progress",
+        "No later round measured whether these sessions worked, so they are not in the percentage.",
       "data-testid": "overlord-flow-nudge-unmeasured",
     },
     {
       key: "pending",
-      label: "awaiting a later pass",
-      value: countValue(n?.pending),
+      label: "not looked at again yet",
+      value: n?.pending ?? NOT_KNOWN,
       tone: "muted",
       title:
-        "delivered nudges with no later sighting of the session and no close yet — in no rate, because they have had no chance to show an effect",
+        "No round has seen these sessions since their message, so they are not in the percentage.",
       "data-testid": "overlord-flow-nudge-pending",
     },
   ];
 }
 
-/**
- * `finished / (nudged - finishUnproven)` — the fraction coord's `finish_rate`
- * is. A coord that sends no `finish_unproven` predates the split and divided
- * by `nudged`, so that is its denominator.
- */
-function finishCountsValue(n: FlowView["nudge"] | undefined): string | null {
-  if (!n || n.finished === undefined || n.nudged === undefined) return null;
-  return `${n.finished}/${n.nudged - (n.finishUnproven ?? 0)}`;
-}
-
 function nudgeFinishStats(v: FlowView | null): Stat[] {
   const n = v?.nudge;
+  // The fraction coord's `finish_rate` is. A coord that sends no
+  // `finish_unproven` predates the split and divided by `nudged`.
+  const ends =
+    n?.nudged === undefined ? undefined : n.nudged - (n.finishUnproven ?? 0);
   return [
     {
       key: "rate",
       label: "finished",
-      value: n ? metricValue(n.finishRate, percentWords) : null,
-      title: n
-        ? metricTitle(n.finishRate, nudgeNoDataWhy(n, "finish"))
-        : UNKNOWN_TITLE,
+      value: metricWords(
+        n?.finishRate,
+        percentWords,
+        n ? messageGap(n, "finish") : null
+      ),
       "data-testid": "overlord-flow-nudge-finish-rate",
     },
     {
       key: "finished",
-      // A coord that sends no `finish_unproven` divided by every nudge, so
-      // the denominator is not "known outcome" there and must not say so.
-      label: n?.finishUnproven === undefined ? "of nudged" : "of known outcome",
-      value: finishCountsValue(n),
+      label: "messages with a finish after them",
+      value: outOf(n?.finished, ends),
       title:
         n?.finishUnproven === undefined
-          ? "finished out of every nudged session: this coord does not count sessions gone across a restart apart, so they are in the denominator as not finished"
-          : "finished out of the nudged sessions whose outcome is known: the rate's own numerator and denominator, so sessions gone across a restart are left out",
+          ? undefined
+          : "Without the sessions that are gone after a restart.",
       "data-testid": "overlord-flow-nudge-finish-counts",
     },
     {
       key: "unproven",
-      label: "gone across a restart",
-      value: countValue(n?.finishUnproven),
+      label: "gone after a restart",
+      value: n?.finishUnproven ?? NOT_KNOWN,
       tone: "muted",
       title:
-        "nudged, then missing from a later full pass after the runner restarted (a rebuild, or a restart onto the same build) or when either pass could not say which runner it read: unknown whether they finished, so not in the rate",
+        "No longer there after the runner had restarted, or where it is not known which runner it was. Whether they finished is not known, so they are not in the percentage.",
       "data-testid": "overlord-flow-nudge-finish-unproven",
     },
   ];
 }
 
-const NO_PASS_TITLE = "no data — no pass was recorded in this window";
-
-/** Appended to a not-an-all-clear sentence that stands on the last good read. */
-const STALE_SUFFIX =
-  " That was the last good read — the latest refresh failed, so this may no longer hold.";
-
 function unknownShareStats(v: FlowView | null): Stat[] {
   const latest = v?.latestUnknown;
-  const share =
-    latest === undefined || v === null
-      ? undefined
-      : latest === null
-        ? null
-        : latest.share;
+  const share = latest === null ? null : latest?.share;
   return [
     {
       key: "share",
-      label: "unknown",
-      value: metricValue(share, percentWords),
-      title:
-        latest === null
-          ? NO_PASS_TITLE
-          : share === null
-            ? "no data — the latest pass screened no terminal"
-            : share === undefined
-              ? UNKNOWN_TITLE
-              : undefined,
+      label: "could not be read",
+      value: metricWords(
+        share,
+        percentWords,
+        latest === null ? "no round in this time" : "the last round has no tabs"
+      ),
       tone: typeof share === "number" && share > 0 ? "warning" : "default",
       "data-testid": "overlord-flow-unknown-share",
     },
     {
       key: "rows",
-      label: "of rows",
-      // Coord's empty list says the same thing for both stats: no pass, so
-      // "no data" — never a `–` (unknown) beside a "no data" share.
-      value:
-        latest === null
-          ? NO_DATA
-          : latest
-            ? `${latest.unknownRows}/${latest.rows}`
-            : null,
-      title:
-        latest === null ? NO_PASS_TITLE : latest ? undefined : UNKNOWN_TITLE,
+      label: "tabs",
+      value: outOf(latest?.unknownRows, latest?.rows),
       "data-testid": "overlord-flow-unknown-rows",
     },
   ];
 }
 
 export default function CoordOverlordFlowPage() {
-  const [windowId, setWindowId] = useState<FlowWindowId>("7d");
+  const [hours, setHours] = useState<ActivityHours>(168);
+  /** The last good answer for the current window. */
   const [view, setView] = useState<FlowView | null>(null);
-  /** True once a read has SUCCEEDED for the current window. */
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [failure, setFailure] = useState<FlowReadFailure | null>(null);
+  /** Why the newest read failed. */
+  const [error, setError] = useState<string | null>(null);
   /** Only the newest read may land — a window change supersedes the rest. */
   const reqRef = useRef(0);
   /** Lets the page's refresh re-read the separately fetched pass list. */
@@ -306,32 +281,21 @@ export default function CoordOverlordFlowPage() {
   const fetchFlow = useCallback(async () => {
     const req = ++reqRef.current;
     try {
-      const body = readFlowBody(await fetchOverlordFlow(flowQuery(windowId)));
+      const body = readFlowBody(await fetchOverlordFlow(flowQuery(hours)));
       if (reqRef.current !== req) return;
-      if (!body) {
-        setFailed(true);
-        setFailure(MALFORMED_FAILURE);
-        return;
-      }
-      setView(body);
-      setLoaded(true);
-      setFailed(false);
-      setFailure(null);
+      if (body) setView(body);
+      setError(body ? null : UNKNOWN_FORM);
     } catch (e) {
-      if (reqRef.current !== req) return;
-      setFailed(true);
-      setFailure(parseFlowReadFailure(e));
+      if (reqRef.current === req) setError(whyNotRead(e));
     }
-  }, [windowId]);
+  }, [hours]);
 
   useEffect(() => {
     // A new window owns nothing the old one read: its numbers are about a
-    // different span, so they go, and "loaded" with them — a failure of the
-    // new read is then UNKNOWN, never the old numbers relabelled.
+    // different span, so they go — a failure of the new read is then UNKNOWN,
+    // never the old numbers relabelled.
     setView(null);
-    setLoaded(false);
-    setFailed(false);
-    setFailure(null);
+    setError(null);
     void fetchFlow();
   }, [fetchFlow]);
 
@@ -340,22 +304,25 @@ export default function CoordOverlordFlowPage() {
     await fetchFlow();
   }, [fetchFlow]);
 
-  const win = flowWindow(windowId);
-  const health = useMemo(
-    () => deriveFlowHealth({ view, loaded, failed, failure, windowId }),
-    [view, loaded, failed, failure, windowId]
-  );
-  const unknown = readIsUnknown(loaded, failed);
-  const shown = loaded ? view : null;
+  const now = Date.now();
+  const windowWords = `the last ${WINDOW_WORDS[hours]}`;
+  const failed = error !== null;
+  const unknown = readIsUnknown(view !== null, failed);
   /** Nothing has answered yet: "not read" here would blame a read still running. */
-  const reading = !loaded && !failed;
-  const capped = shown?.truncated === true;
+  const reading = view === null && !failed;
+  const capped = view?.truncated === true;
+  const health = deriveFlowHealth({ view, error, hours, now });
   const points = useMemo(
-    () => (shown?.series ? histogramPoints(shown.series) : null),
-    [shown]
+    () => (view?.series ? histogramPoints(view.series) : null),
+    [view]
   );
-  /** The strip reads the same verdict through `deriveFlowHealth`. */
-  const coverage = shown ? unchangedCoverage(shown, win.words) : null;
+  const titleOf = useSessionTitles(
+    useMemo(
+      () => view?.unchanged?.map((r) => r.claude_session_id) ?? [],
+      [view]
+    )
+  );
+  const empty = emptyListWords(view, failed, hours);
 
   return (
     <div
@@ -371,31 +338,38 @@ export default function CoordOverlordFlowPage() {
       />
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {FLOW_WINDOWS.map((w) => (
-          <Button
-            key={w.id}
-            size="sm"
-            variant={windowId === w.id ? "secondary" : "ghost"}
-            aria-pressed={windowId === w.id}
-            onClick={() => setWindowId(w.id)}
-            data-testid={`overlord-flow-window-${w.id}`}
-          >
-            {w.id}
-          </Button>
-        ))}
+        <div
+          role="group"
+          aria-label="How far back"
+          className="flex items-center gap-0.5"
+        >
+          {ACTIVITY_WINDOWS.map((w) => (
+            <Button
+              {...NAVIGATION_ONLY_PROPS}
+              key={w}
+              size="sm"
+              variant={hours === w ? "secondary" : "ghost"}
+              className="px-2 text-xs"
+              aria-pressed={hours === w}
+              onClick={() => setHours(w)}
+              data-testid={`overlord-flow-window-${WINDOW_IDS[w]}`}
+            >
+              {WINDOW_WORDS[w]}
+            </Button>
+          ))}
+        </div>
         <RefreshButton
           onRefresh={refresh}
-          label="Refresh session flow"
-          title="Re-reads coord's flow metrics for the selected window now"
+          label="Read the records again"
+          title="Reads the rounds up to now. The page does not do this by itself."
           data-testid="overlord-flow-refresh"
         />
-        {unknown && failure && (
+        {unknown && (
           <p
             className="text-xs text-muted-foreground m-0"
             data-testid="overlord-flow-unknown"
           >
-            Unknown — {failureSentence(failure)}. Every number below is a dash,
-            not a zero.
+            No number below is known. That does not mean zero.
           </p>
         )}
       </div>
@@ -405,154 +379,110 @@ export default function CoordOverlordFlowPage() {
         data-testid="overlord-flow-tiles"
       >
         <MetricTile
-          title="Time to close"
-          explain="From a session's first STOPPED row to its close — by triage, or by being gone from a later full pass."
-          stats={timeToCloseStats(shown)}
+          title="From stopping to closing"
+          explain="Time from the first round that found a session stopped until it was closed, or gone in a later round."
+          stats={timeToCloseStats(view)}
+          reading={reading}
           testId="overlord-flow-tile-ttc"
         />
         <MetricTile
-          title="Nudge → progress"
-          explain="Nudges followed, within the next passes, by a work tool call."
-          stats={nudgeProgressStats(shown)}
+          title="Went on after a message"
+          explain="How often the next rounds saw that the session had worked again."
+          stats={nudgeProgressStats(view)}
+          reading={reading}
           testId="overlord-flow-tile-nudge-progress"
         />
         <MetricTile
-          title="Nudge → finished"
-          explain="Nudges followed, within the next passes, by a finished verdict or a close."
-          stats={nudgeFinishStats(shown)}
+          title="Finished after a message"
+          explain="How often the next rounds found the session finished or closed."
+          stats={nudgeFinishStats(view)}
+          reading={reading}
           testId="overlord-flow-tile-nudge-finished"
         />
         <MetricTile
-          title="Unknown share, latest pass"
-          explain="Terminals the most recent pass could not classify."
-          stats={unknownShareStats(shown)}
+          title="Could not be read, last round"
+          explain="Open tabs whose state the last round could not find out."
+          stats={unknownShareStats(view)}
+          reading={reading}
           testId="overlord-flow-tile-unknown"
         />
       </div>
 
       <section className="space-y-2" data-testid="overlord-flow-unchanged">
-        <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground m-0">
-          Unchanged across consecutive full passes
+        <h2 className="text-sm font-semibold m-0">
+          Stayed the same in the last{" "}
+          {view?.unchangedMinPasses ?? UNCHANGED_MIN_PASSES} rounds
         </h2>
-        {shown?.unchangedTruncated === undefined &&
-          shown?.unchanged &&
-          shown.unchanged.length > 0 && (
+        {view?.unchangedTruncated === undefined &&
+          view?.unchanged &&
+          view.unchanged.length > 0 && (
             <p
               className="text-xs text-muted-foreground m-0"
               data-testid="overlord-flow-unchanged-cut-unknown"
             >
-              Coord did not say whether it cut this list, so more sessions may
-              have sat unchanged.
+              It is not known whether this list is complete.
             </p>
           )}
-        {shown?.unchangedTruncated === true && shown.unchanged && (
+        {view?.unchangedTruncated === true && view.unchanged && (
           <p
             className="text-xs text-muted-foreground m-0"
             data-testid="overlord-flow-unchanged-cut"
           >
-            Coord cut this list: these {shown.unchanged.length} held longest,
-            and more sessions sat unchanged.
+            These {view.unchanged.length} have stayed the same longest. There
+            are more, which are not listed here.
           </p>
         )}
         <RecordList
-          items={shown?.unchanged ?? []}
+          items={view?.unchanged ?? []}
           itemKey={unchangedRowKey}
-          loaded={loaded || failed}
+          loaded={!reading}
           skeletonRows={3}
           renderRow={(r, ctx) => (
             <UnchangedRow
               row={r}
+              title={titleOf(r.claude_session_id)}
+              now={now}
               expanded={ctx.expanded}
               onToggle={ctx.onToggle}
             />
           )}
           empty={
-            unknown ? (
-              <p
-                className="text-sm text-muted-foreground italic m-0"
-                data-testid="overlord-flow-unchanged-unknown"
-              >
-                Unknown —{" "}
-                {failure ? failureSentence(failure) : "the read did not land"}.
-                This is not an empty list.
-              </p>
-            ) : shown && shown.unchanged === null ? (
-              <p
-                className="text-sm text-muted-foreground italic m-0"
-                data-testid="overlord-flow-unchanged-absent"
-              >
-                Unknown — coord&apos;s answer did not carry the unchanged list.
-              </p>
-            ) : failed &&
-              shown &&
-              shown.passesConsidered !== 0 &&
-              coverage?.everyRunnerCovered ? (
-              // Stale wording only over a last good read that WAS an
-              // all-clear; otherwise the branches below keep their
-              // not-an-all-clear sentence and say the refresh failed.
-              <p
-                className="text-sm text-muted-foreground italic m-0"
-                data-testid="overlord-flow-unchanged-stale-empty"
-              >
-                None at the last good read — the latest refresh failed, so this
-                may no longer hold.
-              </p>
-            ) : shown && shown.passesConsidered === 0 ? (
-              // An empty list over NO pass is not an all-clear: nothing was
-              // screened, so nothing could be seen staying unchanged.
-              <p
-                className="text-sm text-muted-foreground italic m-0"
-                data-testid="overlord-flow-unchanged-no-pass"
-              >
-                No triage pass recorded in {win.words} — no session could be
-                seen staying unchanged, so this is not an all-clear.
-                {failed ? STALE_SUFFIX : null}
-              </p>
-            ) : coverage && !coverage.everyRunnerCovered ? (
-              <p
-                className="text-sm text-muted-foreground italic m-0"
-                data-testid="overlord-flow-unchanged-not-confirmed"
-              >
-                None listed, but {coverage.sentence}. This is not an all-clear.
-                {failed ? STALE_SUFFIX : null}
-              </p>
-            ) : (
-              <p
-                className="text-sm text-muted-foreground italic m-0"
-                data-testid="overlord-flow-unchanged-empty"
-              >
-                No session held the same verdict and reasons across consecutive
-                full passes in {win.words}.
-              </p>
-            )
+            <p
+              className="text-sm text-muted-foreground italic m-0"
+              data-testid={`overlord-flow-unchanged-${empty.id}`}
+            >
+              {empty.words}
+            </p>
           }
         />
       </section>
 
       <VerdictHistogramChart
         points={points}
-        windowWords={win.words}
-        truncated={shown?.seriesTruncated}
+        windowWords={windowWords}
+        now={now}
+        truncated={view?.seriesTruncated}
         reading={reading}
         capped={capped}
       />
 
       <ClosedSessionsPanel
-        closed={shown?.closed ?? null}
-        total={shown?.timeToClose.count}
-        windowWords={win.words}
+        closed={view?.closed ?? null}
+        total={view?.timeToClose.count}
+        windowWords={windowWords}
+        now={now}
         reading={reading}
         capped={capped}
       />
 
       <VersionComparisonPanel
-        groups={shown?.groups ?? null}
+        groups={view?.groups ?? null}
         reading={reading}
         capped={capped}
-        unchangedMinPasses={shown?.unchangedMinPasses}
+        unchangedMinPasses={view?.unchangedMinPasses}
       />
 
-      <PassesPanel windowId={windowId} refreshNonce={refreshNonce} />
+      <PassesPanel hours={hours} refreshNonce={refreshNonce} />
     </div>
   );
 }

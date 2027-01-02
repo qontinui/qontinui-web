@@ -35,6 +35,13 @@
  */
 
 import type { BrowserContext } from "@playwright/test";
+import { overlordActivity } from "./overlord-activity";
+import {
+  overlordClauses,
+  overlordDocument,
+  overlordVersion,
+  overlordVersions,
+} from "./overlord-documents";
 
 export interface HermeticStub {
   /** Anchored against the URL path (query excluded by the trailing group). */
@@ -197,6 +204,46 @@ export const HERMETIC_STUBS: readonly HermeticStub[] = [
       declared_skipped: [],
     },
     note: "AgentCatalog{agents, sources_unread, declared_skipped} (qontinui-coord#4585 crates/coord/src/agent_registry_catalog.rs, values build_catalog can derive; consumed by lib/api/agent-registry.ts getAgentCatalog) — coord proxy, no coord process in CI",
+  },
+  {
+    // What the overlord did: read on load by `/admin/coord/overlord`, and by its
+    // Rules and Training pages for how often each rule and comment decided. The
+    // backend resolves the operator's tenant and reads the ledger through coord,
+    // so with no coord it 502s. POPULATED, as the agent registry above is: no IR
+    // spec covers these pages, and an empty answer would leave their renderers
+    // unexecuted. Anchored, so the ledger and the verdict route beside it fall
+    // through.
+    pattern: /\/api\/v1\/admin\/coord\/overlord\/activity(\?|$)/,
+    body: overlordActivity,
+    note: "OverlordActivity (endpoints/overlord_activity.py get_overlord_activity response_model; lib/api/operations/overlordActivity.ts) — coord proxy, no coord process in CI",
+  },
+  {
+    // The overlord's rules and the comments on its decisions: read on load by
+    // `/admin/coord/overlord/rules` and `…/training`, the versions from the second
+    // visit on. POPULATED, as the activity above is. Anchored to these two
+    // documents; the other policies fall through.
+    pattern:
+      /\/operations\/coord\/prompt-documents\/policy\/overlord-(rules|examples)(\?|$)/,
+    body: overlordDocument,
+    note: "PromptDocument (admin/coord/prompt-documents/types.ts) — coord proxy, no coord process in CI",
+  },
+  {
+    pattern:
+      /\/operations\/coord\/prompt-documents\/policy\/overlord-(rules|examples)\/clauses(\?|$)/,
+    body: overlordClauses,
+    note: "ListClausesResponse {clauses} (admin/coord/prompt-documents/types.ts) — coord proxy, no coord process in CI",
+  },
+  {
+    pattern:
+      /\/operations\/coord\/prompt-documents\/policy\/overlord-(rules|examples)\/versions(\?|$)/,
+    body: overlordVersions,
+    note: "ListVersionsResponse (admin/coord/prompt-documents/types.ts) — coord proxy, no coord process in CI",
+  },
+  {
+    pattern:
+      /\/operations\/coord\/prompt-documents\/policy\/overlord-(rules|examples)\/versions\/\d+(\?|$)/,
+    body: overlordVersion,
+    note: "PromptDocumentVersion (admin/coord/prompt-documents/types.ts) — coord proxy, no coord process in CI",
   },
   {
     pattern: /\/api\/v1\/operations\/tenants(\?|$)/,

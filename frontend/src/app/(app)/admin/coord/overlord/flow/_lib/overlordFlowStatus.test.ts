@@ -10,52 +10,59 @@ import {
   VERSION_OLD,
 } from "../__fixtures__/flow";
 import {
-  NO_DATA,
+  SEGMENT_GAP_PX,
+  UNCHANGED_MIN_PASSES,
   closedCountMismatch,
-  closedSessionHref,
-  closedSessionLabel,
+  closedIds,
   countWords,
   deriveFlowHealth,
   durationWords,
-  failureSentence,
+  emptyListWords,
   flowQuery,
+  groupVersionWords,
   histogramPoints,
-  labelHref,
-  lastInterventionWords,
-  metricTitle,
-  metricValue,
-  nudgeNoDataWhy,
-  parseFlowReadFailure,
-  passWord,
+  insetSegment,
+  judgmentHref,
+  laterStopAt,
+  messageGap,
+  metricWords,
+  modeWords,
   percentWords,
   readFlowBody,
-  laterStopAt,
+  rowName,
   scopeCounts,
-  sessionHref,
-  SEGMENT_GAP_PX,
-  UNCHANGED_MIN_PASSES,
-  insetSegment,
-  unchangedCoverage,
+  scopeWords,
+  unchangedGap,
   unchangedRowKey,
   versionChanges,
-  versionMapWords,
-  versionWords,
-  groupVersionWords,
   type ClosedSession,
   type ClosedSessions,
+  type FlowHealth,
   type FlowView,
   type VersionGroup,
 } from "./overlordFlowStatus";
 
+const NOW = new Date(2026, 9, 24, 14, 5).getTime();
+
+/** The first line over an answer in the 7 days' window, unless it says otherwise. */
+function health(
+  view: FlowView | null,
+  over: Partial<Parameters<typeof deriveFlowHealth>[0]> = {}
+): FlowHealth {
+  return deriveFlowHealth({ view, error: null, hours: 168, now: NOW, ...over });
+}
+
+const badges = (h: FlowHealth) => h.badges.map((b) => b.label);
+
 describe("flowQuery", () => {
   it("maps each window onto contract §2's window_hours", () => {
-    expect(flowQuery("24h")).toBe(
+    expect(flowQuery(24)).toBe(
       "window_hours=24&unchanged_min_passes=3&group_by=overlord_version"
     );
-    expect(flowQuery("7d")).toBe(
+    expect(flowQuery(168)).toBe(
       "window_hours=168&unchanged_min_passes=3&group_by=overlord_version"
     );
-    expect(flowQuery("30d")).toBe(
+    expect(flowQuery(720)).toBe(
       "window_hours=720&unchanged_min_passes=3&group_by=overlord_version"
     );
   });
@@ -128,15 +135,16 @@ describe("the fields coord serves beyond the tiles", () => {
   it("says so when the tile's count and an uncut list disagree", () => {
     const closed = view().closed as ClosedSessions;
     expect(closedCountMismatch(closed, closed.sessions.length)).toBeNull();
-    expect(closedCountMismatch(closed, 9)).toContain(
-      "counted 9 closed sessions but listed 4"
+    expect(closedCountMismatch(closed, 9)).toBe(
+      "9 sessions were closed, but 4 are listed here: some may be missing."
     );
     expect(closedCountMismatch({ ...closed, truncated: true }, 9)).toBeNull();
   });
 
-  it("labels a closed row without leading on a bare id", () => {
-    expect(closedSessionLabel(SESSION_ID)).toBe("session 6f1c2d3e");
-    expect(closedSessionLabel("terminal:term-3")).toBe("terminal term-3");
+  it("calls a session by its name, else by the start of its id", () => {
+    expect(rowName("fix the gate", SESSION_ID, "term-7")).toBe("fix the gate");
+    expect(rowName(null, SESSION_ID, "term-7")).toBe("Session 6f1c2d3e");
+    expect(rowName(null, null, "e7e15a51-8e8a")).toBe("Tab e7e15a51");
   });
 
   it("names a later stop only when the last stop differs from the first", () => {
@@ -152,9 +160,15 @@ describe("the fields coord serves beyond the tiles", () => {
     ).toBeNull();
   });
 
-  it("links a closed session only when its key is a proven session id", () => {
-    expect(closedSessionHref(SESSION_ID)).toBe(`/sessions/${SESSION_ID}`);
-    expect(closedSessionHref("terminal:term-3")).toBeNull();
+  it("reads a closed session's key as a session only when one was proven", () => {
+    expect(closedIds(SESSION_ID)).toEqual({
+      sessionId: SESSION_ID,
+      terminalId: null,
+    });
+    expect(closedIds("terminal:term-3")).toEqual({
+      sessionId: null,
+      terminalId: "term-3",
+    });
   });
 
   it("keeps one session on two runners as two rows", () => {
@@ -182,10 +196,7 @@ describe("the fields coord serves beyond the tiles", () => {
       latestUnknownShare: 0.05,
     });
     expect(groupVersionWords(VERSION_DIGEST)).toBe("9f86d08188");
-    expect(groupVersionWords(null)).toBe("not read");
-    // A pass's own triage sha keeps its wording: there null is none recorded.
-    expect(versionWords(VERSION_OLD)).toBe("2d0c39d0d5");
-    expect(versionWords(null)).toBe("none recorded");
+    expect(groupVersionWords(null)).toBe("not known");
   });
 
   it("applies the list rules to a version's own unchanged list", () => {
@@ -219,10 +230,6 @@ describe("the fields coord serves beyond the tiles", () => {
         ],
       }).latestUnknownShare
     ).toBeNull();
-  });
-
-  it("words a missing version as unknown, not as none recorded", () => {
-    expect(versionWords(undefined)).toBe("unknown");
   });
 
   it("reads a version map that cannot be read as not served, keeping the table", () => {
@@ -263,24 +270,24 @@ describe("the fields coord serves beyond the tiles", () => {
         runner_git_sha: "r2",
         "next-move.md": "n",
       }),
+      g({
+        "triage-sessions.py": "t1",
+        runner_git_sha: "r2",
+        "next-move.md": "n2",
+        "new.py": "1",
+        "newer.py": "1",
+      }),
     ];
     expect(versionChanges(groups, 0)).toBeNull();
     expect(versionChanges(groups, 1)).toBeNull();
     // Skips the unknown group to compare against the last readable map.
-    expect(versionChanges(groups, 2)).toEqual(["runner_git_sha"]);
+    expect(versionChanges(groups, 2)).toEqual(["the runner"]);
     expect(versionChanges(groups, 3)).toBeNull();
     // An entry only one side recorded is named: it may differ.
-    expect(versionChanges(groups, 4)).toEqual(["next-move.md"]);
+    expect(versionChanges(groups, 4)).toEqual(["/next-move"]);
     expect(versionChanges(groups, 5)).toEqual([]);
-  });
-
-  it("words a version map entry by entry, sorted", () => {
-    expect(versionMapWords({ b: "0123456789abc", a: "fedcba9876543" })).toBe(
-      "a fedcba9876 · b 0123456789"
-    );
-    expect(versionMapWords(null)).toBeNull();
-    expect(versionMapWords(undefined)).toBeNull();
-    expect(versionMapWords({})).toBeNull();
+    // What the page has no words for is not named, but not hidden either.
+    expect(versionChanges(groups, 6)).toEqual(["/next-move", "other parts"]);
   });
 
   it.each([
@@ -294,28 +301,25 @@ describe("the fields coord serves beyond the tiles", () => {
   });
 });
 
-describe("nudgeNoDataWhy", () => {
-  it("claims only delivery, since coord's counts exclude a failed nudge", () => {
-    expect(nudgeNoDataWhy({ nudged: 0, pending: 0 }, "progress")).toBe(
-      "no nudge was delivered in this window"
+describe("messageGap", () => {
+  it("says that no message was sent only when none was", () => {
+    expect(messageGap({ nudged: 0, pending: 0 }, "progress")).toBe(
+      "no message was sent"
+    );
+    expect(messageGap({ nudged: 0, pending: 2 }, "finish")).toBe(
+      "no round has looked again yet"
+    );
+    expect(messageGap({ nudged: 4, pending: 0 }, "progress")).toBe(
+      "no later round measured it"
+    );
+    expect(messageGap({ nudged: 4, pending: 0 }, "finish")).toBe(
+      "the tabs are gone after a restart"
     );
   });
 
-  it("never says that of nudges sent but not yet measured", () => {
-    expect(nudgeNoDataWhy({ nudged: 4, pending: 0 }, "progress")).toBe(
-      "no nudge in this window has a progress measurement yet"
-    );
-    expect(nudgeNoDataWhy({ nudged: 4, pending: 0 }, "finish")).toBe(
-      "no nudge in this window has a known outcome"
-    );
-    expect(nudgeNoDataWhy({ nudged: 0, pending: 2 }, "finish")).toBe(
-      "2 delivered, and no later pass has seen those sessions yet"
-    );
-  });
-
-  it("does not assert none when a count did not arrive", () => {
-    expect(nudgeNoDataWhy({ nudged: 0, pending: undefined }, "progress")).toBe(
-      "no nudge has been measured in this window"
+  it("gives no reason when a count did not arrive", () => {
+    expect(messageGap({ nudged: 0, pending: undefined }, "progress")).toBe(
+      null
     );
   });
 });
@@ -458,19 +462,37 @@ describe("readFlowBody", () => {
   });
 
   it("is never green when an unreadable row was the only stuck session", () => {
-    const h = deriveFlowHealth({
-      view: readFlowBody({
+    const h = health(
+      readFlowBody({
         ...FULL_FLOW,
         full_passes_by_runner: RUNNERS_ALL_COVERED,
         unchanged: [{ ...FULL_FLOW.unchanged[0], terminal_id: null }],
-      })!,
-      loaded: true,
-      failed: false,
-      failure: null,
-      windowId: "7d",
-    });
+      })
+    );
     expect(h.level).toBe("amber");
-    expect(h.headline).toBe("Session flow is partly unknown");
+    expect(h.headline).toBe("Some of the records could not be read.");
+  });
+
+  it("keeps a session without a look apart from a look it cannot read", () => {
+    const look = {
+      intervention_id: "i",
+      stop_class: "B",
+      verb: "leave",
+      mode: "shadow",
+      executed: null,
+      outcome: null,
+      observed_at: "2026-10-23T19:00:00Z",
+    };
+    const parsed = (last_intervention: unknown) =>
+      readFlowBody({
+        ...FULL_FLOW,
+        unchanged: [{ ...FULL_FLOW.unchanged[0], last_intervention }],
+      })?.unchanged?.[0]?.last_intervention;
+    expect(parsed(look)).toEqual(look);
+    expect(parsed(null)).toBeNull();
+    expect(parsed(undefined)).toBeUndefined();
+    expect(parsed({ stop_class: "A" })).toBeUndefined();
+    expect(parsed("A")).toBeUndefined();
   });
 });
 
@@ -574,373 +596,192 @@ describe("pass scope and mode", () => {
     ]);
     const points = histogramPoints(v.series!);
     expect(scopeCounts(points)).toEqual({ filtered: 1, unknown: 2 });
-    expect(passWord(points[0]!.scope)).toBe("unknown");
-    expect(passWord(points[1]!.mode)).toBe("act");
-  });
-});
-
-describe("lastInterventionWords", () => {
-  const proven: FlowUnchangedSession = {
-    key: "s",
-    claude_session_id: "s",
-    terminal_id: "t",
-    session_name: null,
-    verdict: "STOPPED",
-    reason_codes: [],
-    consecutive_full_passes: 3,
-    first_seen_at: "2026-10-23T08:00:00Z",
-    last_seen_at: "2026-10-23T20:00:00Z",
-  };
-  const judged = {
-    intervention_id: "i",
-    stop_class: "B",
-    verb: "leave",
-    mode: "shadow",
-    executed: null,
-    outcome: null,
-    observed_at: "2026-10-23T19:00:00Z",
-  };
-  const at = (iso: string) => `at ${iso}`;
-
-  it("names the judgment, and its outcome only when one was observed", () => {
-    expect(
-      lastInterventionWords({ ...proven, last_intervention: judged }, at)
-    ).toBe(
-      "Last /next-move: class B, leave (shadow), at 2026-10-23T19:00:00Z."
-    );
-    expect(
-      lastInterventionWords(
-        { ...proven, last_intervention: { ...judged, outcome: "did_work" } },
-        at
-      )
-    ).toContain("outcome did_work");
-  });
-
-  it("never lets a live judgment read as carried out unless it was", () => {
-    const live = { ...judged, mode: "live", verb: "nudge" };
-    const words = (executed: boolean | null) =>
-      lastInterventionWords(
-        { ...proven, last_intervention: { ...live, executed } },
-        at
-      );
-    expect(words(true)).toContain("nudge (live),");
-    expect(words(false)).toContain("nudge (live, not executed),");
-    expect(words(null)).toContain("nudge (live, execution not recorded),");
-  });
-
-  it("says a proven session has no judgment recorded, not that none happened", () => {
-    expect(
-      lastInterventionWords({ ...proven, last_intervention: null }, at)
-    ).toBe("No /next-move judgment is recorded for this session.");
-  });
-
-  it("reads the field through the parser: null stays an answer, junk is none", () => {
-    const body = (last: unknown) => ({
-      ...FULL_FLOW,
-      unchanged: [{ ...FULL_FLOW.unchanged[0], last_intervention: last }],
-    });
-    const parsed = (last: unknown) =>
-      readFlowBody(body(last))?.unchanged?.[0]?.last_intervention;
-    expect(parsed(judged)).toEqual(judged);
-    expect(parsed(null)).toBeNull();
-    expect(parsed(undefined)).toBeUndefined();
-    expect(parsed({ stop_class: "A" })).toBeUndefined();
-    expect(parsed("A")).toBeUndefined();
-  });
-
-  it("claims nothing for a coord without the field or an unproven session", () => {
-    expect(lastInterventionWords(proven, at)).toBeNull();
-    expect(
-      lastInterventionWords(
-        { ...proven, claude_session_id: null, last_intervention: null },
-        at
-      )
-    ).toBeNull();
+    expect(scopeWords(points[0]!.scope)).toBe("not known which tabs");
+    expect(modeWords(points[0]!.mode)).toBe("not known whether it acted");
+    expect(scopeWords(points[1]!.scope)).toBe("some of the tabs");
+    expect(modeWords(points[1]!.mode)).toBe("acted");
   });
 });
 
 describe("metric words", () => {
-  it("renders the three states distinctly", () => {
-    expect(metricValue(5400, durationWords)).toBe("1h 30m");
-    expect(metricValue(null, durationWords)).toBe(NO_DATA);
-    expect(metricValue(undefined, durationWords)).toBeNull();
-    expect(metricTitle(null, "why")).toBe("no data — why");
-    expect(metricTitle(undefined, "why")).toMatch(/^unknown/);
-    expect(metricTitle(1, "why")).toBeUndefined();
+  it("tells a number, a known gap and a number that did not arrive apart", () => {
+    const words = (m: number | null | undefined) =>
+      metricWords(m, durationWords, "none closed");
+    expect(words(5400)).toBe("1 hour and 30 minutes");
+    expect(words(null)).toBe("not known: none closed");
+    expect(words(undefined)).toBe("not known");
   });
 
-  it("formats durations and percentages", () => {
-    expect(durationWords(42)).toBe("42s");
-    expect(durationWords(120)).toBe("2m");
-    expect(durationWords(3600)).toBe("1h");
-    expect(durationWords(20000)).toBe("5h 33m");
-    expect(durationWords(90000)).toBe("1d 1h");
+  it("writes durations and percentages out", () => {
+    expect(durationWords(42)).toBe("less than a minute");
+    expect(durationWords(120)).toBe("2 minutes");
+    expect(durationWords(3600)).toBe("1 hour");
+    expect(durationWords(20000)).toBe("5 hours and 33 minutes");
+    expect(durationWords(90000)).toBe("1 day and 1 hour");
+    expect(durationWords(87208)).toBe("1 day");
     expect(percentWords(0)).toBe("0%");
-    expect(percentWords(0.004)).toBe("<1%");
+    expect(percentWords(0.004)).toBe("less than 1%");
     expect(percentWords(0.4)).toBe("40%");
-    expect(percentWords(0.996)).toBe(">99%");
+    expect(percentWords(0.996)).toBe("more than 99%");
     expect(percentWords(1)).toBe("100%");
-  });
-
-  it("renders a non-finite number as unknown, never as a percentage", () => {
-    for (const n of [Number.NaN, Number.POSITIVE_INFINITY, -Infinity]) {
-      expect(percentWords(n)).toBe("–");
-      expect(durationWords(n)).toBe("–");
-    }
-  });
-});
-
-describe("parseFlowReadFailure", () => {
-  it("reads coord's typed body behind the status", () => {
-    const f = parseFlowReadFailure(
-      new Error(
-        'GET /api/v1/operations/coord/overlord/flow?window_hours=24 failed: 503 - {"error":"schema_migration_pending","detail":"42P01"}'
-      )
-    );
-    expect(f).toEqual({
-      status: 503,
-      code: "schema_migration_pending",
-      detail: "42P01",
-    });
-    expect(failureSentence(f)).toMatch(/migration is pending/);
-  });
-
-  it("names a refused query's field", () => {
-    const f = parseFlowReadFailure(
-      new Error(
-        'GET /x failed: 422 - {"error":"invalid_shape","field":"window_hours"}'
-      )
-    );
-    expect(failureSentence(f)).toBe("coord refused the query (window_hours)");
-  });
-
-  it("is 'could not be reached' when no status came back", () => {
-    const f = parseFlowReadFailure(new TypeError("Failed to fetch"));
-    expect(f.status).toBeNull();
-    expect(failureSentence(f)).toBe("coord could not be reached");
   });
 });
 
 describe("deriveFlowHealth", () => {
   const view = readFlowBody(FULL_FLOW)!;
+  const nothingTheSame = (body: Record<string, unknown>) =>
+    readFlowBody({ ...FULL_FLOW, unchanged: [], ...body })!;
 
-  it("is UNKNOWN before any answer when the read failed", () => {
-    const h = deriveFlowHealth({
-      view: null,
-      loaded: false,
-      failed: true,
-      failure: { status: null, code: null, detail: null },
-      windowId: "7d",
-    });
+  it("tells reading apart from not known before any answer", () => {
+    expect(health(null).headline).toBe("Reading the records…");
+    const h = health(null, { error: "No connection to the server." });
     expect(h.level).toBe("amber");
-    expect(h.headline).toBe("Session flow is unknown");
-    expect(h.badges.map((b) => b.label)).toEqual([
-      "passes –",
-      "full –",
-      "census –",
-      "unchanged –",
+    expect(h.headline).toBe("Not known: the records could not be read.");
+    expect(h.detail).toBe("No connection to the server.");
+    expect(badges(h)).toEqual([]);
+  });
+
+  it("says from when it is after a failed refresh, and is not green", () => {
+    const until = new Date(2026, 9, 24, 14, 2).toISOString();
+    const old = { ...view, unchanged: [], until };
+    const error = "Coord could not be reached.";
+    const h = health(old, { error });
+    expect(h.level).toBe("amber");
+    expect(h.headline).toBe(
+      "The last refresh failed: this is how it stood at 14:02."
+    );
+    expect(h.detail).toBe(error);
+    expect(health({ ...old, until: null }, { error }).headline).toBe(
+      "The last refresh failed: this is how it stood before."
+    );
+  });
+
+  it("does not take a time without a round for good news", () => {
+    const h = health(
+      { ...view, passesConsidered: 0, unchanged: [] },
+      { hours: 24 }
+    );
+    expect(h.level).toBe("amber");
+    expect(h.headline).toBe("No round in the last 24 hours.");
+  });
+
+  it("counts the sessions that stayed the same", () => {
+    const h = health({ ...view, censusPassesConsidered: 1 });
+    expect(h.level).toBe("amber");
+    expect(h.headline).toBe(
+      "2 sessions have stayed the same in the last 3 rounds."
+    );
+    expect(badges(h)).toEqual([
+      "rounds 3",
+      "over all open tabs 2",
+      "complete 1",
+      "unchanged 2",
     ]);
+    const one = health({ ...view, unchanged: view.unchanged!.slice(1) });
+    expect(one.headline).toBe(
+      "1 session has stayed the same in the last 3 rounds."
+    );
+    expect(one.detail).toBe(
+      "Each round found it in the same state, for the same reasons."
+    );
   });
 
-  it("never paints green over a stale read", () => {
-    const h = deriveFlowHealth({
-      view: { ...view, unchanged: [] },
-      loaded: true,
-      failed: true,
-      failure: null,
-      windowId: "7d",
-    });
-    expect(h.level).toBe("amber");
-    expect(h.detail).toMatch(/^Last refresh failed/);
+  it.each([true, undefined])(
+    "says at least over a list whose cut is %s",
+    (unchangedTruncated) => {
+      const h = health({ ...view, unchangedTruncated });
+      expect(h.headline).toMatch(/^At least 2 sessions have stayed/);
+      expect(badges(h)).toContain("unchanged at least 2");
+    }
+  );
+
+  it("is green only when every runner had enough rounds", () => {
+    const h = health(
+      nothingTheSame({ full_passes_by_runner: RUNNERS_ALL_COVERED })
+    );
+    expect(h.level).toBe("green");
+    expect(h.headline).toBe(
+      "No session has stayed the same in the last 3 rounds."
+    );
+    expect(h.detail).toBe("3 rounds in the last 7 days.");
   });
 
-  it("is amber for a window with no pass — nothing measured is not an all-clear", () => {
-    const h = deriveFlowHealth({
-      view: { ...view, passesConsidered: 0, unchanged: [] },
-      loaded: true,
-      failed: false,
-      failure: null,
-      windowId: "24h",
-    });
-    expect(h.level).toBe("amber");
-    expect(h.headline).toBe("No triage pass recorded in the last 24 hours");
-  });
-
-  it("is amber over a truncated read, and when truncation is unstated", () => {
-    // Every runner is covered, so ONLY the truncation can hold green back.
-    const covered = readFlowBody({
-      ...FULL_FLOW,
-      full_passes_by_runner: RUNNERS_ALL_COVERED,
-      unchanged: [],
-    })!;
-    expect(
-      deriveFlowHealth({
-        view: covered,
-        loaded: true,
-        failed: false,
-        failure: null,
-        windowId: "7d",
-      }).level
-    ).toBe("green");
+  it("is amber over a read that was cut, or may have been", () => {
     for (const [truncated, headline] of [
-      [true, "Session flow over a truncated read"],
-      [undefined, "Whether this read was capped is unknown"],
+      [true, "Only the newest rounds could be read."],
+      [undefined, "It is not known whether all rounds were read."],
     ] as const) {
-      const capped = { ...covered, truncated };
-      const h = deriveFlowHealth({
-        view: capped,
-        loaded: true,
-        failed: false,
-        failure: null,
-        windowId: "7d",
-      });
+      const h = health(
+        // Every runner is covered, so ONLY the cut can hold green back.
+        nothingTheSame({
+          full_passes_by_runner: RUNNERS_ALL_COVERED,
+          truncated,
+        })
+      );
       expect(h.level).toBe("amber");
       expect(h.headline).toBe(headline);
-      // The list's empty sentence reads the same verdict, so it cannot
-      // state an all-clear the strip withholds.
-      expect(
-        unchangedCoverage(capped, "the last 7 days").everyRunnerCovered
-      ).toBe(false);
     }
-    expect(
-      unchangedCoverage(
-        { ...covered, passesConsidered: undefined },
-        "the last 7 days"
-      ).everyRunnerCovered
-    ).toBe(false);
   });
 
-  /** The strip for an empty unchanged list over a given flow body. */
-  const stripOver = (body: Record<string, unknown>) =>
-    deriveFlowHealth({
-      view: readFlowBody({ ...FULL_FLOW, unchanged: [], ...body })!,
-      loaded: true,
-      failed: false,
-      failure: null,
-      windowId: "7d",
-    });
-
-  it("is not green for two runners with 2 full passes each (a tenant total of 4)", () => {
-    const h = stripOver({
-      full_passes_considered: 4,
-      full_passes_by_runner: RUNNERS_TWO_SHORT,
-    });
-    expect(h.level).toBe("amber");
-    expect(h.headline).toBe("Unchanged sessions cannot be confirmed");
-    expect(h.detail).toBe(
-      "2 of 2 runners ran fewer than 3 full passes — their sessions cannot be judged unchanged"
-    );
-  });
-
-  it("is green only when every runner ran the applied number of full passes", () => {
-    const h = stripOver({ full_passes_by_runner: RUNNERS_ALL_COVERED });
-    expect(h.level).toBe("green");
-    expect(h.headline).toBe("No session is stuck unchanged");
-  });
-
-  it("is never green over an empty unchanged list coord cut", () => {
-    const h = stripOver({
+  it.each([
+    [
+      "two runners with 2 full passes each (a tenant total of 4)",
+      { full_passes_considered: 4, full_passes_by_runner: RUNNERS_TWO_SHORT },
+      "2 of 2 runners had fewer than 3 rounds over all open tabs.",
+    ],
+    [
+      "a list that was cut",
+      { unchanged_truncated: true },
+      "The list was cut short.",
+    ],
+    [
+      "a list that may have been cut",
+      { unchanged_truncated: undefined },
+      "It is not known whether the list is complete.",
+    ],
+    [
+      "absent per-runner counts, however many passes there were",
+      { full_passes_considered: 100, full_passes_by_runner: undefined },
+      "It is not known how many rounds each runner had.",
+    ],
+    [
+      "per-runner counts of which one cannot be read",
+      {
+        full_passes_by_runner: [RUNNERS_ALL_COVERED[0], { runner_port: 9877 }],
+      },
+      "It is not known how many rounds each runner had.",
+    ],
+    [
+      "no runner at all",
+      { full_passes_by_runner: [] },
+      "No runner had a round in the last 7 days.",
+    ],
+  ])("does not read an empty list as good news over %s", (_name, body, gap) => {
+    const v = nothingTheSame({
       full_passes_by_runner: RUNNERS_ALL_COVERED,
-      unchanged_truncated: true,
+      ...body,
     });
+    const h = health(v);
     expect(h.level).toBe("amber");
-    expect(h.detail).toBe(
-      "coord cut the unchanged list — unchanged cannot be confirmed"
-    );
-  });
-
-  it("is never green when coord did not say whether it cut the list", () => {
-    const h = stripOver({
-      full_passes_by_runner: RUNNERS_ALL_COVERED,
-      unchanged_truncated: undefined,
-    });
-    expect(h.level).toBe("amber");
-    expect(h.detail).toBe(
-      "coord did not say whether it cut the unchanged list — unchanged cannot be confirmed"
-    );
-  });
-
-  it("says at least when coord did not say whether it cut the list", () => {
-    const body = { ...FULL_FLOW } as Record<string, unknown>;
-    delete body.unchanged_truncated;
-    const h = deriveFlowHealth({
-      view: readFlowBody(body) as FlowView,
-      loaded: true,
-      failed: false,
-      failure: null,
-      windowId: "7d",
-    });
-    expect(h.headline).toMatch(/^At least 2 sessions/);
-    expect(h.badges.map((b) => b.label)).toContain("unchanged ≥2");
-  });
-
-  it("says at least, and marks the badge, when the unchanged list was cut", () => {
-    const v = readFlowBody({
-      ...FULL_FLOW,
-      unchanged_truncated: true,
-    }) as FlowView;
-    const h = deriveFlowHealth({
-      view: v,
-      loaded: true,
-      failed: false,
-      failure: null,
-      windowId: "7d",
-    });
     expect(h.headline).toBe(
-      "At least 2 sessions have not moved across consecutive full passes"
+      "It is not known whether a session has stayed the same."
     );
-    expect(h.badges.map((b) => b.label)).toContain("unchanged ≥2");
-  });
-
-  it("counts census apart from full, and credits absence only to census", () => {
-    const v = readFlowBody({
-      ...FULL_FLOW,
-      census_passes_considered: 1,
-    }) as FlowView;
-    const h = deriveFlowHealth({
-      view: v,
-      loaded: true,
-      failed: false,
-      failure: null,
-      windowId: "7d",
+    expect(h.detail).toBe(gap);
+    // The list's own sentence reads the same answer, so they cannot disagree.
+    expect(emptyListWords(v, false, 168)).toEqual({
+      id: "not-confirmed",
+      words: `None is listed, but that does not mean that there is none. ${gap}`,
     });
-    const labels = h.badges.map((b) => b.label);
-    expect(labels).toContain("full 2");
-    expect(labels).toContain("census 1");
-    expect(h.badges.find((b) => b.key === "census")?.title).toContain(
-      "only these count absence and unchanged"
-    );
-    expect(h.badges.find((b) => b.key === "full")?.title).not.toContain(
-      "absence"
-    );
   });
 
-  it("is never green on a total when per-runner counts are absent", () => {
-    for (const total of [0, 3, 100]) {
-      const h = stripOver({
-        full_passes_considered: total,
-        full_passes_by_runner: undefined,
-      });
-      expect(h.level, String(total)).toBe("amber");
-      expect(h.detail).toBe(
-        "per-runner full-pass counts not served — unchanged cannot be confirmed"
-      );
-    }
-  });
-
-  it("is not green on an empty or unreadable per-runner list", () => {
-    expect(stripOver({ full_passes_by_runner: [] }).detail).toBe(
-      "no runner reported a pass in the last 7 days — unchanged cannot be confirmed"
+  it("does not call an empty list good news while the rounds are not counted", () => {
+    const v = nothingTheSame({
+      full_passes_by_runner: RUNNERS_ALL_COVERED,
+      passes_considered: undefined,
+    });
+    expect(emptyListWords(v, false, 168).words).toContain(
+      "It is not known how many rounds were read."
     );
-    for (const bad of [
-      "x",
-      [RUNNERS_ALL_COVERED[0], { runner_port: 9877 }],
-      [RUNNERS_ALL_COVERED[0], null],
-    ]) {
-      const h = stripOver({ full_passes_by_runner: bad });
-      expect(h.level).toBe("amber");
-      expect(h.detail).toMatch(/could not be read/);
-    }
   });
 
   it("uses the threshold coord applied, else the one the page sent", () => {
@@ -950,43 +791,14 @@ describe("deriveFlowHealth", () => {
       params: { unchanged_min_passes: 4, nudge_window_passes: 3 },
     })!;
     expect(strict.unchangedMinPasses).toBe(4);
-    expect(unchangedCoverage(strict, "the last 7 days")).toEqual({
-      everyRunnerCovered: false,
-      sentence:
-        "1 of 2 runners ran fewer than 4 full passes — their sessions cannot be judged unchanged",
-    });
+    expect(unchangedGap(strict, 168)).toBe(
+      "1 of 2 runners had fewer than 4 rounds over all open tabs."
+    );
     for (const params of [undefined, {}, { unchanged_min_passes: 0 }, "x"]) {
       expect(readFlowBody({ ...FULL_FLOW, params })!.unchangedMinPasses).toBe(
         UNCHANGED_MIN_PASSES
       );
     }
-  });
-
-  it("is amber with unchanged sessions and green with none", () => {
-    expect(
-      deriveFlowHealth({
-        view,
-        loaded: true,
-        failed: false,
-        failure: null,
-        windowId: "7d",
-      }).level
-    ).toBe("amber");
-    expect(
-      deriveFlowHealth({
-        view: {
-          ...readFlowBody({
-            ...FULL_FLOW,
-            full_passes_by_runner: RUNNERS_ALL_COVERED,
-          })!,
-          unchanged: [],
-        },
-        loaded: true,
-        failed: false,
-        failure: null,
-        windowId: "7d",
-      }).level
-    ).toBe("green");
   });
 });
 
@@ -1004,7 +816,12 @@ describe("histogramPoints", () => {
     });
     expect(newest!.total).toBe(40);
     expect(newest!.topSeries).toBe("UNKNOWN");
-    expect(newest!.breakdown[0]).toEqual(["BUSY", 33]);
+    expect(newest!.breakdown).toEqual([
+      ["counted as working", 33],
+      ["stopped", 3],
+      ["could not be read", 2],
+      ["stopped by the usage limit", 2],
+    ]);
   });
 
   it("gives an empty pass a zero total, not a missing bar", () => {
@@ -1057,20 +874,12 @@ describe("countWords", () => {
   });
 
   it("spells a cut list as a floor, and a floor of 0 as no number", () => {
-    expect(countWords(3, true)).toBe("≥3");
-    expect(countWords(0, true)).toBe("–");
+    expect(countWords(3, true)).toBe("at least 3");
+    expect(countWords(0, true)).toBe("not known");
   });
 });
 
-describe("sessionHref", () => {
-  it("links only a proven Claude session id", () => {
-    const [proven, unproven] = readFlowBody(FULL_FLOW)!.unchanged!;
-    expect(sessionHref(proven!)).toBe(`/sessions/${proven!.claude_session_id}`);
-    expect(sessionHref(unproven!)).toBeNull();
-  });
-});
-
-describe("labelHref", () => {
+describe("judgmentHref", () => {
   const base: FlowUnchangedSession = {
     key: "s",
     claude_session_id: "s",
@@ -1092,18 +901,22 @@ describe("labelHref", () => {
     observed_at: "2026-10-23T19:00:00Z",
   };
 
-  it("links a recorded judgment to the label form with its id encoded", () => {
-    expect(labelHref({ ...base, last_intervention: judged })).toBe(
-      "/admin/coord/overlord/label?intervention_id=id%20with%2Fslash"
+  it("opens a recorded judgment on the Activity page, with its id encoded", () => {
+    expect(judgmentHref({ ...base, last_intervention: judged })).toBe(
+      "/admin/coord/overlord?decision=id+with%2Fslash&session=s"
     );
   });
 
-  it("offers no link when there is no judgment to label", () => {
-    expect(labelHref({ ...base, last_intervention: null })).toBeNull();
-    expect(labelHref({ ...base, last_intervention: undefined })).toBeNull();
-    expect(labelHref(base)).toBeNull();
+  it("offers no link when there is no judgment to open", () => {
+    expect(judgmentHref({ ...base, last_intervention: null })).toBeNull();
+    expect(judgmentHref({ ...base, last_intervention: undefined })).toBeNull();
+    expect(judgmentHref(base)).toBeNull();
     expect(
-      labelHref({ ...base, claude_session_id: null, last_intervention: judged })
+      judgmentHref({
+        ...base,
+        claude_session_id: null,
+        last_intervention: judged,
+      })
     ).toBeNull();
   });
 });
