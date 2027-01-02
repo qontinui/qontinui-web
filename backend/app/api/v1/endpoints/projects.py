@@ -529,9 +529,10 @@ async def _keys_other_projects_name(
     configurations = await db.execute(
         select(ProjectModel.configuration).where(
             ProjectModel.id != project_id,
-            func.lower(cast(ProjectModel.configuration, String)).contains(
-                str(project_id)
-            ),
+            # A key spells the id as its upload URL did: any case, hyphens or not.
+            func.replace(
+                func.lower(cast(ProjectModel.configuration, String)), "-", ""
+            ).contains(project_id.hex),
         )
     )
     text = "".join(
