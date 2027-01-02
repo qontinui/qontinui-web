@@ -294,7 +294,6 @@ def micros(value: Any, *, field_name: str) -> int:
 
 def _registry() -> dict[str, ConnectorSpec]:
     from app.spend.connectors import (
-        anthropic_cost_report,
         aws_cost_explorer,
         cloudflare_billing,
         github_billing,
@@ -312,7 +311,6 @@ def _registry() -> dict[str, ConnectorSpec]:
             aws_cost_explorer,
             vercel_billing,
             cloudflare_billing,
-            anthropic_cost_report,
             google_play_earnings,
             google_workspace_seats,
             upstash_billing,

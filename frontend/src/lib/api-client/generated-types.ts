@@ -60770,7 +60770,7 @@ export interface components {
              */
             category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
             /** Connector */
-            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config?: {
                 [key: string]: unknown;
@@ -60819,7 +60819,7 @@ export interface components {
              */
             category: "ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other";
             /** Connector */
-            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            connector: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config: {
                 [key: string]: unknown;
@@ -60906,7 +60906,7 @@ export interface components {
             /** Category */
             category?: ("ai" | "cloud" | "source_hosting" | "saas" | "labour" | "other") | null;
             /** Connector */
-            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "anthropic_cost_report" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
+            connector?: ("github_billing" | "aws_cost_explorer" | "vercel_billing" | "cloudflare_billing" | "google_play_earnings" | "google_workspace_seats" | "upstash_billing" | "namecheap_domains") | null;
             /** Connector Config */
             connector_config?: {
                 [key: string]: unknown;
