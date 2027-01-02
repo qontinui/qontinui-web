@@ -9,6 +9,7 @@ import {
   gate,
   gatesOf,
   input,
+  landing,
   record,
   SLUG,
 } from "./testData";
@@ -42,7 +43,7 @@ describe("the text of the start form", () => {
     expect(names).toBe(`Plan: ${SLUG}\nTitle: A plan with four phases`);
     expect(first).toMatch(/^This plan is marked in progress\. Find out first/);
     expect(known).toMatch(
-      /^What was known about it on 2 January 2027 at 11:05 UTC:\nStopped\. Nothing has changed for 40 days, and nothing is set to start it\. 1 of 4 phases is confirmed\./
+      /^What was known about it on 2 January 2027 at 11:05 UTC \(times below are those of [\w/+-]+\):\nStopped\. Nothing has changed for 40 days, and nothing is set to start it\. 1 of 4 phases is confirmed\./
     );
     expect(left).toBe(
       [
@@ -92,6 +93,28 @@ describe("the text of the start form", () => {
     });
     expect(text).toContain(
       "- Phase 2 (waits for this: #4760 lands in qontinui-coord): The second part"
+    );
+  });
+
+  it("lists everything it waits for, with the phases", () => {
+    const text = textFor({
+      gates: read(
+        gatesOf([
+          gate({ phase_name: "Phase 2" }),
+          gate({
+            gate_id: "other",
+            phase_name: null,
+            predicate: landing(4761),
+          }),
+        ])
+      ),
+    });
+    expect(text).toContain(
+      [
+        "It waits until:",
+        "- #4760 lands in qontinui-coord (for phase 2)",
+        "- #4761 lands in qontinui-coord",
+      ].join("\n")
     );
   });
 

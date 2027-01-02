@@ -273,14 +273,23 @@ export function missingBeside({
   });
 }
 
+/** Coord's answer names the questions itself. Only without them is each one
+ *  asked for, and only then does it matter whether that worked. */
+const asksForQuestions = ({ answer }: PlanProgressInput): boolean =>
+  servedPart(answer, "decisions") === null;
+
 /** The parts that are missing, by what a reader knows them as */
-function missingParts(reads: Reads, input: PlanProgressInput): string[] {
+function missingParts(
+  reads: Reads,
+  input: PlanProgressInput,
+  used: readonly SlotKey[]
+): string[] {
   const { record } = input;
   const gone = (part: Part<unknown>) => part.state === "not_read";
   return [
-    ...SLOTS.filter(
-      (key) => reads[key].failed && reads[key].value === null
-    ).map((key) => PART_NAMES[key]),
+    ...used
+      .filter((key) => reads[key].failed && reads[key].value === null)
+      .map((key) => PART_NAMES[key]),
     ...(record.state === "read"
       ? [
           gone(input.proof) && PROOF,
@@ -288,7 +297,9 @@ function missingParts(reads: Reads, input: PlanProgressInput): string[] {
           !record.value.documentRead && OWN_TEXT,
         ]
       : []),
-    [...input.questions.values()].some(gone) && A_QUESTION,
+    asksForQuestions(input) &&
+      [...input.questions.values()].some(gone) &&
+      A_QUESTION,
   ].filter((name): name is string => name !== false);
 }
 
@@ -346,8 +357,14 @@ export function usePlanProgress(slug: string): PlanReading {
       const record = settle("record", readRecord(slug)).then((r) => {
         if (r !== null && guard.isCurrentQuestion())
           unknown.current = r === "no_such_plan";
+        return r;
       });
-      if (unknown.current) return record;
+      if (unknown.current) {
+        const found = await record;
+        if (found === null || unknown.current || !guard.isNewest()) return;
+        // It is there now. What a plan that was not there had says nothing.
+        setReads(({ record: mine }) => ({ ...nothingRead(), record: mine }));
+      }
       const gates = settle("gates", readGates(slug));
       const answer = settle("answer", readAnswer(slug)).then(async (a) => {
         // What coord's answer does not say, older reads say in part.
@@ -380,18 +397,20 @@ export function usePlanProgress(slug: string): PlanReading {
   return useMemo(() => {
     const input = inputOf(slug, reads);
     const used = SLOTS.filter(
-      (key) => key !== "workingNow" || input.workingNow.state !== "not_read"
+      (key) => key !== "workingNow" || input.answer.state === "not_read"
     );
-    const asked = [...input.questions.keys()].flatMap(
-      (id) => reads.questions.get(id) ?? []
-    );
+    const asked = asksForQuestions(input)
+      ? [...input.questions.keys()].flatMap(
+          (id) => reads.questions.get(id) ?? []
+        )
+      : [];
     const times = used.flatMap((key) => reads[key].at ?? []);
     return {
       progress: readPlanProgress(input),
       unknown: reads.record.value === "no_such_plan",
       recordOnTheWay: input.record.state === "reading",
       workingAt: workingTimes(input),
-      missing: missingParts(reads, input),
+      missing: missingParts(reads, input, used),
       late: [...used.map((key) => reads[key]), ...asked].some(
         (slot) => slot.failed && slot.value !== null
       ),

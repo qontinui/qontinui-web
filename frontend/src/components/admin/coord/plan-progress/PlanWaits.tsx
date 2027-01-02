@@ -17,6 +17,7 @@ import { askVerb, waitOfAsk, type AskReading, type AsksReading } from "./asks";
 import { WAIT_LABEL } from "./conditionWords";
 import { askHref, gateHref, planHref } from "./links";
 import {
+  LOW_LINK,
   NarrowReason,
   PullRequestLink,
   RawNames,
@@ -87,18 +88,12 @@ function WaitLinks({ wait, ask }: { wait: Wait; ask: AskReading | null }) {
         />
       ))}
       {wait.plan !== null && (
-        <Link
-          href={planHref(wait.plan)}
-          className="underline underline-offset-2"
-        >
+        <Link href={planHref(wait.plan)} className={LOW_LINK}>
           How far that plan got
         </Link>
       )}
       {gate && ask === null && (
-        <Link
-          href={gateHref(gate.gate_id)}
-          className="underline underline-offset-2"
-        >
+        <Link href={gateHref(gate.gate_id)} className={LOW_LINK}>
           Open it in Gates
         </Link>
       )}

@@ -20,13 +20,16 @@ import {
   usePlanDocument,
   type DocumentReading,
 } from "@/app/(app)/admin/coord/plans/usePlanDocument";
-import { CoordAdminOnly } from "@/components/admin/coord/CoordAdminOnly";
+import {
+  CoordAdminOnly,
+  ReadOnlyNotice,
+} from "@/components/admin/coord/CoordAdminOnly";
 import { askVerb, type AskReading } from "./asks";
 import { valueOf } from "./types";
 import { askHref, planSearchHref, unitHref } from "./links";
 import { PlanChanges, PlanPullRequests, PlanSessions } from "./PlanClosedParts";
 import { PlanPhases } from "./PlanPhases";
-import { Clamped, SessionLink, TextButton } from "./planPageParts";
+import { Clamped, LOW_LINK, SessionLink, TextButton } from "./planPageParts";
 import { stateWords, type PlanAction, type PlanState } from "./planState";
 import { PlanWaits } from "./PlanWaits";
 import { lastSessionWords, type SessionReading } from "./sessions";
@@ -48,10 +51,19 @@ const QUIET_START = 10 * MINUTE;
 /** After this long without a fresh read nothing here is known to be good. */
 const TOO_OLD = 10 * MINUTE;
 
-function StateLine({ reading }: { reading: PlanReading }) {
+function StateLine({
+  reading,
+  document,
+}: {
+  reading: PlanReading;
+  document: DocumentReading;
+}) {
   const { state } = reading.progress;
   const { readAt, late, now } = reading;
-  const missing = missingBeside(reading);
+  const missing = [
+    ...missingBeside(reading),
+    ...(document.state === "failed" ? ["the plan's text"] : []),
+  ];
   const age =
     readAt === null || state.kind === "reading"
       ? null
@@ -62,6 +74,9 @@ function StateLine({ reading }: { reading: PlanReading }) {
     ...state.detail,
     missing.length > 0 && `Could not be read: ${listWords(missing)}.`,
     age,
+    document.state === "loaded" &&
+      document.late &&
+      "The plan's text is from an earlier read: the last one failed.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -192,7 +207,8 @@ function LastSession({
 
 const TEXT_NOTE: Record<Exclude<DocumentReading["state"], "loaded">, string> = {
   pending: "Reading the plan's text…",
-  failed: "The plan's text could not be read. Reload the page to try again.",
+  failed:
+    "The plan's text could not be read. The button that reads this plan again tries once more.",
   none: "The plan library holds no text for this plan.",
 };
 
@@ -311,7 +327,11 @@ export function PlanPage({ slug }: { slug: string }) {
           className="order-4 col-span-2 outline-none empty:hidden @min-[45rem]/plan-page:order-none @min-[45rem]/plan-page:col-span-1"
         >
           {!unknown && (state.action !== null || unheard !== null) && (
-            <CoordAdminOnly>
+            <CoordAdminOnly
+              fallback={
+                <ReadOnlyNotice label="Only an administrator can start a session" />
+              }
+            >
               <StartButton
                 action={state.action}
                 startedAt={unheard}
@@ -329,12 +349,12 @@ export function PlanPage({ slug }: { slug: string }) {
             Promise.all([reading.refresh(), readDocumentAgain()])
           }
           label="Read this plan again"
-          title="The page also reads itself again every minute."
+          title="The page also reads itself again every minute, without the plan's text."
           data-testid="coord-plan-refresh"
         />
         {!unknown && (
           <div className="order-3 col-span-full space-y-3 @min-[45rem]/plan-page:order-none">
-            <StateLine reading={reading} />
+            <StateLine reading={reading} document={document} />
             {state.kind === "needs_you" && <AskOfYou asks={asks} />}
           </div>
         )}
@@ -394,17 +414,13 @@ export function PlanPage({ slug }: { slug: string }) {
             </div>
           </div>
 
-          <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <Link
-              href={unitHref(slug)}
-              className="underline underline-offset-2"
-            >
-              Change its status or add proof
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <Link href={unitHref(slug)} className={LOW_LINK}>
+              <CoordAdminOnly fallback="Its record and its proof">
+                Change its status or add proof
+              </CoordAdminOnly>
             </Link>
-            <Link
-              href={planSearchHref(slug)}
-              className="underline underline-offset-2"
-            >
+            <Link href={planSearchHref(slug)} className={LOW_LINK}>
               Find it in Plans
             </Link>
             <span className="break-all font-mono text-[11px] text-muted-foreground">

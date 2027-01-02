@@ -27,11 +27,14 @@ export function useShown<T>(items: readonly T[], first: number, what: string) {
     const list = button.parentElement?.previousElementSibling;
     flushSync(() => setExtra(extra + STEP));
     if (button.isConnected) return;
-    const line = list?.children[shown.length];
-    (line?.matches("a, button")
-      ? (line as HTMLElement)
-      : line?.querySelector<HTMLElement>("a, button, [tabindex]")
-    )?.focus();
+    const line = list?.children[shown.length] as HTMLElement | undefined;
+    if (line === undefined) return;
+    const inside = line.matches("a, button")
+      ? line
+      : line.querySelector<HTMLElement>("a, button, [tabindex]");
+    // A line of text alone takes the focus itself.
+    if (inside === null) line.tabIndex = -1;
+    (inside ?? line).focus();
   };
   const more =
     rest > 0 ? (
@@ -41,6 +44,8 @@ export function useShown<T>(items: readonly T[], first: number, what: string) {
           variant="ghost"
           size="sm"
           onClick={(e) => showMore(e.currentTarget)}
+          // Several lists of a page can have this button.
+          aria-label={`Show ${Math.min(rest, STEP)} more ${what}`}
         >
           Show {Math.min(rest, STEP)} more
         </Button>
@@ -78,11 +83,14 @@ export function SectionHead({
 export function TextButton({
   onClick,
   expanded,
+  label,
   children,
   "data-testid": testId,
 }: {
   onClick: () => void;
   expanded?: boolean;
+  /** Its name, where several on a page read the same. */
+  label?: string;
   children: ReactNode;
   "data-testid"?: string;
 }) {
@@ -92,6 +100,7 @@ export function TextButton({
       variant="link"
       className="h-auto min-h-6 whitespace-normal p-0 text-left text-xs text-muted-foreground underline hover:text-foreground"
       aria-expanded={expanded}
+      aria-label={label}
       onClick={onClick}
       data-testid={testId}
     >
@@ -99,6 +108,13 @@ export function TextButton({
     </Button>
   );
 }
+
+/** So much of a text tells its button from the others. */
+const NAMED_BY = 40;
+
+/** A link in small print that a finger still meets. */
+export const LOW_LINK =
+  "inline-flex min-h-6 items-center underline underline-offset-2";
 
 /** Text that may take a few lines. A press shows the rest when it is cut. */
 export function Clamped({
@@ -128,6 +144,7 @@ export function Clamped({
     observer.observe(node);
     return () => observer.disconnect();
   }, [text, open]);
+  const words = open ? "Show less" : "Show all of it";
   return (
     <div className="min-w-0">
       <Tag
@@ -138,8 +155,12 @@ export function Clamped({
         {text}
       </Tag>
       {(cut || open) && (
-        <TextButton expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Show less" : "Show all of it"}
+        <TextButton
+          expanded={open}
+          label={`${words}: ${text.slice(0, NAMED_BY)}`}
+          onClick={() => setOpen(!open)}
+        >
+          {words}
         </TextButton>
       )}
     </div>

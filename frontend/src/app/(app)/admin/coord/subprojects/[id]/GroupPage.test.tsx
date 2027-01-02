@@ -275,7 +275,7 @@ describe("a group with plans", () => {
     expect(asks.getAllByRole("link", { name: "Answer" })).toHaveLength(3);
     expect(asks.getByText("waiting for 20 days · 2 more")).toBeInTheDocument();
     expect(asks.getByText("3 of 6 waiting for you shown")).toBeInTheDocument();
-    fireEvent.click(asks.getByRole("button", { name: "Show 3 more" }));
+    fireEvent.click(asks.getByRole("button", { name: /^Show 3 more / }));
     expect(asks.getAllByRole("link", { name: "Answer" })).toHaveLength(6);
   });
 
@@ -381,7 +381,7 @@ describe("a group with 153 plans", () => {
     expect(part("state")).toHaveTextContent("All its 153 plans wait.");
     expect(parts("unit-row")).toHaveLength(12);
     expect(screen.getByText("12 of 153 plans shown")).toBeInTheDocument();
-    press("Show 20 more");
+    press(/^Show 20 more /);
     expect(parts("unit-row")).toHaveLength(32);
   });
 
@@ -696,7 +696,7 @@ describe("what a group holds besides its plans", () => {
     expect(part("gates")).toHaveTextContent("8 of 12 gates shown");
     expect(part("actions")).toHaveTextContent("3 of 5 links shown");
     fireEvent.click(
-      within(part("prs")).getByRole("button", { name: "Show 3 more" })
+      within(part("prs")).getByRole("button", { name: /^Show 3 more / })
     );
     expect(parts("pr-row")).toHaveLength(11);
   });
@@ -800,7 +800,9 @@ describe("what a group holds besides its plans", () => {
     expect(parts("session-row")).toHaveLength(8);
     expect(part("sessions")).toHaveTextContent("8 of 30 sessions shown");
     fireEvent.click(
-      within(part("sessions")).getByRole("button", { name: "Show 20 more" })
+      within(part("sessions")).getByRole("button", {
+        name: "Show 20 more sessions",
+      })
     );
     expect(parts("session-row")).toHaveLength(28);
     const changes = parts("history-row").length;

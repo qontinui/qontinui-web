@@ -9,15 +9,17 @@ import {
   planInstructions,
   startInstructions,
 } from "@/components/admin/coord/spawnModel";
+import { phaseWords } from "./phaseLabels";
 import type { PhaseLine } from "./phaseState";
 import { stateWords } from "./planState";
 import type { PlanProgress } from "./readPlanProgress";
+import { valueOf } from "./types";
 import { repoName, shortened } from "./words";
 
 const CHECK =
   "Check whether this plan is finished. If it is, record the proof and close it. If something is missing, say what, and set the plan going again.";
 
-/** One recorded plan names 142 phases. The session reads the plan anyway. */
+/** A plan can name very many phases. The session reads the plan anyway. */
 const MOST_PHASES = 20;
 const LONGEST_NAME = 120;
 
@@ -55,9 +57,29 @@ function phasesLeft({ lines, confirmed }: PlanProgress["phases"]): string[] {
   ];
 }
 
+const MOST_WAITS = 10;
+
+/** Each open wait with the phases it is for. */
+function waitsLeft(waits: PlanProgress["waits"]): string[] {
+  const open = (valueOf(waits)?.waits ?? []).filter(
+    (w) => w.impossible === null
+  );
+  const more = open.length - MOST_WAITS;
+  return [
+    ...open.slice(0, MOST_WAITS).map(({ line, phases }) => {
+      const named = phaseWords(phases);
+      return `- ${line}${named ? ` (for ${named})` : ""}`;
+    }),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ];
+}
+
+/** The sentences hold times of this browser; the session is elsewhere. */
+const here = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function startText(
   plan: { slug: string; status: string | null | undefined; now: number },
-  { title, state, phases }: PlanProgress
+  { title, state, phases, waits }: PlanProgress
 ): string {
   const named = {
     slug: plan.slug,
@@ -65,13 +87,15 @@ export function startText(
     status: plan.status,
   };
   const left = phasesLeft(phases);
+  const open = waitsLeft(waits);
   return [
     state.action === "check_and_close"
       ? planInstructions({ ...named, opening: CHECK })
       : startInstructions(named),
     "",
-    `What was known about it on ${utcWords(plan.now)}:`,
+    `What was known about it on ${utcWords(plan.now)} (times below are those of ${here()}):`,
     [stateWords(state), ...state.detail].join(" "),
+    ...(open.length > 0 ? ["", "It waits until:", ...open] : []),
     ...(left.length > 0 ? ["", ...left] : []),
   ].join("\n");
 }

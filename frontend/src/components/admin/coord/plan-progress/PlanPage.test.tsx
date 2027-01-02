@@ -376,6 +376,56 @@ describe("answers that grow old", () => {
       fireEvent.click(part("refresh"));
     });
     expect(textOf(part("phases"))).toContain("It has a text now.");
+    expect(textOf(part("state"))).toContain(
+      "The plan's text is from an earlier read: the last one failed."
+    );
+  });
+
+  it("say that the plan's text is missing when it was never read", async () => {
+    server.text = new Fails(500);
+    await page();
+    await waitFor(() =>
+      expect(textOf(part("state"))).toContain(
+        "Could not be read: the plan's text."
+      )
+    );
+  });
+});
+
+describe("a list that shows its last lines", () => {
+  it("gives the focus to the first new one, also where it is only text", async () => {
+    const history = Array.from({ length: 14 }, (_, i) => ({
+      from_status: i % 2 ? "blocked" : "in_progress",
+      to_status: i % 2 ? "in_progress" : "blocked",
+      transitioned_at: daysAgo(i + 1),
+      reason: null,
+    }));
+    server.plan = planAnswer({ record: read(record({}, { history })) });
+    await page();
+    fireEvent.click(
+      within(part("changes")).getAllByRole("button")[0] as HTMLElement
+    );
+    const before = within(part("changes")).getAllByRole("listitem").length;
+    press(/^Show \d+ more changes/);
+    const lines = within(part("changes")).getAllByRole("listitem");
+    expect(lines.length).toBeGreaterThan(before);
+    expect(lines[before]).toHaveFocus();
+  });
+});
+
+describe("somebody who is no administrator", () => {
+  it("is told who may start a session, and is offered no change", async () => {
+    isCoordAdmin = false;
+    server.plan = planAnswer({ record: read(record({ status: "vetted" })) });
+    await page();
+    expect(screen.queryByTestId("coord-plan-start-session")).toBeNull();
+    expect(
+      screen.getByText("Only an administrator can start a session")
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Its record and its proof" })
+    ).toBeVisible();
+    expect(screen.queryByText("Change its status or add proof")).toBeNull();
   });
 });
 
@@ -416,7 +466,7 @@ describe("its phases", () => {
     expect(textOf(parts("phase")[0] as Element)).toContain("Phase 41");
     expect(textOf(part("phases"))).toContain("6 of 102 phases shown");
 
-    press("Show 20 more");
+    press("Show 20 more phases");
     expect(parts("phase")).toHaveLength(26);
 
     fireEvent.click(part("phases-confirmed"));
@@ -1020,7 +1070,7 @@ describe("what stays out of sight", () => {
     await page();
     expect(textOf(part("title"))).toBe(title);
     expect(part("title").className).toContain("line-clamp-3");
-    press("Show all of it");
+    press(/^Show all of it: /);
     expect(part("title").className).not.toContain("line-clamp-3");
     vi.restoreAllMocks();
   });

@@ -12,7 +12,12 @@ export type DocumentReading =
   | { state: "pending" }
   | { state: "failed" }
   | { state: "none" }
-  | { state: "loaded"; detail: WorkArtifactDetail };
+  | {
+      state: "loaded";
+      detail: WorkArtifactDetail;
+      /** The newest try failed: this is the text that was read before. */
+      late: boolean;
+    };
 
 /** The document of a plan: by its id where that is known, else by the name.
  *  A refresh that fails keeps the text that was read before. */
@@ -29,7 +34,9 @@ export function usePlanDocument({
       const settle = (next: DocumentReading) => {
         if (!isWanted()) return;
         setReading((last) =>
-          next.state === "failed" && last.state === "loaded" ? last : next
+          next.state === "failed" && last.state === "loaded"
+            ? { ...last, late: true }
+            : next
         );
       };
       try {
@@ -46,13 +53,20 @@ export function usePlanDocument({
           const found = await httpClient.get<WorkArtifactListResponse>(
             `${LIBRARY_API}?${qs}`
           );
-          id = found.items[0]?.id ?? null;
+          // Nobody waits for the rest once the page was left.
+          if (!isWanted()) return;
+          const [first] = found.items;
+          // A document that only has the name can belong to another plan.
+          const own =
+            key === "work_unit_slug" ||
+            (first?.work_unit_slug ?? slug) === slug;
+          id = first && own ? first.id : null;
         }
         if (id === null) return settle({ state: "none" });
         const detail = await httpClient.get<WorkArtifactDetail>(
           `/api/v1/plan-library/${encodeURIComponent(id)}`
         );
-        settle({ state: "loaded", detail });
+        settle({ state: "loaded", detail, late: false });
       } catch {
         settle({ state: "failed" });
       }

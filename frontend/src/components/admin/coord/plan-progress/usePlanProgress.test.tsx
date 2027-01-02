@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answer, daysAgo, gate, NOW, SLUG, STARTS } from "./testData";
+import { answer, ask, daysAgo, gate, NOW, SLUG, STARTS } from "./testData";
 import { Fails, httpClientOf, testServer, WAITS } from "./testServer";
 
 let server = testServer();
@@ -109,6 +109,49 @@ describe("reading one plan", () => {
     server.plan = testServer().plan;
     await act(() => result.current.refresh());
     expect(result.current.unknown).toBe(false);
+    // Everything is read then, and nothing counts as failed.
+    expect(result.current.missing).toEqual([]);
+    expect(result.current.progress.waits.state).toBe("read");
+    expect(result.current.progress.state.kind).not.toBe("not_known");
+  });
+
+  it("forgets a part that failed once it is no longer needed", async () => {
+    server.progress = new Fails(502);
+    server.liveSessions = new Fails(502);
+    server.gates = { gates: [question] };
+    server.questions = { "q-1": new Fails(502) };
+    const { result } = await settled();
+    expect(result.current.missing).toEqual([
+      "coord's summary of its sessions, pull requests and dates",
+      "who works on it now",
+      "a question it waits for",
+    ]);
+    server.progress = answer({
+      decisions: {
+        state: "read",
+        items: [ask({ kind: "question", text: "Which?", question_id: "q-1" })],
+      },
+    });
+    await act(() => result.current.refresh());
+    expect(result.current.missing).toEqual([]);
+    expect(result.current.late).toBe(false);
+  });
+
+  it("does not hold a question against the page that coord answers itself", async () => {
+    server.gates = { gates: [question] };
+    server.questions = { "q-1": openQuestion };
+    const { result } = await settled();
+    server.questions = { "q-1": new Fails(502) };
+    await act(() => result.current.refresh());
+    expect(result.current.late).toBe(true);
+    server.progress = answer({
+      decisions: {
+        state: "read",
+        items: [ask({ kind: "question", text: "Which?", question_id: "q-1" })],
+      },
+    });
+    await act(() => result.current.refresh());
+    expect(result.current.late).toBe(false);
   });
 
   it("refuses the gates of other plans", async () => {
