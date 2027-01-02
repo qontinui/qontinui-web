@@ -21,9 +21,9 @@
  *     Sent under the `work_unit_slug` wire key since Stage 4a of plan
  *     `2026-07-28-coord-post-plan-slug-surfaces-rename`; the value always
  *     named a work-unit slug. See the wire-key note on `handleSubmit`.
- *   - plan_phase  (OPTIONAL free-text input; the leading integer is extracted
- *     and sent as `plan_phase`, which coord types `Option<u32>`. A phase with
- *     no digits is omitted from the body rather than sent as a string.)
+ *   - plan_phase  (OPTIONAL free-text input; a number after "Phase" or "Wave",
+ *     or standing alone, is sent as `plan_phase`, which coord types
+ *     `Option<u32>`. Otherwise the key is left out of the body.)
  *   - intent      (OPTIONAL short free-text description)
  *   - declared_overlap_paths (OPTIONAL newline-delimited list)
  *   - device_id   (OPTIONAL since coord#2403 — plan

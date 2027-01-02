@@ -237,25 +237,37 @@ export function weeklyReading(row: {
   return row.weekly_utilization ?? null;
 }
 
+// The number that follows `word`. A word followed by digits that are not a
+// clear phase number (a year, a range, a sub-phase) still matches, without a
+// captured number, so that no later number in the text is read instead. So does
+// the plural ("Phases 4 and 5").
+const numberAfter = (word: string) =>
+  new RegExp(
+    String.raw`\b${word}(?:s[\s_#:-]*\d|[\s_#:-]*(?:(\d{1,3})[a-z]?(?![a-z0-9]|[._]\d|\s*[-–—/]\s*(?:${word}\s*)?\d)|\d))`,
+    "i"
+  );
+const PHASE_WORD_RE = numberAfter("phase");
+const WAVE_WORD_RE = numberAfter("wave");
+const PHASE_BARE_RE = /^(\d{1,3})[a-z]?(?:\.?$|\s*:(?!\d))/i;
+
 /** Extract the `plan_phase` value coord will accept from the free-text
  *  Phase input.
  *
  *  The input is deliberately free text ("the plan owns phase
- *  nomenclature") but coord types the field `Option<u32>`. So: take the
- *  leading integer, and return `undefined` when there is none so the
- *  caller OMITS the key rather than sending a string.
+ *  nomenclature") but coord types the field `Option<u32>`. A phase number
+ *  is one to three digits after "Phase", else after "Wave", else standing
+ *  alone ("4", "4b", "4: rollout"). Anything else (a date, a range with a
+ *  dash or slash like "Phase 4-5", a sub-phase like "Phase 4.2", a count)
+ *  returns `undefined` so the caller OMITS the key: no number is better than
+ *  a wrong one, and a string would 422.
  *
- *  The range check is not paranoia: `u32` is the constraint, so a phase
- *  like "99999999999" parses fine in JS and then 422s on coord for the
- *  very reason this exists. Out of range → omit, same as no digits. */
-const U32_MAX = 4294967295;
-
+ *  Keep in step with the mobile app's `spawnBody.ts`, which reads neither
+ *  "Wave" nor the plural. */
 export function parsePlanPhase(phase: string): number | undefined {
-  const digits = phase.trim().match(/\d+/)?.[0];
-  if (digits === undefined) return undefined;
-  const n = Number(digits);
-  if (!Number.isInteger(n) || n < 0 || n > U32_MAX) return undefined;
-  return n;
+  const digits = (PHASE_WORD_RE.exec(phase) ??
+    WAVE_WORD_RE.exec(phase) ??
+    PHASE_BARE_RE.exec(phase.trim()))?.[1];
+  return digits === undefined ? undefined : Number(digits);
 }
 
 /** Build the `POST /agents/spawn` body.
@@ -303,7 +315,7 @@ export function parsePlanPhase(phase: string): number | undefined {
 export function buildSpawnRequestBody(input: {
   /** Optional — omitted from the body when blank (an unanchored spawn). */
   workUnitSlug?: string;
-  /** Optional free text; only its leading integer reaches the wire. */
+  /** Optional free text; only a clear phase number reaches the wire. */
   phase?: string;
   /** `""` (or blank) = automatic placement: the key is OMITTED and coord
    *  picks. Anything else is the pin. */
@@ -338,8 +350,8 @@ export function buildSpawnRequestBody(input: {
     // Omitted — never `""` — when the spawn is unanchored. See the
     // empty-string note above: `""` here manufactures a phantom plan.
     ...(workUnitSlug === "" ? {} : { work_unit_slug: workUnitSlug }),
-    // Omitted entirely when the operator's free-text phase carries no
-    // digits — the field is optional, and sending a string 422s.
+    // Omitted entirely when the operator's free-text phase names no clear
+    // phase number — the field is optional, and sending a string 422s.
     ...(planPhase === undefined ? {} : { plan_phase: planPhase }),
     // Omitted — never `""` — for automatic placement: coord places it.
     ...(deviceId === "" ? {} : { target_device_id: deviceId }),

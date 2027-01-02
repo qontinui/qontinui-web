@@ -40,24 +40,79 @@ const base = {
 };
 
 describe("parsePlanPhase", () => {
-  it("takes the leading integer out of the free-text phase", () => {
-    expect(parsePlanPhase("Phase 4")).toBe(4);
-    expect(parsePlanPhase("4")).toBe(4);
-    expect(parsePlanPhase("Wave 12 — spawn UI")).toBe(12);
-    expect(parsePlanPhase("3a")).toBe(3);
-  });
-
-  it("returns undefined when the phase carries no digits", () => {
-    expect(parsePlanPhase("")).toBeUndefined();
-    expect(parsePlanPhase("kickoff")).toBeUndefined();
-  });
-
-  it("rejects a value coord's u32 cannot represent", () => {
-    // Sending this would 422 the whole spawn — the exact failure mode the
-    // parsing exists to prevent — so it degrades to "no phase".
-    expect(parsePlanPhase("4294967295")).toBe(4294967295);
-    expect(parsePlanPhase("4294967296")).toBeUndefined();
-    expect(parsePlanPhase("99999999999999999999")).toBeUndefined();
+  it.each<[string, number | undefined]>([
+    ["Phase 4", 4],
+    ["4", 4],
+    ["4b", 4],
+    [" 4 ", 4],
+    ["Phase 4: rollout", 4],
+    ["phase 4b", 4],
+    ["Phase 4.", 4],
+    ["Phase 4-rollout", 4],
+    ["Phase 4 - rollout", 4],
+    ["Phase-4", 4],
+    ["Phase: 4", 4],
+    ["4.", 4],
+    ["4B", 4],
+    ["4 : rollout", 4],
+    ["phase_4", 4],
+    ["Phase #4", 4],
+    ["4: rollout", 4],
+    ["multiphase cleanup, phase 4", 4],
+    ["Wave 4 — spawn UI", 4],
+    ["wave_4", 4],
+    ["Wave 4-rollout", 4],
+    ["multiphase cleanup, wave 4", 4],
+    ["0", 0],
+    ["3a", 3],
+    ["Phase 123", 123],
+    ["123", 123],
+    ["Wave 12 — spawn UI", 12],
+    ["Wave 2, Phase 5", 5],
+    ["Phase 5 (Wave 2)", 5],
+    ["Phase 5 - Wave 2", 5],
+    // Dates and numbers too long to be a phase.
+    ["2026-07 cleanup", undefined],
+    ["2026 cleanup", undefined],
+    ["2026", undefined],
+    ["2026: cleanup", undefined],
+    ["Phase 2026 cleanup", undefined],
+    ["Phase 2026-07", undefined],
+    ["phase_2026", undefined],
+    ["Wave 2026", undefined],
+    ["4294967295", undefined],
+    ["4294967296", undefined],
+    ["99999999999999999999", undefined],
+    // Ranges and sub-phases, also when another number follows.
+    ["Phase 4-5", undefined],
+    ["Phase 4 - 5", undefined],
+    ["Phase 4–5", undefined],
+    ["Phase 4—5", undefined],
+    ["Phase 4/5", undefined],
+    ["Phase 4-Phase 5", undefined],
+    ["Phase 4 / phase 5", undefined],
+    ["Phase 4_2", undefined],
+    ["Phases 4 and 5", undefined],
+    ["Phases 4-5 (wave 2)", undefined],
+    ["Phase 4.2", undefined],
+    ["Phase 12.5", undefined],
+    ["Phase 4.2 (after phase 3)", undefined],
+    ["Phase 4 - 5, then phase 6", undefined],
+    ["Phase 4-5 (wave 2)", undefined],
+    ["Wave 4-5", undefined],
+    ["Wave 4.2", undefined],
+    // No phase number at all.
+    ["", undefined],
+    ["kickoff", undefined],
+    ["cleanup", undefined],
+    ["3 cleanup items", undefined],
+    ["4:30 standup", undefined],
+    ["Stage 4", undefined],
+    ["Phase 4th", undefined],
+    ["4 — rollout", undefined],
+    ["microwave 3", undefined],
+  ])("reads %j as %s", (label, expected) => {
+    expect(parsePlanPhase(label)).toBe(expected);
   });
 });
 
@@ -142,11 +197,15 @@ describe("buildSpawnRequestBody", () => {
     expect(typeof buildSpawnRequestBody(base).plan_phase).toBe("number");
   });
 
-  it("omits plan_phase entirely when the phase has no digits", () => {
+  it("omits plan_phase entirely when the phase has no phase number", () => {
     const body = buildSpawnRequestBody({ ...base, phase: "kickoff" });
     // Omitted, NOT null or "" — the field is Option<u32> with
     // serde(default), so absence is valid while a string is a 422.
     expect(body).not.toHaveProperty("plan_phase");
+    // A date is not a phase number either.
+    expect(
+      buildSpawnRequestBody({ ...base, phase: "2026-07 cleanup" })
+    ).not.toHaveProperty("plan_phase");
   });
 
   it("sends work_unit_slug and never the deprecated plan_slug alias", () => {
