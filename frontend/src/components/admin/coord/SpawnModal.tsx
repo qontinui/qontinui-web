@@ -322,7 +322,7 @@ export function SpawnModal({
     ...(anchored && phase.trim() !== ""
       ? [
           parsePlanPhase(phase) === undefined
-            ? `phase “${phase.trim()}” has no number, so it is not sent`
+            ? `phase “${phase.trim()}” names no single phase, so it is not sent`
             : `phase ${parsePlanPhase(phase)}`,
         ]
       : []),

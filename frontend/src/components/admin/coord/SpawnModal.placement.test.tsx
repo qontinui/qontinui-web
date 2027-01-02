@@ -600,20 +600,23 @@ describe("SpawnModal: instructions from the opening page", () => {
     expect(screen.queryByTestId("coord-spawn-named-repos")).toBeNull();
   });
 
-  it("says that a phase without a number is not sent", async () => {
-    render(
-      <SpawnModal
-        open
-        onClose={() => {}}
-        planSlug="2026-08-25-example-plan"
-        initialPhase="verifying"
-      />
-    );
-    await screen.findByTestId("coord-spawn-device-input");
-    expect(screen.getByTestId("coord-spawn-set-options")).toHaveTextContent(
-      "phase “verifying” has no number, so it is not sent"
-    );
-  });
+  it.each(["verifying", "4.2", "Phase 4-5", "2026"])(
+    "says that the phase “%s” is not sent",
+    async (phase) => {
+      render(
+        <SpawnModal
+          open
+          onClose={() => {}}
+          planSlug="2026-08-25-example-plan"
+          initialPhase={phase}
+        />
+      );
+      await screen.findByTestId("coord-spawn-device-input");
+      expect(screen.getByTestId("coord-spawn-set-options")).toHaveTextContent(
+        `phase “${phase}” names no single phase, so it is not sent`
+      );
+    }
+  );
 
   it("cannot be closed while the request runs", async () => {
     const user = userEvent.setup();
