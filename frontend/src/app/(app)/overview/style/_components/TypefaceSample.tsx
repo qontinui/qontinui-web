@@ -1,0 +1,112 @@
+"use client";
+
+/**
+ * A line set in a product's own typeface, and only ever in that one: it is
+ * drawn from the font file the product declares, once that file has loaded. A
+ * typeface without such a file gets a sentence, never a substitute.
+ */
+
+import { useEffect, useState } from "react";
+import { useStyleFile } from "../../_hooks/useStyleFile";
+import {
+  SAMPLE_DEVICE,
+  SAMPLE_ELSEWHERE,
+  type TypefaceSource,
+} from "../../_lib/style";
+import type { StyleMedia } from "../../_lib/style-api";
+import { NotShown, mayRetry, useNearScreen } from "./StylePicture";
+
+const SAMPLE = "The quick brown fox jumps over the lazy dog 0123456789";
+
+/** `text` without the signs the typeface does not have: a browser would take
+ *  those from another one. A sign the typeface has is as wide whatever stands
+ *  behind it. */
+function signsOf(family: string, text: string): string {
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return text;
+  const width = (sign: string, behind: string) => {
+    context.font = `40px "${family}", ${behind}`;
+    return context.measureText(sign).width;
+  };
+  return [...text]
+    .filter((sign) => width(sign, "serif") === width(sign, "monospace"))
+    .join("")
+    .trim();
+}
+
+function FileSample({ appId, file }: { appId: string; file: StyleMedia }) {
+  const [ref, near] = useNearScreen<HTMLDivElement>();
+  const loaded = useStyleFile(appId, file.sha256, near);
+  const blob = loaded.state === "ready" ? loaded.blob : null;
+  const family = `style-sample-${file.sha256.slice(0, 16)}`;
+  const [sample, setSample] = useState<{ blob: Blob; text: string | null }>();
+
+  useEffect(() => {
+    if (!blob) return;
+    let gone = false;
+    let face: FontFace | undefined;
+    const load = async () => {
+      let text: string | null = null;
+      try {
+        face = await new FontFace(family, await blob.arrayBuffer()).load();
+        if (gone) return;
+        document.fonts.add(face);
+        text = signsOf(family, SAMPLE) || null;
+      } catch {
+        // The browser refuses the file: there is no sample.
+      }
+      if (!gone) setSample({ blob, text });
+    };
+    void load();
+    return () => {
+      gone = true;
+      if (face) document.fonts.delete(face);
+    };
+  }, [blob, family]);
+
+  const shown = sample?.blob === blob ? sample : undefined;
+  const reason =
+    loaded.state === "failed"
+      ? loaded.reason
+      : shown && shown.text === null
+        ? "not_media"
+        : undefined;
+  return (
+    <div ref={ref}>
+      {reason !== undefined ? (
+        <NotShown
+          what="The sample"
+          reason={reason}
+          retry={mayRetry(reason) ? loaded.retry : undefined}
+        />
+      ) : shown ? (
+        <p
+          className="text-xl leading-snug text-foreground"
+          style={{ fontFamily: `"${family}"` }}
+        >
+          {shown.text}
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          The sample is still loading.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function TypefaceSample({
+  appId,
+  source,
+}: {
+  appId: string;
+  source: TypefaceSource;
+}) {
+  if (source.from === "file")
+    return <FileSample appId={appId} file={source.file} />;
+  return (
+    <p className="text-sm text-muted-foreground">
+      {source.from === "elsewhere" ? SAMPLE_ELSEWHERE : SAMPLE_DEVICE}
+    </p>
+  );
+}

@@ -11,7 +11,7 @@ import {
 const BASE = "/workspace/u/overview";
 
 describe("the overview's sections, wherever it is mounted", () => {
-  it("names exactly the ten sections a customer's view can hide", () => {
+  it("names exactly the eleven sections a customer's view can hide", () => {
     expect([...OVERVIEW_CLIENT_KEYS].sort()).toEqual(
       [
         "summary",
@@ -21,6 +21,7 @@ describe("the overview's sections, wherever it is mounted", () => {
         "team",
         "risks",
         "diagrams",
+        "style",
         "documents",
         "wiki",
         "slides",
@@ -63,6 +64,7 @@ describe("the overview's sections, wherever it is mounted", () => {
         "/overview/team",
         "/overview/risks",
         "/overview/diagrams",
+        "/overview/style",
         "/overview/documents",
         "/overview/wiki",
         "/overview/slides",

@@ -17,6 +17,14 @@ import type { PageRecord } from "@/app/(app)/overview/_lib/pages";
 import { summary } from "@/app/(app)/overview/_lib/spend-fixtures";
 import { envelope } from "@/app/(app)/overview/_lib/schedule-fixtures";
 import {
+  app,
+  compiled,
+  media,
+  product,
+  sha,
+  styles,
+} from "@/app/(app)/overview/_lib/style-fixtures";
+import {
   ACTIVE_TENANT_HEADER,
   ACTIVE_TENANT_STORAGE_KEY,
 } from "@/services/http-client";
@@ -41,6 +49,17 @@ export const DOCUMENT_ID = "doc-1";
 export const SECOND_DOCUMENT_ID = "doc-2";
 export const WIKI_ID = "wiki-1";
 export const WIKI_SLUG = "glossary";
+/** A product whose style names one file: its logo. */
+export const STYLE_APP_ID = "atlas";
+export const STYLE_LOGO_SHA = sha("b");
+
+const STYLE_APP = app(STYLE_APP_ID, {
+  logo: {
+    path: "public/media/brand/logo.png",
+    sha256: STYLE_LOGO_SHA,
+    content_type: "image/png",
+  },
+});
 
 const RESOURCES = [
   "pages",
@@ -416,6 +435,22 @@ function answer(
       return summary();
     case "GET overview/spend/renewals":
       return { renewals: [] };
+    case "GET overview/style":
+      return styles([STYLE_APP, app("boat")]);
+    case `GET overview/style/${STYLE_APP_ID}`:
+      return product(
+        STYLE_APP,
+        compiled({
+          media: [
+            media("public/media/brand/logo.png", {
+              category: "brand",
+              sha256: STYLE_LOGO_SHA,
+            }),
+          ],
+        })
+      );
+    case `GET overview/style/${STYLE_APP_ID}/files/${STYLE_LOGO_SHA}`:
+      return {};
     case "GET overview/schedule":
       return envelope();
     case "GET overview/objectives":

@@ -90,7 +90,7 @@ describe("OverviewShell", () => {
   it("keeps the console's links, height and words", () => {
     inTeamView({ projectName: null });
     expect(subnavLinks()).toContain("/overview");
-    expect(subnavLinks()).toHaveLength(10);
+    expect(subnavLinks()).toHaveLength(11);
     for (const href of subnavLinks())
       expect(href).toMatch(/^\/overview(\/[a-z]+)?$/);
     expect(

@@ -143,6 +143,7 @@ describe("useSidebarNavigation — AI Dev menu", () => {
       "/overview/team",
       "/overview/risks",
       "/overview/diagrams",
+      "/overview/style",
       "/overview/documents",
       "/overview/wiki",
       "/overview/slides",

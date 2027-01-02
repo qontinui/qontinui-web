@@ -14,6 +14,7 @@ import {
   CalendarRange,
   FileText,
   LayoutDashboard,
+  Palette,
   Presentation,
   ShieldAlert,
   Target,
@@ -36,6 +37,7 @@ export type OverviewClientKey =
   | "team"
   | "risks"
   | "diagrams"
+  | "style"
   | "documents"
   | "wiki"
   | "slides";
@@ -124,6 +126,15 @@ const SECTIONS: readonly Omit<OverviewSection, "clientKey">[] = [
     icon: Workflow,
     description: "How the pieces fit together, drawn for a non-engineer",
     available: false,
+  },
+  {
+    id: "overview-style",
+    label: "Style",
+    route: "/style",
+    icon: Palette,
+    description:
+      "What each product looks like, and what is still to be decided",
+    available: true,
   },
   {
     id: "overview-documents",

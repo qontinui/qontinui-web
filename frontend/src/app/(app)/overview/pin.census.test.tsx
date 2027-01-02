@@ -26,6 +26,8 @@ import {
 import {
   DOCUMENT_ID,
   SECOND_DOCUMENT_ID,
+  STYLE_APP_ID,
+  STYLE_LOGO_SHA,
   WIKI_SLUG,
   serveOverview,
 } from "@/components/overview/__fixtures__/overviewServer";
@@ -76,6 +78,9 @@ import DocumentsPage from "./documents/page";
 import DocumentPage from "./documents/[id]/page";
 import WikiIndexPage from "./wiki/page";
 import WikiPage from "./wiki/[slug]/page";
+import StylePage from "./style/page";
+import StyleProductPage from "./style/[app]/page";
+import { stubOnScreen } from "./_lib/style-server";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -158,6 +163,25 @@ const PAGES: PageCase[] = [
       "overview/estimates",
       "overview/estimates/e1",
       `overview/pages/${SECOND_DOCUMENT_ID}`,
+    ],
+  },
+  {
+    name: "Style",
+    path: "/style",
+    Page: StylePage,
+    asks: [
+      "overview/style",
+      `overview/style/${STYLE_APP_ID}/files/${STYLE_LOGO_SHA}`,
+    ],
+  },
+  {
+    name: "one product's style",
+    path: `/style/${STYLE_APP_ID}`,
+    Page: StyleProductPage,
+    params: { app: STYLE_APP_ID },
+    asks: [
+      `overview/style/${STYLE_APP_ID}`,
+      `overview/style/${STYLE_APP_ID}/files/${STYLE_LOGO_SHA}`,
     ],
   },
   {
@@ -257,6 +281,12 @@ const casesNamed = (name: string) => PAGES.find((p) => p.name === name)!;
 beforeEach(() => {
   localStorage.clear();
   route.push.mockReset();
+  // The Style pages ask for a file once its place is on screen.
+  stubOnScreen();
+  Object.assign(URL, {
+    createObjectURL: () => "blob:file",
+    revokeObjectURL: () => {},
+  });
   server = serveOverview(A);
 });
 afterEach(() => {
