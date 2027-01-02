@@ -2,11 +2,12 @@
 
 ``crud.work_artifact.latest_status_by_work_unit_slug`` answers for many plans
 with one statement. Several documents can hold one plan, and then the one
-written last counts. ``services.plan_document_status`` asks it for the caller's
-organization and keeps two things apart that look alike: the library has no
-document for a plan, and the library could not be read.
+created last counts, as in the library's own list. A document without a link
+speaks for the plan of its own name. ``services.plan_document_status`` asks for
+the caller's organization and keeps two things apart that look alike: the
+library has no document for a plan, and the library could not be read.
 
-"Written last wins" is tested against PostgreSQL. The compiled statement is
+Which document counts is tested against PostgreSQL. The compiled statement is
 checked as well, so a machine without a database still sees a broken rule.
 """
 
@@ -93,10 +94,13 @@ class TestTheStatement:
 
         [statement] = db.statements
         sql = " ".join(str(statement.compile(dialect=postgresql.dialect())).split())
-        assert "SELECT DISTINCT ON (agent.work_artifacts.work_unit_slug)" in sql
+        plan = (
+            "coalesce(agent.work_artifacts.work_unit_slug, agent.work_artifacts.slug)"
+        )
+        assert f"SELECT DISTINCT ON ({plan})" in sql
         assert sql.partition(" ORDER BY ")[2] == (
-            "agent.work_artifacts.work_unit_slug, "
-            "agent.work_artifacts.updated_at DESC, "
+            f"{plan}, "
+            "agent.work_artifacts.work_unit_slug IS NULL, "
             "agent.work_artifacts.created_at DESC, "
             "agent.work_artifacts.id DESC"
         )
@@ -160,18 +164,19 @@ class TestTheQueryAgainstPostgres:
         assert found == {known: "SHIPPED 2026-12-30"}
 
     @pytest.mark.parametrize("stored_first", ["the older", "the newer"])
-    async def test_of_two_documents_the_one_written_last_counts(
+    async def test_of_two_documents_the_one_created_last_counts(
         self, async_db_session: AsyncSession, stored_first: str
     ) -> None:
+        """A page shows the text of the first document in the library's list."""
         plan = _name("two-rows")
         low, high = sorted([uuid4(), uuid4()])
-        # Everything but the time of the last write points to the older one: it
-        # was created later and has the larger id.
+        # Everything but the time it was created points to the older one: it
+        # was written again later and has the larger id.
         older = _document(
             plan,
             "DRAFT",
             source_repo="repo-a",
-            updated_at=_MONDAY,
+            updated_at=_MONDAY + 3 * _DAY,
             created_at=_MONDAY,
             artifact_id=high,
         )
@@ -180,39 +185,48 @@ class TestTheQueryAgainstPostgres:
             "SHIPPED 2026-12-30",
             source_repo="repo-b",
             updated_at=_MONDAY + _DAY,
-            created_at=_MONDAY - _DAY,
+            created_at=_MONDAY + _DAY,
             artifact_id=low,
         )
         pair = [older, newer] if stored_first == "the older" else [newer, older]
         found = await self._statuses(async_db_session, pair, [plan])
         assert found == {plan: "SHIPPED 2026-12-30"}
+        listed, _ = await crud.list_artifacts(
+            async_db_session, org_id=None, kind="plan", work_unit_slug=plan, limit=1
+        )
+        assert [d.status for d in listed] == ["SHIPPED 2026-12-30"]
 
-    async def test_written_at_the_same_time_the_one_created_last_counts(
+    async def test_a_document_without_a_link_speaks_for_the_plan_of_its_name(
         self, async_db_session: AsyncSession
     ) -> None:
-        plan = _name("same-write")
-        low, high = sorted([uuid4(), uuid4()])
-        found = await self._statuses(
-            async_db_session,
-            [
-                _document(
-                    plan,
-                    "VETTED",
-                    source_repo="repo-a",
-                    created_at=_MONDAY - _DAY,
-                    artifact_id=low,
-                ),
-                _document(
-                    plan,
-                    "DRAFT",
-                    source_repo="repo-b",
-                    created_at=_MONDAY - 2 * _DAY,
-                    artifact_id=high,
-                ),
-            ],
-            [plan],
+        """The scanner writes the link. A document sent by hand may lack it."""
+        plan = _name("no-link")
+        document = _document(plan, "SHIPPED 2026-12-30")
+        document.work_unit_slug = None
+        found = await self._statuses(async_db_session, [document], [plan])
+        assert found == {plan: "SHIPPED 2026-12-30"}
+
+    async def test_a_linked_document_wins_over_one_that_only_has_the_name(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        plan = _name("link-wins")
+        linked = _document(plan, "VETTED", source_repo="repo-a")
+        linked.slug = _name("another-file-name")
+        only_the_name = _document(
+            plan, "DRAFT", source_repo="repo-b", created_at=_MONDAY + _DAY
         )
+        only_the_name.work_unit_slug = None
+        found = await self._statuses(async_db_session, [linked, only_the_name], [plan])
         assert found == {plan: "VETTED"}
+
+    async def test_a_document_of_another_plan_does_not_speak_for_this_one(
+        self, async_db_session: AsyncSession
+    ) -> None:
+        plan, another = _name("this-one"), _name("another-one")
+        document = _document(plan, "SHIPPED 2026-12-30")
+        document.work_unit_slug = another
+        found = await self._statuses(async_db_session, [document], [plan, another])
+        assert found == {another: "SHIPPED 2026-12-30"}
 
     async def test_with_equal_times_the_larger_id_counts(
         self, async_db_session: AsyncSession
@@ -299,13 +313,16 @@ async def _resolve(
     user: object | None = _SOMEBODY,
     organization: AsyncMock,
     library: AsyncMock,
+    count: AsyncMock | None = None,
 ) -> Any:
-    """Call the service with both of its reads replaced."""
+    """Call the service with its reads replaced. The library holds something."""
     from app.services.plan_document_status import resolve_document_statuses
 
+    count = count or AsyncMock(return_value=1)
     with (
         patch(f"{_SERVICE}.resolve_personal_organization", organization),
         patch(f"{_SERVICE}.crud.latest_status_by_work_unit_slug", library),
+        patch(f"{_SERVICE}.crud.count_artifacts", count),
     ):
         return await resolve_document_statuses(
             object(),  # type: ignore[arg-type]
@@ -370,6 +387,37 @@ class TestTheService:
             "document_status_read": False,
         }
 
+    async def test_an_organization_without_any_plan_document_was_not_read(
+        self,
+    ) -> None:
+        """Its runner may write under another account. Then no null is a fact."""
+        organization = SimpleNamespace(id=uuid4())
+        count = AsyncMock(return_value=0)
+        statuses = await _resolve(
+            ["a"],
+            organization=AsyncMock(return_value=organization),
+            library=AsyncMock(return_value={}),
+            count=count,
+        )
+        assert statuses.fields_for("a") == {
+            "document_status": None,
+            "document_status_read": False,
+        }
+        assert count.await_args is not None
+        assert count.await_args.kwargs == {"org_id": organization.id, "kind": "plan"}
+
+    async def test_the_documents_are_counted_only_when_none_was_found(self) -> None:
+        count = AsyncMock(return_value=1)
+        for found in ({"a": "VETTED"}, {}):
+            statuses = await _resolve(
+                ["a"],
+                organization=AsyncMock(return_value=None),
+                library=AsyncMock(return_value=found),
+                count=count,
+            )
+            assert statuses.read is True
+        assert count.await_count == 1
+
     async def test_a_failed_organization_lookup_means_not_read(self) -> None:
         library = AsyncMock()
         statuses = await _resolve(
@@ -425,13 +473,14 @@ class TestTheService:
         for no_name in ("", None, 7, ["a"], {}):
             assert statuses.status_of(no_name) is None
 
-    async def test_an_empty_list_of_plans_is_read(self) -> None:
+    async def test_an_empty_list_of_plans_asks_nothing(self) -> None:
+        organization, library, count = AsyncMock(), AsyncMock(), AsyncMock()
         statuses = await _resolve(
-            [],
-            organization=AsyncMock(return_value=None),
-            library=AsyncMock(return_value={}),
+            [None], organization=organization, library=library, count=count
         )
         assert statuses.read is True
+        for read in (organization, library, count):
+            read.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -459,11 +508,11 @@ async def test_the_service_reads_the_callers_own_documents(
                 "SHIPPED 2026-12-30",
                 org_id=own.id,
                 source_repo="repo-b",
-                updated_at=_MONDAY + _DAY,
+                created_at=_MONDAY + _DAY,
             ),
-            # Written later still, by somebody else and by nobody in particular.
-            _document(plan, "STOPPED", org_id=uuid4(), updated_at=_MONDAY + 2 * _DAY),
-            _document(plan, "VETTED", updated_at=_MONDAY + 3 * _DAY),
+            # Created later still, by somebody else and by nobody in particular.
+            _document(plan, "STOPPED", org_id=uuid4(), created_at=_MONDAY + 2 * _DAY),
+            _document(plan, "VETTED", created_at=_MONDAY + 3 * _DAY),
         ]
     )
     await async_db_session.flush()

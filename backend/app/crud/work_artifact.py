@@ -81,6 +81,7 @@ from sqlalchemy import (
     Select,
     Text,
     Uuid,
+    and_,
     case,
     cast,
     exists,
@@ -858,32 +859,43 @@ async def latest_status_by_work_unit_slug(
     slugs: Sequence[str],
     kind: str,
 ) -> dict[str, str]:
-    """The ``status`` of the newest artifact of ``kind`` for each of ``slugs``.
+    """The ``status`` of the artifact of ``kind`` that speaks for each of ``slugs``.
 
     ONE bounded query, for the same reason as
     :func:`work_unit_slugs_with_artifacts`. No slugs, no query.
 
-    Several rows can hold one work unit, one per ``source_repo``. The one
-    written last speaks for it: ``updated_at``, then ``created_at``, then
-    ``id``, each descending. The last two only make a tie come out the same
-    way every time.
+    An artifact speaks for the work unit it is linked to. One without a link
+    speaks for the unit of its own name, unless another is linked to that unit:
+    the scanner writes the link, an artifact sent by hand may lack it.
+
+    Several artifacts can hold one work unit. The one created last counts, and
+    of two created at once the one with the larger ``id``. That is the order of
+    :func:`list_artifacts`, so a page that shows the text of the first artifact
+    there and this word beside it speaks of one and the same artifact.
 
     A slug without an artifact is absent from the result. An artifact without
     a status has ``""``, as it is stored.
     """
     if not slugs:
         return {}
+    unit = func.coalesce(WorkArtifact.work_unit_slug, WorkArtifact.slug)
     stmt = (
-        select(WorkArtifact.work_unit_slug, WorkArtifact.status)
-        .distinct(WorkArtifact.work_unit_slug)
+        select(unit, WorkArtifact.status)
+        .distinct(unit)
         .where(
             _org_scope(org_id),
             WorkArtifact.kind == kind,
-            WorkArtifact.work_unit_slug.in_(list(slugs)),
+            or_(
+                WorkArtifact.work_unit_slug.in_(list(slugs)),
+                and_(
+                    WorkArtifact.work_unit_slug.is_(None),
+                    WorkArtifact.slug.in_(list(slugs)),
+                ),
+            ),
         )
         .order_by(
-            WorkArtifact.work_unit_slug,
-            WorkArtifact.updated_at.desc(),
+            unit,
+            WorkArtifact.work_unit_slug.is_(None),
             WorkArtifact.created_at.desc(),
             WorkArtifact.id.desc(),
         )

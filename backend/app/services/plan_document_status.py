@@ -13,6 +13,10 @@ Two answers look alike and must stay apart:
 Both give ``document_status: null``. ``document_status_read`` tells which one
 it is. Null therefore never means that a plan is not finished.
 
+An organization without a single plan document counts as "not read". Its runner
+may write under another account, and then a missing document says nothing about
+a plan.
+
 The library belongs to an organization, and a request that names no user has
 none. Such a request counts as "not read". Reading the shared documents for it
 would pass somebody else's for the caller's own. :mod:`app.services.plan_body_signal`
@@ -79,6 +83,8 @@ async def resolve_document_statuses(
     ``slugs`` may hold anything that coord sent. Only names are looked up.
     """
     names = sorted({slug for slug in slugs if isinstance(slug, str) and slug})
+    if not names:
+        return DocumentStatuses(by_slug={}, read=True)
     if user is None:
         logger.info("plan_document_status.no_user", slug_count=len(names))
         return _NOT_READ
@@ -94,6 +100,9 @@ async def resolve_document_statuses(
         by_slug = await crud.latest_status_by_work_unit_slug(
             db, org_id=org_id, slugs=names, kind=PLAN_ARTIFACT_KIND
         )
+        empty = not by_slug and not await crud.count_artifacts(
+            db, org_id=org_id, kind=PLAN_ARTIFACT_KIND
+        )
     except Exception as exc:  # noqa: BLE001 - "not read" is the answer, not a 500
         logger.warning(
             "plan_document_status.library_unavailable",
@@ -101,5 +110,8 @@ async def resolve_document_statuses(
             slug_count=len(names),
             error=str(exc),
         )
+        return _NOT_READ
+    if empty:
+        logger.info("plan_document_status.no_documents", slug_count=len(names))
         return _NOT_READ
     return DocumentStatuses(by_slug=by_slug, read=True)

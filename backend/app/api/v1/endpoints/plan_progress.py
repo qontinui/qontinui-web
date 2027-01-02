@@ -1,10 +1,11 @@
-"""How far plans got: two reads of coord, with one word of the plan library.
+"""How far plans got: two reads of coord, one with a word of the plan library.
 
 ``GET /plans/progress`` lists the plans that need a look, or the plans that
 were asked for by name. ``GET /plans/{slug}/progress`` answers for one plan,
-part by part. Coord works both out. This module passes the answers on and adds
-the status line of each plan's own document, which only the plan library knows
-(:mod:`app.services.plan_document_status`).
+part by part. Coord works both out, and this module passes the answers on. To
+each plan of the list it adds the status line of the plan's own document, which
+only the plan library knows (:mod:`app.services.plan_document_status`). For one
+plan ``GET /plans/{slug}`` has that line already.
 
 **The order of the routes matters.** ``api.py`` mounts this router before
 ``operations.router``. That one has ``/plans/{slug}``, which takes "progress"
@@ -24,13 +25,19 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.coord_proxy import _proxy_coord_get, get_tenant_id
 from app.api.deps import get_async_db, get_audit_actor_user_optional
 from app.api.strict_query import StrictQueryRoute
 from app.api.v1.endpoints.operations import PlanSlug
+from app.core.refusal import (
+    GlossaryTerm,
+    NextActionKind,
+    RefusalCode,
+    refusal_error,
+)
 from app.models.user import User
 from app.services.plan_document_status import resolve_document_statuses
 
@@ -49,6 +56,18 @@ router = APIRouter(route_class=StrictQueryRoute)
 _COORD_PLAN_PROGRESS_TIMEOUT = httpx.Timeout(25.0, connect=5.0)
 
 
+def _unreadable(what: str) -> HTTPException:
+    """The 502 for an answer that broke off or cannot be read."""
+    return refusal_error(
+        502,
+        RefusalCode.upstream_unavailable,
+        NextActionKind.retry_later,
+        f"{what}; how far the plans got is unknown",
+        discriminator="plan_progress_unreadable_read",
+        glossary_terms=[GlossaryTerm.coord],
+    )
+
+
 async def _ask_coord(
     path: str,
     *,
@@ -60,13 +79,20 @@ async def _ask_coord(
     # Looking up the caller began a transaction. End it here, or a slow coord
     # keeps its connection out of the pool for the whole wait.
     await db.commit()
-    return await _proxy_coord_get(
-        path,
-        params=params,
-        tenant_id=tenant_id,
-        timeout=_COORD_PLAN_PROGRESS_TIMEOUT,
-        structured_errors=True,
-    )
+    try:
+        return await _proxy_coord_get(
+            path,
+            params=params,
+            tenant_id=tenant_id,
+            timeout=_COORD_PLAN_PROGRESS_TIMEOUT,
+            structured_errors=True,
+        )
+    except httpx.RequestError as exc:
+        # Coord cannot be reached and coord is too slow are answered in there.
+        # This is a connection that broke off, as when coord restarts.
+        raise _unreadable("the connection to coord broke off") from exc
+    except ValueError as exc:
+        raise _unreadable("coord answered with a body that is not JSON") from exc
 
 
 @router.get("/plans/progress")
@@ -106,7 +132,7 @@ async def get_plans_progress(
 
     - `document_status`, in every entry: the status line of the plan's own
       document, for example `SHIPPED 2026-12-30`. It is null when the library
-      has no document of that name, and when the library could not be read.
+      has no document for the plan, and when the library could not be read.
       **Null never means that the plan is not finished.**
     - `document_status_read`, once, beside `plans`: whether the library could
       be read. When it is false, every `document_status` is null.
@@ -145,7 +171,6 @@ async def get_plan_progress(
     slug: PlanSlug,
     tenant_id: UUID = Depends(get_tenant_id),
     db: AsyncSession = Depends(get_async_db),
-    actor: User | None = Depends(get_audit_actor_user_optional),
 ) -> Any:
     """Say how far one plan got, and whether anything starts it again.
 
@@ -154,20 +179,8 @@ async def get_plan_progress(
     pull requests, the sessions that worked on it, and who works on it now. Each
     part says for itself whether it could be read.
 
-    Two fields come from the plan library:
-
-    - `document_status`: the status line of the plan's own document, for
-      example `SHIPPED 2026-12-30`. It is null when the library has no document
-      of that name, and when the library could not be read. **Null never means
-      that the plan is not finished.**
-    - `document_status_read`: whether the library could be read.
-
     A plan that does not exist is a 404.
     """
-    answer = await _ask_coord(
+    return await _ask_coord(
         f"/coord/work-units/{slug}/progress", db=db, tenant_id=tenant_id
     )
-    if not isinstance(answer, dict) or not isinstance(answer.get("slug"), str):
-        return answer
-    statuses = await resolve_document_statuses(db, actor, slugs=[answer["slug"]])
-    return {**answer, **statuses.fields_for(answer["slug"])}

@@ -1,7 +1,7 @@
 """How far a plan got: the two reads, as a browser gets them.
 
 ``GET /operations/plans/progress`` and ``GET /operations/plans/{slug}/progress``
-ask coord and add what the plan library says about each plan.
+ask coord. To each plan of the list the first adds what the plan library says.
 
 Every test goes through the production router with the production error
 handlers, because two of the rules live there. ``/plans/progress`` must win over
@@ -163,6 +163,8 @@ def _get(
         get_audit_actor_user_optional: lambda: user,
     }
     library = AsyncMock(side_effect=query)
+    # The library holds documents, if perhaps none for the plans asked for.
+    documents = AsyncMock(return_value=3)
     with (
         patch("app.api.v1.endpoints.operations.httpx.AsyncClient") as client_class,
         patch(
@@ -170,6 +172,7 @@ def _get(
             AsyncMock(return_value=SimpleNamespace(id=uuid4())),
         ),
         patch(f"{_SERVICE}.crud.latest_status_by_work_unit_slug", library),
+        patch(f"{_SERVICE}.crud.count_artifacts", documents),
     ):
         client = client_class.return_value
         client.__aenter__ = AsyncMock(return_value=client)
@@ -266,22 +269,30 @@ class TestWhatCoordIsAsked:
         assert headers["Authorization"] == f"Bearer {BEARER}"
 
     @pytest.mark.parametrize(
-        ("path", "body"), [(THE_LIST, _list_of(A_PLAN)), (ONE_PLAN, _one(A_PLAN))]
+        ("path", "body", "steps"),
+        [
+            (THE_LIST, _list_of(A_PLAN), ["commit", "coord", "library"]),
+            (ONE_PLAN, _one(A_PLAN), ["commit", "coord"]),
+        ],
     )
     def test_no_database_connection_waits_for_coord(
-        self, production_app: FastAPI, path: str, body: object
+        self, production_app: FastAPI, path: str, body: object, steps: list[str]
     ) -> None:
         """Looking up the caller took one. It goes back before coord is asked."""
         got = _get(production_app, path, _answer(body))
-        assert got.steps == ["commit", "coord", "library"]
+        assert got.steps == steps
 
 
 class TestWhatIsRefusedBeforeCoordIsAsked:
     @pytest.mark.parametrize("name", ["a%2Fb", "a%20b", "a%3Fb", "a%23b", "%2E%2E"])
-    def test_a_name_that_no_plan_can_have(
+    def test_a_name_that_the_route_does_not_take(
         self, production_app: FastAPI, name: str
     ) -> None:
-        """A slash, a space, ``?``, ``#`` and ``..`` would change coord's path."""
+        """A slash, ``?``, ``#`` and ``..`` would make it another path at coord.
+
+        A space would not. ``PlanSlug`` refuses it all the same, here as on
+        ``GET /plans/{slug}``.
+        """
         got = _get(production_app, f"/{name}/progress", _answer(_one(A_PLAN)))
         # With a slash in it the path is another one, which does not exist.
         assert got.response.status_code == (404 if name == "a%2Fb" else 422)
@@ -345,8 +356,23 @@ class TestWhenCoordDoesNotAnswerWell:
             (httpx.Response(500, text="it broke"), 500),
             (httpx.ConnectError("refused"), 502),
             (httpx.ReadTimeout("too slow"), 504),
+            # Coord restarts while it answers, or something before it answers.
+            (httpx.ReadError("reset"), 502),
+            (httpx.RemoteProtocolError("closed without an answer"), 502),
+            (httpx.Response(200, text="<html>maintenance</html>"), 502),
+            (httpx.Response(200), 502),
         ],
-        ids=["no-such-plan", "no-such-route", "broken", "unreachable", "too-slow"],
+        ids=[
+            "no-such-plan",
+            "no-such-route",
+            "broken",
+            "unreachable",
+            "too-slow",
+            "reset",
+            "cut-off",
+            "no-json",
+            "no-body",
+        ],
     )
     @BOTH
     def test_a_failure_stays_what_it_is(
@@ -380,28 +406,18 @@ class TestTheLibrarysWord:
         [query] = got.library.await_args_list
         assert query.kwargs["slugs"] == ["known", "unknown", "without-a-status"]
 
-    def test_the_answer_about_one_plan_has_it(self, production_app: FastAPI) -> None:
+    def test_the_answer_about_one_plan_is_coords_alone(
+        self, production_app: FastAPI
+    ) -> None:
+        """``GET /plans/{slug}`` has the word, and the page reads that as well."""
         got = _get(
             production_app,
             ONE_PLAN,
             _answer(_one(A_PLAN)),
             library_has={A_PLAN: "VETTED"},
         )
-        assert got.response.json() == {
-            **_one(A_PLAN),
-            "document_status": "VETTED",
-            "document_status_read": True,
-        }
-
-    def test_a_plan_without_a_document_has_null_and_the_library_was_read(
-        self, production_app: FastAPI
-    ) -> None:
-        got = _get(production_app, ONE_PLAN, _answer(_one(A_PLAN)))
-        assert got.response.json() == {
-            **_one(A_PLAN),
-            "document_status": None,
-            "document_status_read": True,
-        }
+        assert got.response.json() == _one(A_PLAN)
+        got.library.assert_not_awaited()
 
     @pytest.mark.parametrize(
         "why",
@@ -417,14 +433,6 @@ class TestTheLibrarysWord:
         for row in expected["plans"]:
             row["document_status"] = None
         assert the_list.response.json() == {**expected, "document_status_read": False}
-
-        one_plan = _get(production_app, ONE_PLAN, _answer(_one(A_PLAN)), **why)
-        assert one_plan.response.status_code == 200
-        assert one_plan.response.json() == {
-            **_one(A_PLAN),
-            "document_status": None,
-            "document_status_read": False,
-        }
 
     def test_an_empty_list_stays_empty(self, production_app: FastAPI) -> None:
         got = _get(production_app, THE_LIST, _answer(_list_of()))
@@ -470,7 +478,7 @@ class TestTheLibrarysWord:
 class TestWithRealDocuments:
     """From the route to the rows: the caller, the organization, the query."""
 
-    async def test_both_reads_give_the_word_that_was_written_last(
+    async def test_the_list_gives_the_word_of_the_newest_document(
         self,
         production_app: FastAPI,
         async_db_session: AsyncSession,
@@ -500,10 +508,10 @@ class TestWithRealDocuments:
                 body="",
                 content_sha256="0" * 64,
                 source_repo=repo,
-                created_at=datetime(2026, 12, 1, tzinfo=UTC),
-                updated_at=written_at,
+                created_at=created_at,
+                updated_at=datetime(2026, 12, 30, tzinfo=UTC),
             )
-            for repo, status, written_at in (
+            for repo, status, created_at in (
                 ("repo-a", "SHIPPED 2026-12-30", datetime(2026, 12, 30, tzinfo=UTC)),
                 ("repo-b", "DRAFT", datetime(2026, 12, 2, tzinfo=UTC)),
             )
@@ -523,17 +531,12 @@ class TestWithRealDocuments:
             client = client_class.return_value
             client.__aenter__ = AsyncMock(return_value=client)
             client.__aexit__ = AsyncMock(return_value=False)
-            client.get = AsyncMock(
-                side_effect=[_answer(_list_of(plan, unknown)), _answer(_one(plan))]
-            )
+            client.get = AsyncMock(return_value=_answer(_list_of(plan, unknown)))
             async with browser:
                 the_list = (await browser.get(f"{PLANS}/progress")).json()
-                one_plan = (await browser.get(f"{PLANS}/{plan}/progress")).json()
 
         assert the_list["document_status_read"] is True
         assert [row["document_status"] for row in the_list["plans"]] == [
             "SHIPPED 2026-12-30",
             None,
         ]
-        assert one_plan["document_status"] == "SHIPPED 2026-12-30"
-        assert one_plan["document_status_read"] is True
