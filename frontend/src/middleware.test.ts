@@ -225,6 +225,14 @@ describe("middleware — image-slot files", () => {
   );
 });
 
+describe("middleware — the work page's video", () => {
+  it("is served to a signed-out visitor instead of being sent to /login", () => {
+    const matcher = new RegExp(`^${config.matcher[0]}$`);
+    expect(matcher.test("/landing/b2b-portal.mp4")).toBe(false);
+    expect(matcher.test("/landing/b2b-portal")).toBe(true);
+  });
+});
+
 describe("middleware — the login bounce's next", () => {
   it("never emits a next that begins with more than one slash", async () => {
     const res = await anonymous("//elsewhere.example/build/workflows?x=1");

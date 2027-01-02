@@ -125,6 +125,21 @@
   font-size: var(--ql-t-small);
 }
 
+/* ---------- its video ---------- */
+.qn-landing .ql-video {
+  max-width: 1120px;
+  margin: clamp(40px, 6vw, 72px) 0 0;
+}
+.qn-landing .ql-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ql-rule);
+  border-radius: 12px;
+  background: var(--ql-paper);
+  box-shadow: var(--ql-shadow);
+}
+
 /* ---------- its screens, and the notes on them ---------- */
 .qn-landing .ql-annotated {
   display: grid;

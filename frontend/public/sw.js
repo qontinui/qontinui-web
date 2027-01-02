@@ -192,6 +192,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Skip range requests, which is how browsers fetch video. The cache can
+  // neither store their 206 answers nor cut a part out of a stored file.
+  if (request.headers.has('range')) {
+    return;
+  }
+
   // Skip WebSocket requests
   if (url.protocol === 'ws:' || url.protocol === 'wss:') {
     return;

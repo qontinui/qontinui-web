@@ -393,6 +393,27 @@ export function WorkPage() {
               was written from {CODE_WINDOW}.
             </p>
 
+            <figure className="ql-video">
+              <video
+                data-ui-bridge-id="work-b2b-video"
+                src="/landing/b2b-portal.mp4"
+                poster="/landing/b2b-portal-poster.webp"
+                width={1920}
+                height={1080}
+                controls
+                muted
+                playsInline
+                preload="none"
+                aria-label="The B2B trade portal in use: the overview shows what each building site still needs, the missing material goes into the cart, the overview then lists the new order, an overdue invoice is found by the start of its number, and the search result is exported as a CSV file."
+              />
+              <figcaption className="ql-small-cap">
+                45 seconds, without sound: reordering a building site&apos;s
+                missing material, then finding an overdue invoice and exporting
+                it as a CSV file. Made from screens of the portal running on its
+                sample data; the checkout is not shown.
+              </figcaption>
+            </figure>
+
             <div className="ql-annotated">
               <div className="ql-shots">
                 <figure className="ql-shot">
@@ -678,8 +699,8 @@ export function WorkPage() {
             the 30-minute live-site check is the web-site-current workflow
             described in that repository&apos;s README. Screens: the live
             Portofino site, captured 8 Dec 2026; the B2B portal running locally
-            on its sample data. No customer data was used to build or show the
-            B2B portal.
+            on its sample data; the video&apos;s screens were captured on 30 Dec
+            2026. No customer data was used to build or show the B2B portal.
           </p>
         </details>
       </LandingFooter>
