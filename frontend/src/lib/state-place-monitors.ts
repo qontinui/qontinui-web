@@ -9,7 +9,13 @@ import {
   isOnMonitors,
   type MonitorRect,
 } from "./extraction-placement";
-import { DISPLAYS_UNKNOWN, SAME_PLACE } from "./state-image-monitors";
+import {
+  DISPLAYS_UNKNOWN,
+  listNames,
+  SAME_PLACE,
+} from "./state-image-monitors";
+
+export { listNames };
 
 /** A region or a location of a state. */
 type StatePlace = StateRegion | StateLocation;
@@ -172,13 +178,6 @@ function count(places: ChangedPlace[]): string {
   if (places.length === 1) return `1 ${places[0]!.kind} was`;
   const noun = kinds.size > 1 ? "regions and locations" : `${[...kinds][0]}s`;
   return `${places.length} ${noun} were`;
-}
-
-/** The first places by name, and how many more there are. */
-export function listNames(places: string[], max = 3): string {
-  const shown = places.slice(0, max);
-  const more = places.length - shown.length;
-  return shown.join(", ") + (more > 0 ? `, and ${more} more` : "");
 }
 
 const setAgain = (places: ChangedPlace[]) =>

@@ -9,6 +9,13 @@ import type {
   StateImage,
 } from "../../../contexts/automation-context/types";
 
+/**
+ * Whether pixels of an unknown display stay unknown on this StateImage. With a
+ * monitor list they are taken to show its monitor.
+ */
+export const isFrameUnknownOn = (image: StateImage): true | undefined =>
+  image.monitors === undefined ? true : undefined;
+
 const byId = (id: string) => (region: SearchRegion) => region.id === id;
 
 /**

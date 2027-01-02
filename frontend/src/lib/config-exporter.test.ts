@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { ConfigExporter } from "./config-exporter";
+import { useAutomationStore } from "@/stores/automation";
 import type { Workflow } from "@/lib/action-schema/action-types";
 
 type Config = Record<string, unknown>;
@@ -94,5 +95,51 @@ describe("ConfigExporter: a find's own search options", () => {
   it("leaves the timeout of an action that is not a find", async () => {
     const config = { command: "ls", timeout: 30 };
     expect(await exportedConfig("SHELL", config)).toEqual(config);
+  });
+});
+
+describe("ConfigExporter: a search region of an unknown display", () => {
+  it("keeps the mark through export and load", async () => {
+    const region = {
+      id: "r",
+      name: "Region",
+      x: 100,
+      y: 20,
+      width: 30,
+      height: 40,
+      frameUnknown: true as const,
+    };
+    const state = {
+      id: "s",
+      name: "S",
+      description: "",
+      position: { x: 0, y: 0 },
+      regions: [],
+      locations: [],
+      strings: [],
+      stateImages: [
+        {
+          id: "i",
+          name: "I",
+          shared: false,
+          patterns: [{ id: "p", fixed: true, searchRegions: [region] }],
+          searchRegions: [region],
+        },
+      ],
+    };
+    const exported = await new ConfigExporter().exportConfiguration(
+      [],
+      [],
+      [state],
+      [],
+      []
+    );
+    await useAutomationStore.getState().loadConfiguration({
+      states: JSON.parse(JSON.stringify(exported.states)),
+    });
+
+    const [image] = useAutomationStore.getState().states[0]!.stateImages;
+    expect(image!.patterns[0]!.searchRegions).toEqual([region]);
+    expect(image!.searchRegions).toEqual([region]);
   });
 });

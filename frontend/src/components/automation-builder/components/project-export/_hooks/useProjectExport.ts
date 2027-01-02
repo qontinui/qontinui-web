@@ -429,6 +429,7 @@ export function useProjectExport(open: boolean): UseProjectExportReturn {
       const countToCheck = () =>
         regionChanges.elsewhere +
         regionChanges.unconverted +
+        regionChanges.placed.length +
         placesToCheck(placeChanges);
       const updatesByState = new Map<string, MonitorUpdate[]>();
       updates.forEach((update) => {

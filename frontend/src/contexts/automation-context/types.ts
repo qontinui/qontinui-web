@@ -144,6 +144,11 @@ export interface SearchRegion {
   position?: Position; // Position within referenced image region
   offsetX?: number; // X offset in pixels (default 0)
   offsetY?: number; // Y offset in pixels (default 0)
+  /**
+   * The numbers are pixels of a screenshot whose display is not known. They
+   * count from the first display that the StateImage is given.
+   */
+  frameUnknown?: true;
 }
 
 // Pattern represents a single image variation with its search configuration

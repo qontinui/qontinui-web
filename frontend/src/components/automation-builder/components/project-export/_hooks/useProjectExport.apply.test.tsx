@@ -299,6 +299,51 @@ describe("a place that is to be checked first", () => {
     await notExported([[assign("image", "image")]], "Image (State)");
   });
 
+  it("names the StateImage whose pixels got their first display", async () => {
+    project({
+      stateImages: [
+        {
+          id: "image",
+          name: "Image",
+          patterns: [
+            {
+              id: "p",
+              searchRegions: [region({ x: 100, frameUnknown: true })],
+            },
+          ],
+        },
+      ],
+    });
+    await notExported([[assign("image", "image")]], "Image (State)");
+    expect(toast.warning).toHaveBeenCalledWith(
+      "1 search region was given a display for the first time",
+      {
+        description: expect.stringContaining(
+          'now count from Display 1, because the display of the screenshot is not known. Check the place of "Menu" on "Image".'
+        ),
+      }
+    );
+    const [image] = useProject.getState().states[0]!.stateImages;
+    expect(image!.patterns[0]!.searchRegions[0]!.x).toBe(100);
+  });
+
+  it("converts and exports an absolute region of web extraction", async () => {
+    project({
+      stateImages: [
+        {
+          id: "image",
+          name: "Image",
+          patterns: [],
+          searchRegions: [region()],
+        },
+      ],
+    });
+    await exportAndApply([[assign("image", "image")]]);
+    const [image] = useProject.getState().states[0]!.stateImages;
+    expect(image!.searchRegions![0]).toMatchObject({ x: 10, y: 20 });
+    expect(exporter.exportConfiguration).toHaveBeenCalledTimes(1);
+  });
+
   it("does not hold back a place that was converted", async () => {
     project({ regions: [region({ monitors: [] })] });
     await exportAndApply([[assign("region", "menu")]]);

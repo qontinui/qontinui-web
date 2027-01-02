@@ -153,3 +153,25 @@ describe("saving as a pattern of an existing StateImage", () => {
     );
   });
 });
+
+describe("a pattern from a single screenshot, whose display is not known", () => {
+  it.each([
+    ["without monitors", undefined, true],
+    ["with a monitor", [1], undefined],
+    ["with an empty list", [], undefined],
+  ])("on a StateImage %s", async (_, monitors, frameUnknown) => {
+    const target = { id: "si", name: "OK button", patterns: [], monitors };
+    automation.states = [{ id: "s", name: "S", stateImages: [target] }];
+
+    await extractAndSave(
+      ON_LEFT,
+      { mode: "addPattern", selectedStateImageId: "si" },
+      false
+    );
+
+    const state = automation.updateState.mock.calls[0]![0] as State;
+    const [region] = state.stateImages![0]!.patterns[0]!.searchRegions;
+    expect(region).toMatchObject(ON_LEFT);
+    expect(region!.frameUnknown).toBe(frameUnknown);
+  });
+});

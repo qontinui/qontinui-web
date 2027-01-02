@@ -256,6 +256,12 @@ export const ImageExtractionPage: React.FC = () => {
                     y: area.y,
                     width: area.width,
                     height: area.height,
+                    // Without a placement these are pixels of a screenshot
+                    // whose display is not known
+                    ...(!placement &&
+                      targetStateImage.monitors === undefined && {
+                        frameUnknown: true as const,
+                      }),
                   },
                 ]
               : [],

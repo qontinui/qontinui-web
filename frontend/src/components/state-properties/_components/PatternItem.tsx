@@ -15,6 +15,7 @@ import {
 import { ImageSelector } from "@/components/image-selector";
 import { ImageStatsDisplay } from "@/components/image-stats-display";
 import { StateImageViewer } from "@/components/state-image-viewer";
+import { describeSearchRegionFrame } from "@/lib/state-image-monitors";
 import type { State, StateImage, Pattern } from "@/stores/automation";
 
 export interface PatternItemProps {
@@ -226,7 +227,7 @@ export function PatternItem({
                         key={srIdx}
                         className="flex items-center justify-between gap-2 py-1 px-2 bg-surface-canvas/50 border border-brand-secondary/30 rounded text-xs"
                       >
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 flex-1 min-w-0">
                           {hasLinkedPosition && linkedInfo ? (
                             <span className="text-text-secondary truncate flex items-center gap-1.5">
                               <Link2 className="w-3 h-3 flex-shrink-0" />
@@ -247,6 +248,11 @@ export function PatternItem({
                                 {sr.height}
                               </span>
                             </>
+                          )}
+                          {!sr.referenceImageId && (
+                            <span className="text-text-muted truncate">
+                              {describeSearchRegionFrame(sr, stateImage)}
+                            </span>
                           )}
                         </div>
                         <Button

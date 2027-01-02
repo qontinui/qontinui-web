@@ -45,7 +45,7 @@ it("converts the regions of the StateImage and of its patterns", () => {
   expect(moved.monitors).toEqual([1]);
   expect(moved.patterns[0]!.searchRegions).toEqual([region(10, 20)]);
   expect(moved.searchRegions).toEqual([region(20, 30)]);
-  expect(changes).toEqual({ converted: 2, elsewhere: 0, unconverted: 0 });
+  expect(changes).toMatchObject({ converted: 2, elsewhere: 0, unconverted: 0 });
 });
 
 it("changes no region when the first monitor stays", () => {
@@ -92,7 +92,7 @@ it("keeps and counts regions when a monitor is not known", () => {
   const changes = noRegionChanges();
   const moved = assignMonitors(before, [1], [], changes);
   expect(moved.searchRegions).toEqual(before.searchRegions);
-  expect(changes).toEqual({ converted: 0, elsewhere: 0, unconverted: 2 });
+  expect(changes).toMatchObject({ converted: 0, elsewhere: 0, unconverted: 2 });
 });
 
 it("counts regions that are not on the new monitor", () => {
@@ -103,7 +103,7 @@ it("counts regions that are not on the new monitor", () => {
     KNOWN,
     changes
   );
-  expect(changes).toEqual({ converted: 0, elsewhere: 1, unconverted: 0 });
+  expect(changes).toMatchObject({ converted: 0, elsewhere: 1, unconverted: 0 });
 });
 
 it("tells the user each outcome, and nothing without one", () => {
@@ -111,7 +111,12 @@ it("tells the user each outcome, and nothing without one", () => {
   expect(toast.success).not.toHaveBeenCalled();
   expect(toast.warning).not.toHaveBeenCalled();
 
-  reportRegionChanges({ converted: 1, elsewhere: 2, unconverted: 3 });
+  reportRegionChanges({
+    converted: 1,
+    elsewhere: 2,
+    unconverted: 3,
+    placed: [],
+  });
   expect(toast.success).toHaveBeenCalledWith(
     expect.stringContaining("1 search region was converted"),
     expect.anything()
@@ -123,5 +128,97 @@ it("tells the user each outcome, and nothing without one", () => {
   expect(toast.warning).toHaveBeenCalledWith(
     "3 search regions were not converted",
     { description: expect.stringContaining("Set the search regions again") }
+  );
+});
+
+const unknown = (over = {}) => region(100, 20, { frameUnknown: true, ...over });
+const uploaded = (over: object = {}) =>
+  image({
+    patterns: [{ id: "p", fixed: true, searchRegions: [unknown()] }],
+    searchRegions: undefined,
+    ...over,
+  });
+
+it("keeps the numbers of pixels from an unknown display", () => {
+  const changes = noRegionChanges();
+  const moved = assignMonitors(uploaded(), [1], KNOWN, changes);
+
+  expect(moved.patterns[0]!.searchRegions).toEqual([region(100, 20)]);
+  expect(moved.patterns[0]!.searchRegions[0]).not.toHaveProperty(
+    "frameUnknown"
+  );
+  expect(changes).toEqual({
+    converted: 0,
+    elsewhere: 0,
+    unconverted: 0,
+    placed: [{ name: '"Region" on "Image"', display: 1 }],
+  });
+});
+
+it("needs no runner to keep them", () => {
+  const changes = noRegionChanges();
+  const moved = assignMonitors(uploaded(), [1], [], changes);
+  expect(moved.patterns[0]!.searchRegions).toEqual([region(100, 20)]);
+  expect(changes.unconverted).toBe(0);
+});
+
+it("keeps the numbers at StateImage level too, and names a region once", () => {
+  const changes = noRegionChanges();
+  const moved = assignMonitors(
+    uploaded({ searchRegions: [unknown()] }),
+    [1],
+    KNOWN,
+    changes
+  );
+  expect(moved.searchRegions).toEqual([region(100, 20)]);
+  expect(changes.placed).toHaveLength(1);
+});
+
+it("leaves an unknown display unknown without any display", () => {
+  const changes = noRegionChanges();
+  const moved = assignMonitors(uploaded(), [], KNOWN, changes);
+  expect(moved.patterns[0]!.searchRegions).toEqual([unknown()]);
+  expect(changes).toEqual(noRegionChanges());
+});
+
+it("takes them as desktop places on all displays, and converts later", () => {
+  const changes = noRegionChanges();
+  const all = assignMonitors(uploaded(), [-1], KNOWN, changes);
+  expect(all.patterns[0]!.searchRegions).toEqual([region(100, 20)]);
+  expect(all.patterns[0]!.searchRegions[0]).not.toHaveProperty("frameUnknown");
+  expect(changes).toEqual(noRegionChanges());
+
+  const one = assignMonitors(all, [1], KNOWN, changes);
+  expect(one.patterns[0]!.searchRegions).toEqual([region(-1820, -80)]);
+});
+
+it("still converts an absolute region of web extraction", () => {
+  const absolute = region(1930, 120);
+  const moved = assignMonitors(
+    uploaded({ patterns: [], searchRegions: [absolute] }),
+    [1],
+    KNOWN,
+    noRegionChanges()
+  );
+  expect(moved.searchRegions).toEqual([region(10, 20)]);
+});
+
+it("says which regions got a display for the first time", () => {
+  reportRegionChanges({
+    ...noRegionChanges(),
+    placed: [
+      { name: '"Menu" on "OK"', display: 1 },
+      { name: '"Bar" on "Cancel"', display: 1 },
+    ],
+  });
+  expect(toast.warning).toHaveBeenCalledExactlyOnceWith(
+    "2 search regions were given a display for the first time",
+    {
+      description:
+        "The numbers now count from Display 1, because the display of the " +
+        'screenshot is not known. Check the place of "Menu" on "OK", "Bar" ' +
+        'on "Cancel". If this is the wrong display, set the region again ' +
+        "after changing it.",
+    }
   );
 });

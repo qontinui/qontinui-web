@@ -387,6 +387,65 @@ describe("editing a location annotation", () => {
   });
 });
 
+/** Edits one after another, each on what the edit before it left. */
+function live(
+  initial: State[],
+  annotations: Partial<Pick<Screenshot, "regions" | "locations" | "monitors">>
+) {
+  const { result } = renderHook(() => {
+    const [states, setStates] = useState(initial);
+    const [selectedScreenshot, setSelectedScreenshot] =
+      useState<Screenshot | null>({
+        id: "shot-1",
+        name: "Shot",
+        imageData: "",
+        width: 100,
+        height: 100,
+        uploadedAt: new Date(0),
+        associatedStates: [STATE],
+        regions: [],
+        locations: [],
+        ...annotations,
+      });
+    updateState.mockImplementation(async (state) => {
+      setStates((all) => all.map((s) => (s.id === state.id ? state : s)));
+    });
+    const operations = useAnnotationOperations(
+      states,
+      {
+        selectedScreenshot,
+        openRegions: [],
+        openLocations: [],
+        activeRegionTab: null,
+        activeLocationTab: null,
+      },
+      {
+        setScreenshots: vi.fn(),
+        setSelectedScreenshot,
+        setSelectedRegion: vi.fn(),
+        setSelectedLocation: vi.fn(),
+        setOpenRegions: vi.fn(),
+        setOpenLocations: vi.fn(),
+        setActiveRegionTab: vi.fn(),
+        setActiveLocationTab: vi.fn(),
+        setShowRegionPanel: vi.fn(),
+        setShowLocationPanel: vi.fn(),
+      },
+      vi.fn()
+    );
+    return { states, operations };
+  });
+  return {
+    state: (id: string) => result.current.states.find((s) => s.id === id)!,
+    region: (r: ScreenshotRegion) =>
+      act(() => result.current.operations.handleRegionUpdate(r)),
+    location: (l: ScreenshotLocation) =>
+      act(() => result.current.operations.handleLocationUpdate(l)),
+    remove: (id: string) =>
+      act(() => result.current.operations.handleRegionDelete(id)),
+  };
+}
+
 describe("an annotation on a screenshot of one monitor", () => {
   const size = { width: 1920, height: 1080 };
   const connect = () =>
@@ -423,8 +482,10 @@ describe("an annotation on a screenshot of one monitor", () => {
     state: State,
     before: ScreenshotRegion,
     now: ScreenshotRegion,
-    monitors: number[] | undefined = [1]
+    // An explicit undefined is an uploaded file, whose monitor is not known
+    ...screenshot: [(number[] | undefined)?]
   ) {
+    const monitors = screenshot.length > 0 ? screenshot[0] : [1];
     const operations = render(state, { regions: [before], monitors });
     await act(() => operations.handleRegionUpdate(now));
   }
@@ -548,6 +609,141 @@ describe("an annotation on a screenshot of one monitor", () => {
       operations.handleLocationUpdate(annotatedLocation({ x: 10 }))
     );
     expect(savedState().locations[0]).toMatchObject({ x: 10, monitors: [1] });
+  });
+  describe("of a screenshot whose display is not known", () => {
+    const pixels = { x: 100, y: 20, width: 30, height: 40 };
+    const drawn = () => searchRegion({ bounds: pixels });
+    const upload = async (
+      monitors: number[] | undefined,
+      before: ScreenshotRegion = searchRegion(),
+      now: ScreenshotRegion = drawn()
+    ) => {
+      connect();
+      await save(stateOn(monitors, []), before, now, undefined);
+      return saved()[0]!;
+    };
+
+    it("keeps its numbers when the StateImage gets its first display", async () => {
+      await upload(undefined);
+      const assigned = assignMonitors(
+        savedState().stateImages[0]!,
+        [1],
+        runner.monitors as never,
+        noRegionChanges()
+      );
+      expect(assigned.patterns[0]!.searchRegions[0]).toMatchObject(pixels);
+    });
+
+    it("is marked on a StateImage without monitors", async () => {
+      expect(await upload(undefined)).toMatchObject({
+        ...pixels,
+        frameUnknown: true,
+      });
+    });
+
+    it.each([[[1]], [[]], [[-1]]])(
+      "is not marked on a StateImage with the list %j",
+      async (monitors) => {
+        const region = await upload(monitors);
+        expect(region).toMatchObject(pixels);
+        expect(region.frameUnknown).toBeUndefined();
+      }
+    );
+
+    const flagged = {
+      id: "region-1",
+      name: "Region",
+      ...pixels,
+      frameUnknown: true,
+    };
+
+    it.each([
+      ["a screenshot of a known monitor", {}, [1]],
+      ["a link", { linkedStateObjectId: "image-2" }, undefined],
+    ])("is unmarked by %s", async (_, over, monitors) => {
+      connect();
+      await save(
+        stateOn(undefined, [flagged]),
+        searchRegion({ bounds: pixels }),
+        searchRegion({ bounds: { ...pixels, x: 200 }, ...over }),
+        monitors
+      );
+      expect(saved()[0]!.frameUnknown).toBeUndefined();
+    });
+
+    it.each([[undefined], [[1]]])(
+      "keeps its mark when it is not moved, screenshot monitors %j",
+      async (monitors) => {
+        connect();
+        await save(
+          stateOn(undefined, [flagged]),
+          searchRegion({ bounds: pixels }),
+          searchRegion({ bounds: pixels, name: "Renamed" }),
+          monitors
+        );
+        expect(saved()[0]).toMatchObject({ x: 100, frameUnknown: true });
+      }
+    );
+
+    const imageOf = (
+      id: string,
+      monitors: number[] | undefined,
+      searchRegions: object[] = []
+    ) =>
+      ({
+        id,
+        name: id,
+        shared: false,
+        monitors,
+        patterns: [{ id: `${id}-p`, fixed: true, searchRegions }],
+      }) as unknown as State["stateImages"][number];
+
+    it.each([
+      [undefined, true],
+      [[1], undefined],
+      [[0], undefined],
+      [[-1], undefined],
+    ])(
+      "takes its numbers as they are to a StateImage with the list %j",
+      async (monitors, frameUnknown) => {
+        connect();
+        const app = live(
+          [
+            stateWith({
+              stateImages: [
+                imageOf("image-1", undefined, [flagged]),
+                imageOf("image-2", monitors),
+              ],
+            }),
+          ],
+          { regions: [searchRegion({ bounds: pixels })] }
+        );
+        await app.region(
+          searchRegion({ bounds: pixels, saveToStateImageId: "image-2" })
+        );
+        const moved =
+          app.state(STATE).stateImages[1]!.patterns[0]!.searchRegions[0]!;
+        expect(moved).toMatchObject(pixels);
+        expect(moved.frameUnknown).toBe(frameUnknown);
+      }
+    );
+
+    it("is still marked after it was a region in between", async () => {
+      const app = live(
+        [
+          stateWith({
+            stateImages: [imageOf("image-1", undefined, [flagged])],
+          }),
+        ],
+        { regions: [searchRegion({ bounds: pixels })] }
+      );
+      await app.region(searchRegion({ bounds: pixels, type: "StateRegion" }));
+      expect(app.state(STATE).regions[0]).not.toHaveProperty("frameUnknown");
+      await app.region(searchRegion({ bounds: pixels }));
+      expect(
+        app.state(STATE).stateImages[0]!.patterns[0]!.searchRegions[0]
+      ).toMatchObject({ ...pixels, frameUnknown: true });
+    });
   });
 });
 
@@ -706,65 +902,6 @@ describe("moving an annotation", () => {
     );
     expect(savedState().regions).toEqual([]);
   });
-
-  /** Edits one after another, each on what the edit before it left. */
-  function live(
-    initial: State[],
-    annotations: Partial<Pick<Screenshot, "regions" | "locations" | "monitors">>
-  ) {
-    const { result } = renderHook(() => {
-      const [states, setStates] = useState(initial);
-      const [selectedScreenshot, setSelectedScreenshot] =
-        useState<Screenshot | null>({
-          id: "shot-1",
-          name: "Shot",
-          imageData: "",
-          width: 100,
-          height: 100,
-          uploadedAt: new Date(0),
-          associatedStates: [STATE],
-          regions: [],
-          locations: [],
-          ...annotations,
-        });
-      updateState.mockImplementation(async (state) => {
-        setStates((all) => all.map((s) => (s.id === state.id ? state : s)));
-      });
-      const operations = useAnnotationOperations(
-        states,
-        {
-          selectedScreenshot,
-          openRegions: [],
-          openLocations: [],
-          activeRegionTab: null,
-          activeLocationTab: null,
-        },
-        {
-          setScreenshots: vi.fn(),
-          setSelectedScreenshot,
-          setSelectedRegion: vi.fn(),
-          setSelectedLocation: vi.fn(),
-          setOpenRegions: vi.fn(),
-          setOpenLocations: vi.fn(),
-          setActiveRegionTab: vi.fn(),
-          setActiveLocationTab: vi.fn(),
-          setShowRegionPanel: vi.fn(),
-          setShowLocationPanel: vi.fn(),
-        },
-        vi.fn()
-      );
-      return { states, operations };
-    });
-    return {
-      state: (id: string) => result.current.states.find((s) => s.id === id)!,
-      region: (r: ScreenshotRegion) =>
-        act(() => result.current.operations.handleRegionUpdate(r)),
-      location: (l: ScreenshotLocation) =>
-        act(() => result.current.operations.handleLocationUpdate(l)),
-      remove: (id: string) =>
-        act(() => result.current.operations.handleRegionDelete(id)),
-    };
-  }
 
   describe("to a StateImage without patterns", () => {
     const bare = {

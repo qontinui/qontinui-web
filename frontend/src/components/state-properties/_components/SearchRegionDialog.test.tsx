@@ -105,3 +105,15 @@ it("does not add a region on a display that the StateImage is not on", () => {
   expect(add(region(10, 20, { monitors: [1] }), [0])).not.toHaveBeenCalled();
   expect(toast.error).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ["no monitors", undefined, true],
+  ["a monitor", [0], undefined],
+])(
+  "marks a region of no display on a StateImage with %s",
+  (_, monitors, frameUnknown) => {
+    const update = add(region(10, 20), monitors);
+    const [added] = update.mock.calls[0]![1].searchRegions;
+    expect(added.frameUnknown).toBe(frameUnknown);
+  }
+);

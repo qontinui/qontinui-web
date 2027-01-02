@@ -25,6 +25,7 @@ import {
 } from "../screenshot-annotation-utils";
 import {
   findSearchRegion,
+  isFrameUnknownOn,
   removeSearchRegion,
   writeSearchRegions,
 } from "./search-region-copies";
@@ -132,6 +133,7 @@ function asSearchRegion(
 ): ContextSearchRegion {
   const { id, name, x, y, width, height } = held;
   const { referenceImageId, position, offsetX, offsetY } = held;
+  const frameUnknown = "frameUnknown" in held ? held.frameUnknown : undefined;
   return {
     id,
     name,
@@ -143,6 +145,7 @@ function asSearchRegion(
     ...(position !== undefined && { position }),
     ...(offsetX !== undefined && { offsetX }),
     ...(offsetY !== undefined && { offsetY }),
+    ...(frameUnknown && { frameUnknown }),
   };
 }
 
@@ -347,9 +350,15 @@ export function useAnnotationOperations(
       const converted = convertToContextRegion(region);
       // What moves here wins over a copy that an earlier move left behind
       const held = heldFor(region);
-      const existing: ContextStateRegion | undefined = held
-        ? { ...held.region?.item, ...held.latest }
-        : state.regions?.find((r) => r.id === region.id);
+      let existing: ContextStateRegion | undefined;
+      if (held) {
+        // The mark of a search region means nothing on a state's region
+        const { frameUnknown: _, ...latest } =
+          held.latest as ContextSearchRegion;
+        existing = { ...held.region?.item, ...latest };
+      } else {
+        existing = state.regions?.find((r) => r.id === region.id);
+      }
       const placed = held ? held.region?.item : existing;
       const unmoved = held?.region
         ? keepsPlace(
@@ -414,14 +423,29 @@ export function useAnnotationOperations(
           )
             ? held.search
             : undefined;
+        const unmoved = !!existing && !held && regionKeepsPlace(existing, r);
+        // Screenshot pixels of an unknown display are never converted
+        const ownUnknown = own?.item.frameUnknown;
         let area = areaOf(r.bounds);
-        if (existing && !held && regionKeepsPlace(existing, r)) {
-          area = areaOf(existing);
-        } else if (own || (capturedOn && !r.linkedStateObjectId)) {
+        if (unmoved) area = areaOf(existing);
+        else if (ownUnknown) area = areaOf(own.item);
+        // Undefined: as the state's copy has it
+        let mark: Pick<ContextSearchRegion, "frameUnknown"> | undefined;
+        if (r.linkedStateObjectId) {
+          mark = { frameUnknown: undefined };
+        } else if (!unmoved) {
+          const pixels = ownUnknown || (!own && !capturedOn);
+          mark = {
+            frameUnknown: pixels ? isFrameUnknownOn(image) : undefined,
+          };
+        }
+        if (!unmoved && (own || (capturedOn && !r.linkedStateObjectId))) {
           // A search region is relative to its StateImage's monitor
           const toImage = (from: Area, monitors: number[] | undefined) =>
             convertFrame(from, monitors, image.monitors, knownMonitors);
-          const ownPlace = own && toImage(areaOf(own.item), own.monitors);
+          const ownPlace =
+            own &&
+            (ownUnknown ? area : toImage(areaOf(own.item), own.monitors));
           const place = ownPlace ?? (capturedOn && toImage(area, capturedOn));
           area = place ?? area;
           const label = `"${r.name}" on "${image.name}"`;
@@ -446,6 +470,7 @@ export function useAnnotationOperations(
           name: r.name,
           ...area,
           referenceImageId: r.linkedStateObjectId, // Link to the StateImage that defines position
+          ...mark,
         });
       });
 

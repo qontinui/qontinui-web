@@ -129,6 +129,13 @@ export function SearchRegionDialog({
                       width: region.width,
                       height: region.height,
                       referenceImageId: region.referenceImageId,
+                      // A region on no chosen display stays so on a StateImage
+                      // that has none either
+                      ...(!region.referenceImageId &&
+                        !region.monitors &&
+                        !stateImage.monitors && {
+                          frameUnknown: true as const,
+                        }),
                     };
 
                     if (showAddSearchRegionDialog.patternIndex !== undefined) {

@@ -578,6 +578,7 @@ export interface SearchRegion {
   width: number;
   height: number;
   referenceImageId?: string; // Link to StateImage for relative positioning
+  frameUnknown?: true; // Pixels of a screenshot whose display is not known
 }
 
 export interface SearchRegions {

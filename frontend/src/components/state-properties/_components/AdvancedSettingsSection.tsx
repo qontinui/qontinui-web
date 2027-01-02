@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, Trash2, ChevronDown, ChevronRight, Link2 } from "lucide-react";
 import { MonitorSelector } from "@/components/monitor-selector";
+import { describeSearchRegionFrame } from "@/lib/state-image-monitors";
 import type { State, StateImage, Pattern } from "@/stores/automation";
 
 export interface AdvancedSettingsSectionProps {
@@ -118,6 +119,11 @@ export function AdvancedSettingsSection({
                         <div className="text-xs text-text-secondary truncate">
                           {sr.name}
                         </div>
+                        {!sr.referenceImageId && (
+                          <div className="text-xs text-text-muted">
+                            {describeSearchRegionFrame(sr, stateImage)}
+                          </div>
+                        )}
                         {hasLinkedPosition && linkedInfo ? (
                           <div className="text-xs text-text-muted mt-1 flex items-center gap-1.5">
                             <Link2 className="w-3 h-3 flex-shrink-0" />
@@ -284,7 +290,7 @@ export function AdvancedSettingsSection({
           {/* Monitor Assignment */}
           <div className="space-y-1 pt-2 border-t border-border-default">
             <MonitorSelector
-              monitors={stateImage.monitors || [0]}
+              monitors={stateImage.monitors ?? []}
               onChange={(monitors) => updateStateImage(index, { monitors })}
               label="Monitors for this StateImage"
               showLabel={true}
