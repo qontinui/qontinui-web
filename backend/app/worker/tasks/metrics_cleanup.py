@@ -92,8 +92,8 @@ async def archive_old_analytics_to_s3(ctx: dict[str, Any]) -> CleanupResult:
     data in the database and deletes detailed events after successful S3 upload.
 
     S3 Archive Structure:
-        archives/analytics/{year}/{month}/events_{date}.parquet
-        archives/analytics/{year}/{month}/daily_summary_{date}.parquet
+        archives/analytics/{year}/{month}/events_{timestamp}.parquet
+        archives/analytics/{year}/{month}/daily_summary_{timestamp}.parquet
 
     Aggregation includes:
         - Event counts by event_name and date

@@ -2,7 +2,7 @@
 
 import io
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -148,6 +148,9 @@ def generate_archive_s3_keys(
 ) -> dict[str, str]:
     """Generate S3 keys for archive files with date-based partitioning.
 
+    The file name carries the UTC time to the microsecond, so a second run on the
+    same day never overwrites the archive of rows the first run has deleted.
+
     Args:
         archive_type: Type of archive (e.g., 'automation', 'analytics')
         data_types: List of data type names to generate keys for
@@ -161,10 +164,10 @@ def generate_archive_s3_keys(
 
     year = archive_date.strftime("%Y")
     month = archive_date.strftime("%m")
-    date_str = archive_date.strftime("%Y%m%d")
+    timestamp = archive_date.astimezone(UTC).strftime("%Y%m%dT%H%M%S%fZ")
 
     return {
-        data_type: f"archives/{archive_type}/{year}/{month}/{data_type}_{date_str}.parquet"
+        data_type: f"archives/{archive_type}/{year}/{month}/{data_type}_{timestamp}.parquet"
         for data_type in data_types
     }
 

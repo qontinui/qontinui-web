@@ -27,23 +27,25 @@ Implemented: November 2025
 **S3 Archive Structure:**
 ```
 archives/automation/{year}/{month}/
-  ├── sessions_{YYYYMMDD}.parquet
-  ├── logs_{YYYYMMDD}.parquet
-  ├── screenshots_{YYYYMMDD}.parquet
-  └── input_events_{YYYYMMDD}.parquet
+  ├── sessions_{YYYYMMDDTHHMMSSffffffZ}.parquet
+  ├── logs_{YYYYMMDDTHHMMSSffffffZ}.parquet
+  ├── screenshots_{YYYYMMDDTHHMMSSffffffZ}.parquet
+  └── input_events_{YYYYMMDDTHHMMSSffffffZ}.parquet
 ```
 
 **Example S3 Paths:**
 ```
-archives/automation/2025/11/sessions_20251121.parquet
-archives/automation/2025/11/logs_20251121.parquet
-archives/automation/2025/11/screenshots_20251121.parquet
-archives/automation/2025/11/input_events_20251121.parquet
+archives/automation/2025/11/sessions_20251121T020000123456Z.parquet
+archives/automation/2025/11/logs_20251121T020000123456Z.parquet
+archives/automation/2025/11/screenshots_20251121T020000123456Z.parquet
+archives/automation/2025/11/input_events_20251121T020000123456Z.parquet
 ```
 
 **Data Integrity Features:**
 - 3 retry attempts for S3 uploads
 - Database deletion only occurs after ALL S3 uploads succeed
+- Sessions with workflow execution history, discovered states or screenshot-input associations are kept: the archive does not hold those rows. They are counted in `sessions_skipped_unarchived_dependents`
+- File names carry the UTC time to the microsecond, so a second run on one day does not overwrite the first
 - Comprehensive error logging with structlog
 - Returns detailed statistics on archived and deleted records
 
@@ -57,12 +59,13 @@ archives/automation/2025/11/input_events_20251121.parquet
   "screenshots_archived": 856,
   "input_events_archived": 3401,
   "total_records_deleted": 5822,
+  "sessions_skipped_unarchived_dependents": 0,
   "failed_uploads": 0,
   "upload_results": {
-    "sessions": {"success": true, "s3_key": "archives/automation/2025/11/sessions_20251121.parquet", "record_count": 42},
-    "logs": {"success": true, "s3_key": "archives/automation/2025/11/logs_20251121.parquet", "record_count": 1523},
-    "screenshots": {"success": true, "s3_key": "archives/automation/2025/11/screenshots_20251121.parquet", "record_count": 856},
-    "input_events": {"success": true, "s3_key": "archives/automation/2025/11/input_events_20251121.parquet", "record_count": 3401}
+    "sessions": {"success": true, "s3_key": "archives/automation/2025/11/sessions_20251121T020000123456Z.parquet", "record_count": 42},
+    "logs": {"success": true, "s3_key": "archives/automation/2025/11/logs_20251121T020000123456Z.parquet", "record_count": 1523},
+    "screenshots": {"success": true, "s3_key": "archives/automation/2025/11/screenshots_20251121T020000123456Z.parquet", "record_count": 856},
+    "input_events": {"success": true, "s3_key": "archives/automation/2025/11/input_events_20251121T020000123456Z.parquet", "record_count": 3401}
   },
   "cutoff_date": "2025-05-24T00:00:00",
   "execution_time_seconds": 12.45,
@@ -85,14 +88,14 @@ archives/automation/2025/11/input_events_20251121.parquet
 **S3 Archive Structure:**
 ```
 archives/analytics/{year}/{month}/
-  ├── events_{YYYYMMDD}.parquet
-  └── daily_summary_{YYYYMMDD}.parquet
+  ├── events_{YYYYMMDDTHHMMSSffffffZ}.parquet
+  └── daily_summary_{YYYYMMDDTHHMMSSffffffZ}.parquet
 ```
 
 **Example S3 Paths:**
 ```
-archives/analytics/2025/11/events_20251121.parquet
-archives/analytics/2025/11/daily_summary_20251121.parquet
+archives/analytics/2025/11/events_20251121T020000123456Z.parquet
+archives/analytics/2025/11/daily_summary_20251121T020000123456Z.parquet
 ```
 
 **Aggregation Details:**
@@ -126,8 +129,8 @@ The daily summary includes:
   "events_deleted": 15420,
   "failed_uploads": 0,
   "upload_results": {
-    "events": {"success": true, "s3_key": "archives/analytics/2025/11/events_20251121.parquet", "record_count": 15420},
-    "daily_summary": {"success": true, "s3_key": "archives/analytics/2025/11/daily_summary_20251121.parquet", "record_count": 247}
+    "events": {"success": true, "s3_key": "archives/analytics/2025/11/events_20251121T020000123456Z.parquet", "record_count": 15420},
+    "daily_summary": {"success": true, "s3_key": "archives/analytics/2025/11/daily_summary_20251121T020000123456Z.parquet", "record_count": 247}
   },
   "cutoff_date": "2025-08-23T00:00:00",
   "days_to_keep": 90,
@@ -204,7 +207,7 @@ Both tasks are included in the `run_all_cleanup_tasks` scheduler function, which
 
 ```toml
 pandas = "^2.2.0"
-pyarrow = "^15.0.0"
+pyarrow = "^26.0.1"
 ```
 
 **Install with Poetry:**
@@ -245,7 +248,7 @@ from io import BytesIO
 
 # Download from S3
 s3 = boto3.client('s3')
-obj = s3.get_object(Bucket='qontinui', Key='archives/automation/2025/11/sessions_20251121.parquet')
+obj = s3.get_object(Bucket='qontinui', Key='archives/automation/2025/11/sessions_20251121T020000123456Z.parquet')
 parquet_data = obj['Body'].read()
 
 # Load into DataFrame
@@ -261,7 +264,7 @@ from io import BytesIO
 
 # Download and read
 s3 = boto3.client('s3')
-obj = s3.get_object(Bucket='qontinui', Key='archives/analytics/2025/11/daily_summary_20251121.parquet')
+obj = s3.get_object(Bucket='qontinui', Key='archives/analytics/2025/11/daily_summary_20251121T020000123456Z.parquet')
 parquet_data = obj['Body'].read()
 
 table = pq.read_table(BytesIO(parquet_data))
@@ -408,10 +411,10 @@ asyncio.run(test())
 aws s3 ls s3://qontinui/archives/automation/2025/11/ --recursive
 
 # Download archive
-aws s3 cp s3://qontinui/archives/automation/2025/11/sessions_20251121.parquet .
+aws s3 cp s3://qontinui/archives/automation/2025/11/sessions_20251121T020000123456Z.parquet .
 
 # Verify with Python
-python -c "import pandas as pd; df = pd.read_parquet('sessions_20251121.parquet'); print(df.info())"
+python -c "import pandas as pd; df = pd.read_parquet('sessions_20251121T020000123456Z.parquet'); print(df.info())"
 ```
 
 ## Performance Considerations

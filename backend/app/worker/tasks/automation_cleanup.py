@@ -7,7 +7,7 @@ This module handles cleanup and archival of automation data including:
 
 from collections.abc import Sequence
 from datetime import timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd  # type: ignore[import-untyped]
 from qontinui_schemas.common import utc_now
@@ -22,6 +22,9 @@ from app.worker.tasks.cleanup_utils import (
     logger,
     upload_dataframes_to_s3,
 )
+
+if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
 
 
 async def cleanup_orphaned_sessions(ctx: dict[str, Any]) -> CleanupResult:
@@ -132,11 +135,16 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
     including sessions, logs, screenshots, and input events. After successful
     S3 upload, deletes the data from PostgreSQL to manage database growth.
 
+    Deleting a session cascades to tables the archive does not hold (workflow
+    execution history, discovered states, screenshot-input associations). A session
+    with a row in any of them is neither archived nor deleted, only counted in
+    ``sessions_skipped_unarchived_dependents``.
+
     S3 Archive Structure:
-        archives/automation/{year}/{month}/sessions_{date}.parquet
-        archives/automation/{year}/{month}/logs_{date}.parquet
-        archives/automation/{year}/{month}/screenshots_{date}.parquet
-        archives/automation/{year}/{month}/input_events_{date}.parquet
+        archives/automation/{year}/{month}/sessions_{timestamp}.parquet
+        archives/automation/{year}/{month}/logs_{timestamp}.parquet
+        archives/automation/{year}/{month}/screenshots_{timestamp}.parquet
+        archives/automation/{year}/{month}/input_events_{timestamp}.parquet
 
     Args:
         ctx: ARQ context
@@ -148,7 +156,7 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
 
     with TaskTimer() as timer:
         try:
-            from sqlalchemy import delete, select
+            from sqlalchemy import delete, func, select
             from sqlalchemy.orm import selectinload
 
             from app.db.session import AsyncSessionLocal
@@ -167,10 +175,31 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
             input_events_archived = 0
 
             async with AsyncSessionLocal() as db:
+                has_unarchived_dependents = _has_unarchived_dependents()
+                sessions_skipped = (
+                    await db.execute(
+                        select(func.count())
+                        .select_from(AutomationSession)
+                        .where(
+                            AutomationSession.created_at < cutoff_date,
+                            has_unarchived_dependents,
+                        )
+                    )
+                ).scalar_one()
+                if sessions_skipped:
+                    logger.warning(
+                        "automation_sessions_skipped_unarchived_dependents",
+                        count=sessions_skipped,
+                        cutoff_date=cutoff_date.isoformat(),
+                    )
+
                 # Query old sessions with all related data
                 stmt = (
                     select(AutomationSession)
-                    .where(AutomationSession.created_at < cutoff_date)
+                    .where(
+                        AutomationSession.created_at < cutoff_date,
+                        ~has_unarchived_dependents,
+                    )
                     .options(
                         selectinload(AutomationSession.logs),
                         selectinload(AutomationSession.screenshots),
@@ -190,6 +219,7 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
                         execution_time=timer.elapsed,
                         sessions_archived=0,
                         records_deleted=0,
+                        sessions_skipped_unarchived_dependents=sessions_skipped,
                     )
 
                 logger.info(
@@ -315,6 +345,7 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
                     screenshots_archived=screenshots_archived,
                     input_events_archived=input_events_archived,
                     total_records_deleted=total_records_deleted,
+                    sessions_skipped_unarchived_dependents=sessions_skipped,
                     failed_uploads=failed_uploads,
                     upload_results=upload_results,
                     cutoff_date=cutoff_date.isoformat(),
@@ -328,6 +359,7 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
                     screenshots_archived=screenshots_archived,
                     input_events_archived=input_events_archived,
                     total_records_deleted=total_records_deleted,
+                    sessions_skipped_unarchived_dependents=sessions_skipped,
                     failed_uploads=failed_uploads,
                     upload_results=upload_results,
                     cutoff_date=cutoff_date.isoformat(),
@@ -347,6 +379,35 @@ async def cleanup_old_automation_data(ctx: dict[str, Any]) -> CleanupResult:
             )
 
 
+def _has_unarchived_dependents() -> "ColumnElement[bool]":
+    """Whether deleting a session would cascade to rows the archive does not hold.
+
+    An association belongs to a screenshot and to a log, and goes when either does,
+    so both paths to the session count.
+    """
+    from sqlalchemy import exists, or_
+
+    from app.models.automation_log import AutomationLog
+    from app.models.automation_screenshot import AutomationScreenshot
+    from app.models.automation_session import AutomationSession
+    from app.models.discovered_state import DiscoveredState
+    from app.models.screenshot_input_association import ScreenshotInputAssociation
+    from app.models.workflow_execution_history import WorkflowExecutionHistory
+
+    return or_(
+        exists().where(WorkflowExecutionHistory.session_id == AutomationSession.id),
+        exists().where(DiscoveredState.automation_session_id == AutomationSession.id),
+        exists().where(
+            ScreenshotInputAssociation.screenshot_id == AutomationScreenshot.id,
+            AutomationScreenshot.session_id == AutomationSession.id,
+        ),
+        exists().where(
+            ScreenshotInputAssociation.log_id == AutomationLog.id,
+            AutomationLog.session_id == AutomationSession.id,
+        ),
+    )
+
+
 def _prepare_session_records(sessions: Sequence[Any]) -> list[dict[str, Any]]:
     """Prepare session records for archival."""
     records = []
@@ -354,13 +415,14 @@ def _prepare_session_records(sessions: Sequence[Any]) -> list[dict[str, Any]]:
         records.append(
             {
                 "id": str(session.id),
-                "project_id": session.project_id,
+                "project_id": str(session.project_id) if session.project_id else None,
                 "user_id": str(session.user_id),
                 "runner_version": session.runner_version,
                 "runner_os": session.runner_os,
                 "runner_hostname": session.runner_hostname,
                 "status": session.status,
                 "configuration_snapshot": str(session.configuration_snapshot),
+                "max_duration_seconds": session.max_duration_seconds,
                 "created_at": session.created_at,
                 "ended_at": session.ended_at,
             }
@@ -397,7 +459,9 @@ def _prepare_screenshot_records(sessions: Sequence[Any]) -> list[dict[str, Any]]
                 {
                     "id": str(screenshot.id),
                     "session_id": str(screenshot.session_id),
-                    "project_id": screenshot.project_id,
+                    "project_id": (
+                        str(screenshot.project_id) if screenshot.project_id else None
+                    ),
                     "name": screenshot.name,
                     "storage_path": screenshot.storage_path,
                     "width": screenshot.width,
