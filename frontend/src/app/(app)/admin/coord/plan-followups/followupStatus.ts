@@ -1,51 +1,16 @@
 /**
- * `GET /api/v1/plan-library/followups` — work a plan surfaced, by state.
+ * `GET /api/v1/plan-library/followups`: work a plan left undone, by state.
  *
- * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4c
- * made this the consumer for a route that had none. Plan
- * `2026-10-10-small-followups-are-recorded-but-nothing-burns-them-down`
- * Phase 3 gave the follow-up a closure state and file anchors, so the page
- * now reads it by state.
+ * Each row is `open` (nobody owns it and nothing closed it), `fixing` (a pull
+ * request that fixes it is open) or resolved: `fixed` (coord saw it land),
+ * `already_fixed` (an earlier commit did it) or `dismissed` (closed with a
+ * reason). One that a plan took over is in none of these views.
  *
- * ## What the rows actually are
- *
- * A `spawned_followup` edge no artifact owns. The route's own words for why it
- * exists: *"A plan routinely surfaces work it deliberately does not do, and
- * until this route that lived ONLY as prose in the plan body — unrecoverable
- * from the data, so nothing could answer 'show me follow-ups with no owning
- * plan'."*
- *
- * Each row is in one state: `open` (nobody owns it and nothing closed it),
- * `fixing` (a PR that fixes it is open), or resolved — `fixed` (coord saw that
- * PR land), `already_fixed` (an earlier commit fixed it) or `dismissed`
- * (closed without a fix, with a reason).
- *
- * ## Three properties a renderer must not lose
- *
- * 1. **`note` is the whole payload.** With no far end there is nowhere else
- *    for the finding to live, which is why the schema requires it non-blank.
- *    A surface that truncates it to a headline destroys the only copy of the
- *    finding that is queryable at all. The invariant is PINNED by
- *    `page.test.tsx` — *"renders the whole note, never a headline"* — which
- *    asserts the rendered text against a note long enough that truncation
- *    would show. It used to be "written down" as a `noteIsTruncatable()`
- *    returning a literal `false`, with a test asserting that literal: a
- *    tautology no render path called, which could not fail and therefore
- *    guarded nothing.
- * 2. **Leaving the open view is not "undone".** A claimed follow-up becomes
- *    an ordinary two-ended edge and a resolved one moves to its state view —
- *    *neither is deleted*. So an empty open view means "nothing is unowned
- *    and unresolved", never "nothing was surfaced".
- * 3. **Oldest first is the useful default, and it is DECLARED.** `ordering`
- *    is on the response type *"so a consumer can assert it did not silently
- *    change"*. An old unowned follow-up is work the fleet has known about and
- *    repeatedly not picked up, which is the whole reason to read this page.
+ * `note` is the only copy of the finding: the list shows its first sentence,
+ * the opened row always shows all of it.
  */
 
-import {
-  describeBoundedWindow,
-  type BoundedReadMeta,
-} from "@/components/admin/coord/cursorPager";
+import type { BoundedReadMeta } from "@/components/admin/coord/cursorPager";
 
 // ---------------------------------------------------------------------------
 // The wire shape. Mirrors `backend/app/schemas/plan_library_followups.py`
@@ -142,10 +107,35 @@ export const FOLLOWUP_VIEWS: readonly FollowupView[] = [
 ];
 
 export const FOLLOWUP_VIEW_LABELS: Record<FollowupView, string> = {
-  open: "Open",
-  fixing: "Fixing",
-  resolved: "Resolved",
+  open: "Not picked up",
+  fixing: "Being fixed",
+  resolved: "Closed",
 };
+
+export function parseView(value: string | null): FollowupView {
+  return FOLLOWUP_VIEWS.find((v) => v === value) ?? "open";
+}
+
+/** The route's `?size_class=` values. */
+export type FollowupSize = "plan_sized" | "small" | "trivial" | "unclassified";
+
+export const FOLLOWUP_SIZES: readonly FollowupSize[] = [
+  "plan_sized",
+  "small",
+  "trivial",
+  "unclassified",
+];
+
+export const FOLLOWUP_SIZE_LABELS: Record<FollowupSize, string> = {
+  plan_sized: "Needs its own plan",
+  small: "Small job",
+  trivial: "Tiny fix",
+  unclassified: "Size not known",
+};
+
+export function parseSize(value: string | null): FollowupSize | null {
+  return FOLLOWUP_SIZES.find((s) => s === value) ?? null;
+}
 
 /** `repo:path`, with `:line` (or `:start-end`) when the anchor names lines. */
 export function formatAnchor(anchor: FollowupAnchor): string {
@@ -172,180 +162,106 @@ export function daysInState(
   return Math.max(0, (now.getTime() - entered) / 86_400_000);
 }
 
-export interface FollowupWindow {
-  /** The whole view (rows already walked + the route's `total` from this
-   *  page's start); `null` when the route served no count — UNKNOWN, never
-   *  `items.length`. */
-  total: number | null;
-  /** Rows served before this page, from the cursor walk. */
-  start: number;
-  limit: number | null;
-  shown: number;
-  /** The DECLARED ordering, so a consumer can assert it. */
-  ordering: string | null;
-  hasMore: boolean;
-  nextCursor: string | null;
-  /**
-   * `true` when the route declared an ordering this build does not expect.
-   * Not an error — a statement that the "oldest first" reading below the list
-   * is no longer warranted by anything.
-   */
-  orderingUnexpected: boolean;
-}
-
 export const EXPECTED_ORDERING = "oldest_first";
 
-export function describeFollowupWindow(
-  res: OpenFollowupResponse,
-  start = 0
-): FollowupWindow {
-  const window = describeBoundedWindow(
-    { ...res, total: typeof res.total === "number" ? res.total : null },
-    start
-  );
-  const limit = typeof res.limit === "number" ? res.limit : null;
-  const ordering = typeof res.ordering === "string" ? res.ordering : null;
-  return {
-    total: window.populationTotal,
-    start,
-    limit,
-    shown: window.shown,
-    ordering,
-    hasMore: window.hasMore,
-    nextCursor: window.nextCursor,
-    orderingUnexpected: ordering !== null && ordering !== EXPECTED_ORDERING,
-  };
+/** Only the order the route declares makes the first row the oldest. An
+ *  absent declaration is not a changed one. */
+export function isOldestFirst(res: OpenFollowupResponse): boolean {
+  return res.ordering === undefined || res.ordering === EXPECTED_ORDERING;
 }
+
+/** A fix this old has a pull request that is not landing. */
+const STUCK_FIX_DAYS = 7;
+/** Past this, waiting is no longer normal turnover. */
+const LONG_WAIT_DAYS = 30;
+/** Read whole, in one page: the route allows 200, and there are about 25. */
+export const FIXING_LIMIT = 100;
+
+export function isStuck(f: OpenFollowup, now: Date = new Date()): boolean {
+  return f.state === "fixing" && (daysInState(f, now) ?? 0) >= STUCK_FIX_DAYS;
+}
+
+/** Longest in its pull request first; an unknown time goes last. */
+export function byTimeInFix(a: OpenFollowup, b: OpenFollowup): number {
+  return (daysInState(b) ?? -1) - (daysInState(a) ?? -1);
+}
+
+/** The unfiltered first page of each view; `null` where none was ever read. */
+export type FollowupOverview = Record<
+  FollowupView,
+  OpenFollowupResponse | null
+>;
 
 export interface FollowupHealth {
-  level: "green" | "amber" | "red";
+  level: "green" | "amber";
   headline: string;
   detail?: string;
-  badges: {
-    key: string;
-    label: string;
-    tone: "default" | "muted" | "attention";
-    title?: string;
-  }[];
 }
 
-const DASH = "–";
-
-/** Each view's headline, for a known total. */
-function headlineFor(view: FollowupView, total: number): string {
-  if (view === "fixing") {
-    return total === 0
-      ? "No follow-up is held by an open fix PR"
-      : `${total} follow-ups held by an open fix PR`;
-  }
-  if (view === "resolved") {
-    return total === 0
-      ? "No follow-up has been resolved"
-      : `${total} follow-ups resolved`;
-  }
-  return total === 0
-    ? "No follow-up is waiting for an owner"
-    : `${total} follow-ups nobody owns`;
+/** The route's own count, or `null`: never the number of rows on a page. */
+export function totalOf(res: OpenFollowupResponse | null): number | null {
+  return typeof res?.total === "number" ? res.total : null;
 }
+
+export const formatCount = (n: number) => n.toLocaleString("en-US");
 
 /**
- * The strip.
- *
- * Nothing here goes RED. An unowned follow-up is a backlog item, not an
- * incident: the fleet deliberately deferred it, and painting the queue red
- * would train the eye past exactly the colour R3 reserves for "someone must
- * act NOW". The age of the oldest row is the interesting figure, and it is
- * reported as a figure rather than as an alarm.
+ * The strip: how much is left, how long it has waited, and whether the fixes
+ * that were started are landing. Never red: a follow-up is deferred work, not
+ * an incident. A figure that was not read is said to be unknown, never zero.
  */
 export function deriveFollowupHealth(
-  res: OpenFollowupResponse | null,
-  loaded: boolean,
-  readFailed: boolean,
-  start = 0,
-  view: FollowupView = "open"
+  { open, fixing }: FollowupOverview,
+  {
+    loaded,
+    failed,
+    now = new Date(),
+  }: { loaded: boolean; failed: boolean; now?: Date }
 ): FollowupHealth {
-  const dashes = [
-    { key: "open", label: `${view} ${DASH}`, tone: "muted" as const },
-    { key: "oldest", label: `oldest ${DASH}`, tone: "muted" as const },
-  ];
-  if (!loaded || res === null) {
-    return {
-      level: "amber",
-      headline: readFailed
-        ? "Could not read the follow-ups — unknown, not empty"
-        : "Reading the follow-ups…",
-      detail: readFailed
-        ? "A failed read is the absence of a measurement, never a measured zero."
-        : "counts appear once the route answers",
-      badges: dashes,
-    };
-  }
-  // The route's `total` counts from this page's start; the whole view is
-  // the rows already walked plus it.
-  const total = typeof res.total === "number" ? start + res.total : null;
-  const items = res.items ?? [];
-  const ordering = typeof res.ordering === "string" ? res.ordering : null;
-  /**
-   * "The first row is the oldest" is warranted by the route's DECLARED
-   * ordering, so it is withdrawn whenever that declaration is not the one
-   * this build expects — the same predicate `describeFollowupWindow` exposes
-   * as `orderingUnexpected`, and which the page already renders as *"nothing
-   * here warrants reading the first row as the oldest"*. Without this the
-   * strip went on publishing `oldest 2d` while the paragraph underneath it
-   * retracted the claim: one half of the page contradicting the other.
-   *
-   * An ABSENT ordering is not a changed one (the window agrees), so it keeps
-   * the reading — the route has always declared `oldest_first` and a build
-   * that omits the field has said nothing against it.
-   */
-  const orderingWarrantsOldest =
-    ordering === null || ordering === EXPECTED_ORDERING;
+  if (!loaded) return { level: "amber", headline: "Reading the follow-ups…" };
+  const waiting = totalOf(open);
+  const details: string[] = [];
+  let late = false;
+
   const oldest =
-    orderingWarrantsOldest && start === 0 && items.length > 0
-      ? (items[0]?.age_days ?? null)
-      : null;
+    open !== null && isOldestFirst(open) ? open.items?.[0]?.age_days : null;
+  if (typeof oldest === "number") {
+    late = oldest >= LONG_WAIT_DAYS;
+    const days = Math.floor(oldest);
+    details.push(
+      `The oldest has waited ${formatCount(days)} ${days === 1 ? "day" : "days"}.`
+    );
+  }
+
+  const inFix = totalOf(fixing);
+  if (inFix === null) {
+    details.push("How many are being fixed is unknown.");
+  } else if (inFix === 0) {
+    details.push("None is being fixed.");
+  } else {
+    const rows = fixing?.items ?? [];
+    const stuck = rows.filter((f) => isStuck(f, now)).length;
+    if (stuck > 0) late = true;
+    // A page that is not the whole view counts only what it holds.
+    const floor = rows.length < inFix ? "at least " : "";
+    details.push(
+      stuck > 0
+        ? `${formatCount(inFix)} being fixed, ${floor}${stuck} of them for over a week.`
+        : `${formatCount(inFix)} being fixed.`
+    );
+  }
+  if (failed && (open !== null || fixing !== null)) {
+    details.push("The last refresh failed: this may be out of date.");
+  }
+
   return {
-    // Finding 13's shape: a failed refresh is not green. The detail already
-    // said the counts were stale while the colour said everything was fine,
-    // and the colour is what gets read.
-    level: readFailed ? "amber" : "green",
+    level: failed || late || waiting === null ? "amber" : "green",
     headline:
-      typeof total === "number"
-        ? headlineFor(view, total)
-        : "Follow-ups read; the route served no total",
-    detail: readFailed
-      ? "Last refresh failed — these counts are stale."
-      : view === "open" && typeof total === "number" && total === 0
-        ? "Claimed and resolved follow-ups drop out of the open view but are not deleted — an empty open view means nothing is UNOWNED and unresolved, not that nothing was surfaced."
-        : undefined,
-    badges: [
-      {
-        key: "open",
-        label: `${view} ${typeof total === "number" ? total : DASH}`,
-        tone: "muted",
-        title:
-          "Unpaged total, so a bounded page can never be mistaken for the whole view.",
-      },
-      {
-        key: "oldest",
-        label: `oldest ${oldest === null ? DASH : `${Math.round(oldest)}d`}`,
-        tone: "default",
-        // `oldest` is null for FOUR distinct causes, and each gets its own
-        // sentence. Two arms once covered all four, so on page 1 of a route
-        // that served no `age_days` the dash explained itself with "the
-        // oldest row is only on the first page" — a confident reason for a
-        // state that is not the one it describes.
-        title:
-          oldest !== null
-            ? "Days since the follow-up was recorded. An old unowned follow-up is work the fleet has known about and repeatedly not picked up."
-            : !orderingWarrantsOldest
-              ? `The route declared its ordering as "${ordering}", not ${EXPECTED_ORDERING}, so nothing warrants reading the first row as the oldest.`
-              : start !== 0
-                ? "The oldest row is only on the first page, so it is not measured from here."
-                : items.length === 0
-                  ? "This page returned no follow-up, so there is no row to read an age from — unknown, not zero."
-                  : "The route served no age for the first row, so how old the oldest follow-up is is UNKNOWN — it is not 'new'.",
-      },
-    ],
+      waiting === null
+        ? "How many follow-ups are waiting could not be read"
+        : waiting === 0
+          ? "No follow-up is waiting to be picked up"
+          : `${formatCount(waiting)} ${waiting === 1 ? "follow-up" : "follow-ups"} nobody has picked up`,
+    detail: details.join(" "),
   };
 }
