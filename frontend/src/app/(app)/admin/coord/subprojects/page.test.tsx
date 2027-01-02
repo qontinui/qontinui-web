@@ -80,7 +80,8 @@ vi.mock("next/link", () => ({
       onClick={(e) => {
         e.preventDefault();
         onClick?.(e);
-        window.history.pushState(null, "", href);
+        // With the key held the browser opens another tab.
+        if (!e.ctrlKey) window.history.pushState(null, "", href);
       }}
     />
   ),

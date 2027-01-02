@@ -107,12 +107,14 @@ describe("reading one plan", () => {
     await act(() => result.current.refresh());
     expect(server.asked).toHaveLength(1);
     server.plan = testServer().plan;
+    server.gates = { gates: [question] };
+    server.questions = { "q-1": openQuestion };
     await act(() => result.current.refresh());
     expect(result.current.unknown).toBe(false);
     // Everything is read then, and nothing counts as failed.
     expect(result.current.missing).toEqual([]);
     expect(result.current.progress.waits.state).toBe("read");
-    expect(result.current.progress.state.kind).not.toBe("not_known");
+    expect(result.current.progress.state.kind).toBe("needs_you");
   });
 
   it("forgets a part that failed once it is no longer needed", async () => {
