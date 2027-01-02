@@ -34,3 +34,4 @@
 2027-01-01T23:40:28Z	guard	1						needs_the_lane.sh_of_origin/main	
 2027-01-01T23:43:37Z	release	1	2027-01-01-the-website-refuses-every-change-from-the-read-only-test-sign-in	e7a4b6d84f17d222ade8353a968a069dba3fc924	c4b30d37444ab5ad33c5959d982021ff3886e2ef	afa31781b068a059f	====================== 111 passed, 28 warnings in 36.39s =======================; ======================= 96 passed, 28 warnings in 34.88s =======================; ======================= 57 passed, 28 warnings in 23.34s =======================	c4b30d37444ab5ad33c5959d982021ff3886e2ef	commits=1
 2027-01-01T23:43:37Z	guard	1						needs_the_lane.sh_of_origin/main	
+2027-01-02T00:58:04Z	gates	1							close_gate=87ab4087-76d1-4b1c-90ff-1f507e6575e8 backstop_gate=90379da7-9e0c-4548-bf67-9810c57a8dfc pr_gate=none
