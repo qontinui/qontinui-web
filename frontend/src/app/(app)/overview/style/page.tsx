@@ -12,7 +12,6 @@
  */
 
 import Link from "next/link";
-import { parseISO } from "date-fns";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadFailure } from "@/components/overview/LoadFailure";
 import {
@@ -23,17 +22,20 @@ import { useOverviewProject } from "../_hooks/useOverviewProject";
 import { useStyles } from "../_hooks/useStyle";
 import {
   NAMED_AFTER_REPOSITORY,
+  PARTS_MEAN,
   SEEN_ONLINE,
   inListOrder,
   listSummary,
   maybeChanged,
+  namesAPartToExplain,
   productName,
   sharedNames,
   stateSentence,
   typefaceSummary,
   undecidedParts,
   undecidedSummary,
-  unreadSentences,
+  unreadNames,
+  unreadSummary,
   versionOf,
 } from "../_lib/style";
 import type { StyleApp, StyleList } from "../_lib/style-api";
@@ -44,11 +46,9 @@ import { StylePicture } from "./_components/StylePicture";
 
 function ProductRow({
   app,
-  asOf,
   ambiguous,
 }: {
   app: StyleApp;
-  asOf: Date;
   /** Another product has the same name. */
   ambiguous: boolean;
 }) {
@@ -57,7 +57,7 @@ function ProductRow({
   const isTeam = useOverviewView().audience === "team";
   const name = productName(app, isTeam);
   const { look } = app;
-  const { newest, date } = versionOf(app, asOf);
+  const { newest, date } = versionOf(app);
   return (
     <li
       className="relative grid grid-cols-[2.5rem_1fr_auto] items-center gap-x-3 gap-y-1 py-3 hover:bg-muted/40 sm:-mx-3 sm:grid-cols-[2.5rem_minmax(9rem,1.1fr)_9.5rem_minmax(8rem,1fr)_minmax(12rem,1.6fr)] sm:gap-x-5 sm:rounded-md sm:px-3"
@@ -133,7 +133,7 @@ function ProductRow({
       ) : (
         <div className="col-span-3 text-sm leading-snug sm:col-span-3">
           <p data-ui-bridge-id={`${id}.state`}>{stateSentence(app)}</p>
-          {!newest && (
+          {!newest && date && (
             <p className="text-xs text-muted-foreground">
               {maybeChanged(date)}
             </p>
@@ -147,48 +147,61 @@ function ProductRow({
 function Products({ styles }: { styles: StyleList }) {
   const apps = inListOrder(styles.apps);
   const shared = sharedNames(apps);
-  const unread = unreadSentences(styles.unread);
-  const asOf = parseISO(styles.as_of);
+  const more = styles.unread.length > 0;
+  const isTeam = useOverviewView().audience === "team";
   return (
     <>
       <div className="max-w-[48rem] space-y-1">
-        <p className="text-sm text-muted-foreground">
-          From the newest version. {SEEN_ONLINE}
-        </p>
-        {(apps.length > 0 || unread.length === 0) && (
+        {apps.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {/* An older row says so itself, and then this is not true of all. */}
+            {apps.every((app) => versionOf(app).newest) &&
+              "From the newest version. "}
+            {SEEN_ONLINE}
+          </p>
+        )}
+        {(apps.length > 0 || !more) && (
           <p
             className="text-[15px] leading-snug text-foreground"
             data-ui-bridge-id="overview.style.summary"
           >
             {apps.length > 0
-              ? listSummary(apps)
+              ? listSummary(apps, more)
               : "No product with screens is known in this project."}
           </p>
         )}
-        {unread.length > 0 && (
-          <p
+        {more && (
+          <div
             className="text-sm leading-snug text-muted-foreground"
             data-ui-bridge-id="overview.style.unread"
           >
-            {unread.join(" ")}
-          </p>
+            <p>{unreadSummary(styles.unread)}</p>
+            {isTeam && <p className="text-xs">{unreadNames(styles.unread)}</p>}
+          </div>
         )}
       </div>
       {apps.length > 0 && (
         <ul
           aria-label="Products"
-          className="mt-4 divide-y divide-border border-y border-border sm:divide-y-0 sm:border-y-0"
+          className="mt-2 divide-y divide-border border-y border-border sm:mt-4 sm:divide-y-0 sm:border-y-0"
           data-ui-bridge-id="overview.style.products"
         >
           {apps.map((app) => (
             <ProductRow
               key={app.app_id}
               app={app}
-              asOf={asOf}
               ambiguous={shared.has(app.name)}
             />
           ))}
         </ul>
+      )}
+      {namesAPartToExplain(apps) && (
+        <p
+          className="mt-3 text-sm leading-snug text-muted-foreground"
+          data-ui-bridge-id="overview.style.parts-explained"
+        >
+          {PARTS_MEAN}
+        </p>
       )}
     </>
   );

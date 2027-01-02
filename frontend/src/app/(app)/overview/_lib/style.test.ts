@@ -1,11 +1,24 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   designerDetails,
+  fileReason,
   groupFiles,
   inListOrder,
+  isLiteralColour,
+  PARTS_MEAN,
+  isDrawable,
+  isStillLoading,
   listSummary,
+  logoRight,
+  mayRetry,
+  namesAPartToExplain,
+  notShown,
+  notKnownSentence,
   notListed,
   otherColours,
+  partExplained,
   refusalSentence,
   rightOfUse,
   rightsNotices,
@@ -16,7 +29,8 @@ import {
   typefaceSummary,
   undecidedSentence,
   undecidedSummary,
-  unreadSentences,
+  unreadNames,
+  unreadSummary,
   useOfAi,
   versionOf,
   versionSentence,
@@ -24,7 +38,6 @@ import {
 } from "./style";
 import { StyleRequestError } from "./style-api";
 import {
-  AS_OF,
   DECIDED,
   UNDECIDED,
   app,
@@ -36,25 +49,90 @@ import {
   unrecorded,
 } from "./style-fixtures";
 
-const asOf = new Date(AS_OF);
-
 describe("what is not decided", () => {
   it("names what stands in for each part, in the plan's words", () => {
-    expect(UNDECIDED.parts.map(undecidedSentence)).toEqual([
+    expect(UNDECIDED.parts.map((p) => undecidedSentence(p))).toEqual([
       "No logo decided yet — the name is shown instead",
       "Main colours — shown in the interface colours",
       "Typeface — shown in Geist for now",
-      "Interface colours — shown in the colours in use today",
-      "Code typeface — shown in Geist Mono for now",
+      "Interface colours (buttons, links and input fields) — shown in the colours in use today",
+      "Code typeface (program code) — shown in Geist Mono for now",
     ]);
   });
 
   it("says a value that is in use but undecided is not decided", () => {
     const used = part("logo", { state: "in_use", values: ["logo.png"] });
     expect(undecidedSentence(used)).toBe("Logo — one is in use for now");
-    expect(undecidedSummary({ ...DECIDED, parts: [used] })).toBe(
-      "Not decided: logo"
+    const parts = DECIDED.parts.map((p) => (p.part === "logo" ? used : p));
+    expect(undecidedSummary({ ...DECIDED, parts })).toBe("Not decided: logo");
+  });
+
+  it("does not call a part decided that the look says nothing about", () => {
+    const without = (...missing: string[]) => ({
+      ...DECIDED,
+      parts: DECIDED.parts.filter((p) => !missing.includes(p.part)),
+    });
+    expect(notKnownSentence(DECIDED)).toBeNull();
+    const some = without("typeface", "code_typeface");
+    expect(undecidedSummary(some)).toBe("Not known: typeface, code typeface");
+    expect(notKnownSentence(some)).toBe(
+      "Not known whether decided: typeface, code typeface."
     );
+    const none = { ...DECIDED, parts: [] };
+    expect(undecidedSummary(none)).toBe(
+      "Not known: logo, main colours, typeface, interface colours, code typeface"
+    );
+    expect(
+      undecidedSummary({ ...none, parts: [part("logo", { state: "in_use" })] })
+    ).toBe(
+      "Not decided: logo. Not known: main colours, typeface, interface colours, code typeface"
+    );
+    // ... and neither do the list's order and its count.
+    const odd = app("aaa", { look: some });
+    expect(inListOrder([app("atlas"), odd]).map((a) => a.app_id)).toEqual([
+      "aaa",
+      "atlas",
+    ]);
+    expect(listSummary([app("atlas"), odd], false)).toBe(
+      "2 products: 1 has a fully decided look and 1 is not fully known."
+    );
+  });
+
+  it("explains the two parts whose names do not", () => {
+    expect(
+      undecidedSentence(part("interface_colours", { state: "in_use" }))
+    ).toBe(
+      "Interface colours (buttons, links and input fields) — shown in the colours in use today"
+    );
+    expect(partExplained(part("code_typeface"))).toBe(
+      "Code typeface (program code)"
+    );
+    expect(partExplained(part("typeface"))).toBe("Typeface");
+  });
+
+  it.each([
+    ["next", "the browser's own colours"],
+    ["browser-extension", "the browser's own colours"],
+    ["expo", "the device's own colours"],
+    ["tauri-html", "the system's own colours"],
+    ["vite", "the system's own colours"],
+    [null, "the system's own colours"],
+  ])("says whose colours a %s app falls back to", (framework, whose) => {
+    const shown = (stands_in: string) =>
+      shownInstead(
+        part("interface_colours", { state: "undecided", stands_in }),
+        framework
+      );
+    expect(shown("the browser's own colours")).toBe(`shown in ${whose}`);
+    expect(shown("the browser's own colours where none is decided")).toBe(
+      `shown in ${whose} where none is decided`
+    );
+    // Any other words are the product's own.
+    for (const own of [
+      "the browser's own colours on the welcome page",
+      "the window's own colours",
+    ])
+      expect(shown(own)).toBe(`shown in ${own}`);
   });
 
   it("does not call a part the product has no use for undecided", () => {
@@ -94,23 +172,22 @@ describe("the list", () => {
     ]);
   });
 
-  it("counts undecided, not recorded and not readable apart", () => {
-    expect(listSummary(apps)).toBe(
-      "2 of 5 products have undecided parts. 1 has no recorded style. 1 could not be read."
+  it("puts every product in one count, and the counts add up to the total", () => {
+    const summary = listSummary(apps, false);
+    expect(summary).toBe(
+      "5 products: 2 have undecided parts, 1 has a fully decided look, 1 has no recorded style, and 1 could not be read."
     );
-    expect(listSummary([app("atlas", { look: UNDECIDED })])).toBe(
-      "1 of 1 product has undecided parts."
-    );
+    const [total, ...counts] = summary.match(/\d+/g)!.map(Number);
+    expect(counts.reduce((a, b) => a + b)).toBe(total);
   });
 
-  it("says all is decided only of the products whose look it knows", () => {
-    expect(listSummary([app("atlas"), app("boat")])).toBe(
-      "Every part of the look is decided in every product."
+  it("says it once where it is the same for all of them", () => {
+    expect(listSummary([app("atlas"), app("boat")], false)).toBe(
+      "2 products: all have a fully decided look."
     );
-    expect(listSummary([app("atlas"), unrecorded("mill")])).toBe(
-      "Every part of the look is decided in 1 of 2 products. 1 has no recorded style."
+    expect(listSummary([unrecorded("mill")], true)).toBe(
+      "1 product so far: it has no recorded style."
     );
-    expect(listSummary([unrecorded("mill")])).toBe("1 has no recorded style.");
   });
 
   it("tells products of the same name apart", () => {
@@ -123,20 +200,111 @@ describe("the list", () => {
     ]).toEqual(["X"]);
   });
 
-  it("says what is still being collected and what could not be read", () => {
-    expect(
-      unreadSentences([
-        { repo: "example/a", state: "reading" },
-        { repo: "example/b", state: "reading" },
-        { repo: "example/well", state: "unreadable" },
-        { repo: "example/mirror", state: "no_mirror" },
-      ])
-    ).toEqual([
-      "We are still collecting 2 more. Try again in a minute.",
-      "We could not read 2 more: mirror and well. They are tried again by themselves.",
-    ]);
-    expect(unreadSentences([])).toEqual([]);
+  it("explains its two odd names only where a row has one of them", () => {
+    expect(PARTS_MEAN).toBe(
+      "Interface colours are for buttons, links and input fields. The code typeface is for program code."
+    );
+    const open = (...parts: ReturnType<typeof part>[]) =>
+      app("boat", {
+        look: {
+          ...DECIDED,
+          parts: DECIDED.parts.map(
+            (p) => parts.find((o) => o.part === p.part) ?? p
+          ),
+        },
+      });
+    const undecided = { state: "undecided" } as const;
+    const rest = [app("atlas"), unrecorded("mill")];
+    for (const odd of ["interface_colours", "code_typeface"] as const)
+      expect(namesAPartToExplain([...rest, open(part(odd, undecided))])).toBe(
+        true
+      );
+    expect(namesAPartToExplain([...rest, open(part("logo", undecided))])).toBe(
+      false
+    );
   });
+});
+
+describe("the repositories that could not say", () => {
+  const outdated = (reason: string) => ({
+    repo: `example/${reason}`,
+    state: "outdated" as const,
+    reason,
+  });
+
+  it("are a number for everyone, and names for the team", () => {
+    const unread = [
+      { repo: "example/new", state: "reading" as const },
+      { repo: "example/well", state: "unreadable" as const },
+      { repo: "example/mirror", state: "no_mirror" as const },
+    ];
+    expect(unreadSummary(unread)).toBe(
+      "Some products may be missing: 1 source is still being collected and 2 could not be read. The page tries again by itself."
+    );
+    expect(unreadNames(unread)).toBe(
+      "Still being collected: new. Could not be read: mirror and well."
+    );
+    expect(unreadSummary(unread.slice(1))).toBe(
+      "Some products may be missing: 2 sources could not be read. The page tries again by itself."
+    );
+    expect(unreadNames(unread.slice(1))).toBe(
+      "Could not be read: mirror and well."
+    );
+  });
+
+  it("does not read a fresh push as a fault", () => {
+    expect(unreadSummary([outdated("behind"), outdated("behind")])).toBe(
+      "Some products may be missing: 2 sources are still being collected. The page tries again by itself."
+    );
+    expect(unreadNames([outdated("behind")])).toBe(
+      "Still being collected: behind."
+    );
+  });
+
+  it.each(["not_fresh", "absent", "commit_not_in_mirror"])(
+    "says that an old reading could not be renewed: %s",
+    (reason) => {
+      expect(unreadSummary([outdated(reason)])).toBe(
+        "Some products may be missing: 1 source could not be read. The page tries again by itself."
+      );
+    }
+  );
+
+  it("counts a product the service has no room for as still collected", () => {
+    const late = app("late", {
+      state: "unreadable",
+      reason: "no_room",
+      look: null,
+    });
+    expect(listSummary([app("atlas"), late], false)).toBe(
+      "2 products: 1 has a fully decided look and 1 is still being collected."
+    );
+  });
+});
+
+describe("a colour by itself", () => {
+  it.each([
+    "#fff",
+    "#FFFFFF80",
+    "rgb(1, 2, 3)",
+    "rgba(1 2 3 / 50%)",
+    "hsl(120deg 50% 50%)",
+    "oklch(0.7 0.1 200)",
+    "color(display-p3 1 0 0)",
+    "white",
+  ])("is %s", (value) => expect(isLiteralColour(value)).toBe(true));
+
+  it.each([
+    "var(--primary)",
+    "currentColor",
+    "inherit",
+    "Canvas",
+    "rgb(var(--r), 0, 0)",
+    "rgb(from currentColor r g b)",
+    "color-mix(in srgb, red, blue)",
+    "#12",
+    "4px",
+  ])("is not %s", (value) => expect(isLiteralColour(value)).toBe(false));
 });
 
 describe("how new it is", () => {
@@ -144,26 +312,27 @@ describe("how new it is", () => {
     app("atlas", { mirror: { state, fetched_seconds_ago: ago } });
 
   it("gives the newest version its own date", () => {
-    expect(versionSentence(of("current", 60), asOf)).toBe(
-      "From the newest version, 20 Dec 2026. What people see online can be older."
+    expect(versionSentence(of("current", 60))).toBe(
+      "From the newest version, 20 Dec 2026."
     );
   });
 
-  it("says when it was last read wherever it may have changed since", () => {
-    // Read three days ago.
-    expect(versionSentence(of("not_fresh", 3 * 86_400), asOf)).toBe(
-      "Last read 30 Dec 2026; it may have changed since. What people see online can be older."
-    );
-    // The branch has moved on: the version's own date is what is known.
-    expect(versionOf(of("behind", 60), asOf)).toEqual({
-      newest: false,
-      date: "20 Dec 2026",
-    });
-    // A state this page does not know is not "the newest" either.
-    expect(versionOf(of("something_new", null), asOf).newest).toBe(false);
+  it("gives the version's date wherever it may have changed since", () => {
+    // Looked at three days ago, which is not when this version was made; the
+    // branch has moved on; and a state this page does not know.
+    for (const older of [
+      of("not_fresh", 3 * 86_400),
+      of("behind", 60),
+      of("something_new", null),
+    ]) {
+      expect(versionOf(older)).toEqual({ newest: false, date: "20 Dec 2026" });
+      expect(versionSentence(older)).toBe(
+        "Version of 20 Dec 2026; it may have changed since."
+      );
+    }
     expect(
-      versionSentence({ mirror: { state: "absent" }, commit_time: null }, asOf)
-    ).toContain("It may have changed since it was last read.");
+      versionSentence({ mirror: { state: "absent" }, commit_time: null })
+    ).toBe("It may have changed.");
   });
 });
 
@@ -174,9 +343,13 @@ describe("one sentence for each state", () => {
   it("never says 'not recorded' of something it could not read", () => {
     const missing = stateSentence({ state: "not_recorded" });
     expect(missing).toBe("No style recorded yet. The team adds it.");
+    // The service has no room for it at the moment, and reads it again.
+    expect(stateSentence({ state: "unreadable", reason: "no_room" })).toBe(
+      "We are still collecting this one. The page tries again by itself."
+    );
     for (const state of ["unreadable", "no_mirror"] as const)
       expect(stateSentence({ state })).toBe(
-        "We could not read this one. It is tried again by itself."
+        "We could not read this one. The page tries again by itself."
       );
     for (const of of ["list", "product"] as const)
       expect(
@@ -186,11 +359,11 @@ describe("one sentence for each state", () => {
 
   it("has a sentence for each refusal", () => {
     expect(refusalSentence(refusal(503, "style_could_not_read"), "list")).toBe(
-      "We could not read the styles. This is tried again by itself."
+      "We could not read the styles. The page tries again by itself."
     );
     expect(
       refusalSentence(refusal(503, "style_still_reading"), "product")
-    ).toBe("We are still collecting this. Try again in a minute.");
+    ).toBe("We are still collecting this. The page tries again by itself.");
     expect(refusalSentence(refusal(403, "not_shared_with_you"), "list")).toBe(
       "The team has not shared this with you."
     );
@@ -209,37 +382,67 @@ describe("the right of use and AI", () => {
     rightOfUse({ licence, licence_note: note });
 
   it("says each right in the plan's words", () => {
-    expect(of("own")).toBe("Made by us");
-    expect(of("ISC")).toBe("Free to use under the ISC License");
-    expect(of("Zlib")).toBe("Free to use under Zlib");
+    expect(of("own")).toBe("Made for this product");
+    expect(of("ISC")).toBe("Free to use, with conditions (ISC License)");
+    expect(of("OFL-1.1")).toBe(
+      "Free to use, with conditions (SIL Open Font License)"
+    );
+    expect(of("Zlib")).toBe("Free to use, with conditions (zlib License)");
     expect(of("commercial", "bought in 2026")).toBe("Licensed: bought in 2026");
     expect(of("unknown")).toBe("Right of use not known");
   });
 
-  it("does not call a licence that forbids business use free", () => {
-    expect(of("CC-BY-NC-4.0")).toBe("Licensed: CC-BY-NC-4.0");
+  it("claims no conditions where a licence has none", () => {
+    expect(of("CC0-1.0")).toBe("Free to use (Creative Commons Zero)");
+  });
+
+  it("knows the logo's right only when the product lists the file", () => {
+    const logo = { path: "public/media/brand/logo.svg" };
+    expect(logoRight(logo, [media(logo.path)])).toBe("Made for this product");
+    expect(logoRight(logo, [media("other.svg")])).toBe(
+      "Right of use not known"
+    );
+  });
+
+  it("calls a licence free only when it is on the list", () => {
+    for (const licence of [
+      "CC-BY-NC-4.0",
+      "BUSL-1.1",
+      "PolyForm-Noncommercial-1.0.0",
+      "UNLICENSED",
+      "constructor",
+    ])
+      expect(of(licence)).toBe(`Licensed: ${licence}`);
     expect(of("LicenseRef-vendor", "no resale")).toBe("Licensed: no resale");
   });
 
   it("tells made, not made and not known apart", () => {
     expect([true, false, null, undefined].map(useOfAi)).toEqual([
       "Made with AI",
-      null,
+      "Made without AI",
       "Not known whether AI was used",
       "Not known whether AI was used",
     ]);
   });
 
   it("gives notice only of what is not known", () => {
-    expect(rightsNotices([media("a.png"), library()])).toEqual([]);
+    expect(rightsNotices([media("a.png")], [library()])).toEqual([]);
+  });
+
+  it("asks about AI of pictures, icons and videos alone", () => {
+    const unknown = { licence: "unknown", ai_generated: null };
+    const font = media("a.woff2", { category: "fonts", ...unknown });
     expect(
-      rightsNotices([
-        media("a.png", { licence: "unknown", ai_generated: null }),
-        media("b.png", { ai_generated: null }),
-      ])
+      rightsNotices(
+        [media("a.png", unknown), media("b.png"), font],
+        [library(unknown)]
+      )
     ).toEqual([
+      "Right of use not known for 3 of 4 items.",
+      "Not known whether AI was used for 1 of 2 pictures, icons and videos.",
+    ]);
+    expect(rightsNotices([font], [library({ ai_generated: null })])).toEqual([
       "Right of use not known for 1 of 2 items.",
-      "Not known whether AI was used for 2 of 2 items.",
     ]);
   });
 });
@@ -275,16 +478,64 @@ describe("the files", () => {
   });
 
   it("has words for every reason the server gives", () => {
-    const other = whyNotShown(null);
-    for (const reason of [
+    const reasons = [
       "hash_mismatch",
       "lfs_pointer",
       "too_large",
       "symlink",
       "not_media",
       "missing",
-    ])
-      expect(whyNotShown(reason)).not.toBe(other);
+      "unusable_hash",
+    ];
+    const said = reasons.map(whyNotShown);
+    expect(new Set([...said, whyNotShown(null)]).size).toBe(8);
+    for (const reason of reasons) expect(mayRetry(reason)).toBe(false);
+    // A reason this page does not know yet is no fault of the service.
+    expect(whyNotShown("something_new")).toBe("We could not read it.");
+    expect(mayRetry("something_new")).toBe(true);
+  });
+
+  it("tells every refusal of a file apart, and waits for what comes later", () => {
+    const refused = (code: string, reason: string | null = null) =>
+      new StyleRequestError(503, code, reason, null, "raw");
+    const why = (code: string, reason?: string) =>
+      whyNotShown(fileReason(refused(code, reason)));
+    expect(why("style_file_not_named")).toBe("The product no longer uses it.");
+    expect(why("style_not_recorded", "not_compiled")).toBe(
+      "No style is recorded for this product today."
+    );
+    expect(why("not_shared_with_you")).toBe(
+      "The team has not shared this with you."
+    );
+    expect(why("style_product_not_found")).toBe(
+      "This project has no such product."
+    );
+    expect(why("style_file_not_shown", "symlink")).toBe(
+      "It only points to another file."
+    );
+    // This "too large" is about the product's record and not about the file.
+    const service = "The service that holds it is not answering right now.";
+    expect(why("style_could_not_read", "too_large")).toBe(service);
+    expect(whyNotShown(fileReason(new TypeError("no network")))).toBe(service);
+
+    for (const code of ["style_file_still_loading", "style_still_reading"])
+      expect(isStillLoading(refused(code))).toBe(true);
+    expect(isStillLoading(refused("style_could_not_read"))).toBe(false);
+  });
+
+  it("tells what nobody should use from what it cannot judge", () => {
+    const say = (reason: string) => notShown("This picture", reason);
+    expect(say("unsafe_svg")).toBe(
+      "This file holds something that a picture should not hold. Ask the team for a clean file."
+    );
+    expect(say("unchecked_svg")).toBe(
+      "This page could not check this file. Open it only if you trust the team that made it."
+    );
+    expect(say("missing")).toBe(
+      "This picture could not be shown. The file is no longer there."
+    );
+    for (const reason of ["unsafe_svg", "unchecked_svg"])
+      expect(mayRetry(reason)).toBe(false);
   });
 });
 
@@ -300,27 +551,93 @@ describe("where a typeface's letters come from", () => {
 
   it("takes the upright file of the product's own", () => {
     expect(
-      typefaceSource(typeface({ files: [italic.path, regular.path] }), [
-        italic,
-        regular,
-      ])
+      typefaceSource(
+        typeface({ files: [italic.path, regular.path] }),
+        [italic, regular],
+        []
+      )
     ).toEqual({ from: "file", file: regular });
   });
 
   it("does not claim a file the product does not list", () => {
-    expect(typefaceSource(typeface({ files: ["gone.woff2"] }), [])).toEqual({
-      from: "elsewhere",
-    });
+    expect(typefaceSource(typeface({ files: ["gone.woff2"] }), [], [])).toEqual(
+      { from: "nowhere" }
+    );
   });
 
-  it("tells a library's typeface from the device's", () => {
-    expect(typefaceSource(typeface({ library: "next/font" }), [])).toEqual({
-      from: "elsewhere",
-    });
-    // No file and no library: shown only where the device has it.
-    expect(typefaceSource(typeface({ family: "Cascadia Code" }), [])).toEqual({
-      from: "device",
-    });
+  it("has no letters of a typeface from a library, or on some devices only", () => {
+    for (const other of [{ library: "next/font" }, { family: "Cascadia Code" }])
+      expect(typefaceSource(typeface(other), [], [])).toEqual({
+        from: "nowhere",
+      });
+  });
+
+  it("takes this site's copy only of the same typeface of the same provider", () => {
+    const from = (
+      family: string,
+      over: Parameters<typeof library>[0] = {}
+    ): string =>
+      typefaceSource(
+        typeface({ family, library: family }),
+        [],
+        [
+          library({
+            kind: "font",
+            name: family,
+            family,
+            provider: "google-fonts",
+            ...over,
+          }),
+        ]
+      ).from;
+    for (const family of ["Geist", "Geist Mono", "Newsreader"])
+      expect(from(family)).toBe("site");
+    expect(from("Geist", { provider: null })).toBe("nowhere");
+    expect(from("Geist", { provider: "another-host" })).toBe("nowhere");
+    expect(from("Geist", { family: "Geist Sans" })).toBe("nowhere");
+    expect(from("Inter", { family: "Geist" })).toBe("nowhere");
+    expect(from("Inter")).toBe("nowhere");
+  });
+
+  it("knows the typefaces that this site really loads from Google Fonts", () => {
+    const source = (path: string) =>
+      readFileSync(resolve(process.cwd(), "src/app", path), "utf8");
+    expect(source("layout.tsx")).toMatch(
+      /import \{ Geist, Geist_Mono \} from "next\/font\/google"/
+    );
+    expect(source("(app)/overview/layout.tsx")).toMatch(
+      /import \{ Newsreader \} from "next\/font\/google"/
+    );
+  });
+});
+
+describe("a value is drawn only when it is one by itself", () => {
+  it.each([
+    ["spacing", "0.75rem", true],
+    ["spacing", "0", true],
+    ["spacing", "calc(1px + 1vw)", false],
+    ["spacing", "var(--gap)", false],
+    ["spacing", "auto", false],
+    ["corners", "6px", true],
+    ["corners", "8px 4px / 50%", true],
+    ["corners", "var(--radius)", false],
+    ["corners", "calc(var(--radius) - 2px)", false],
+    ["shadows", "0 1px 2px #0003", true],
+    ["shadows", "0 1px 2px 0 rgb(0 0 0 / 0.05)", true],
+    [
+      "shadows",
+      "rgba(0, 0, 0, 0.1) 0px 4px 6px -1px inset, 0 1px 2px #000",
+      true,
+    ],
+    ["shadows", "0 1px 2px var(--shadow)", false],
+    ["shadows", "0 1px 2px currentColor", false],
+    ["shadows", "0 1px 2px", false],
+    ["shadows", "0 1px 2px #000, 0 0 1px", false],
+    ["shadows", "0 var(--y) 2px #000", false],
+    ["shadows", "none", false],
+    ["movement", "120ms", false],
+  ] as const)("%s %s: %s", (kind, css, drawn) => {
+    expect(isDrawable(kind, css)).toBe(drawn);
   });
 });
 

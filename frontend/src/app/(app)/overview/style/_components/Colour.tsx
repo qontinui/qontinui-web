@@ -5,9 +5,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isLiteralColour } from "../../_lib/style";
 import type { StyleMainColour } from "../../_lib/style-api";
 
-/** A square of the colour; a broken line where there is none yet. */
+/** A square of the colour; a broken line where there is none yet, and nothing
+ *  for a value that is not a colour by itself. */
 export function Swatch({
   value,
   className,
@@ -15,6 +17,7 @@ export function Swatch({
   value: string | null | undefined;
   className?: string;
 }) {
+  if (value && !isLiteralColour(value)) return null;
   return (
     <span
       aria-hidden
@@ -23,7 +26,6 @@ export function Swatch({
         !value && "border-dashed border-muted-foreground",
         className
       )}
-      // Only a colour can be set here: a value that is none is ignored.
       style={value ? { backgroundColor: value } : undefined}
     />
   );

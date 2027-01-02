@@ -12,10 +12,15 @@ import {
   waitFor,
   within,
 } from "@/components/overview/__fixtures__/renderInTeamView";
+import { render as renderBare } from "@testing-library/react";
+import { ClientViewFixture } from "@/components/overview/__fixtures__/ClientViewFixture";
 import { plainLanguageViolations } from "../_lib/plain-language";
 import {
+  DECIDED,
+  LOGO_IN_USE,
   UNDECIDED,
   app,
+  colour,
   product,
   sha,
   styles,
@@ -56,7 +61,7 @@ describe("the list of products", () => {
       ])
     );
     expect(byId("overview.style.summary")).toHaveTextContent(
-      "1 of 3 products has undecided parts. 1 has no recorded style."
+      "3 products: 1 has undecided parts, 1 has a fully decided look, and 1 has no recorded style."
     );
     expect(document.body).toHaveTextContent(
       "From the newest version. What people see online can be older."
@@ -77,6 +82,10 @@ describe("the list of products", () => {
     expect(
       screen.getByRole("img", { name: "Main colours: Blue, Sun" })
     ).toBeInTheDocument();
+    // Nobody knows by themselves what two of those parts are.
+    expect(byId("overview.style.parts-explained")).toHaveTextContent(
+      "Interface colours are for buttons, links and input fields. The code typeface is for program code."
+    );
     expect(plainLanguageViolations(document.body)).toEqual([]);
   });
 
@@ -96,14 +105,15 @@ describe("the list of products", () => {
         unrecorded("mill"),
       ])
     );
-    const unread = "We could not read this one. It is tried again by itself.";
+    const unread =
+      "We could not read this one. The page tries again by itself.";
     expect(byId("overview.style.product-lamp.state")).toHaveTextContent(unread);
     expect(byId("overview.style.product-mast.state")).toHaveTextContent(unread);
     expect(byId("overview.style.product-mill.state")).toHaveTextContent(
       "No style recorded yet. The team adds it."
     );
     expect(byId("overview.style.summary")).toHaveTextContent(
-      "1 has no recorded style. 2 could not be read."
+      "3 products: 1 has no recorded style and 2 could not be read."
     );
   });
 
@@ -117,9 +127,32 @@ describe("the list of products", () => {
       ])
     );
     expect(byId("overview.style.product-atlas")).toHaveTextContent(
-      "Last read 30 Dec 2026; it may have changed since."
+      "Version of 20 Dec 2026; it may have changed since."
     );
     expect(byId("overview.style.product-boat")).not.toHaveTextContent(
+      "may have changed"
+    );
+    // So it is not true of the whole list that it is the newest.
+    expect(byId("overview.style")).not.toHaveTextContent("newest version");
+    expect(byId("overview.style")).toHaveTextContent(
+      "What people see online can be older."
+    );
+  });
+
+  it("names no last read where it knows of none", async () => {
+    const mirror = { state: "absent", fetched_seconds_ago: null };
+    const unknown = { mirror, commit_time: null };
+    await open(
+      styles([
+        app("atlas", unknown),
+        app("mast", { state: "no_mirror", look: null, ...unknown }),
+      ])
+    );
+    expect(byId("overview.style.product-atlas")).toHaveTextContent(
+      "It may have changed."
+    );
+    // Nothing of it is shown that could be old.
+    expect(byId("overview.style.product-mast")).not.toHaveTextContent(
       "may have changed"
     );
   });
@@ -154,9 +187,14 @@ describe("the list of products", () => {
         ],
       })
     );
-    expect(byId("overview.style.unread")).toHaveTextContent(
-      "We are still collecting 1 more. Try again in a minute. We could not read 1 more: well. It is tried again by itself."
+    expect(byId("overview.style.summary")).toHaveTextContent(
+      "1 product so far: it has a fully decided look."
     );
+    expect(byId("overview.style.unread")).toHaveTextContent(
+      "Some products may be missing: 1 source is still being collected and 1 could not be read. The page tries again by itself.Still being collected: new. Could not be read: well."
+    );
+    // No row names a part that needs explaining.
+    expect(byId("overview.style.parts-explained")).toBeNull();
     // There may be more products, so the one known is a row of a list.
     expect(byId("overview.style.product-atlas")).toBeInTheDocument();
   });
@@ -165,8 +203,57 @@ describe("the list of products", () => {
     await open(
       styles([], { unread: [{ repo: "example/new", state: "reading" }] })
     );
-    expect(document.body).toHaveTextContent("We are still collecting 1 more.");
+    expect(document.body).toHaveTextContent(
+      "Some products may be missing: 1 source is still being collected."
+    );
     expect(document.body).not.toHaveTextContent(/recorded|no product/i);
+    // Nothing was read, so nothing of it is the newest version.
+    expect(document.body).not.toHaveTextContent("newest version");
+  });
+
+  it("gives a customer no repository's name, in a row or above it", async () => {
+    const list = styles(
+      [
+        app("a", { name: "Shop", repo: "example/shop-web" }),
+        app("b", { name: "Shop", repo: "example/shop-phone" }),
+        unrecorded("mill", { repo: "example/mill-repo" }),
+      ],
+      { unread: [{ repo: "example/secret-plan", state: "unreadable" }] }
+    );
+    serveStyle({ "/style": list });
+    renderBare(
+      <ClientViewFixture tenant="00000000-0000-4000-8000-00000000000b">
+        <StylePage />
+      </ClientViewFixture>
+    );
+    expect(await screen.findAllByRole("link", { name: "Shop" })).toHaveLength(
+      2
+    );
+    expect(byId("overview.style.unread")).toHaveTextContent(
+      /^Some products may be missing: 1 source could not be read\. The page tries again by itself\.$/
+    );
+    expect(document.body).not.toHaveTextContent(
+      /shop-web|shop-phone|mill|secret-plan|Named after|repositor/i
+    );
+  });
+
+  it("paints no colour that is this site's own", async () => {
+    const look = {
+      ...DECIDED,
+      main_colours: [
+        colour("Blue", "#336699"),
+        colour("Ours", "var(--primary)"),
+        colour("Open", null),
+      ],
+    };
+    await open(styles([app("atlas", { look }), app("boat")]));
+    const strip = within(byId("overview.style.product-atlas")!).getByRole(
+      "img",
+      { name: "Main colours: Blue, Ours, Open" }
+    );
+    expect(
+      Array.from(strip.children, (c) => (c as HTMLElement).style.cssText)
+    ).toEqual(["background-color: rgb(51, 102, 153);", ""]);
   });
 
   it("says so where no product with screens is known", async () => {
@@ -192,12 +279,12 @@ describe("a list that cannot be shown", () => {
     [
       "the service that collects the styles does not know the question yet",
       refusal(503, "style_could_not_read", { reason: "coord_unreachable" }),
-      "We could not read the styles. This is tried again by itself.",
+      "We could not read the styles. The page tries again by itself.",
     ],
     [
       "the styles are still being collected",
       refusal(503, "style_still_reading", { retry_after_seconds: 60 }),
-      "We are still collecting this. Try again in a minute.",
+      "We are still collecting this. The page tries again by itself.",
     ],
     [
       "the team keeps it back",
@@ -245,6 +332,30 @@ describe("the logo in a row", () => {
       await screen.findByRole("img", { name: "A red boat" })
     ).toHaveAttribute("src", "blob:logo");
     expect(asked.filter((p) => p.includes("/files/"))).toHaveLength(1);
+  });
+
+  it("is shown, and named as undecided, when nobody decided on it", async () => {
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: vi.fn(() => "blob:logo"),
+        revokeObjectURL: vi.fn(),
+      })
+    );
+    const logo = { path: "logo.png", sha256: sha("b"), alt: "A red boat" };
+    await open(styles([app("atlas", { logo, look: LOGO_IN_USE }), app("b")]), {
+      [`/style/atlas/files/${sha("b")}`]: file("x", "image/png"),
+    });
+    const row = within(byId("overview.style.product-atlas")!);
+    expect(
+      await row.findByRole("img", { name: "A red boat" })
+    ).toBeInTheDocument();
+    expect(byId("overview.style.product-atlas.undecided")).toHaveTextContent(
+      /^Not decided: logo$/
+    );
+    expect(byId("overview.style.summary")).toHaveTextContent(
+      "2 products: 1 has undecided parts and 1 has a fully decided look."
+    );
   });
 
   it("says in the row why it is not shown", async () => {

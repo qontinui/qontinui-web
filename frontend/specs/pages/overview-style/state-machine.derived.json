@@ -311,14 +311,14 @@
             "type": "search",
             "criteria": {
               "id": "overview.style.summary",
-              "textContains": "1 of 4 products has undecided parts. 1 has no recorded style. 1 could not be read."
+              "textContains": "4 products so far: 1 has undecided parts, 1 has a fully decided look, 1 has no recorded style, and 1 could not be read."
             },
             "label": "how many products have something undecided, are not recorded, or could not be read"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true,
-          "expected": "1 of 4 products has undecided parts. 1 has no recorded style. 1 could not be read."
+          "expected": "4 products so far: 1 has undecided parts, 1 has a fully decided look, 1 has no recorded style, and 1 could not be read."
         },
         {
           "id": "overview-style-list-elem-2",
@@ -330,14 +330,14 @@
             "type": "search",
             "criteria": {
               "id": "overview.style.unread",
-              "textContains": "We are still collecting 1 more. Try again in a minute."
+              "textContains": "Some products may be missing: 1 source is still being collected. The page tries again by itself."
             },
             "label": "what is still being collected"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true,
-          "expected": "We are still collecting 1 more. Try again in a minute."
+          "expected": "Some products may be missing: 1 source is still being collected. The page tries again by itself."
         },
         {
           "id": "overview-style-list-elem-3",
@@ -425,14 +425,14 @@
             "type": "search",
             "criteria": {
               "id": "overview.style.product-lamp.state",
-              "textContains": "We could not read this one. It is tried again by itself."
+              "textContains": "We could not read this one. The page tries again by itself."
             },
             "label": "a product that could not be read is not one without a style"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true,
-          "expected": "We could not read this one. It is tried again by itself."
+          "expected": "We could not read this one. The page tries again by itself."
         }
       ],
       "provenance": {

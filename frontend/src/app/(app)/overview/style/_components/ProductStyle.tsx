@@ -26,14 +26,25 @@ import { saveBlob } from "../../_lib/save-blob";
 import {
   DEVICE_TYPEFACE,
   NAMED_AFTER_REPOSITORY,
+  RIGHT_NOT_KNOWN,
+  SEEN_ONLINE,
+  UNCHECKED,
+  UNSAFE,
   fileKind,
+  fileReason,
   isDeviceTypeface,
   isNotDecided,
+  isStillLoading,
+  logoRight,
   maybeChanged,
+  notKnownSentence,
+  notShown,
+  partExplained,
   partNamed,
   productName,
   shownInstead,
   stateSentence,
+  typefaceNames,
   typefaceSource,
   typefaceSummary,
   undecidedParts,
@@ -43,13 +54,13 @@ import {
   whyNotShown,
 } from "../../_lib/style";
 import {
-  StyleRequestError,
   fetchStyleFile,
   type StyleApp,
   type StyleCompiled,
   type StyleLook,
   type StyleMainColour,
 } from "../../_lib/style-api";
+import { drawingRefusal } from "../../_lib/style-picture";
 import { CopyValue, Swatch, SwatchStrip } from "./Colour";
 import {
   DesignerDetails,
@@ -77,7 +88,7 @@ function ProductName({ app }: { app: StyleApp }) {
   return (
     <>
       <h2
-        className="break-words font-[family-name:var(--font-overview-serif)] text-2xl leading-tight text-foreground sm:text-3xl"
+        className="break-words font-[family-name:var(--font-overview-serif)] text-xl leading-tight text-foreground sm:text-3xl"
         data-ui-bridge-id="overview.style-product.name"
       >
         {name}
@@ -87,40 +98,94 @@ function ProductName({ app }: { app: StyleApp }) {
   );
 }
 
+function LogoRight({
+  id,
+  about,
+  logo,
+  media,
+  uiBridgeId,
+}: {
+  id?: string;
+  /** What stands before it: what it is the right of, where nothing beside it
+   *  says so. */
+  about?: string;
+  logo: NonNullable<StyleApp["logo"]>;
+  media: StyleCompiled["media"];
+  uiBridgeId: string;
+}) {
+  const right = logoRight(logo, media);
+  return (
+    <p
+      id={id}
+      className={cn(
+        "mt-0.5 text-xs sm:mt-1",
+        right === RIGHT_NOT_KNOWN ? "text-foreground" : "text-muted-foreground"
+      )}
+      data-ui-bridge-id={uiBridgeId}
+    >
+      {about}
+      {right}
+    </p>
+  );
+}
+
 function DownloadLogo({
   app,
   logo,
+  media,
+  decided,
+  refused,
   uiBridgeId = "overview.style-product.logo.download",
 }: {
   app: StyleApp;
   logo: NonNullable<StyleApp["logo"]>;
+  media: StyleCompiled["media"];
+  /** Somebody has decided that this is the logo. */
+  decided: boolean;
+  /** Why the page does not show the logo itself, if it does not. */
+  refused: string | null;
   /** The page holds the button twice, for a wide and for a narrow screen. */
   uiBridgeId?: string;
 }) {
   const pin = useOverviewPin();
   const { name } = useProductName(app);
+  const rightId = useId();
   const [state, setState] = useState<"idle" | "busy" | { problem: string }>(
     "idle"
   );
   const kind = fileKind(logo.path);
+  /** What stands in the logo's place, and is not said a second time. */
+  const said = notShown("The logo", refused);
   const download = async () => {
     setState("busy");
     try {
       const blob = await fetchStyleFile(app.app_id, logo.sha256, { pin });
+      // The page may not have looked at it itself, or not have got it.
+      const refusal = await drawingRefusal(blob);
+      const problem = notShown("The logo", refusal);
+      if (refusal === UNSAFE) return setState({ problem });
       // A plain file, so nothing that opens its address draws or runs it.
       const file = new Blob([blob], { type: "application/octet-stream" });
       saveBlob(file, `${name} logo.${kind.toLowerCase()}`);
-      setState("idle");
+      setState(refusal ? { problem } : "idle");
     } catch (err) {
       setState({
-        problem:
-          err instanceof StyleRequestError &&
-          err.code === "style_file_still_loading"
-            ? "The file is still loading. Try again in a moment."
-            : `The logo could not be downloaded. ${whyNotShown(err instanceof StyleRequestError ? err.reason : null)}`,
+        problem: isStillLoading(err)
+          ? "The file is still loading. Try again in a moment."
+          : `The logo could not be downloaded. ${whyNotShown(fileReason(err))}`,
       });
     }
   };
+  const right = (
+    <LogoRight
+      id={rightId}
+      about={refused === UNSAFE ? "Logo: " : undefined}
+      logo={logo}
+      media={media}
+      uiBridgeId={`${uiBridgeId}.right`}
+    />
+  );
+  if (refused === UNSAFE) return right;
   return (
     <div>
       <Button
@@ -129,13 +194,15 @@ function DownloadLogo({
         size="sm"
         disabled={state === "busy"}
         onClick={() => void download()}
+        aria-describedby={rightId}
         data-ui-bridge-id={uiBridgeId}
       >
         <Download className="mr-1.5 size-4" aria-hidden />
-        Download the logo ({kind}
+        Download the logo{decided ? "" : " in use for now"} ({kind}
         {logo.bytes ? `, ${formatBytes(logo.bytes)}` : ""})
       </Button>
-      {typeof state === "object" && (
+      {right}
+      {typeof state === "object" && state.problem !== said && (
         <p role="alert" className="mt-1 text-xs text-muted-foreground">
           {state.problem}
         </p>
@@ -144,8 +211,15 @@ function DownloadLogo({
   );
 }
 
-function NotDecided({ look }: { look: StyleLook }) {
+function NotDecided({
+  look,
+  framework,
+}: {
+  look: StyleLook;
+  framework: StyleCompiled["framework"];
+}) {
   const parts = undecidedParts(look);
+  const notKnown = notKnownSentence(look);
   const heading = useId();
   if (parts.length === 0)
     return (
@@ -153,7 +227,7 @@ function NotDecided({ look }: { look: StyleLook }) {
         className="text-sm text-muted-foreground"
         data-ui-bridge-id="overview.style-product.decided"
       >
-        Every part of the look is decided.
+        {notKnown ?? "Every part of the look is decided."}
       </p>
     );
   return (
@@ -164,17 +238,21 @@ function NotDecided({ look }: { look: StyleLook }) {
       <h3 id={heading} className={HEADING}>
         Not decided yet
       </h3>
-      <ul className="mt-1 space-y-0.5 sm:mt-1.5 sm:space-y-1">
+      <ul className="mt-1 space-y-0.5 sm:mt-1.5">
         {parts.map((part) => (
           <li
             key={part.part}
-            className="text-sm leading-snug text-foreground"
+            // All five have to stand on the first screen of a small phone.
+            className="text-[13px] leading-tight text-foreground sm:text-sm sm:leading-snug"
             data-ui-bridge-id={`overview.style-product.undecided.${part.part}`}
           >
-            {undecidedSentence(part)}
+            {undecidedSentence(part, framework)}
           </li>
         ))}
       </ul>
+      {notKnown && (
+        <p className="mt-1 text-sm text-muted-foreground">{notKnown}</p>
+      )}
     </section>
   );
 }
@@ -219,7 +297,7 @@ function MainColours({ look }: { look: StyleLook }) {
         Main colours
       </h3>
       {look.main_colours.length > 0 ? (
-        <ul className="mt-2 grid gap-x-6 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="mt-2 grid gap-x-6 gap-y-3 sm:grid-cols-2 sm:gap-y-2 xl:grid-cols-3">
           {look.main_colours.map((colour) => (
             <MainColour key={colour.path} colour={colour} />
           ))}
@@ -235,7 +313,7 @@ function MainColours({ look }: { look: StyleLook }) {
 
 function Typefaces({ appId, style }: { appId: string; style: StyleCompiled }) {
   const heading = useId();
-  const { look, media } = style;
+  const { look, media, libraries } = style;
   const parts = (["typeface", "code_typeface"] as const).flatMap(
     (id) => partNamed(look, id) ?? []
   );
@@ -247,6 +325,11 @@ function Typefaces({ appId, style }: { appId: string; style: StyleCompiled }) {
       <h3 id={heading} className={HEADING}>
         Typefaces
       </h3>
+      {parts.length === 0 && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Nothing is known about this product’s typefaces.
+        </p>
+      )}
       <dl className="mt-2 grid gap-x-10 gap-y-4 sm:grid-cols-2">
         {parts.map((part) => {
           // A stylesheet's names for "the device's own" are one typeface.
@@ -258,11 +341,16 @@ function Typefaces({ appId, style }: { appId: string; style: StyleCompiled }) {
           return (
             <div key={part.part} className="min-w-0">
               <dt className="text-sm text-muted-foreground">
-                {part.name}
-                {isNotDecided(part.state) && (
-                  <span className="ml-3 text-xs">
-                    Not decided yet — {shownInstead(part)}
-                  </span>
+                {isNotDecided(part.state) ? (
+                  <>
+                    {part.name}
+                    <span className="ml-3 text-xs">
+                      Not decided yet — {shownInstead(part)}
+                    </span>
+                  </>
+                ) : (
+                  // No line above has named it, so this one explains it.
+                  partExplained(part)
                 )}
               </dt>
               <dd className="mt-0.5 space-y-1.5">
@@ -271,20 +359,33 @@ function Typefaces({ appId, style }: { appId: string; style: StyleCompiled }) {
                     This product has none.
                   </p>
                 )}
-                {named.map((typeface) => (
+                {named.map((typeface, at) => (
                   <div key={typeface.path}>
                     <p className="text-[15px] font-medium text-foreground">
                       {typeface.family}
+                      {device && at === named.length - 1 && (
+                        <span className="text-sm font-normal text-muted-foreground">
+                          , otherwise {DEVICE_TYPEFACE}
+                        </span>
+                      )}
                     </p>
                     <TypefaceSample
                       appId={appId}
-                      source={typefaceSource(typeface, media)}
+                      source={typefaceSource(typeface, media, libraries)}
                     />
                   </div>
                 ))}
-                {device && (
+                {own.length === 0 &&
+                  part.state !== "none" &&
+                  !isNotDecided(part.state) && (
+                    <p className="text-sm text-muted-foreground">
+                      {part.values.length > 0
+                        ? typefaceNames(part.values)
+                        : "Its name is not recorded."}
+                    </p>
+                  )}
+                {device && named.length === 0 && (
                   <p className="text-[15px] font-medium text-foreground first-letter:uppercase">
-                    {named.length > 0 ? "otherwise " : ""}
                     {DEVICE_TYPEFACE}
                   </p>
                 )}
@@ -297,74 +398,109 @@ function Typefaces({ appId, style }: { appId: string; style: StyleCompiled }) {
   );
 }
 
-function Recorded({
-  app,
-  style,
-  readAt,
-}: {
-  app: StyleApp;
-  style: StyleCompiled;
-  readAt: Date;
-}) {
+function Recorded({ app, style }: { app: StyleApp; style: StyleCompiled }) {
   const { name } = useProductName(app);
-  const typeface = typefaceSummary(style.look);
+  const { look, media, framework } = style;
+  const typeface = partNamed(look, "typeface");
+  const logo = partNamed(look, "logo");
+  const logoDecided = !logo || !isNotDecided(logo.state);
+  const [refused, setRefused] = useState<string | null>(null);
   const words = (sentence?: ReactNode) => (
     <div className="min-w-0 flex-1">
       <ProductName app={app} />
+      {app.logo && !logoDecided && (
+        <p className="hidden text-xs text-muted-foreground sm:block">
+          Logo not decided yet
+        </p>
+      )}
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 sm:hidden">
-        <SwatchStrip colours={style.look.main_colours} />
-        {typeface && <span className="text-sm">{typeface}</span>}
+        <SwatchStrip colours={look.main_colours} />
+        {/* An undecided one is named right below, and the room is needed. */}
+        {typeface && !isNotDecided(typeface.state) && (
+          <span className="text-sm">{typefaceSummary(look)}</span>
+        )}
       </div>
       <p
         className="mt-1 text-xs leading-snug text-muted-foreground sm:text-sm"
         data-ui-bridge-id="overview.style-product.version"
       >
-        {versionSentence(app, readAt)}
+        {versionSentence(app)}{" "}
+        <span className="hidden sm:inline">{SEEN_ONLINE}</span>
       </p>
       {sentence}
       {app.logo && (
         <div className="mt-2 hidden sm:block">
-          <DownloadLogo app={app} logo={app.logo} />
+          <DownloadLogo
+            app={app}
+            logo={app.logo}
+            media={media}
+            decided={logoDecided}
+            refused={refused}
+          />
         </div>
       )}
     </div>
   );
   return (
     <>
-      <div className="space-y-3.5 sm:space-y-5">
+      <div className="space-y-3 sm:space-y-4">
         {/* Side by side where there is room, so that the colours and every
             typeface still stand on the first screen. */}
         <div
           className={cn(
-            "space-y-3.5 sm:space-y-5",
-            undecidedParts(style.look).length > 0 &&
+            "space-y-3 sm:space-y-4",
+            undecidedParts(look).length > 0 &&
               "xl:grid xl:grid-cols-2 xl:gap-x-10 xl:space-y-0"
           )}
         >
-          <header className="flex items-start gap-4">
-            {app.logo ? (
-              <StylePicture
-                appId={app.app_id}
-                file={app.logo}
-                alt={app.logo.alt ?? `The logo of ${name}`}
-                className="size-14 p-1.5 sm:size-24 sm:p-2"
-                beside={words}
-              />
-            ) : (
-              words()
+          <div>
+            <header className="flex items-start gap-4">
+              {app.logo ? (
+                <StylePicture
+                  appId={app.app_id}
+                  file={app.logo}
+                  alt={app.logo.alt ?? `The logo of ${name}`}
+                  className="size-14 p-1.5 sm:size-24 sm:p-2"
+                  beside={words}
+                  onRefused={setRefused}
+                />
+              ) : (
+                words()
+              )}
+            </header>
+            {/* On a wide screen both stand beside the logo and its download. A
+                narrow one has the download only further down. */}
+            {app.logo && (
+              <div className="sm:hidden">
+                <LogoRight
+                  about={logoDecided ? "Logo: " : "Logo not decided yet · "}
+                  logo={app.logo}
+                  media={media}
+                  uiBridgeId="overview.style-product.logo.right-narrow"
+                />
+              </div>
             )}
-          </header>
-          <NotDecided look={style.look} />
+          </div>
+          <NotDecided look={look} framework={framework} />
         </div>
-        <MainColours look={style.look} />
+        <p className="text-xs text-muted-foreground sm:hidden">{SEEN_ONLINE}</p>
+        <MainColours look={look} />
         <Typefaces appId={app.app_id} style={style} />
-        {app.logo && (
+        {app.logo && refused !== UNSAFE && (
           <div className="sm:hidden">
             <DownloadLogo
               app={app}
               logo={app.logo}
+              media={media}
+              decided={logoDecided}
+              refused={refused}
               uiBridgeId="overview.style-product.logo.download-narrow"
             />
+            {refused === UNCHECKED && (
+              <p className="mt-1 text-xs text-foreground">
+                {notShown("The logo", refused)}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -386,8 +522,11 @@ export function ProductStyle({
   withList?: boolean;
 }) {
   const { projectId, hold } = useOverviewProject();
-  const { data, readAt, error } = useStyleProduct(appId, projectId, hold);
+  const { data, error } = useStyleProduct(appId, projectId, hold);
   const listHref = useOverviewHref("/style");
+  const version = data && versionOf(data.app);
+  /** The version of a product that cannot be shown, where it is not the newest. */
+  const older = version && !version.newest ? version.date : null;
 
   return (
     <article
@@ -395,7 +534,7 @@ export function ProductStyle({
       data-ui-bridge-id="overview.style-product"
     >
       {withList && (
-        <p className="-mt-3 mb-1.5 sm:-mt-2 sm:mb-2">
+        <p className="-mt-4 mb-1 sm:-mt-3">
           <Link
             href={listHref}
             className="rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -405,9 +544,9 @@ export function ProductStyle({
           </Link>
         </p>
       )}
-      {data?.compiled && readAt ? (
-        <Recorded app={data.app} style={data.compiled} readAt={readAt} />
-      ) : data && readAt ? (
+      {data?.compiled ? (
+        <Recorded app={data.app} style={data.compiled} />
+      ) : data ? (
         <div className="space-y-2">
           <ProductName app={data.app} />
           <p
@@ -416,9 +555,9 @@ export function ProductStyle({
           >
             {stateSentence(data.app)}
           </p>
-          {!versionOf(data.app, readAt).newest && (
+          {older && (
             <p className="text-sm text-muted-foreground">
-              {maybeChanged(versionOf(data.app, readAt).date)}
+              {maybeChanged(older)}
             </p>
           )}
         </div>

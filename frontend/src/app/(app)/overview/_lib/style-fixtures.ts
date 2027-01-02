@@ -81,7 +81,6 @@ export const leaf = (
   group: path.split(".")[0] ?? "",
   type: "color",
   state: "decided",
-  value: css,
   css,
   stands_in: null,
   reason: null,
@@ -161,6 +160,16 @@ export const UNDECIDED: StyleLook = {
       stands_in: "Geist Mono",
     }),
   ],
+};
+
+/** A logo that the product ships and nobody has decided on. */
+export const LOGO_IN_USE: StyleLook = {
+  ...DECIDED,
+  parts: DECIDED.parts.map((p) =>
+    p.part === "logo"
+      ? { ...p, state: "in_use", stands_in: "the logo in use today" }
+      : p
+  ),
 };
 
 export function app(id: string, over: Partial<StyleApp> = {}): StyleApp {

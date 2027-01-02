@@ -10,13 +10,14 @@ import {
   fileKind,
   fileTitle,
   groupFiles,
+  isDrawable,
   isNotDecided,
   libraryTitle,
   notListed,
   otherColours,
   rightOfUse,
   rightsNotices,
-  useOfAi as aiSentence,
+  useOfAi,
   type DesignerDetail,
 } from "../../_lib/style";
 import type {
@@ -108,17 +109,15 @@ export function OtherColours({ style }: { style: StyleCompiled }) {
   );
 }
 
-/** The right of use, and AI where it was or may have been used. */
+/** The right of use, and whether AI made it. */
 function Rights({
   item,
 }: {
   item: Pick<StyleMedia, "licence" | "licence_note" | "ai_generated">;
 }) {
-  const ai = aiSentence(item.ai_generated);
   return (
     <p className="text-xs leading-relaxed text-muted-foreground">
-      {rightOfUse(item)}
-      {ai && ` · ${ai}`}
+      {rightOfUse(item)} · {useOfAi(item.ai_generated)}
     </p>
   );
 }
@@ -220,7 +219,7 @@ export function StyleFiles({
   const heading = useId();
   const files = groupFiles(style.media);
   const shipped = style.media.filter((m) => m.placement !== "sources");
-  const notices = rightsNotices([...shipped, ...style.libraries]);
+  const notices = rightsNotices(shipped, style.libraries);
   return (
     <section
       aria-labelledby={heading}
@@ -335,7 +334,7 @@ export function StyleFiles({
 
 /** What a value looks like, where looking says more than the number. */
 function Shape({ kind, css }: { kind: DesignerDetail["kind"]; css: string }) {
-  if (kind === "movement") return null;
+  if (!isDrawable(kind, css)) return null;
   if (kind === "spacing")
     return (
       <span

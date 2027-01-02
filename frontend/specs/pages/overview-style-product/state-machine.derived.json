@@ -248,7 +248,6 @@
                 "group": "color",
                 "type": "color",
                 "state": "decided",
-                "value": "#aa0000",
                 "css": "#aa0000",
                 "stands_in": null,
                 "reason": null
@@ -258,7 +257,6 @@
                 "group": "space",
                 "type": "dimension",
                 "state": "decided",
-                "value": "4px",
                 "css": "4px",
                 "stands_in": null,
                 "reason": null
@@ -429,14 +427,33 @@
             "type": "search",
             "criteria": {
               "id": "overview.style-product.typefaces",
-              "textContains": "Sample not available — this typeface is loaded from elsewhere"
+              "textContains": "We cannot show a sample here."
             },
             "label": "a typeface without a file shows no sample"
           },
           "source": "ai-generated",
           "reviewed": false,
           "enabled": true,
-          "expected": "Sample not available — this typeface is loaded from elsewhere"
+          "expected": "We cannot show a sample here."
+        },
+        {
+          "id": "overview-style-product-look-elem-7",
+          "description": "what the interface colours are, and what stands in for them",
+          "category": "text-content",
+          "severity": "critical",
+          "assertionType": "containsText",
+          "target": {
+            "type": "search",
+            "criteria": {
+              "id": "overview.style-product.undecided.interface_colours",
+              "textContains": "Interface colours (buttons, links and input fields) — shown in the colours in use today"
+            },
+            "label": "what the interface colours are, and what stands in for them"
+          },
+          "source": "ai-generated",
+          "reviewed": false,
+          "enabled": true,
+          "expected": "Interface colours (buttons, links and input fields) — shown in the colours in use today"
         }
       ],
       "provenance": {

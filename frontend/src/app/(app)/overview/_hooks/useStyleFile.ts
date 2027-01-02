@@ -2,16 +2,19 @@
 
 /**
  * One file of a product's style, fetched with the reader's own credential. The
- * first reader of a new file may have to wait while the server collects it
- * (`style_file_still_loading`); that is asked again by itself.
+ * first reader of a new file may have to wait while the server collects it;
+ * that is asked again by itself.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { useOverviewPin } from "@/components/overview/view-context";
-import { StyleRequestError, fetchStyleFile } from "../_lib/style-api";
+import { fileReason, isStillLoading } from "../_lib/style";
+import { fetchStyleFile } from "../_lib/style-api";
 
-/** One wait is up to 20 s on the server, so this is some minutes. */
-const MOST_WAITS = 12;
+/** One wait is up to 20 s on the server and up to a minute here, so this is
+ *  some minutes. */
+export const MOST_WAITS = 12;
+const LONGEST_WAIT_SECONDS = 60;
 
 export type StyleFileState =
   /** `late`: the server has said that it is still collecting the file. */
@@ -60,19 +63,16 @@ export function useStyleFile(
           });
           return settle({ state: "ready", blob });
         } catch (err) {
-          const refused = err instanceof StyleRequestError ? err : null;
-          if (refused?.code !== "style_file_still_loading")
-            return settle({
-              state: "failed",
-              reason:
-                refused?.code === "style_file_not_named"
-                  ? "not_named"
-                  : (refused?.reason ?? null),
-            });
+          if (!isStillLoading(err))
+            return settle({ state: "failed", reason: fileReason(err) });
           if (waits >= MOST_WAITS)
             return settle({ state: "failed", reason: "too_slow" });
           settle({ state: "loading", late: true });
-          await pause((refused.retryAfterSeconds ?? 3) * 1000, stop.signal);
+          const seconds = Math.min(
+            err.retryAfterSeconds ?? 3,
+            LONGEST_WAIT_SECONDS
+          );
+          await pause(seconds * 1000, stop.signal);
         } finally {
           stop.signal.removeEventListener("abort", abort);
         }

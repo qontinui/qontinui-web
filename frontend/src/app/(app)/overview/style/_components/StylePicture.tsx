@@ -7,7 +7,7 @@ import { ImageOff } from "lucide-react";
 import { useIntersectionObserver } from "@/hooks/useIntersectionObserver";
 import { cn } from "@/lib/utils";
 import { useStyleFile } from "../../_hooks/useStyleFile";
-import { whyNotShown } from "../../_lib/style";
+import { mayRetry, notShown } from "../../_lib/style";
 import {
   canShow,
   needsDarkGround,
@@ -25,8 +25,7 @@ export function useNearScreen<E extends Element>() {
   return [ref, near] as const;
 }
 
-/** "This picture could not be shown." with the reason, and a way to ask again
- *  where asking again can help. */
+/** Why a file is not shown, and a way to ask again where that can help. */
 export function NotShown({
   what,
   reason,
@@ -39,7 +38,7 @@ export function NotShown({
 }) {
   return (
     <p className="text-xs leading-relaxed text-muted-foreground">
-      {what} could not be shown. {whyNotShown(reason)}
+      {notShown(what, reason)}
       {retry && (
         <>
           {" "}
@@ -57,26 +56,13 @@ export function NotShown({
   );
 }
 
-/** Reasons that another try cannot change. */
-const SETTLED = new Set([
-  "hash_mismatch",
-  "missing",
-  "lfs_pointer",
-  "symlink",
-  "too_large",
-  "not_media",
-  "not_named",
-  "unsafe_svg",
-  "no_viewer",
-]);
-export const mayRetry = (reason: string | null) => !SETTLED.has(reason ?? "");
-
 export function StylePicture({
   appId,
   file,
   alt,
   className,
   beside,
+  onRefused,
 }: {
   appId: string;
   file: { sha256: string; content_type?: string | null };
@@ -85,6 +71,8 @@ export function StylePicture({
   /** For a box too small for a sentence: what stands beside it, with the
    *  sentence when the picture is late or cannot be shown. */
   beside?: (sentence: ReactNode) => ReactNode;
+  /** Told why the picture cannot be shown, or null. */
+  onRefused?: (reason: string | null) => void;
 }) {
   const [ref, near] = useNearScreen<HTMLDivElement>();
   const showable = !file.content_type || canShow(file.content_type);
@@ -119,6 +107,8 @@ export function StylePicture({
       : address && "reason" in address
         ? address.reason
         : undefined;
+
+  useEffect(() => onRefused?.(reason ?? null), [onRefused, reason]);
 
   const message =
     reason !== undefined ? (

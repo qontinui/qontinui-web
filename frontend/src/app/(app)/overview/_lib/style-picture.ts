@@ -2,12 +2,12 @@
  * How a file of somebody's repository becomes something `<img>` may show.
  *
  * A raster picture is shown from an object URL. An SVG never is: opened in its
- * own tab, an object URL runs as a page of this site. So an SVG is checked
- * against the allow-list and then shown from a `data:` address, which runs
- * nothing and belongs to no site.
+ * own tab, an object URL runs as a page of this site. So an SVG is checked and
+ * then shown from a `data:` address, which runs nothing and belongs to no site.
  */
 
-import { checkDeclaredSvg } from "@/lib/image-slots/svg-declared";
+import { SvgUnsafe, checkDeclaredSvg } from "@/lib/image-slots/svg-declared";
+import { UNCHECKED, UNSAFE } from "./style";
 
 const SVG = "image/svg+xml";
 /** What browsers draw, of the kinds a product may declare. */
@@ -26,20 +26,34 @@ export function canShow(contentType: string): boolean {
 
 export type PictureAddress =
   | { src: string; release: () => void }
-  /** A word for `whyNotShown`. */
+  /** A word for `notShown`. */
   | { reason: string };
 
+const typeOf = (blob: Blob) =>
+  (blob.type.split(";")[0] ?? "").trim().toLowerCase();
+
+/** Why a drawing is not shown, as a word for `notShown`. */
+function refusalOf(text: string): string | null {
+  try {
+    checkDeclaredSvg(text, (xml) => new DOMParser().parseFromString(xml, SVG));
+    return null;
+  } catch (refused) {
+    return refused instanceof SvgUnsafe ? UNSAFE : UNCHECKED;
+  }
+}
+
+/** Why the page would not show a file it is about to hand on, when that file is
+ *  a drawing. */
+export async function drawingRefusal(blob: Blob): Promise<string | null> {
+  return typeOf(blob) === SVG ? refusalOf(await blob.text()) : null;
+}
+
 export async function pictureAddress(blob: Blob): Promise<PictureAddress> {
-  const type = (blob.type.split(";")[0] ?? "").trim().toLowerCase();
+  const type = typeOf(blob);
   if (type === SVG) {
     const text = await blob.text();
-    try {
-      checkDeclaredSvg(text, (xml) =>
-        new DOMParser().parseFromString(xml, SVG)
-      );
-    } catch {
-      return { reason: "unsafe_svg" };
-    }
+    const reason = refusalOf(text);
+    if (reason) return { reason };
     // The very text that was checked, whatever encoding it claims for itself.
     return {
       src: `data:${SVG};charset=utf-8,${encodeURIComponent(text)}`,
