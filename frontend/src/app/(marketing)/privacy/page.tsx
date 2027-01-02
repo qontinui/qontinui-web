@@ -19,13 +19,12 @@ export default function PrivacyPolicy() {
           <section data-testid="privacy-overview-section">
             <h2 className="text-2xl font-semibold mb-4">Overview</h2>
             <p>
-              Qontinui is an open-source software factory: a fleet of AI agents
-              that plans, writes, tests and merges software. qontinui.io is its
-              website and web console. This page explains how qontinui.io
-              handles your data: the technical error reports your browser sends,
-              the analytics on our public pages, and the project proposals
-              people send us. It also covers your account and the projects you
-              order.
+              Qontinui is a software factory: a fleet of AI agents that plans,
+              writes, tests and merges software. qontinui.io is its website and
+              web console. This page explains how qontinui.io handles your data:
+              the technical error reports your browser sends, the analytics on
+              our public pages, and the project proposals people send us. It
+              also covers your account and the projects you order.
             </p>
           </section>
 

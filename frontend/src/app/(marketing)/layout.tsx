@@ -15,12 +15,14 @@ import "./marketing.css";
 // Copy follows the served intent documents (plan
 // 2026-10-09-qontinui-marketing-studio-animated-process-explainers, D5:
 // `product_intent/vision`, audience `audience_profile/external-operator`).
+// The copy never calls the whole factory open source: coord, its coordinator,
+// is proprietary. The page description names the parts that are open instead.
 export const metadata: Metadata = {
-  title: "Qontinui - Open-Source Software Factory for AI Agents",
+  title: "Qontinui - Software Factory for AI Agents",
   description:
-    "An open-source software factory: a fleet of AI agents plans, implements, tests and lands changes on your own codebase, against a digital twin of your development process, so they answer their own questions instead of asking you.",
+    "A software factory: AI agents plan, implement, test and land changes on your own codebase. Its runner, UI Bridge and core libraries are open source.",
   openGraph: {
-    title: "Qontinui - Open-Source Software Factory for AI Agents",
+    title: "Qontinui - Software Factory for AI Agents",
     description:
       "A fleet of AI agents that plans, implements, tests and lands changes on your own codebase, against a digital twin of your development process.",
     siteName: "Qontinui",
@@ -28,7 +30,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Qontinui - Open-Source Software Factory for AI Agents",
+    title: "Qontinui - Software Factory for AI Agents",
     description:
       "A fleet of AI agents that plans, implements, tests and lands changes on your own codebase, against a digital twin of your development process.",
   },

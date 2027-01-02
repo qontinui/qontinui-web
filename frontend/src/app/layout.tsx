@@ -43,9 +43,9 @@ const geistMono = Geist_Mono({
 // in `(marketing)/`).
 export const metadata: Metadata = {
   metadataBase: new URL("https://qontinui.io"),
-  title: "Qontinui - Open-Source Software Factory for AI Agents",
+  title: "Qontinui - Software Factory for AI Agents",
   description:
-    "An open-source software factory: a fleet of AI agents plans, implements, tests and lands changes on your own codebase, against a digital twin of your development process, so they answer their own questions instead of asking you.",
+    "A software factory: AI agents plan, implement, test and land changes on your own codebase. Its runner, UI Bridge and core libraries are open source.",
 };
 
 export default function RootLayout({

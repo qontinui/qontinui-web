@@ -15,10 +15,16 @@ import PrivacyPolicy from "./page";
 const POSITIONING = "Software Factory";
 
 describe("privacy page Overview", () => {
-  it("names the open-source software factory and its AI agents, not automation", () => {
+  it("names the software factory and its AI agents, not automation", () => {
     render(<PrivacyPolicy />);
     const overview = screen.getByTestId("privacy-overview-section");
-    expect(overview.textContent).toContain("open-source software factory");
+    expect(overview.textContent).toContain("software factory");
+    // The coordinator is proprietary, so the factory as a whole is not open
+    // source; the marketing layout names the parts that are.
+    expect(overview.textContent).not.toMatch(
+      /open[- ]source software factory/i
+    );
+    expect(marketingMetadata.title).not.toMatch(/open[- ]source/i);
     expect(overview.textContent).toContain("AI agents");
     expect(overview.textContent).not.toMatch(/automation/i);
   });
