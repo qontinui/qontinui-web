@@ -72,6 +72,7 @@ from app.services.overlord_verdicts import (
     FinishCounts,
     check_of,
     found_wrong,
+    standing_verdict,
     verdict_of,
     was_wrong,
 )
@@ -150,7 +151,7 @@ def needs_you(decision: Decision, questions: Questions, now: datetime) -> bool |
     asked = [questions.waits(id) for id in decision.question_ids]
     if asked:
         return True if True in asked else None if None in asked else False
-    if verdict_of(decision):
+    if standing_verdict(decision):
         return False
     return True if now - decision.at <= _DAY else None
 

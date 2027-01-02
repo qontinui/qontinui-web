@@ -42,6 +42,11 @@ export function isUnasked(line: Line): boolean {
   return forYou(line) && line.questions.length === 0;
 }
 
+/** Your verdict on the decision; null also when you took it back: nobody has judged. */
+export function standingVerdict({ verdict }: Line): Line["verdict"] {
+  return verdict?.meaning === "taken_back" ? null : verdict;
+}
+
 export const LIST_HEADINGS: Record<ListName, string> = {
   needs_you: "Needs you",
   may_need_you: "May need you",

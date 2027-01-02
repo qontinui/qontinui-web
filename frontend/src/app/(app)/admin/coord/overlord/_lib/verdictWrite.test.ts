@@ -38,17 +38,32 @@ describe("verdictStored", () => {
   });
 });
 
+const THEIRS = {
+  false_finish: true,
+  right_answer: "B",
+  comment: "I have to pay.",
+  meaning: null,
+};
+
 describe("verdictFailed", () => {
   it("is overtaken when another verdict was given meanwhile", () => {
     const detail = {
       error: "verdict_changed",
       message: "no label was written",
+      verdict: THEIRS,
+      recorded_at: "2027-01-02T10:00:00Z",
     };
     expect(verdictFailed(failure(409, { detail }), true)).toMatchObject({
       state: "refused",
-      overtaken: true,
-      why: expect.stringContaining("another answer was given"),
+      overtaken: { verdict: THEIRS, at: "2027-01-02T10:00:00Z" },
+      why: "another answer was given on this decision meanwhile. Its comment: “I have to pay.” Answer again if yours still holds.",
     });
+    const silent = { ...detail, verdict: { ...THEIRS, comment: null } };
+    expect(verdictFailed(failure(409, { detail: silent }), true)).toMatchObject(
+      {
+        why: "another answer was given on this decision meanwhile. Look at it. Answer again if yours still holds.",
+      }
+    );
   });
 
   it("is stored when only the answer was lost", () => {

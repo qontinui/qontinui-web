@@ -171,7 +171,8 @@ function ClauseManager({
   };
 
   const saveTier = async () => {
-    if (await saveDefaultTier(defaultTier)) setSavedTier(defaultTier);
+    if (await saveDefaultTier(defaultTier, savedTier))
+      setSavedTier(defaultTier);
   };
 
   return (

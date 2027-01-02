@@ -12,11 +12,13 @@ import {
   activityOf,
   decisionId,
   finishCheck,
+  minutesAgo,
   needsYouLine,
   sessionId,
 } from "./__fixtures__/activity";
 import { commentEntry, commentOnTwo } from "./__fixtures__/comment";
 import {
+  fetched,
   line,
   listed,
   maybe,
@@ -324,6 +326,83 @@ describe("what you have said before", () => {
       )
     );
     expect(part(`wrong-${ID}`)).toBeVisible();
+  });
+
+  it("is the newest answer also in a line that you had answered before", async () => {
+    const user = await openFirst();
+    await user.click(button("Right"));
+    await waitFor(() => expect(line(1)).toHaveTextContent("You agreed"));
+    await user.click(row(1));
+    const theirs = {
+      agreed: false,
+      right_answer: "A" as const,
+      false_finish: true,
+      meaning: null,
+      comment: null,
+      at: minutesAgo(-1),
+    };
+    serve({
+      ...activityOf([activityLine(1, { verdict: theirs })]),
+      read_at: minutesAgo(-2),
+    });
+    await again(user);
+    const said = "You said: it still had work to do";
+    await waitFor(() => expect(line(1)).toHaveTextContent(said));
+    await user.click(row(1));
+    expect(opened(1)).toHaveTextContent(said);
+  });
+
+  it("never sends your answer over one that came while you were writing", async () => {
+    const user = await openFirst();
+    await write(user, "It needed a decision from me", "I have to pay.");
+    const theirs = {
+      agreed: false,
+      right_answer: "A" as const,
+      false_finish: true,
+      meaning: null,
+      comment: "The docs are open.",
+      at: minutesAgo(-1),
+    };
+    serve({
+      ...activityOf([activityLine(1, { verdict: theirs })]),
+      read_at: minutesAgo(-2),
+    });
+    const before = fetched.mock.calls.length;
+    await again(user);
+    await waitFor(() =>
+      expect(fetched.mock.calls.length).toBeGreaterThan(before)
+    );
+    await user.click(button("Send"));
+    await waitFor(() =>
+      expect(posted).toHaveBeenCalledWith(
+        expect.objectContaining({ seen_verdict: null }),
+        expect.anything()
+      )
+    );
+  });
+
+  it("keeps a later answer on the line when you press “Change”", async () => {
+    const user = await openFirst();
+    await user.click(button("Right"));
+    await waitFor(() => expect(line(1)).toHaveTextContent("You agreed"));
+    const theirs = {
+      agreed: false,
+      right_answer: "A" as const,
+      false_finish: true,
+      meaning: null,
+      comment: "The docs are open.",
+      at: minutesAgo(-5),
+    };
+    serve({
+      ...activityOf([activityLine(1, { verdict: theirs })]),
+      read_at: minutesAgo(-6),
+    });
+    await again(user);
+    const said = "You said: it still had work to do";
+    await waitFor(() => expect(line(1)).toHaveTextContent(said));
+    await user.click(button("Change"));
+    expect(part("form")).toBeInTheDocument();
+    expect(line(1)).toHaveTextContent(said);
   });
 
   it("says that a comment counts for another decision, too", async () => {

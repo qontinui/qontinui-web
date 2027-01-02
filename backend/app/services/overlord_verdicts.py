@@ -39,6 +39,12 @@ def verdict_of(decision: Decision) -> ActivityVerdict | None:
     )
 
 
+def standing_verdict(decision: Decision) -> ActivityVerdict | None:
+    """The verdict, unless the operator took it back: then nobody has judged."""
+    verdict = verdict_of(decision)
+    return None if verdict and verdict.meaning == "taken_back" else verdict
+
+
 def check_of(decision: Decision) -> ActivityCheck | None:
     audit = decision.audit
     if not audit:
@@ -58,7 +64,7 @@ def check_of(decision: Decision) -> ActivityCheck | None:
 def was_wrong(decision: Decision) -> bool:
     """The operator's word counts more than the check's. A decision that took a
     finish back was right when they say that the finish was wrong."""
-    verdict, check = verdict_of(decision), check_of(decision)
+    verdict, check = standing_verdict(decision), check_of(decision)
     if verdict is None:
         return check is not None and check.wrong
     if verdict.right_answer is None:
@@ -108,8 +114,8 @@ def found_wrong(decision: Decision) -> FoundWrong | None:
             verdict.false_finish
             or ActivityAnswer.FINISHED in (row.mapped_class, verdict.right_answer)
         ):
-            last = verdict
-            said = verdict if verdict.false_finish else None
+            last = standing_verdict(row)
+            said = last if last and last.false_finish else None
     by: Literal["check", "operator"]
     if checked and not (said and said.at < checked.at):
         by, at, missed = "check", checked.at, checked.missed

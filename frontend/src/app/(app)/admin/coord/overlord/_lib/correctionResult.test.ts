@@ -116,31 +116,42 @@ describe("after agreeing, settling or taking back", () => {
     expect(troublesOf("take_back", halves(STORED, SAVED))).toEqual([]);
   });
 
-  it("says that the words of an earlier answer stayed", () => {
-    for (const act of ["take_back", "agree"] as const) {
+  it("says what coord could not note, and claims nothing else", () => {
+    const AGREED =
+      "so the record says that you agreed. Words of an earlier answer, if there were any, are still with the decision.";
+    for (const [act, message] of [
+      [
+        "agree",
+        "Coord kept the words of the earlier answer with the decision.",
+      ],
+      ["settle", `Coord could not note that you settled it, ${AGREED}`],
+      ["take_back", `Coord could not note that you took it back, ${AGREED}`],
+    ] as const) {
       expect(troublesOf(act, halves(WITHOUT_WORDS, null))).toEqual([
-        {
-          half: "verdict",
-          message:
-            "Coord kept the words of the earlier answer with the decision.",
-          again: null,
-        },
+        { half: "verdict", message, again: null },
       ]);
     }
+    expect(doneWords("take_back", halves(WITHOUT_WORDS, null))).toBe(
+      "Taken back."
+    );
   });
 
   it("does not offer to send an answer again that another one overtook", () => {
     const overtaken: VerdictResult = {
       state: "refused",
       why: "another answer was given.",
-      overtaken: true,
+      overtaken: { verdict: null, at: null },
     };
     expect(troublesOf("agree", halves(overtaken, null))).toEqual([
       {
         half: "verdict",
-        message: "Your answer was not stored: another answer was given.",
+        message: "Nothing was stored: another answer was given.",
         again: null,
       },
+    ]);
+    // Sent again by itself, after the comment had arrived.
+    expect(messages("correct", halves(overtaken, SAVED))).toEqual([
+      "Your answer was not stored: another answer was given.",
     ]);
   });
 

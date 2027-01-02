@@ -39,9 +39,13 @@ export type { WriteResult } from "./entryWrite";
 export interface DocumentWrites {
   /**
    * Adds an entry, under another id when its own is taken. Repeating it after
-   * `unknown` makes no second one.
+   * `unknown` makes no second one. `instead`: the entry, added meanwhile, beside
+   * which this one may not stand.
    */
-  create: (clause: ClauseCreate) => Promise<WriteResult>;
+  create: (
+    clause: ClauseCreate,
+    instead?: (entries: readonly Entry[]) => Entry | null
+  ) => Promise<WriteResult>;
   /**
    * A deleted entry is put back in force by it. A rule that a program alone carries
    * out is refused: no text reaches it. `words`: what you say about it.
@@ -313,7 +317,8 @@ export function documentWrites(page: WritingPage): DocumentWrites {
   }
 
   return {
-    create: (clause) => inProject(null, (pin) => create(pin, clause)),
+    create: (clause, instead) =>
+      inProject(null, (pin) => create(pin, clause, instead)),
     change: (entry, draft, reason, words) =>
       inProject(entry, async (pin) =>
         entry.reach === "program"

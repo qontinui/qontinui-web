@@ -13,7 +13,7 @@ import type {
 } from "@/lib/api/operations/overlordInterventions";
 import type { CommentKind, Entry } from "../_rules/_lib/ruleModel";
 import { sessionQuery } from "./decisionRecord";
-import type { Line } from "./lists";
+import { standingVerdict, type Line } from "./lists";
 import { saidInVerdict } from "./saidWords";
 
 export type AnswerId =
@@ -116,7 +116,7 @@ function ownAnswer({ answer }: Line): OperatorClassLabel | null {
  */
 function rightAnswer(line: Line, answer: AnswerId): OperatorClassLabel | null {
   const { right } = ANSWERS[answer];
-  return right === "own" || (right === null && line.verdict !== null)
+  return right === "own" || (right === null && standingVerdict(line) !== null)
     ? ownAnswer(line)
     : right;
 }
@@ -209,15 +209,32 @@ export function canTakeBack(line: Line, comment: Entry | null): boolean {
 export function storedVerdict(
   line: Line,
   body: OverlordLabelBody,
-  at: string
+  at: string,
+  /** False: the words and the meaning that stood there before are still there. */
+  wordsKept: boolean
 ): ActivityVerdict {
   const falseFinish = body.label_kind === "false_finish";
+  const agreed = !falseFinish && body.operator_label === line.answer;
+  const before = { ...line.verdict, ...(!agreed && { meaning: null }) };
+  const { meaning, comment } = wordsKept
+    ? { meaning: body.meaning, comment: body.note }
+    : before;
   return {
-    agreed: !falseFinish && body.operator_label === line.answer,
+    agreed,
     right_answer: body.operator_label ?? null,
     false_finish: falseFinish,
-    meaning: body.meaning ?? null,
-    comment: body.note ?? null,
+    meaning: meaning ?? null,
+    comment: comment ?? null,
     at,
   };
+}
+
+/** A verdict that somebody else gave meanwhile. */
+export function otherVerdict(
+  line: Line,
+  theirs: Omit<ActivityVerdict, "agreed" | "at">,
+  at: string
+): ActivityVerdict {
+  const agreed = !theirs.false_finish && theirs.right_answer === line.answer;
+  return { ...theirs, agreed, meaning: agreed ? theirs.meaning : null, at };
 }

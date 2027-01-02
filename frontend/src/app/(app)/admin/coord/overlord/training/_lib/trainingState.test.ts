@@ -30,7 +30,7 @@ describe("the first line", () => {
       detail: [
         "All runs read your comments, last at 14:00.",
         "How often it judges as you would is not known yet: that takes 30 verdicts from you on Activity, and there are none yet.",
-        "Finishes checked by the daily check or by you: 256, 7 of them wrong.",
+        "Finishes checked afterwards: 256, 7 of them wrong.",
       ],
     });
   });
@@ -113,11 +113,9 @@ it("says of the daily check how many finishes were right, or that it is not know
   const words = (checks: OverlordActivity["checks"]) =>
     state({ checks }).detail[2];
   const { checks } = activityOf([]);
-  expect(words(null)).toBe(
-    "Finishes checked by the daily check or by you: not known."
-  );
+  expect(words(null)).toBe("Finishes checked afterwards: not known.");
   expect(words(checks && { ...checks, checked: 0, wrong: 0 })).toBe(
-    "Finishes checked by the daily check or by you: none yet."
+    "Finishes checked afterwards: none yet."
   );
 });
 

@@ -52,6 +52,19 @@ const BLAMED: ActivityVerdict = {
   comment: null,
   at: minutesAgo(1),
 };
+const ANSWERED_FIRST = httpError(409, {
+  detail: {
+    error: "verdict_changed",
+    message: "no",
+    verdict: {
+      false_finish: true,
+      right_answer: "A",
+      comment: "The docs are open.",
+      meaning: null,
+    },
+    recorded_at: minutesAgo(5),
+  },
+});
 const COORD_IS_DOWN = httpError(503, {
   detail: { error: "coord_unreachable", message: "no connection" },
 });
@@ -225,17 +238,70 @@ describe("Wrong", () => {
     });
   });
 
-  it("reads the page again when another administrator answered first", async () => {
-    posted.mockRejectedValueOnce(
-      httpError(409, { detail: { error: "verdict_changed", message: "no" } })
-    );
-    const { page } = await mount();
-    await act(() => page().agree(LINE, true));
+  it("stores nothing when another administrator answered first, and shows their answer", async () => {
+    const { page, yours, correct } = await mount();
+    posted.mockRejectedValueOnce(ANSWERED_FIRST);
+    coord.serve("The comments.", [commentEntry().clause]);
+    expect(await correct({ answer: "needs_you" })).toBe(false);
+    expect(coord.sent()).toEqual([]);
     expect(page().of(LINE.id)).toMatchObject({
       done: null,
-      troubles: [{ again: null }],
+      troubles: [
+        {
+          message: expect.stringContaining("Nothing was stored: another"),
+          again: null,
+        },
+      ],
     });
     expect(reread).toHaveBeenCalledOnce();
+    await waitFor(() => expect(yours()).not.toBeNull());
+
+    // The line that stays open shows it too, and the next answer is given against it.
+    const shown = page().shown(LINE, null);
+    expect(shown.verdict).toMatchObject({
+      agreed: false,
+      right_answer: "A",
+      comment: "The docs are open.",
+    });
+    await correct({ answer: "needs_you" }, shown);
+    expect(posted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        seen_verdict: {
+          false_finish: true,
+          right_answer: "A",
+          comment: "The docs are open.",
+        },
+      }),
+      expect.anything()
+    );
+    expect(page().comments.entries).toHaveLength(1);
+  });
+
+  it("makes no second comment beside one that came meanwhile", async () => {
+    const { page, troubles, yours, correct } = await mount();
+    coord.serve("The comments.", [commentEntry().clause]);
+    await correct({ answer: "something_else", comment: "Too early." });
+    expect(coord.sent()).toEqual([]);
+    expect(troubles()).toEqual([
+      expect.stringMatching(/somebody added .* meanwhile\. It now says: “/),
+    ]);
+    await act(() => page().again(LINE.id, "comment"));
+    expect(page().comments.entries).toHaveLength(1);
+    expect(yours()?.words[0]?.text).toBe("Too early.");
+  });
+
+  it("gives the next answer against the words that coord kept", async () => {
+    posted.mockResolvedValueOnce({ note_stored: false });
+    const { page, correct } = await mount();
+    await correct();
+    const shown = page().shown(LINE, null);
+    await act(() => page().takeBack(shown, true));
+    expect(posted).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        seen_verdict: { false_finish: true, right_answer: "A", comment: null },
+      }),
+      expect.anything()
+    );
   });
 
   it("says that the verdict did not arrive, and sends only that again", async () => {
@@ -427,6 +493,34 @@ describe("Change and Take back", () => {
     expect(page().of(LINE.id)?.done).toBe(
       "Taken back. No run reads your comment any more. The record only adds, so it now says that you took it back."
     );
+  });
+
+  it("takes a comment back that somebody changed meanwhile, once you have read it", async () => {
+    const before = commentEntry({ kind: "general" });
+    coord.serve("The comments.", [before.clause]);
+    const { page, troubles, yours } = await mount();
+    const theirs = { ...before.clause, trigger: "Theirs." };
+    coord.serve("The comments.", [theirs]);
+    await act(() => page().takeBack(LINE, true));
+    expect(troubles()).toEqual([expect.stringContaining("Theirs.")]);
+    expect(yours()).not.toBeNull();
+    await act(() => page().again(LINE.id, "comment"));
+    expect(troubles()).toEqual([]);
+    expect(yours()).toBeNull();
+  });
+
+  it("says that no run reads a comment that somebody deleted meanwhile", async () => {
+    const before = commentEntry({ kind: "general" });
+    for (const left of [[], [{ ...before.clause, status: "retired" }]]) {
+      coord.serve("The comments.", [before.clause]);
+      const { page, troubles } = await mount();
+      coord.serve("The comments.", left as (typeof before.clause)[]);
+      await act(() => page().takeBack(LINE, true));
+      expect(troubles()).toEqual([]);
+      expect(page().of(LINE.id)?.done).toBe(
+        "Taken back. No run reads your comment any more."
+      );
+    }
   });
 
   it("touches no verdict when you never gave one", async () => {

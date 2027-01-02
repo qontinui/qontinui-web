@@ -2,9 +2,16 @@
 
 import { httpBodyOf, httpStatusOf } from "@/components/admin/coord/httpStatus";
 import { isWriteFailureUnknown } from "@/components/admin/coord/writeOutcome";
+import type { ActivityVerdict } from "@/lib/api/operations/overlordActivity";
 import { str } from "../flow/_lib/overlordFlowStatus";
 import { readFailure } from "../_shared/readFailure";
 import { fieldsOf, type Fields } from "./recordFields";
+
+/** Another verdict was given meanwhile, or the one you saw is gone (null). */
+export interface Overtaken {
+  verdict: Omit<ActivityVerdict, "agreed" | "at"> | null;
+  at: string | null;
+}
 
 export type VerdictResult =
   | {
@@ -14,8 +21,8 @@ export type VerdictResult =
       /** False: coord kept the verdict, and the words that stood there before. */
       wordsKept: boolean;
     }
-  /** `why` goes on after a colon. `overtaken`: another verdict was given meanwhile. */
-  | { state: "refused"; why: string; overtaken?: true }
+  /** `why` goes on after a colon. */
+  | { state: "refused"; why: string; overtaken?: Overtaken }
   /** No clear answer: it may have been stored. */
   | { state: "unknown" };
 
@@ -47,8 +54,12 @@ function routeDetail(err: unknown): Fields {
   }
 }
 
-const OVERTAKEN =
-  "another answer was given on this decision meanwhile. Look at it, and answer again if yours still holds.";
+/** With the words of the other answer: the open form hides where they stand. */
+function overtakenBy(verdict: Overtaken["verdict"]): string {
+  const comment = verdict?.comment;
+  const words = comment ? ` Its comment: “${comment}”` : " Look at it.";
+  return `another answer was given on this decision meanwhile.${words} Answer again if yours still holds.`;
+}
 
 const REASONS: Record<string, string> = {
   intervention_not_found: "coord does not hold this decision any more.",
@@ -64,7 +75,9 @@ export function verdictFailed(err: unknown, withWords: boolean): VerdictResult {
   const status = httpStatusOf(err);
   const said = str(detail.error);
   if (said === "verdict_changed") {
-    return { state: "refused", why: OVERTAKEN, overtaken: true };
+    const verdict = (detail.verdict ?? null) as Overtaken["verdict"];
+    const overtaken = { verdict, at: str(detail.recorded_at) };
+    return { state: "refused", why: overtakenBy(verdict), overtaken };
   }
   const open =
     detail.write_may_have_landed === true ||

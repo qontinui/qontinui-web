@@ -218,7 +218,8 @@ export function entryWrites({ name, reread }: WritingPage) {
 
   async function create(
     pin: ProjectPin,
-    clause: ClauseCreate
+    clause: ClauseCreate,
+    instead?: (entries: readonly Entry[]) => Entry | null
   ): Promise<WriteResult> {
     const read = await readAgain(pin, null);
     if (!read.ok) return read;
@@ -239,6 +240,11 @@ export function entryWrites({ name, reread }: WritingPage) {
     const { clause_id: wanted, ...fields } = clause;
     const same = document.entries.find((e) => holds(e.clause, fields));
     if (same) return { ok: true, entry: same, message: SAVED };
+    const other = instead?.(document.entries);
+    if (other) {
+      const message = `Nothing was saved: somebody added “${other.title}” meanwhile.`;
+      return { ok: false, why: "changed_meanwhile", message, now: other };
+    }
     const taken = new Set(document.entries.map((e) => e.id));
     const [title = ""] = clause.trigger.split("\n");
     const id = taken.has(wanted) ? newId(title, taken) : wanted;

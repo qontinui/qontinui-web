@@ -19,6 +19,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import userEvent from "@testing-library/user-event";
 import { sectionRenderer, testPageGuard } from "../__fixtures__/pageWriteGuard";
 
@@ -164,6 +165,22 @@ describe("ClauseManagerDialog category default tier", () => {
         attrs: { default_tier: "never", preamble: "New." },
       })
     );
+  });
+
+  it("saves nothing over a tier that somebody else set meanwhile", async () => {
+    renderDialog(doc({ default_tier: "ask-first" }));
+    await screen.findByText(/No clauses yet/i);
+    getMock.mockResolvedValue(doc({ default_tier: "never" }));
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("category-default-tier"));
+    await user.click(screen.getByRole("option", { name: "proceed" }));
+    await user.click(screen.getByTestId("category-default-tier-save"));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("somebody set the default tier to never")
+      )
+    );
+    expect(patchMock).not.toHaveBeenCalled();
   });
 
   it("can set the tier back after it was saved", async () => {

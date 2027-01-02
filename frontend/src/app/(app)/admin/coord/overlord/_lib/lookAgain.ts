@@ -5,7 +5,7 @@ import { extractCoordRefusal } from "@/components/admin/coord/spawnPlacement";
 import type { WrongFinish } from "@/lib/api/operations/overlordActivity";
 import { spawnFailure, type SpawnFailure } from "../_rules/_lib/requestPrompt";
 import { COMMENTS_DOCUMENT, type Entry } from "../_rules/_lib/ruleModel";
-import type { Line } from "./lists";
+import { standingVerdict, type Line } from "./lists";
 
 /** What the run is told when you said that a finish was wrong. */
 function becauseYouSaid(right: "A" | "B", comment: Entry | null): string {
@@ -31,8 +31,9 @@ const IT_MAY_WAIT =
 function saidInstead(line: Line, comment: Entry | null): "A" | "B" | null {
   if (comment?.kind === "work-left") return "A";
   if (comment?.kind === "needs-operator") return "B";
-  if (!line.verdict?.false_finish) return null;
-  return line.verdict.right_answer === "B" ? "B" : "A";
+  const verdict = standingVerdict(line);
+  if (!verdict?.false_finish) return null;
+  return verdict.right_answer === "B" ? "B" : "A";
 }
 
 /**
@@ -45,12 +46,12 @@ export function reasonToLook(
   comment: Entry | null
 ): string | null {
   if (line.group === "may_need_you") {
-    return line.verdict === null ? IT_MAY_WAIT : null;
+    return standingVerdict(line) === null ? IT_MAY_WAIT : null;
   }
   if (line.finish !== "done") return null;
   const instead = saidInstead(line, comment);
   if (instead !== null) return becauseYouSaid(instead, comment);
-  return line.check?.wrong && line.verdict === null
+  return line.check?.wrong && standingVerdict(line) === null
     ? becauseFoundWrong(line.check.missed)
     : null;
 }

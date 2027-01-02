@@ -36,9 +36,10 @@ vi.mock("@/lib/api/operations/overlordFlow", () => ({
 const fetchTitles = vi.fn();
 vi.mock("@/lib/api/operations/coordSubprojects", async (original) => ({
   ...(await original<object>()),
-  fetchSubprojectsBySessions: (ids: string[]) => fetchTitles(ids),
+  fetchSubprojectsBySessions: (...sent: unknown[]) => fetchTitles(...sent),
 }));
 
+import { pinned } from "@/services/http-client";
 import CoordOverlordFlowPage from "./page";
 
 /** The project of the page. */
@@ -724,6 +725,10 @@ describe("/admin/coord/overlord/flow", () => {
     expect(
       await screen.findByRole("link", { name: "replay the merge" })
     ).toHaveAttribute("href", `/sessions/${TITLED}`);
+    // Every panel asks in the project of the page.
+    for (const [, options] of fetchTitles.mock.calls) {
+      expect(options).toMatchObject(pinned(PIN));
+    }
   });
 
   it("names a session by its id when the titles cannot be read", async () => {

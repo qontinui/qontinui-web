@@ -108,14 +108,16 @@ export function useCorrections(
         });
       keep(half ? {} : { verdict: null, comment: null }, true);
       const sender = senders.current.get(decision);
-      const [verdict, comment] = await Promise.all([
-        half === "comment" ? null : sender?.verdict?.(),
-        half === "verdict" ? null : sender?.comment?.(),
-      ]);
+      const verdict = half === "comment" ? null : await sender?.verdict?.();
+      // Beside an answer that you have not seen, your comment would contradict it.
+      const overtaken = verdict?.state === "refused" && verdict.overtaken;
+      const comment =
+        half === "verdict" || overtaken ? null : await sender?.comment?.();
       keep({ ...(verdict && { verdict }), ...(comment && { comment }) }, false);
       const arrived = verdict?.state === "stored" || comment?.ok === true;
-      const overtaken = verdict?.state === "refused" && verdict.overtaken;
       if (arrived || overtaken) void reread();
+      // Theirs can have a comment, too.
+      if (overtaken) void newest.current.refresh();
       return arrived;
     },
     [reread]

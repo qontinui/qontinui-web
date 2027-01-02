@@ -20,12 +20,12 @@ export function checksSentence(
   const last = last_at
     ? ` Last daily check ${day(last_at, now)}.`
     : " There was no daily check yet.";
-  return `${counted(checked, "finish", "finishes")} checked by the daily check or by you, ${wrong.toLocaleString("en-GB")} wrong; ${unchecked.toLocaleString("en-GB")} older than ${due_after_hours} hours not checked yet.${last}`;
+  return `${counted(checked, "finish", "finishes")} checked afterwards, ${wrong.toLocaleString("en-GB")} wrong; ${unchecked.toLocaleString("en-GB")} older than ${due_after_hours} hours not checked yet.${last}`;
 }
 
 /** What the daily check does, for whoever opens the line. */
 export function checksExplained({ due_after_hours }: ActivityChecks): string {
-  return `Once a day a run takes some of the finishes that are older than ${due_after_hours} hours and looks for work they missed. Nothing checks the other decisions of the overlord.`;
+  return `Once a day a run takes some of the finishes that are older than ${due_after_hours} hours and looks for work they missed. A finish that got a verdict counts as checked, too. Nothing checks the other decisions of the overlord.`;
 }
 
 /** Why the list of wrong finishes is shorter than their number; null when it is not. */

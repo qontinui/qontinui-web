@@ -29,7 +29,7 @@ const ANY: AnswerId[] = ["next_step_wrong", "something_else"];
 /** `line` after you gave this answer to it. */
 function after(line: Line, answer: AnswerId, words = "", finish = false): Line {
   const body = verdictFor(line, answer, words, finish);
-  const verdict = body && storedVerdict(line, body, minutesAgo(1));
+  const verdict = body && storedVerdict(line, body, minutesAgo(1), true);
   return { ...line, verdict };
 }
 
@@ -190,7 +190,7 @@ describe("taking back", () => {
     expect(canTakeBack(wrong, null)).toBe(true);
     const body = agreement(wrong, true, "taken_back");
     expect(body).toMatchObject({ label_kind: "class", operator_label: "E" });
-    const verdict = body && storedVerdict(wrong, body, minutesAgo(0));
+    const verdict = body && storedVerdict(wrong, body, minutesAgo(0), true);
     const back = { ...wrong, verdict };
     expect(verdictWords(back, null)).toBe("You took back what you had said");
     expect(canTakeBack(back, null)).toBe(false);
@@ -205,6 +205,14 @@ describe("taking back", () => {
 });
 
 describe("storedVerdict", () => {
+  it("keeps the words that coord did not let go", () => {
+    const noted = after(finished, "work_left", "The release.", true);
+    const body = agreement(noted, true, "taken_back");
+    expect(
+      body && storedVerdict(noted, body, minutesAgo(0), false)
+    ).toMatchObject({ agreed: true, meaning: null, comment: "The release." });
+  });
+
   it("reads as the next answer of the page will", () => {
     expect(after(finished, "next_step_wrong", "", true).verdict).toEqual({
       agreed: true,

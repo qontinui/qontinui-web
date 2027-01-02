@@ -2,7 +2,7 @@
 
 import type { Entry } from "../_rules/_lib/ruleModel";
 import { agreement, answersFor } from "./correction";
-import { forYou, isUnasked, type Line } from "./lists";
+import { forYou, isUnasked, standingVerdict, type Line } from "./lists";
 
 interface JudgeWords {
   /** You agree. */
@@ -52,7 +52,7 @@ export function rowButtons(
   takesComments: boolean
 ): RowButton[] {
   const asked = forYou(line) && !isUnasked(line);
-  const judged = comment !== null || line.verdict !== null;
+  const judged = comment !== null || standingVerdict(line) !== null;
   const buttons: [RowButton, boolean][] = [
     ["answer", asked],
     ["settled", !judged && isUnasked(line)],
@@ -63,7 +63,8 @@ export function rowButtons(
 
 /** What "Take back" does with what you have said about the decision. */
 export function takeBackHint(line: Line, comment: Entry | null): string {
-  const records = line.verdict !== null && agreement(line, false) !== null;
+  const records =
+    standingVerdict(line) !== null && agreement(line, false) !== null;
   const retires = comment && "takes your comment out of force";
   const agrees =
     records && "records that you took it back, because the record only adds";

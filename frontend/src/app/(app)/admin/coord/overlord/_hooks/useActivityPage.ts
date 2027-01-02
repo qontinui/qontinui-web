@@ -94,7 +94,14 @@ export function useActivityPage() {
   const listed = activity
     ? linesIn(activity).map((l) => corrections.shown(l, activity.read_at))
     : [];
-  const held = opened.held.map((line) => corrections.shown(line, null));
+  // A line you hold stays as it was, except for a newer verdict. Not while you write:
+  // what you send names the verdict that stood there when you opened the form.
+  const held = opened.held.map((line) => {
+    const now = listed.find(({ id }) => id === line.id);
+    return now && opened.formOf(line) === null
+      ? { ...line, verdict: now.verdict }
+      : corrections.shown(line, line.verdict?.at ?? null);
+  });
   const filter: LineFilter = { query: tools.query, since };
   const groups = groupsOf(withHeld(listed, held), filter);
 

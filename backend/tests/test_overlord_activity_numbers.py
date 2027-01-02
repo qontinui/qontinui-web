@@ -19,7 +19,7 @@ from app.schemas.overlord_activity import (
     WrongFinish,
 )
 from app.services.overlord_decision import EVIDENCE_KEYS, Decision
-from app.services.overlord_verdicts import FinishCounts
+from app.services.overlord_verdicts import FinishCounts, found_wrong, was_wrong
 from tests._overlord import NOW, activity_of, ago, follow_up, line_of, look, new_id
 
 # ---- Verdicts ----------------------------------------------------------------
@@ -247,6 +247,24 @@ def test_you_can_say_that_the_check_was_wrong() -> None:
         True,
         None,
     )
+
+
+def test_a_verdict_that_you_took_back_judges_no_finish() -> None:
+    back = {"evidence": {"label_meaning": "taken_back"}, "label_written": True}
+    after = _checked(2, audited=5, **_label("E"), **back)
+    for said in (_label("E"), _label("A", kind="false_finish")):
+        before = _checked(3, audited=5, label_written=True, **said)
+        wrong = _wrong_one(_finish(), _checked(5), before, after)
+        assert (wrong.found_by, wrong.said_right, wrong.right_answer) == (
+            "check",
+            False,
+            None,
+        )
+    assert was_wrong(after)
+    blamed = look("E", hours_ago=9, **_label("A", kind="false_finish"))
+    taken = look("E", hours_ago=8, **_label("E"), **back)
+    chain = taken.model_copy(update={"history": [_finish(), blamed, taken]})
+    assert found_wrong(chain) is None
 
 
 def test_wrong_finishes_are_listed_newest_first() -> None:

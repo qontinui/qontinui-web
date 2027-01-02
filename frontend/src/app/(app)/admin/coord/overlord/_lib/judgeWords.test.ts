@@ -10,6 +10,7 @@ import {
 } from "../__fixtures__/activity";
 import { commentEntry } from "../__fixtures__/comment";
 import { judgeWords, rowButtons, takeBackHint } from "./judgeWords";
+import { whoActs } from "./activityLines";
 
 const verdict = {
   agreed: false,
@@ -73,6 +74,10 @@ describe("rowButtons", () => {
     ]);
     const judged = mayNeedYouLine(1, { verdict: agreed });
     expect(rowButtons(judged, null, true)).toEqual([]);
+    const back = { ...agreed, meaning: "taken_back" as const };
+    const again = mayNeedYouLine(1, { verdict: back });
+    expect(rowButtons(again, null, true)).toEqual(["settled", "wrong"]);
+    expect(whoActs(again, null)).toBe(whoActs(mayNeedYouLine(1), null));
   });
 
   it("offers only what can be stored", () => {

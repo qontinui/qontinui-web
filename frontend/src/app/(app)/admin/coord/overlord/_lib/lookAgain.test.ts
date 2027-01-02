@@ -52,6 +52,8 @@ describe("reasonToLook", () => {
     expect(finished({ check })).toBe(FOUND);
     expect(finished({ verdict: AGREED, check })).toBeNull();
     expect(finished({})).toBeNull();
+    const back = { ...AGREED, meaning: "taken_back" as const };
+    expect(finished({ verdict: back, check })).toBe(FOUND);
   });
 
   it("is the same whether the session had work left or needed you", () => {
@@ -83,6 +85,10 @@ describe("reasonToLook", () => {
     );
     const settled = mayNeed({ verdict: verdict({ agreed: true }) });
     expect(reasonToLook(settled, null)).toBeNull();
+    const back = mayNeed({
+      verdict: verdict({ agreed: true, meaning: "taken_back" }),
+    });
+    expect(reasonToLook(back, null)).not.toBeNull();
   });
 });
 

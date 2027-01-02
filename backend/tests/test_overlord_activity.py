@@ -425,6 +425,12 @@ def test_your_verdict_settles_what_asked_nothing() -> None:
     line = line_of(look("B", **_said("operator_page")))
     assert (line.group, line.moves) == ("work_left", "answer")
 
+    taken_back = _said("operator_page") | {
+        "mapped_operator_label": "B",
+        "evidence": {"label_meaning": "taken_back"},
+    }
+    assert line_of(look("B", **taken_back)).group == "needs_you"
+
     by_an_agent = look("B", **_said("agent"))
     assert line_of(by_an_agent).group == "needs_you"
     question = new_id()

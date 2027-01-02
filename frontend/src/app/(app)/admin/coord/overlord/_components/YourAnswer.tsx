@@ -10,7 +10,7 @@ import { saidBefore } from "../_lib/answerForm";
 import { agreement, answersFor, canTakeBack } from "../_lib/correction";
 import { judgeWords, takeBackHint } from "../_lib/judgeWords";
 import { sessionHref } from "../_lib/lineWords";
-import type { Line } from "../_lib/lists";
+import { standingVerdict, type Line } from "../_lib/lists";
 import { reasonToLook } from "../_lib/lookAgain";
 import { alsoAbout, verdictWords } from "../_lib/saidWords";
 import type { Entry } from "../_rules/_lib/ruleModel";
@@ -68,7 +68,7 @@ export function YourAnswer({
 }) {
   const { id, session } = line;
   const words = judgeWords(line);
-  const judged = comment !== null || line.verdict !== null;
+  const judged = comment !== null || standingVerdict(line) !== null;
   const mayAgree = !judged && agreement(line, judgesFinish) !== null;
   const mayCorrect = answersFor(line, takesComments).length > 0;
   const mayTakeBack = canTakeBack(line, comment);
@@ -89,7 +89,7 @@ export function YourAnswer({
       tabIndex={-1}
       className="space-y-3 outline-none empty:hidden"
     >
-      {judged && <Said line={line} comment={comment} />}
+      {(judged || line.verdict) && <Said line={line} comment={comment} />}
       <CoordAdminOnly fallback={openSession}>
         <div className="flex flex-wrap items-center gap-2">
           {openSession}

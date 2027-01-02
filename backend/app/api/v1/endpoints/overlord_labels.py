@@ -223,6 +223,7 @@ class _CoordEntry(BaseModel):
     label_kind: str | None = None
     label_source: str | None = None
     operator_label: str | None = None
+    recorded_at: str | None = None
 
 
 class _CoordPage(BaseModel):
@@ -362,10 +363,11 @@ def _refuse_unseen_verdict(newest: _CoordEntry, payload: OverlordLabelRequest) -
     """
     if "seen_verdict" not in payload.model_fields_set:
         return
-    stands = None
+    stands: dict[str, Any] | None = None
+    meaning = None
     if newest.label_kind is not None and newest.label_source in BY_OPERATOR:
         evidence = newest.evidence if isinstance(newest.evidence, dict) else {}
-        note = evidence.get("label_note")
+        note, meaning = evidence.get("label_note"), evidence.get("label_meaning")
         stands = {
             "false_finish": newest.label_kind == LabelKind.FALSE_FINISH,
             "right_answer": newest.operator_label,
@@ -382,6 +384,9 @@ def _refuse_unseen_verdict(newest: _CoordEntry, payload: OverlordLabelRequest) -
                     "another verdict was given on this decision meanwhile; "
                     "no label was written"
                 ),
+                # What to show in its place: the page may not read this line again.
+                "verdict": stands and {**stands, "meaning": meaning},
+                "recorded_at": newest.recorded_at,
             },
         )
 

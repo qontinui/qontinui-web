@@ -50,13 +50,22 @@ export function doneWords(act: Act, halves: Halves): string | null {
       return [
         "Taken back.",
         comment && "No run reads your comment any more.",
-        verdict &&
+        halves.verdict?.state === "stored" &&
+          halves.verdict.wordsKept &&
           "The record only adds, so it now says that you took it back.",
       ]
         .filter(Boolean)
         .join(" ");
   }
 }
+
+const SAYS_AGREED =
+  "so the record says that you agreed. Words of an earlier answer, if there were any, are still with the decision.";
+const WORDS_STAYED: Record<Exclude<Act, "correct">, string> = {
+  agree: "Coord kept the words of the earlier answer with the decision.",
+  settle: `Coord could not note that you settled it, ${SAYS_AGREED}`,
+  take_back: `Coord could not note that you took it back, ${SAYS_AGREED}`,
+};
 
 function verdictTrouble(act: Act, halves: Halves): Trouble | null {
   const { verdict, comment } = halves;
@@ -76,6 +85,11 @@ function verdictTrouble(act: Act, halves: Halves): Trouble | null {
           : "No clear answer came back. Your answer may have been stored."
       );
     case "refused": {
+      // The comment waits for the verdict, so neither was sent.
+      if (verdict.overtaken && comment === null) {
+        const message = `Nothing was stored: ${verdict.why}`;
+        return { half: "verdict", message, again: null };
+      }
       const message = back
         ? `What you said was not taken back: ${verdict.why}`
         : `Your answer was not stored: ${verdict.why}`;
@@ -87,9 +101,7 @@ function verdictTrouble(act: Act, halves: Halves): Trouble | null {
       if (verdict.wordsKept) return null;
       // Coord refuses this every time.
       if (act !== "correct") {
-        const message =
-          "Coord kept the words of the earlier answer with the decision.";
-        return { half: "verdict", message, again: null };
+        return { half: "verdict", message: WORDS_STAYED[act], again: null };
       }
       const kept = comment?.ok ? " They are in your comment." : "";
       const message = `Coord did not keep your words with the decision.${kept}`;

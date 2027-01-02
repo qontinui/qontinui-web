@@ -1225,10 +1225,15 @@ _AS_SHOWN = {
 @pytest.mark.parametrize("seen", [None, {**_AS_SHOWN, "comment": "Something else."}])
 def test_a_verdict_that_was_not_seen_is_never_replaced(seen: Any) -> None:
     resp, inst = _drive(
-        {**_SEEN_NONE, "seen_verdict": seen}, gets=[_page_with_verdict()]
+        {**_SEEN_NONE, "seen_verdict": seen},
+        gets=[_page_with_verdict(recorded_at="2027-01-02T10:00:00Z")],
     )
     assert resp.status_code == 409, resp.json()
-    assert resp.json()["detail"]["error"] == "verdict_changed"
+    detail = resp.json()["detail"]
+    assert detail["error"] == "verdict_changed"
+    # The page shows what stands, and the next answer can be given against it.
+    assert detail["verdict"] == {**_AS_SHOWN, "meaning": None}
+    assert detail["recorded_at"] == "2027-01-02T10:00:00Z"
     inst.post.assert_not_called()
 
 

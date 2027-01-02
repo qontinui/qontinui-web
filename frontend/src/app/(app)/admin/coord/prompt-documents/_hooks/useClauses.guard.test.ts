@@ -86,7 +86,7 @@ async function writeEveryWay(
       await result.current.deleteClause("x"),
       await result.current.reorderClauses(["x"]),
       await result.current.importCandidates([{ clause_id: "x" } as never]),
-      await result.current.saveDefaultTier(null),
+      await result.current.saveDefaultTier(null, null),
     ];
   });
   return outcomes;

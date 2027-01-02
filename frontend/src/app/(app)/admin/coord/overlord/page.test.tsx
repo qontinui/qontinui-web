@@ -271,7 +271,7 @@ describe("the line on checks", () => {
     const user = await visit();
     await user.click(
       within(part("checks")).getByRole("button", {
-        name: "256 finishes checked by the daily check or by you, 7 wrong; 650 older than 72 hours not checked yet. Last daily check today.",
+        name: "256 finishes checked afterwards, 7 wrong; 650 older than 72 hours not checked yet. Last daily check today.",
       })
     );
     const items = within(part("checks")).getAllByRole("listitem");

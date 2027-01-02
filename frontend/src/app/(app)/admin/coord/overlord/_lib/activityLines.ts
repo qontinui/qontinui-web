@@ -7,6 +7,7 @@ import {
   forYou,
   isUnasked,
   leftAQuestion,
+  standingVerdict,
   type Line,
   type ListName,
 } from "./lists";
@@ -53,7 +54,8 @@ export function isUnmoved({ moves }: Line): boolean {
 
 /** Who has to act: you, somebody else or nobody known, or nobody at all. */
 export function whoActs(line: Line, comment: Entry | null): Attention {
-  const { group, verdict, result, moves, check } = line;
+  const { group, result, moves, check } = line;
+  const verdict = standingVerdict(line);
   if (forYou(line)) {
     // Your verdict settles a line without a question; a question waits for its answer.
     if (isUnasked(line) && verdict !== null) return "none";

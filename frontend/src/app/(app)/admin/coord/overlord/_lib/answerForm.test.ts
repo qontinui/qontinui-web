@@ -115,7 +115,8 @@ describe("saidBefore", () => {
   it("starts from the verdict when there is no comment", () => {
     const stored = (answer: AnswerId, words: string) => {
       const body = verdictFor(finished, answer, words, true);
-      const verdict = body && storedVerdict(finished, body, minutesAgo(1));
+      const verdict =
+        body && storedVerdict(finished, body, minutesAgo(1), true);
       return saidBefore({ ...finished, verdict }, null);
     };
     expect(stored("needs_you", "Ask me.")).toEqual({
@@ -131,7 +132,7 @@ describe("saidBefore", () => {
   it("starts empty when you have said nothing, or agreed", () => {
     expect(saidBefore(finished, null)).toEqual(NOTHING);
     const body = agreement(finished, true);
-    const verdict = body && storedVerdict(finished, body, minutesAgo(1));
+    const verdict = body && storedVerdict(finished, body, minutesAgo(1), true);
     expect(saidBefore({ ...finished, verdict }, null)).toEqual(NOTHING);
   });
 });

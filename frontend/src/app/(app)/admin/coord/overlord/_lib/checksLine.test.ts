@@ -29,10 +29,10 @@ describe("checksSentence", () => {
 
   it("says how many were wrong, and that only old finishes count as missed", () => {
     expect(sentence(CHECKS)).toBe(
-      "1,256 finishes checked by the daily check or by you, 7 wrong; 1,650 older than 72 hours not checked yet. Last daily check 25 December."
+      "1,256 finishes checked afterwards, 7 wrong; 1,650 older than 72 hours not checked yet. Last daily check 25 December."
     );
     expect(sentence({ ...CHECKS, checked: 0, wrong: 0, last_at: null })).toBe(
-      "0 finishes checked by the daily check or by you, 0 wrong; 1,650 older than 72 hours not checked yet. There was no daily check yet."
+      "0 finishes checked afterwards, 0 wrong; 1,650 older than 72 hours not checked yet. There was no daily check yet."
     );
   });
 
@@ -47,7 +47,7 @@ describe("checksSentence", () => {
 describe("checksExplained", () => {
   it("names the age at which a finish is checked, and what nobody checks", () => {
     expect(checksExplained(CHECKS)).toBe(
-      "Once a day a run takes some of the finishes that are older than 72 hours and looks for work they missed. Nothing checks the other decisions of the overlord."
+      "Once a day a run takes some of the finishes that are older than 72 hours and looks for work they missed. A finish that got a verdict counts as checked, too. Nothing checks the other decisions of the overlord."
     );
   });
 });

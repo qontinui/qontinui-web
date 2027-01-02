@@ -53,7 +53,7 @@ function judgement(activity: OverlordActivity): string {
 }
 
 function finishes({ checks }: OverlordActivity): string {
-  const what = "Finishes checked by the daily check or by you";
+  const what = "Finishes checked afterwards";
   if (checks === null) return `${what}: not known.`;
   const { checked, wrong } = checks;
   return checked === 0

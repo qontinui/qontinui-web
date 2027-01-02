@@ -248,14 +248,26 @@ export function useClauses(
   /**
    * Sets the document's default tier. The server REPLACES the stored attrs with
    * what is sent, so they are read anew: a preamble that somebody changed while
-   * the dialog was open stays.
+   * the dialog was open stays. So does a tier: nothing is saved when it is no
+   * longer `seen`, the one that was replaced on screen.
    */
-  const saveDefaultTier = async (tier: ClauseTier | null): Promise<boolean> => {
+  const saveDefaultTier = async (
+    tier: ClauseTier | null,
+    seen: ClauseTier | null
+  ): Promise<boolean> => {
     if (blocked()) return false;
     try {
       setSaving(true);
       const stored = await fetchPromptDocument(kind, name, projectPin);
       if (blocked()) return false;
+      const stands = stored.attrs?.default_tier ?? null;
+      if (stands !== seen && stands !== tier) {
+        toast.error(
+          `Nothing was saved: somebody set the default tier to ${stands ?? "None"} meanwhile. Close this window and open it again to see it.`
+        );
+        onAttrsSaved?.();
+        return false;
+      }
       const attrs = { ...stored.attrs, default_tier: tier };
       // Safe to re-issue (`idempotent: true` in the client):
       // `update_prompt_document` replaces attrs in place with the merged
