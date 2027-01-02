@@ -310,11 +310,8 @@ class ProjectScreenshotService:
         if presigned_url is None:
             presigned_url = self.generate_presigned_url(screenshot.s3_key)
 
-        content_type = (
-            screenshot.metadata.get("mime_type", "image/png")
-            if screenshot.metadata
-            else "image/png"
-        )
+        metadata = screenshot.extra_metadata or {}
+        content_type = metadata.get("mime_type", "image/png")
 
         return ProjectScreenshotResponse(
             id=screenshot.id,
@@ -325,7 +322,7 @@ class ProjectScreenshotService:
                 screenshot.source,
             ),
             monitor_index=screenshot.monitor_index,
-            metadata=screenshot.metadata,
+            metadata=screenshot.extra_metadata,
             storage_path=screenshot.s3_key,
             presigned_url=presigned_url,
             thumbnail_url=None,

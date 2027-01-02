@@ -484,6 +484,86 @@ async def test_a_file_storage_will_not_delete_keeps_its_row_and_usage(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "route", ["images/upload", "images/extract", "screenshots/upload"]
+)
+async def test_files_are_removed_when_their_row_is_refused(
+    client: httpx.AsyncClient,
+    async_db_session: AsyncSession,
+    project: Project,
+    test_user: User,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str,
+) -> None:
+    """As when the project is deleted between storing the file and its row."""
+    source = await _add_screenshot(async_db_session, project, test_user)
+    (tmp_path / source.s3_key).parent.mkdir(parents=True)
+    (tmp_path / source.s3_key).write_bytes(PNG)
+    before = _stored_files(tmp_path)
+    url = f"/api/v1/projects/{project.id}/{route}"
+    stored: list[Path] = []
+
+    async def refuse() -> None:
+        stored.extend(_stored_files(tmp_path))
+        raise RuntimeError("row refused")
+
+    monkeypatch.setattr(async_db_session, "flush", refuse)
+    with pytest.raises(RuntimeError, match="row refused"):
+        if route == "images/extract":
+            region = {"x": 0, "y": 0, "width": 1, "height": 1}
+            await client.post(
+                url,
+                json={"screenshot_id": str(source.id), "name": "a", "region": region},
+            )
+        else:
+            await client.post(
+                url,
+                files={"file": ("i.png", PNG, "image/png")},
+                params={"name": "a"},
+            )
+
+    assert len(stored) > len(before)
+    assert _stored_files(tmp_path) == before
+
+
+@pytest.mark.asyncio
+async def test_an_uploaded_screenshot_is_listed_with_its_metadata(
+    client: httpx.AsyncClient, async_db_session: AsyncSession, project: Project
+) -> None:
+    base = f"/api/v1/projects/{project.id}/screenshots"
+    upload = await client.post(
+        f"{base}/upload",
+        files={"file": ("i.png", PNG, "image/png")},
+        params={"name": "a"},
+    )
+    assert upload.status_code == 200, upload.text
+    # Listed from the stored row, not from the object the upload made.
+    async_db_session.expunge_all()
+
+    response = await client.get(base)
+
+    assert response.status_code == 200, response.text
+    [screenshot] = response.json()["screenshots"]
+    assert screenshot["metadata"] == {
+        "original_filename": "i.png",
+        "mime_type": "image/png",
+    }
+
+    update = await client.patch(
+        f"{base}/{screenshot['id']}", json={"metadata": {"window": "w"}}
+    )
+    assert update.status_code == 200, update.text
+    async_db_session.expunge_all()
+    [screenshot] = (await client.get(base)).json()["screenshots"]
+    assert screenshot["metadata"] == {
+        "original_filename": "i.png",
+        "mime_type": "image/png",
+        "window": "w",
+    }
+
+
+@pytest.mark.asyncio
 async def test_deleting_a_project_removes_every_file_its_rows_name(
     client: httpx.AsyncClient,
     async_db_session: AsyncSession,
@@ -534,6 +614,7 @@ async def test_deleting_a_project_removes_files_keyed_by_an_uppercase_id(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("original", [False, True], ids=["thumb", "both"])
 @pytest.mark.parametrize(
     "spell", [str, lambda i: str(i).upper(), lambda i: i.hex], ids=["own", "up", "hex"]
 )
@@ -544,19 +625,23 @@ async def test_deleting_a_project_keeps_a_file_another_project_names(
     test_user: User,
     tmp_path: Path,
     spell: Callable[[UUID], str],
+    original: bool,
 ) -> None:
     upload = await client.post(
         f"/api/v1/projects/{spell(project.id)}/images/upload",
         files={"file": ("i.png", PNG, "image/png")},
     )
     assert upload.status_code == 200, upload.text
-    thumbnail_key = (
-        await async_db_session.execute(select(ProjectImage.thumbnail_s3_key))
-    ).scalar_one()
+    key, thumbnail_key = (
+        await async_db_session.execute(
+            select(ProjectImage.s3_key, ProjectImage.thumbnail_s3_key)
+        )
+    ).one()
+    kept = [key, thumbnail_key] if original else [thumbnail_key]
     async_db_session.add(
         Project(
             name="copy",
-            configuration={"images": [{"s3_key": thumbnail_key}]},
+            configuration={"images": [{"s3_key": k} for k in kept]},
             owner_id=test_user.id,
         )
     )
@@ -566,7 +651,9 @@ async def test_deleting_a_project_keeps_a_file_another_project_names(
 
     assert response.status_code == 200, response.text
     stored = [p for p in _stored_files(tmp_path) if p.suffix != ".json"]
-    assert [p.relative_to(tmp_path).as_posix() for p in stored] == [thumbnail_key]
+    assert {p.relative_to(tmp_path).as_posix() for p in stored} == set(kept)
+    # The original is the file whose size is counted.
+    assert await _count(async_db_session, StorageUsage) == int(original)
 
 
 @pytest.mark.asyncio

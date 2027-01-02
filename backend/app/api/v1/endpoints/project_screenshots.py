@@ -25,7 +25,10 @@ from app.schemas.project_assets import (
     ProjectScreenshotListResponse,
     ProjectScreenshotUpdate,
 )
-from app.services.project_file_references import other_configurations_naming
+from app.services.project_file_references import (
+    flush_row_or_delete_files,
+    other_configurations_naming,
+)
 from app.services.project_screenshot_service import project_screenshot_service
 from app.utils.permission_utils import check_project_permission
 
@@ -107,12 +110,13 @@ async def upload_screenshot(
         size_bytes=file_size,
         source=source,
         monitor_index=monitor_index,
-        metadata={
+        extra_metadata={
             "original_filename": file.filename or "unknown",
             "mime_type": content_type,
         },
     )
     db.add(screenshot)
+    await flush_row_or_delete_files(db, s3_key)
 
     await project_screenshot_service.track_upload(
         db=db,
@@ -218,10 +222,11 @@ async def update_screenshot(
     if update_data.monitor_index is not None:
         screenshot.monitor_index = update_data.monitor_index
     if update_data.metadata is not None:
-        if screenshot.metadata:
-            screenshot.metadata.update(update_data.metadata)
-        else:
-            screenshot.metadata = update_data.metadata
+        # A new dict: the column does not see a change made inside the old one.
+        screenshot.extra_metadata = {
+            **(screenshot.extra_metadata or {}),
+            **update_data.metadata,
+        }
 
     await db.commit()
     await db.refresh(screenshot)

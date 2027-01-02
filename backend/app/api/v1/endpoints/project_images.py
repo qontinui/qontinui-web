@@ -33,7 +33,10 @@ from app.schemas.project_assets import (
     ProjectImageUploadResponse,
 )
 from app.services.image_sniff import ImageRefused
-from app.services.project_file_references import other_configurations_naming
+from app.services.project_file_references import (
+    flush_row_or_delete_files,
+    other_configurations_naming,
+)
 from app.services.project_image_service import EXTENSION_MAP, project_image_service
 from app.utils.permission_utils import check_project_permission
 
@@ -151,15 +154,7 @@ async def upload_image(
         },
     )
     db.add(project_image)
-    try:
-        await db.flush()
-    except Exception:
-        # Not around the commit: a commit that reports an error may still have
-        # recorded the row, and the row needs its files.
-        project_image_service.delete_from_storage(s3_key)
-        if thumbnail_s3_key:
-            project_image_service.delete_from_storage(thumbnail_s3_key)
-        raise
+    await flush_row_or_delete_files(db, s3_key, thumbnail_s3_key)
     await db.commit()
     await db.refresh(project_image)
 
@@ -291,6 +286,7 @@ async def extract_image_from_screenshot(
         extra_metadata={"mime_type": "image/png", "image_type": "template"},
     )
     db.add(project_image)
+    await flush_row_or_delete_files(db, s3_key, thumbnail_s3_key)
     await db.commit()
     await db.refresh(project_image)
 

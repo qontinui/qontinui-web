@@ -4,7 +4,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,7 @@ from app.crud.project import (
 from app.middleware.error_handler import forbidden_error, not_found_error
 from app.models.organization import PermissionLevel
 from app.models.project_assets import ProjectImage, ProjectScreenshot
+from app.models.storage_usage import StorageUsage
 from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
@@ -632,15 +633,23 @@ async def delete_existing_project(
         for image in (images if isinstance(images, list) else [])
         if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
     ]
-    # Each file once, the ones ``configuration`` lists first, with the user its
-    # usage row belongs to. That is the uploader, who need not be the caller.
+    # Each file once, the ones ``configuration`` lists first, with the user whose
+    # usage row it is: the uploader, or the caller when no row names the file.
     s3_keys = dict.fromkeys(listed_keys, user_id) | await _recorded_files(
         db, project_id
     )
 
     in_use = await other_configurations_naming(db, project_id)
-    for key in [key for key in s3_keys if key in in_use]:
+    kept_keys = [key for key in s3_keys if key in in_use]
+    for key in kept_keys:
         del s3_keys[key]
+    # A file another project names stays stored, and so stays counted: its usage
+    # row must not go with this project.
+    await db.execute(
+        update(StorageUsage)
+        .where(StorageUsage.file_path.in_(kept_keys))
+        .values(project_id=None)
+    )
 
     # The row goes first: a refused delete must not leave a project whose images
     # are already gone.
