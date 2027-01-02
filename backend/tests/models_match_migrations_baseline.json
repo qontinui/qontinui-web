@@ -88,9 +88,6 @@
     "index ix_users_username unique btree (username): only in the migrations"
   ],
   "cloud.subscriptions": [
-    "column cancel_at_period_end: NOT NULL in the migrations, NULL in the model",
-    "column created_at: NOT NULL in the migrations, NULL in the model",
-    "column updated_at: NOT NULL in the migrations, NULL in the model",
     "index idx_subscriptions_stripe_customer btree (stripe_customer_id): only in the migrations",
     "index idx_subscriptions_stripe_subscription btree (stripe_subscription_id): only in the migrations",
     "index ix_cloud_subscriptions_id btree (id): only in the model",
