@@ -19,6 +19,13 @@ Plan ``2026-12-02-tenant-delete-restricts-on-four-coord-tables-with-an-offboardi
    before ANY table is written.
 6. A second run changes nothing (the same constraint rows, not rebuilt ones). A downgrade restores SET NULL and drops the
    offboarding objects; a re-upgrade restores RESTRICT.
+7. ``PUBLIC`` may EXECUTE neither offboarding object.
+8. The purge deletes at most ``batch_size`` rows per statement, and commits each
+   batch in its own transaction.
+9. Every key statement runs under the 3s ``lock_timeout``, and the revision
+   itself resets it to the connection's default, also when it refuses.
+10. An orphan row fails VALIDATE: the key stays RESTRICT ``NOT VALID``, and the
+    retry validates it once the orphan is gone.
 
 Substrate comes from ``_alembic_harness``: an ephemeral database inside the
 test Postgres, skipped when none is reachable (set ``QONTINUI_TEST_PG_DSN``).
@@ -31,8 +38,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.engine import Engine
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import event, text
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import DBAPIError
 
 from tests._alembic_harness import (
@@ -405,3 +414,184 @@ def test_a_tenant_key_this_revision_never_measured_refuses_before_it_writes(
         # three: the pre-flight reads every table before the first ALTER.
         assert _keys(engine) == before
         assert before["memories"] == [("memories_tenant_id_fkey", _SET_NULL, True)]
+
+
+def test_public_may_execute_neither_offboarding_object() -> None:
+    admin_url = admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(admin_url, "tenantfk02acl") as (engine, db_url):
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        rows = _exec(
+            engine,
+            "SELECT p.oid::regprocedure::text, "
+            "       has_function_privilege('public', p.oid, 'EXECUTE') "
+            "  FROM unnest(ARRAY["
+            "       'coord.tenant_offboarding_counts(uuid)', "
+            "       'coord.tenant_offboarding_purge(uuid,text,integer)'"
+            "       ]::regprocedure[]) AS wanted(oid) "
+            "  JOIN pg_proc p ON p.oid = wanted.oid",
+        ).fetchall()
+        assert {r[0]: r[1] for r in rows} == {
+            "coord.tenant_offboarding_counts(uuid)": False,
+            "coord.tenant_offboarding_purge(uuid,text,integer)": False,
+        }
+
+
+def test_the_purge_deletes_and_commits_one_batch_at_a_time() -> None:
+    admin_url = admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(admin_url, "tenantfk02b") as (engine, db_url):
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        tenant, slug = _insert_tenant(engine)
+        _seed_rows(engine, tenant, logs=7)
+
+        # One row per DELETE statement: how many rows it took, and in which
+        # transaction.
+        _exec(
+            engine,
+            "CREATE TABLE public.purge_batches "
+            "(id bigserial PRIMARY KEY, deleted bigint, xid bigint)",
+        )
+        _exec(
+            engine,
+            """
+            CREATE FUNCTION public.record_purge_batch() RETURNS trigger
+            LANGUAGE plpgsql AS $fn$
+            BEGIN
+                INSERT INTO public.purge_batches (deleted, xid)
+                SELECT count(*), txid_current() FROM gone;
+                RETURN NULL;
+            END
+            $fn$
+            """,
+        )
+        _exec(
+            engine,
+            "CREATE TRIGGER record_purge_batch AFTER DELETE ON coord.agent_logs "
+            "REFERENCING OLD TABLE AS gone FOR EACH STATEMENT "
+            "EXECUTE FUNCTION public.record_purge_batch()",
+        )
+
+        _call(
+            engine,
+            "CALL coord.tenant_offboarding_purge(:t, :s, 3)",
+            {"t": tenant, "s": slug},
+        )
+        batches = _exec(
+            engine, "SELECT deleted, xid FROM public.purge_batches ORDER BY id"
+        ).fetchall()
+        assert [b[0] for b in batches] == [3, 3, 1]
+        assert len({b[1] for b in batches}) == 3
+        assert set(_counts(engine, tenant).values()) == {0}
+
+
+def _lock_timeout(conn: Connection) -> str:
+    return str(conn.execute(text("SHOW lock_timeout")).scalar_one())
+
+
+def _run_step_recording_lock_timeout(
+    engine: Engine, step: str, *, refuses: str | None = None
+) -> tuple[list[tuple[str, str]], str, str]:
+    """Run the revision's ``step`` directly, on one connection.
+
+    Returns ``(statement, lock_timeout in force)`` for each ALTER TABLE, then
+    the connection's ``lock_timeout`` before and after the step. Not through
+    ``run_alembic``: ``alembic/env.py`` resets the setting after every revision,
+    which would hide a revision that does not.
+    """
+    module = load_revision_module(_revision_path(), f"_rev_coord_tenant_fk_02_{step}")
+    seen: list[tuple[str, str]] = []
+
+    def record(
+        _conn: Any, cursor: Any, statement: str, _params: Any, _ctx: Any, _many: bool
+    ) -> None:
+        if statement.startswith("ALTER TABLE"):
+            with cursor.connection.cursor() as probe:
+                probe.execute("SHOW lock_timeout")
+                seen.append((statement, probe.fetchone()[0]))
+
+    with engine.connect() as conn:
+        before = _lock_timeout(conn)
+        conn.rollback()
+        event.listen(conn, "before_cursor_execute", record)
+        context = MigrationContext.configure(conn)
+        with Operations.context(context):
+            if refuses is None:
+                with context.begin_transaction():
+                    getattr(module, step)()
+            else:
+                with pytest.raises(RuntimeError, match=refuses):
+                    with context.begin_transaction():
+                        getattr(module, step)()
+        return seen, before, _lock_timeout(conn)
+
+
+def test_every_key_statement_runs_under_the_lock_timeout_and_it_is_reset() -> None:
+    admin_url = admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(admin_url, "tenantfk02lt") as (engine, db_url):
+        run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
+        # A default of its own, so that a RESET differs from `SET lock_timeout = 0`.
+        _exec(
+            engine, f"ALTER DATABASE \"{engine.url.database}\" SET lock_timeout = '7s'"
+        )
+        engine.dispose()
+        module = load_revision_module(_revision_path(), "_rev_coord_tenant_fk_02_lt")
+        for step, action in (("upgrade", "r"), ("downgrade", "n")):
+            seen, before, after = _run_step_recording_lock_timeout(engine, step)
+            assert seen == [
+                (statement, "3s")
+                for table in _TABLES
+                for statement in (
+                    module.repoint_sql(table, action),
+                    module.validate_sql(table),
+                )
+            ]
+            assert (before, after) == ("7s", "7s")
+
+        # A refusal leaves through the same reset.
+        _exec(
+            engine,
+            "ALTER TABLE coord.agent_logs DROP CONSTRAINT agent_logs_tenant_id_fkey, "
+            f"ADD CONSTRAINT agent_logs_tenant_id_fkey {_REF} ON DELETE CASCADE",
+        )
+        seen, before, after = _run_step_recording_lock_timeout(
+            engine, "upgrade", refuses="never measured"
+        )
+        assert seen == []
+        assert (before, after) == ("7s", "7s")
+
+
+def test_an_orphan_row_fails_validate_and_the_retry_finishes() -> None:
+    admin_url = admin_url_or_skip()
+    root = backend_root()
+    with ephemeral_database(admin_url, "tenantfk02or") as (engine, db_url):
+        run_alembic(root, db_url, "upgrade", _PARENT_REVISION_ID)
+        _exec(
+            engine,
+            "ALTER TABLE coord.agent_logs DROP CONSTRAINT agent_logs_tenant_id_fkey",
+        )
+        orphan = {"t": uuid.uuid4(), "a": uuid.uuid4()}
+        _exec(
+            engine,
+            "INSERT INTO coord.agent_logs (tenant_id, agent_id, level, event) "
+            "VALUES (:t, :a, 'info', 'orphan')",
+            orphan,
+        )
+
+        result = run_alembic(
+            root, db_url, "upgrade", _REVISION_ID, expect_success=False
+        )
+        assert "ForeignKeyViolation" in result.stderr
+        # agent_logs comes last: the other three are finished, its own key is in
+        # place but not validated, and the revision is not recorded as applied.
+        expected = _all(_RESTRICT)
+        expected["agent_logs"] = [
+            ("agent_logs_tenant_id_fkey", _RESTRICT + " NOT VALID", False)
+        ]
+        assert _keys(engine) == expected
+        assert _offboarding_objects(engine) == set()
+
+        _exec(engine, "DELETE FROM coord.agent_logs WHERE tenant_id = :t", orphan)
+        run_alembic(root, db_url, "upgrade", _REVISION_ID)
+        assert _keys(engine) == _all(_RESTRICT)
