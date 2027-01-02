@@ -1,56 +1,25 @@
 "use client";
 
 /**
- * /admin/coord/plan-candidates — unshipped plans with their ranking inputs.
- *
- * Plan `2026-09-20-the-operator-plans-page-reads-the-wrong-store` Phase 4c.
- * The consumer for `GET /api/v1/plan-library/candidates`, which had none: a
- * `git grep` for the route name across `frontend/**` on `origin/main` matched
- * only the two generated OpenAPI snapshots. An unconsumed route is not
- * neutral — it is a maintained surface with tests, an OpenAPI entry and a
- * contract, delivering nothing [policy: `capability-ships-enabled`].
- *
- * ## It shows evidence and emits no verdict
- *
- * The route is explicit (design decision D6) that there is no criticality
- * score, because *"a hardcoded score would be a guess frozen into SQL"*. This
- * page is the same shape: the only ordering is the route's declared
- * `oldest_captured_first`, there is no sort control that would imply a ranking,
- * and the readiness badge is a statement about dependencies rather than a
- * priority.
- *
- * ## The three disclosures it owes, and why they are not footnotes
- *
- * 1. **`work_unit_population_state`.** On `unavailable` the union's coord arm
- *    never ran, so `total` counts the document layer alone — on this fleet as
- *    little as a 2% view of the corpus. The strip DASHES the count on that
- *    arm rather than publishing a number over a denominator that moved.
- * 2. **`corpus_health`, or the reason it is missing.** A ranking drawn from a
- *    frozen corpus is a ranking of the corpus, not of the work. `null` is
- *    UNKNOWN, never healthy, and `corpus_health_unavailable_reason` is
- *    rendered verbatim because it is the only description of what failed.
- *    Its `capture` census is the SAME block `/capture-health` serves, from the
- *    same builder, so it composes `<CaptureHealthPanel>` rather than growing
- *    a second rendering of one census.
- * 3. **`open_followups` rides along.** Work a plan surfaced and nobody owns
- *    is not an artifact, so it can never appear in `items` — before the route
- *    carried it, it was invisible to the one read whose job is answering
- *    "what should I pick up next". It is bounded by the same `limit` as the
- *    candidates, so `open_followup_total` is shown beside it and the full
- *    queue is a click away at `/admin/coord/plan-followups`.
- *
- * ## Console style
- *
- * R9 (no page-level card), R1 (`<HealthStrip>` off the response already
- * fetched), R2/R5 (one candidate is one `<RecordRow>`, detail in place), R6
- * (`–`, never `0`, for an unfetched or inadmissible count), R8 (every reading
- * derives in `candidateStatus.ts`).
+ * /admin/coord/plan-candidates — which plan a session should start next, why,
+ * and the start itself. `readyPlans.ts` holds the order and its reasons; the
+ * opened row is the one `/admin/coord/plans` uses.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, FileText, Rows3 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Search, SlidersHorizontal } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -60,657 +29,690 @@ import {
 } from "@/components/ui/select";
 import {
   HealthStrip,
-  RecordDetail,
   RecordList,
   RecordRow,
   RefreshButton,
-  StatusBadge,
-  absoluteTime,
   relativeTime,
 } from "@/components/console";
-import { CaptureHealthPanel } from "@/components/admin/coord/CaptureHealthPanel";
-import { DisclosureLinesPanel } from "@/components/admin/coord/DisclosureLinesPanel";
+import { PlanDifficultyBadge } from "@/components/admin/coord/PlanDifficultyBadge";
 import {
-  deriveCaptureCensus,
-  describeCorpusFreshness,
-} from "@/components/admin/coord/captureHealthStatus";
+  DIFFICULTY_FILTERS,
+  difficultyCell,
+  type DifficultyFilter,
+  type DifficultyIndex,
+} from "@/components/admin/coord/planDifficulty";
 import {
-  useGuardedPoll,
-  type ReadGuard,
-} from "@/components/admin/coord/useGuardedPoll";
-import { useCursorPager } from "@/components/admin/coord/cursorPager";
-import { httpClient } from "@/services/service-factory";
-import { StatusCurrencyBadge } from "../plan-library/_components/StatusCurrencyBadge";
+  describePlanStatus,
+  planIdentity,
+} from "@/components/admin/coord/planStatus";
+import { SpawnModal } from "@/components/admin/coord/SpawnModal";
+import { PlanListDetail, type SpawnTarget } from "../plans/PlanListDetail";
+import { sessionLabel } from "../plans/planList";
+import { useArtifactDocument } from "../plans/useArtifactDocument";
+import { usePlanDifficulty } from "../work-units/usePlanDifficulty";
 import {
-  CANDIDATE_PALETTE,
-  candidateCurrency,
-  deriveCandidateDisclosure,
-  deriveCandidateHealth,
-  describeCandidateWindow,
-  describeCandidateDifficulty,
-  describeCoordLink,
-  describePrState,
-  describeReadiness,
-  type PlanCandidate,
-  type PlanCandidateResponse,
-} from "./candidateStatus";
+  caution,
+  describePrerequisites,
+  filterPlans,
+  inWords,
+  readPrerequisites,
+  repoOptions,
+  whyFirst,
+  type PrerequisiteIndex,
+  type ReadyFilter,
+  type ReadyPlan,
+} from "./readyPlans";
+import {
+  usePrerequisites,
+  useReadyPlans,
+  type ReadyState,
+} from "./useReadyPlans";
 
-const ENDPOINT = "/api/v1/plan-library/candidates";
-const POLL_INTERVAL_MS = 60_000;
-/** The route's own ceiling is 100 (`Query(25, ge=1, le=100)`). */
-const PAGE_SIZES = [25, 50, 100] as const;
-const DEFAULT_PAGE_SIZE = 25;
+const FIRST_SHOWN = 5;
+const REST_SHOWN = 10;
+/** How many more each press of "Show more" adds. */
+const MORE = 25;
+const ANY_REPO = "any";
+const NO_PLANS: readonly ReadyPlan[] = [];
+const NO_SLUGS: readonly string[] = [];
 
-function CandidateRow({
-  candidate,
-  tiers,
+/** What the row says about the plan: a caution before a reason. */
+function rowNote(
+  plan: ReadyPlan,
+  prerequisites: PrerequisiteIndex,
+  started: boolean
+): { text: string; strong: boolean } | null {
+  const session = sessionLabel(plan.item.work);
+  if (session !== null) return { text: session, strong: true };
+  if (started) return { text: "Session requested", strong: true };
+  const careful = caution(plan);
+  if (plan.dependsOn.length > 0) {
+    const reading = readPrerequisites(plan, prerequisites);
+    if (reading.kind === "free" && careful !== null) {
+      return { text: careful, strong: true };
+    }
+    return {
+      text: describePrerequisites(reading),
+      strong: reading.kind === "free",
+    };
+  }
+  if (careful !== null) return { text: careful, strong: true };
+  const why = whyFirst(plan);
+  if (why !== null) return { text: why, strong: true };
+  return plan.area === null
+    ? null
+    : { text: inWords(plan.area), strong: false };
+}
+
+function Prerequisites({
+  plan,
+  index,
+}: {
+  plan: ReadyPlan;
+  index: PrerequisiteIndex;
+}) {
+  return (
+    <div data-testid="coord-candidate-prerequisites">
+      <p>The plan says these come first:</p>
+      <ul className="list-disc pl-5">
+        {plan.dependsOn.map((slug) => {
+          const found = index.get(slug);
+          return (
+            <li key={slug} className="[overflow-wrap:anywhere]">
+              <Link
+                href={`/admin/coord/work-units/${encodeURIComponent(slug)}`}
+                className="underline underline-offset-2"
+              >
+                {slug}
+              </Link>
+              {": "}
+              {found === undefined
+                ? "checking…"
+                : found === null
+                  ? "its status could not be read"
+                  : describePlanStatus(found.status).label.toLowerCase()}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** Why the plan is listed here, above the panel the Plans page shows. */
+function WhyListed({
+  plan,
+  prerequisites,
+}: {
+  plan: ReadyPlan;
+  prerequisites: PrerequisiteIndex;
+}) {
+  const facts = [
+    whyFirst(plan),
+    plan.steps > 0 ? `${plan.steps} step${plan.steps === 1 ? "" : "s"}` : null,
+    plan.repos.length > 0 ? `Changes ${plan.repos.join(", ")}` : null,
+  ].filter((fact) => fact !== null);
+  return (
+    <div
+      className="space-y-1 border-x border-border bg-card px-4 pt-3 text-sm"
+      data-testid="coord-candidate-why"
+    >
+      {facts.length > 0 && <p>{facts.join(" · ")}</p>}
+      {plan.codeMoved && (
+        <p>
+          The code this plan was checked against has changed. Have a session
+          check the plan again before it builds.
+        </p>
+      )}
+      {plan.startedBefore && plan.item.work.kind !== "working" && (
+        <p>
+          A session started this plan before and stopped. Part of it may already
+          be built.
+        </p>
+      )}
+      {plan.dependsOn.length > 0 && (
+        <Prerequisites plan={plan} index={prerequisites} />
+      )}
+    </div>
+  );
+}
+
+function PlanRow({
+  plan,
+  difficulty,
+  prerequisites,
+  started,
   expanded,
   onToggle,
+  actions,
+  onStart,
 }: {
-  candidate: PlanCandidate;
-  /** The response's `model_tiers` — one map for the page, not per row. */
-  tiers: Readonly<Record<string, string>> | undefined;
+  plan: ReadyPlan;
+  difficulty: DifficultyIndex;
+  prerequisites: PrerequisiteIndex;
+  /** A session for it was requested from this page. */
+  started: boolean;
   expanded: boolean;
   onToggle: () => void;
+  actions: ReturnType<typeof useArtifactDocument>;
+  onStart: (target: SpawnTarget) => void;
 }) {
-  const readiness = describeReadiness(candidate);
-  const coord = describeCoordLink(candidate.coord);
-  const unmet = candidate.unmet_depends_on ?? [];
-  const chain = candidate.prompt_chain ?? [];
-  // NOT `?? "present"` — the same reading `describeReadiness` takes. A
-  // response that did not carry `document_state` has not said which corpus
-  // layer this row came from, and rendering `doc: present` would state it.
-  const documentState = candidate.document_state ?? null;
-  const currency = candidateCurrency(candidate);
-
+  const { item } = plan;
+  const date = planIdentity(item.slug, item.authoredAt);
+  const note = rowNote(plan, prerequisites, started);
+  const cell = difficultyCell(difficulty, item.slug);
+  const [repo, ...otherRepos] = plan.repos;
   return (
     <RecordRow
       data-testid="coord-candidate-row"
-      rowKey={candidate.slug}
-      expanded={expanded}
-      onToggle={onToggle}
-      attention={readiness.attention}
-      identity={<FileText className="h-3.5 w-3.5" aria-hidden="true" />}
+      // On a narrow row the date moves under the title, which needs the width.
+      className="@max-[45rem]/record-row:[&>[data-console-row]>[data-slot=badge]:first-child]:hidden"
+      identity={date}
       label={
-        <span title={`${candidate.slug} — ${candidate.title}`}>
-          <span className="font-mono">{candidate.slug}</span>
-          {candidate.title && (
-            <span className="text-muted-foreground"> — {candidate.title}</span>
-          )}
-        </span>
-      }
-      status={
         <>
           <span
-            data-testid="coord-candidate-readiness"
-            data-readiness={readiness.kind}
+            className="@max-[45rem]/record-row:line-clamp-2 @max-[45rem]/record-row:whitespace-normal"
+            title={item.title}
           >
-            <StatusBadge status={readiness} palette={CANDIDATE_PALETTE} />
+            {item.title}
           </span>
-          {/* The optional cells below answer to the ROW (RecordRow's
-              `@container/record-row`), never the viewport: shown from a 45rem
-              row like the row's own reason, the coord cell from 53rem, where
-              the reason widens. The texts give up width first
-              (`shrink-[999]`, truncating, the whole value in a `title`), so
-              the label keeps its 12rem floor; the currency badge hides whole,
-              because a clipped badge would misstate it. */}
-          <span
-            className="hidden @min-[45rem]/record-row:inline min-w-0 shrink-[999] truncate text-[11px] text-muted-foreground"
-            data-testid="coord-candidate-status"
-            title={candidate.status || "no status"}
-          >
-            {candidate.status || "no status"}
-          </span>
-          {/* `document_state` is the field that says which corpus layer this
-              row came from, and the schema asks for it to be read BEFORE any
-              document-layer field below it. */}
-          <span
-            className="hidden @min-[45rem]/record-row:inline min-w-0 shrink-[999] truncate text-[11px] text-muted-foreground"
-            data-testid="coord-candidate-document-state"
-            data-document-state={documentState ?? "unstated"}
-            // The cell truncates, so its title leads with the cell's own
-            // value before explaining it.
-            title={`doc: ${documentState ?? "unstated"} — ${
-              documentState === "present"
-                ? "An artifact row backs this candidate, so its body and edges are readable."
-                : documentState === "unsynced"
-                  ? "No artifact row — coord's work unit records a source_path, so a plan file exists and only the body sync is missing."
-                  : documentState === "absent"
-                    ? "No artifact row and no source_path: coord knows of the work and no document for it has been seen anywhere."
-                    : "This response carried no document_state for this row, so which corpus layer it came from is UNKNOWN — it is not 'present'."
-            }`}
-          >
-            doc: {documentState ?? "unstated"}
-          </span>
-          {/* `null` only on a work-unit-only row, where `doc:` above says
-              why; `candidateCurrency` resolves every other shape to a badge. */}
-          {currency !== null && (
-            <span className="hidden @min-[45rem]/record-row:inline-flex">
-              <StatusCurrencyBadge
-                currency={currency}
-                testId="coord-candidate-currency"
-              />
-            </span>
-          )}
-          <span
-            className={`hidden @min-[53rem]/record-row:inline min-w-0 shrink-[999] truncate text-[11px] ${coord.unknown ? "text-muted-foreground italic" : "text-muted-foreground"}`}
-            data-testid="coord-candidate-coord"
-            data-unknown={coord.unknown ? "true" : "false"}
-            // The label as well as the detail: the cell truncates, so the
-            // title is where its own words stay reachable.
-            title={`${coord.label}: ${coord.detail}`}
-          >
-            {coord.label}
+          <span className="block truncate text-xs text-muted-foreground @min-[45rem]/record-row:hidden">
+            {note ? `${note.text} · ${date}` : date}
           </span>
         </>
       }
-      reason={readiness.reason}
-      reasonTestId="coord-candidate-reason"
-      time={
-        typeof candidate.age_days === "number" ? (
-          <span
-            data-testid="coord-candidate-age"
-            title={`Last touched ${absoluteTime(candidate.last_touched)}`}
-          >
-            {Math.round(candidate.age_days)}d old
-          </span>
-        ) : undefined
+      status={
+        <>
+          {note && (
+            <Badge
+              variant="outline"
+              className={`hidden max-w-[18rem] text-[11px] @min-[45rem]/record-row:inline-flex ${note.strong ? "text-foreground" : "text-muted-foreground"}`}
+              title={note.text}
+              data-testid="coord-candidate-note"
+            >
+              <span className="truncate">{note.text}</span>
+            </Badge>
+          )}
+          {repo !== undefined && (
+            <span
+              className="hidden max-w-[11rem] shrink-0 truncate text-xs text-muted-foreground @min-[53rem]/record-row:inline"
+              title={plan.repos.join(", ")}
+            >
+              {repo}
+              {otherRepos.length > 0 && ` +${otherRepos.length}`}
+            </span>
+          )}
+          {cell.kind === "rated" && (
+            <span className="hidden shrink-0 @min-[45rem]/record-row:inline-flex">
+              <PlanDifficultyBadge cell={cell} />
+            </span>
+          )}
+        </>
       }
+      expanded={expanded}
+      onToggle={onToggle}
     >
-      <RecordDetail
-        data-testid="coord-candidate-detail"
-        why={
-          <div className="text-xs space-y-1">
-            <div>
-              <span className="text-muted-foreground">Why: </span>
-              <span className="text-foreground/90">{readiness.reason}</span>
-            </div>
-            <div>
-              <span className="text-muted-foreground">coord: </span>
-              <span
-                className={
-                  coord.unknown
-                    ? "text-muted-foreground italic"
-                    : "text-foreground/90"
-                }
-              >
-                {coord.label}
-              </span>
-              <span className="text-muted-foreground"> — {coord.detail}</span>
-            </div>
-            {/* The row's status, doc and currency cells drop out below a
-                45rem row; this line is where they stay readable at every
-                width. Its own testids, so a query for a row cell never
-                matches two elements. */}
-            <div data-testid="coord-candidate-detail-cells">
-              <span className="text-muted-foreground">Status: </span>
-              <span className="text-foreground/90">
-                {candidate.status || "no status"}
-              </span>
-              <span className="text-muted-foreground"> · doc: </span>
-              <span className="text-foreground/90">
-                {documentState ?? "unstated"}
-              </span>
-              {currency !== null && (
-                <>
-                  <span className="text-muted-foreground"> · </span>
-                  <StatusCurrencyBadge
-                    currency={currency}
-                    testId="coord-candidate-currency-detail"
-                  />
-                </>
-              )}
-            </div>
-          </div>
-        }
-        problems={
-          <div className="text-xs space-y-1.5">
-            {unmet.length > 0 ? (
-              <div data-testid="coord-candidate-unmet">
-                <span className="text-muted-foreground">
-                  Unmet dependencies (every one is non-terminal):
-                </span>
-                <ul className="list-disc pl-5 text-muted-foreground">
-                  {unmet.map((dep) => (
-                    <li key={dep.id}>
-                      <span className="font-mono">{dep.slug}</span> —{" "}
-                      {dep.status}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <div
-                className="text-muted-foreground"
-                data-testid="coord-candidate-unmet-empty"
-              >
-                {/* FOUR readings, not three. `unmet` above is `?? []` so the
-                    list renders, but an ABSENT list is not an empty one: with
-                    `document_state: "present"` and no `unmet_depends_on`,
-                    `describeReadiness` badges the row "blockers not served",
-                    and a panel one click below saying "every target is
-                    terminal" contradicts the badge it sits under. The copy is
-                    what has to split, and it carries `describeReadiness`'s own
-                    sentence so the two cannot drift. */}
-                {documentState === "present"
-                  ? candidate.unmet_depends_on === undefined
-                    ? "No dependency list was served for this row, so whether anything blocks it is UNKNOWN — not “nothing does”."
-                    : "No unmet dependency — its depends_on edges were walked and every target is terminal."
-                  : documentState === null
-                    ? "No dependency list, and no document_state to say whether there were edges to walk. Empty here is UNKNOWN, not unblocked."
-                    : "No dependency list: this row has no artifact, so there were no edges to walk. Empty here is UNKNOWN, not unblocked."}
-              </div>
-            )}
-            <div data-testid="coord-candidate-prs">
-              <span className="text-muted-foreground">PR citations: </span>
-              <span
-                className={
-                  coord.prUnknown
-                    ? "text-muted-foreground italic"
-                    : "text-foreground/90"
-                }
-                data-pr-unknown={coord.prUnknown ? "true" : "false"}
-              >
-                {coord.prLabel}
-              </span>
-              {coord.prUnknown && (
-                <span className="text-muted-foreground">
-                  {" "}
-                  — coord could not be read for citations. UNKNOWN, not
-                  &ldquo;this plan has no PRs&rdquo;.
-                </span>
-              )}
-              {coord.prs.length > 0 && (
-                <ul className="list-disc pl-5 text-muted-foreground">
-                  {coord.prs.map((pr) => (
-                    <li key={`${pr.repo}#${pr.pr_number}`}>
-                      <span className="font-mono">
-                        {pr.repo}#{pr.pr_number}
-                      </span>{" "}
-                      — {describePrState(pr)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            {chain.length > 0 && (
-              <div data-testid="coord-candidate-chain">
-                <span className="text-muted-foreground">
-                  What produced this plan (depth 1 is the direct producer):
-                </span>
-                <ul className="list-disc pl-5 text-muted-foreground">
-                  {chain.map((link) => (
-                    <li key={link.id}>
-                      d{link.depth} · {link.relation} ·{" "}
-                      <span className="font-mono">{link.slug}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        }
-        raw={
-          <div className="font-mono text-[10px] text-muted-foreground/60 space-y-0.5">
-            <div>kind: {candidate.kind}</div>
-            <div>slug: {candidate.slug}</div>
-            <div>artifact: {candidate.id ?? "none (work-unit-only row)"}</div>
-            {candidate.source_repo && (
-              <div>
-                source: {candidate.source_repo}
-                {candidate.source_path ? `/${candidate.source_path}` : ""}
-              </div>
-            )}
-            <div>work_unit_slug: {candidate.work_unit_slug ?? "null"}</div>
-            <div data-testid="coord-candidate-difficulty">
-              difficulty:{" "}
-              {describeCandidateDifficulty(candidate.difficulty, tiers)}
-            </div>
-          </div>
-        }
+      <WhyListed plan={plan} prerequisites={prerequisites} />
+      <PlanListDetail
+        item={item}
+        difficulty={cell}
+        actions={actions}
+        onStart={onStart}
       />
     </RecordRow>
   );
 }
 
-export default function CoordPlanCandidatesPage() {
-  const pager = useCursorPager();
-  const { cursor, start, reset: resetPager } = pager;
-  const [limit, setLimit] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [data, setData] = useState<PlanCandidateResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+function headlineOf(ready: ReadyState): {
+  level: "green" | "amber";
+  headline: string;
+  detail?: string;
+} {
+  if (ready.state === "pending") {
+    return { level: "amber", headline: "Reading which plans are ready…" };
+  }
+  if (ready.state === "failed") {
+    return {
+      level: "amber",
+      headline: "Unknown which plans are ready",
+      detail: "The list could not be read. Press refresh.",
+    };
+  }
+  const { first, rest, waiting, taken } = ready.plans;
+  const startable = [...first, ...rest];
+  const unread = startable.filter((p) => p.item.work.kind === "unknown").length;
+  const floor = ready.complete ? "" : "at least ";
+  const parts: string[] = [];
+  if (waiting.length > 0) {
+    parts.push(`${floor}${waiting.length} more name another plan first`);
+  }
+  if (taken.length > 0) {
+    parts.push(`${floor}${taken.length} already with a session`);
+  }
+  if (unread > 0) parts.push(`sessions not read for ${unread}`);
+  parts.push(`read ${relativeTime(new Date(ready.readAt).toISOString())}`);
+  if (ready.refreshFailed) parts.push("the last refresh failed");
+  const n = startable.length;
+  return {
+    level: ready.refreshFailed || unread > 0 ? "amber" : "green",
+    headline:
+      n === 0 && ready.complete
+        ? "No checked plan is ready to start"
+        : `${ready.complete ? "" : "At least "}${n} checked plan${n === 1 ? " is" : "s are"} ready to start`,
+    detail: parts.join(" · "),
+  };
+}
 
-  /**
-   * Guarded by `useGuardedPoll` — the two generation counters and the
-   * in-flight lock, one spelling shared with `/admin/coord/plans`. This page
-   * has a window control, so both races the hook documents are reachable
-   * here: change the page size while a read is out and the superseded
-   * response repaints the discarded window, or lands on top of a newer
-   * failure and states a stale window as a confident answer.
-   */
-  const fetchData = useCallback(
-    async (guard: ReadGuard) => {
-      try {
-        const qs = new URLSearchParams();
-        // Keyset paging: the previous page's `next_cursor`, verbatim (the
-        // route has no `offset`).
-        if (cursor !== null) qs.set("cursor", cursor);
-        qs.set("limit", String(limit));
-        const body = await httpClient.get<PlanCandidateResponse>(
-          `${ENDPOINT}?${qs.toString()}`
-        );
-        if (!guard.isNewest()) return;
-        setData(body);
-        setError(null);
-      } catch (e) {
-        if (!guard.isCurrentQuestion()) return;
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    },
-    [cursor, limit]
+/** The address holds the filters, so a reload and a link keep them. */
+function writeUrl(filter: ReadyFilter) {
+  const url = new URL(window.location.href);
+  const put = (key: string, value: string | null) =>
+    value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
+  put("q", filter.q);
+  put("repo", filter.repo);
+  put("difficulty", filter.difficulty === "any" ? null : filter.difficulty);
+  // `null`, not the current state: Next then reads the new address itself.
+  window.history.replaceState(null, "", url);
+}
+
+function parseDifficulty(raw: string | null): DifficultyFilter {
+  return DIFFICULTY_FILTERS.find((f) => f.value === raw)?.value ?? "any";
+}
+
+function PlanCandidates() {
+  const params = useSearchParams();
+  const repo = params.get("repo");
+  const difficultyFilter = parseDifficulty(params.get("difficulty"));
+  /** Typed text filters at once; the address follows it a moment later. */
+  const addressQ = params.get("q") ?? "";
+  const [q, setQ] = useState(addressQ);
+  /** Texts this page wrote that the address has not shown yet. */
+  const written = useRef<string[]>([]);
+  useEffect(() => {
+    const at = written.current.lastIndexOf(addressQ);
+    if (at >= 0) written.current.splice(0, at + 1);
+    // Not ours: a link or the browser's Back changed the address.
+    else {
+      written.current = [];
+      setQ((was) => (was.trim() === addressQ ? was : addressQ));
+    }
+  }, [addressQ]);
+  const filter: ReadyFilter = useMemo(
+    () => ({ q: q.trim(), repo, difficulty: difficultyFilter }),
+    [q, repo, difficultyFilter]
+  );
+  const filtered =
+    filter.q !== "" || repo !== null || difficultyFilter !== "any";
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const [firstShown, setFirstShown] = useState(FIRST_SHOWN);
+  const [restShown, setRestShown] = useState(REST_SHOWN);
+  const [waitingOpen, setWaitingOpen] = useState(false);
+  const [takenOpen, setTakenOpen] = useState(false);
+  /** Held here, not in the row: a refresh may move the row meanwhile. */
+  const [spawning, setSpawning] = useState<SpawnTarget | null>(null);
+
+  /** coord lists a new session only after a while; the row says it at once. */
+  const [started, setStarted] = useState<ReadonlySet<string>>(new Set());
+
+  const { ready, refresh: refreshReady } = useReadyPlans();
+  const { index: difficulty, refresh: refreshDifficulty } = usePlanDifficulty();
+  const plans = ready.state === "loaded" ? ready.plans : null;
+  // Asked of coord one by one, so only once the operator opens that group.
+  const prerequisites = usePrerequisites(
+    useMemo(
+      () =>
+        waitingOpen && plans
+          ? plans.waiting.flatMap((p) => p.dependsOn)
+          : NO_SLUGS,
+      [waitingOpen, plans]
+    )
+  );
+  const actions = useArtifactDocument(refreshReady);
+  const resetPrerequisites = prerequisites.reset;
+  const refresh = useCallback(() => {
+    resetPrerequisites();
+    return Promise.all([refreshReady(), refreshDifficulty()]);
+  }, [refreshReady, refreshDifficulty, resetPrerequisites]);
+
+  const all = useMemo(
+    () =>
+      plans
+        ? [...plans.first, ...plans.rest, ...plans.waiting, ...plans.taken]
+        : NO_PLANS,
+    [plans]
+  );
+  const repos = useMemo(() => repoOptions(all), [all]);
+  const match = (list: readonly ReadyPlan[] | undefined) =>
+    filterPlans(list ?? NO_PLANS, filter, difficulty);
+  const first = match(plans?.first);
+  const rest = match(plans?.rest);
+  const waiting = match(plans?.waiting);
+  const taken = match(plans?.taken);
+  const goals = all.filter((p) => p.goal !== null).length;
+
+  const change = (next: Partial<ReadyFilter>) => {
+    setFirstShown(FIRST_SHOWN);
+    setRestShown(REST_SHOWN);
+    const to = { ...filter, ...next };
+    if (to.q !== filter.q) written.current.push(to.q);
+    writeUrl(to);
+  };
+
+  const list = (
+    items: readonly ReadyPlan[],
+    shown: number,
+    more: (() => void) | null,
+    testId: string
+  ) => (
+    <>
+      <RecordList
+        items={items.slice(0, shown)}
+        itemKey={(plan) => plan.item.key}
+        loaded
+        empty={<span />}
+        renderRow={(plan, ctx) => (
+          <PlanRow
+            plan={plan}
+            difficulty={difficulty}
+            prerequisites={prerequisites.index}
+            started={started.has(plan.item.slug)}
+            expanded={ctx.expanded}
+            onToggle={ctx.onToggle}
+            actions={actions}
+            onStart={setSpawning}
+          />
+        )}
+      />
+      {more !== null && items.length > shown && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={more}
+          data-testid={`${testId}-more`}
+        >
+          Show {Math.min(MORE, items.length - shown)} more of{" "}
+          {items.length - shown}
+        </Button>
+      )}
+    </>
   );
 
-  // The window is the question: changing it makes the rows already held
-  // answers to a question nobody asked.
-  const resetWindow = useCallback(() => {
-    setData(null);
-    setError(null);
-  }, []);
+  /** A group that stays closed until asked for. */
+  const folded = (
+    title: string,
+    items: readonly ReadyPlan[],
+    open: boolean,
+    toggle: () => void,
+    openLabel: string,
+    testId: string
+  ) =>
+    items.length > 0 && (
+      <section className="space-y-2" data-testid={testId}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-expanded={open}
+            onClick={toggle}
+            data-testid={`${testId}-toggle`}
+          >
+            {open ? "Hide" : openLabel}
+          </Button>
+        </div>
+        {open && list(items, items.length, null, testId)}
+      </section>
+    );
 
-  const { refresh } = useGuardedPoll({
-    read: fetchData,
-    intervalMs: POLL_INTERVAL_MS,
-    onQuestionChange: resetWindow,
-  });
-
-  const loaded = data !== null;
-  const readFailed = error !== null;
-  const rows = useMemo(() => data?.items ?? [], [data]);
-  const window = useMemo(
-    () => (data ? describeCandidateWindow(data, start) : null),
-    [data, start]
-  );
-  const disclosure = useMemo(
-    () => (data ? deriveCandidateDisclosure(data) : null),
-    [data]
-  );
-  const health = useMemo(
-    () => deriveCandidateHealth(data, loaded, readFailed, start),
-    [data, loaded, readFailed, start]
-  );
-  const capture = data?.corpus_health?.capture ?? null;
-  const census = useMemo(
-    () => (capture ? deriveCaptureCensus(capture) : null),
-    [capture]
-  );
-  const freshness = useMemo(() => describeCorpusFreshness(capture), [capture]);
-
-  // NOT collapsed to `[]`. A backend that did not carry `open_followups` has
-  // said nothing about the queue; `[]` would render as "No open follow-up in
-  // this read" — a measured zero beside a total that correctly shows `–`, so
-  // the two halves of one paragraph would disagree.
-  const followups = data?.open_followups;
-  const followupsUnstated = loaded && followups === undefined;
-  const followupTotal = data?.open_followup_total;
+  const strip = headlineOf(ready);
+  /** Unread ratings match no level: then "nothing matches" says nothing. */
+  const ratingsKnown =
+    difficultyFilter === "any" || difficulty.state === "loaded";
 
   return (
     <div
-      className="p-3 sm:p-6 space-y-4"
+      className="space-y-4 p-3 sm:p-6"
       data-testid="coord-plan-candidates-page"
     >
       <HealthStrip
-        level={health.level}
-        headline={health.headline}
-        detail={health.detail}
-        badges={health.badges}
+        level={strip.level}
+        headline={strip.headline}
+        detail={strip.detail}
         data-testid="coord-plan-candidates-health"
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <Rows3 className="h-4 w-4 text-muted-foreground" />
-        <Select
-          value={String(limit)}
-          onValueChange={(v) => {
-            resetPager();
-            setLimit(Number(v));
-          }}
+        <div className="relative min-w-0 flex-1 basis-40">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            className="pl-8"
+            placeholder="Search plans"
+            aria-label="Search ready plans"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              change({ q: e.target.value.trim() });
+            }}
+            data-testid="coord-candidates-search"
+          />
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="sm:hidden"
+          aria-expanded={filtersOpen}
+          aria-label="Filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+          data-testid="coord-candidates-filters"
         >
-          <SelectTrigger
-            className="w-[150px]"
-            data-testid="coord-candidates-page-size-select"
-            title="Rows per page. The route caps this at 100."
-          >
-            <SelectValue placeholder="page size" />
-          </SelectTrigger>
-          <SelectContent>
-            {PAGE_SIZES.map((size) => (
-              <SelectItem key={size} value={String(size)}>
-                {size} per page
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          <SlidersHorizontal className="size-4" aria-hidden />
+        </Button>
         <RefreshButton
-          key={`${cursor ?? ""}:${limit}`}
           onRefresh={refresh}
-          label="Refresh candidates"
-          title={`Re-reads the candidates now; it also refreshes itself every ${POLL_INTERVAL_MS / 1000} s`}
+          label="Refresh plans"
+          title="Reads the plans and their sessions again. The list also refreshes every 2 minutes."
           data-testid="coord-candidates-refresh"
         />
+        <div
+          className={`${filtersOpen ? "grid" : "hidden"} w-full grid-cols-2 gap-2 sm:flex sm:w-auto`}
+        >
+          <Select
+            value={repo ?? ANY_REPO}
+            onValueChange={(v) => change({ repo: v === ANY_REPO ? null : v })}
+          >
+            <SelectTrigger
+              className="w-full sm:w-[200px]"
+              aria-label="Repository"
+              data-testid="coord-candidates-repo"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY_REPO}>Any repository</SelectItem>
+              {repo !== null && !repos.some((r) => r.repo === repo) && (
+                <SelectItem value={repo}>{repo}</SelectItem>
+              )}
+              {repos.map((r) => (
+                <SelectItem key={r.repo} value={r.repo}>
+                  {r.repo} ({r.count})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={difficultyFilter}
+            onValueChange={(v) => change({ difficulty: parseDifficulty(v) })}
+            // With no ratings read, every level would match nothing.
+            disabled={
+              difficulty.state !== "loaded" && difficultyFilter === "any"
+            }
+          >
+            <SelectTrigger
+              className="w-full sm:w-[170px]"
+              aria-label="Difficulty"
+              data-testid="coord-candidates-difficulty"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DIFFICULTY_FILTERS.map((f) => (
+                <SelectItem key={f.value} value={f.value}>
+                  {f.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
-      {window && (
+      {!ratingsKnown && (
         <p
-          className="text-xs text-muted-foreground"
-          data-testid="coord-candidates-window"
+          className="text-sm text-destructive"
+          data-testid="coord-candidates-difficulty-unread"
         >
-          Showing {window.shown} of{" "}
-          {window.totalAdmissible && window.total !== null ? (
-            window.total
-          ) : (
-            <span data-testid="coord-candidates-total-unknown">
-              {window.total === null
-                ? "an unknown total — the route stated no exact count"
-                : `a total (${window.total}) that counts the document layer alone on this read`}
-            </span>
-          )}{" "}
-          unshipped plans
-          {window.shown > 0 && (
-            <>
-              {" "}
-              (rows {window.start + 1}–{window.start + window.shown})
-            </>
-          )}
-          , page size {window.limit ?? "unstated"}, ordered{" "}
-          <span
-            className="font-mono"
-            data-testid="coord-candidates-ordering"
-            title="The route DECLARES its ordering so a consumer can assert it did not silently become something else. There is no alternative ordering and no scoring pass."
-          >
-            {window.ordering ?? "unstated"}
-          </span>
-          .
+          {difficulty.state === "failed"
+            ? "The difficulty ratings could not be read, so this filter finds nothing."
+            : "Reading the difficulty ratings…"}
         </p>
       )}
 
-      {disclosure && (
-        <DisclosureLinesPanel
-          lines={disclosure}
-          testIdPrefix="coord-candidates-disclosure"
+      {ready.state === "pending" && (
+        <RecordList
+          items={[]}
+          itemKey={() => ""}
+          loaded={false}
+          skeletonRows={8}
+          empty={null}
+          renderRow={() => null}
         />
       )}
 
-      {/* The same census `/capture-health` serves, from the same builder —
-          composed rather than re-rendered. It never repairs the population
-          claim above it. */}
-      <CaptureHealthPanel
-        census={census}
-        freshness={freshness}
-        documentAxisSuppressed={
-          data !== null && data.work_unit_population_state !== "included"
-        }
-        readFailed={readFailed || (loaded && capture === null)}
-        loaded={loaded || readFailed}
-      />
-
-      {error && (
-        <p
-          className="text-sm text-destructive"
-          data-testid="coord-candidates-error"
-        >
-          Failed to load: {error}
-        </p>
+      {first.length > 0 && (
+        <section className="space-y-2" data-testid="coord-candidates-first">
+          <h2 className="text-sm font-semibold">Start with these</h2>
+          {list(
+            first,
+            firstShown,
+            () => setFirstShown((n) => n + MORE),
+            "coord-candidates-first"
+          )}
+          <p className="text-xs text-muted-foreground">
+            Plans that name a goal come first ({goals} of {all.length} do), then
+            plans that others wait for. Plans with something to check first
+            stand last.
+          </p>
+        </section>
       )}
 
-      <RecordList
-        items={rows}
-        itemKey={(c) => c.slug}
-        loaded={loaded || readFailed}
-        skeletonRows={6}
-        empty={
-          readFailed && !loaded ? (
-            <p
-              className="text-sm text-muted-foreground italic"
-              data-testid="coord-candidates-unknown"
-            >
-              Could not read the candidates — whether anything is unshipped is
-              unknown, not none.
-            </p>
-          ) : readFailed ? (
-            // The third arm the two older pages carry: a failed refresh over
-            // a loaded window is STALE, and present-tense measured copy over
-            // it states a measurement that just failed.
-            <p
-              className="text-sm text-muted-foreground italic"
-              data-testid="coord-candidates-stale"
-            >
-              This window held no unshipped plan at the last good read — it has
-              not refreshed since.
-            </p>
-          ) : (
-            <p
-              className="text-sm text-muted-foreground italic"
-              data-testid="coord-candidates-empty"
-            >
-              No unshipped plan in this window.
-            </p>
-          )
-        }
-        renderRow={(candidate, ctx) => (
-          <CandidateRow
-            candidate={candidate}
-            tiers={data?.model_tiers}
-            expanded={ctx.expanded}
-            onToggle={ctx.onToggle}
-          />
-        )}
-      />
+      {rest.length > 0 && (
+        <section className="space-y-2" data-testid="coord-candidates-rest">
+          <h2 className="text-sm font-semibold">
+            Other ready plans, newest first
+            {rest.some((p) => caution(p) !== null) &&
+              ", those with something to check last"}
+          </h2>
+          {list(
+            rest,
+            restShown,
+            () => setRestShown((n) => n + MORE),
+            "coord-candidates-rest"
+          )}
+        </section>
+      )}
 
-      <div
-        className="flex items-center gap-2"
-        data-testid="coord-candidates-paging"
-      >
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!pager.canPrev}
-          onClick={pager.prev}
-          data-testid="coord-candidates-page-prev"
-        >
-          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!(window?.hasMore ?? false)}
-          onClick={() => {
-            if (window?.nextCursor) pager.next(window.nextCursor, window.shown);
+      {plans !== null &&
+        first.length + rest.length === 0 &&
+        filtered &&
+        ratingsKnown && (
+          <p
+            className="text-sm text-muted-foreground"
+            data-testid="coord-candidates-empty"
+          >
+            {ready.state === "loaded" && ready.complete
+              ? "No ready plan matches."
+              : "No match among the plans that were read."}{" "}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              onClick={() => {
+                setQ("");
+                change({ q: "", repo: null, difficulty: "any" });
+              }}
+            >
+              Clear the filters
+            </Button>
+          </p>
+        )}
+
+      {folded(
+        `${waiting.length} name another plan that comes first`,
+        waiting,
+        waitingOpen,
+        () => setWaitingOpen((open) => !open),
+        "Check if those are done",
+        "coord-candidates-waiting"
+      )}
+      {folded(
+        `${taken.length} already with a session`,
+        taken,
+        takenOpen,
+        () => setTakenOpen((open) => !open),
+        "Show",
+        "coord-candidates-taken"
+      )}
+
+      <p className="text-xs text-muted-foreground">
+        Not here:{" "}
+        <Link className="underline" href="/admin/coord/plans?tab=draft">
+          drafts nobody has checked
+        </Link>
+        ,{" "}
+        <Link className="underline" href="/admin/coord/plans?tab=blocked">
+          blocked plans
+        </Link>
+        ,{" "}
+        <Link className="underline" href="/admin/coord/plans?tab=idle">
+          plans in progress with no session
+        </Link>
+        , and{" "}
+        <Link className="underline" href="/admin/coord/plan-followups">
+          follow-ups that have no plan
+        </Link>
+        .
+      </p>
+
+      {spawning !== null && (
+        <SpawnModal
+          open
+          onClose={() => {
+            setSpawning(null);
+            void refreshReady();
           }}
-          data-testid="coord-candidates-page-next"
-        >
-          Next
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
-      </div>
-
-      {/* `open_followups` rides this response. It is bounded by the SAME limit
-          the candidates use, so the unpaged total sits beside it and the whole
-          queue is one link away — a truncated list must never read as the
-          queue. */}
-      <section className="space-y-2" data-testid="coord-candidates-followups">
-        <h2 className="text-sm font-medium">
-          Follow-ups nobody owns{" "}
-          <span className="text-muted-foreground font-normal">
-            (
-            <span data-testid="coord-candidates-followup-total">
-              {typeof followupTotal === "number" ? followupTotal : "–"}
-            </span>{" "}
-            open in total)
-          </span>
-        </h2>
-        <p className="text-xs text-muted-foreground">
-          Work a plan surfaced and deliberately did not do. It is not an
-          artifact, so it can never appear above — which is why the route
-          carries it separately.{" "}
-          <Link
-            href="/admin/coord/plan-followups"
-            className="underline"
-            data-testid="coord-candidates-followups-link"
-          >
-            The whole queue, oldest first
-          </Link>
-          .
-        </p>
-        {followupsUnstated ? (
-          <p
-            className="text-sm text-muted-foreground italic"
-            data-testid="coord-candidates-followups-unstated"
-          >
-            This backend served no follow-up list with the candidates, so
-            whether anything is waiting for an owner is UNKNOWN — not none. The
-            queue has its own page.
-          </p>
-        ) : (followups?.length ?? 0) === 0 ? (
-          <p
-            className="text-sm text-muted-foreground italic"
-            data-testid="coord-candidates-followups-empty"
-          >
-            {loaded
-              ? typeof followupTotal === "number" && followupTotal > 0
-                ? `This page carried none of the ${followupTotal} open follow-ups.`
-                : "No open follow-up in this read."
-              : "Follow-ups appear once the route answers — unknown, not none."}
-          </p>
-        ) : (
-          <ul className="space-y-1.5">
-            {(followups ?? []).map((f) => (
-              <li
-                key={f.edge_id}
-                className="rounded border border-border bg-card px-2.5 py-1.5 text-xs"
-                data-testid="coord-candidates-followup"
-              >
-                {/* The note is the whole payload — with no far end there is
-                    nowhere else for the finding to live — so it is rendered in
-                    full, never truncated to a headline. */}
-                <p className="text-foreground/90 whitespace-pre-wrap">
-                  {f.note}
-                </p>
-                <p className="text-muted-foreground mt-0.5">
-                  surfaced by <span className="font-mono">{f.from_slug}</span>
-                  {typeof f.age_days === "number" && (
-                    <> · {Math.round(f.age_days)}d unowned</>
-                  )}{" "}
-                  ·{" "}
-                  <span title={absoluteTime(f.created_at)}>
-                    {relativeTime(f.created_at)}
-                  </span>
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          onSuccess={() =>
+            setStarted((was) => new Set(was).add(spawning.planSlug))
+          }
+          planSlug={spawning.planSlug}
+          workUnit={spawning.workUnit}
+        />
+      )}
     </div>
+  );
+}
+
+export default function CoordPlanCandidatesPage() {
+  return (
+    <Suspense fallback={null}>
+      <PlanCandidates />
+    </Suspense>
   );
 }
