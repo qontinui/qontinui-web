@@ -31,6 +31,7 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 
 from app.api.v1.endpoints import operations
+from app.core.config import settings
 from app.overview import style as style_module
 from app.overview import style_routes
 from app.overview.coord_schedule import DEVICE_READ_DOORS
@@ -220,8 +221,8 @@ def coord(monkeypatch: pytest.MonkeyPatch) -> FakeCoord:
     def client(**kwargs: Any) -> httpx.AsyncClient:
         return real(transport=httpx.MockTransport(fake), **kwargs)
 
-    monkeypatch.setattr(operations.httpx, "AsyncClient", client)
-    monkeypatch.setattr(operations.settings, "COORD_URL", "http://coord.test")
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    monkeypatch.setattr(settings, "COORD_URL", "http://coord.test")
     return fake
 
 

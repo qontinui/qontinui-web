@@ -277,7 +277,7 @@ _UNUSED_PROJECT_ID: Final = WalkGap(
 )
 _MEMORY_SQL: Final = WalkGap(
     ("R4",),
-    "The SQL is assembled from fixed fragments over coord.memory_* tables, with "
+    "The SQL is assembled from fixed fragments over coord's memory tables, with "
     "values bound, for the tenant of the caller's credential. No project table.",
 )
 _PLAN_FOLLOWUP_SQL: Final = WalkGap(

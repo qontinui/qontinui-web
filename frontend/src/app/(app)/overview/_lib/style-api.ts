@@ -79,6 +79,7 @@ async function get(
   const response = await httpClient.fetch(
     `${ApiConfig.getBaseUrl()}${STYLE_PATH}${path}`,
     {
+      method: "GET",
       ...pinned(pin),
       // "Still collecting" and "could not read" are answers. The page says so at
       // once and asks again by itself.
