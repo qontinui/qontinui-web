@@ -25,6 +25,10 @@ import {
   type CheckReason,
   type ReasonLink,
 } from "@/components/admin/coord/subprojects/groupReasons";
+import {
+  nextStepsOf,
+  type NextSteps,
+} from "@/components/admin/coord/subprojects/nextSteps";
 import type {
   MemberPreset,
   TextField,
@@ -124,17 +128,18 @@ function ReasonOfCheck({ reason }: { reason: CheckReason }) {
 }
 
 /** What the start button tells the new session; its form lists all of it. */
-function NextSteps({
-  steps,
+function NextStepsLine({
+  nextSteps,
   atTheTop,
   isNext,
 }: {
-  steps: SubprojectDetailResponse["next_steps"] | undefined;
+  nextSteps: NextSteps;
   atTheTop: boolean;
   isNext: boolean;
 }) {
   const starts = `“${startWords(isNext)}”${atTheTop ? " at the top" : ""} starts one`;
-  const none = Array.isArray(steps) && steps.length === 0;
+  const { steps } = nextSteps;
+  const none = steps?.length === 0;
   return (
     <p
       className="text-xs text-muted-foreground"
@@ -145,8 +150,10 @@ function NextSteps({
       }
     >
       {none
-        ? `${starts}. Coord has no next step for it.`
-        : Array.isArray(steps)
+        ? nextSteps.mayMiss
+          ? `${starts}. No next step for it is known, and not everything they come from could be read.`
+          : `${starts}. Coord has no next step for it.`
+        : steps !== null
           ? `${starts} with ${counted(steps.length, "next step")} that coord takes from the note, the gates and the plans. Its form shows them before anything starts.`
           : `${starts}. What it would be told could not be read.`}
     </p>
@@ -197,8 +204,8 @@ function Levers({
   ] as const;
   return (
     <div className="space-y-2">
-      <NextSteps
-        steps={detail.next_steps}
+      <NextStepsLine
+        nextSteps={nextStepsOf(detail)}
         atTheTop={continueAtTheTop}
         isNext={isNext}
       />

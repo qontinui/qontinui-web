@@ -31,7 +31,6 @@ import type { SessionLine } from "@/components/admin/coord/plan-progress/session
 import {
   agoWords,
   counted,
-  withoutMarks,
 } from "@/components/admin/coord/plan-progress/words";
 import { groupChanges } from "@/components/admin/coord/subprojects/groupChanges";
 import {
@@ -49,8 +48,10 @@ import {
   type GroupPullRequest,
   type NamedSession,
 } from "@/components/admin/coord/subprojects/groupMembers";
-import { linksOf } from "@/components/admin/coord/subprojects/groupReasons";
-import { nextStepWords } from "@/components/admin/coord/subprojects/subprojectStatus";
+import {
+  nextStepsOf,
+  noStepsWords,
+} from "@/components/admin/coord/subprojects/nextSteps";
 import type { MemberPreset } from "@/components/admin/coord/subprojects/SubprojectDialogs";
 import type { SubprojectDetailResponse } from "@/lib/api/operations/coordSubprojects";
 
@@ -273,7 +274,8 @@ export function GroupGates({
 
 /** What coord would tell a new session, each step with what it is about. */
 export function GroupNextSteps({ detail, wide }: PartProps) {
-  const steps = Array.isArray(detail.next_steps) ? detail.next_steps : null;
+  const reading = nextStepsOf(detail);
+  const { steps, mayMiss } = reading;
   const { shown, more } = useShown(
     steps ?? [],
     wide ? FIRST_WHEN_WIDE : FIRST,
@@ -286,38 +288,31 @@ export function GroupNextSteps({ detail, wide }: PartProps) {
         steps === null
           ? "They could not be read."
           : steps.length === 0
-            ? "Coord has none."
-            : `${counted(steps.length, "step")} that a new session would be told.`
+            ? noStepsWords(reading)
+            : `${counted(steps.length, "step")} that a new session would be told.${mayMiss ? " There may be more." : ""}`
       }
       wide={wide}
       testId="coord-subproject-next"
     >
       <ol className="list-decimal space-y-2 pl-5 text-sm">
-        {shown.map((step, i) => {
-          const { source, remedy } = nextStepWords(step);
-          const links = linksOf(step.refs, detail);
-          return (
-            <li key={`${step.source} ${i}`} data-testid="coord-subproject-step">
-              <Quiet>{remedy === null ? source : `${source}: ${remedy}`}</Quiet>
-              <Clamped
-                text={withoutMarks(step.text)}
-                clamp="line-clamp-4"
-                className="[overflow-wrap:anywhere]"
-              />
-              {links.length > 0 && (
-                <p className="flex flex-wrap gap-x-3 text-xs [overflow-wrap:anywhere]">
-                  {links.map((link) => (
-                    <LinkTo
-                      key={link.href}
-                      href={link.href}
-                      words={link.words}
-                    />
-                  ))}
-                </p>
-              )}
-            </li>
-          );
-        })}
+        {shown.map(({ kind, words, links, raw }, i) => (
+          <li key={i} data-testid="coord-subproject-step">
+            <Quiet>{kind}</Quiet>
+            <Clamped
+              text={words}
+              clamp="line-clamp-4"
+              className="[overflow-wrap:anywhere]"
+            />
+            {links.length > 0 && (
+              <p className="flex flex-wrap gap-x-3 text-xs [overflow-wrap:anywhere]">
+                {links.map((link) => (
+                  <LinkTo key={link.href} href={link.href} words={link.words} />
+                ))}
+              </p>
+            )}
+            {raw !== null && <RawTexts texts={[raw]} />}
+          </li>
+        ))}
       </ol>
       {more}
     </ClosedPart>
@@ -361,9 +356,10 @@ export function GroupNotePart({
 
 export function GroupHistory({
   detail,
+  nameOfIds,
   wide,
   now,
-}: PartProps & { now: number }) {
+}: PartProps & { nameOfIds: string | null; now: number }) {
   const changes = groupChanges(detail);
   const last = changes?.[0];
   return (
@@ -386,6 +382,7 @@ export function GroupHistory({
           testId="coord-subproject-history-row"
         />
       )}
+      {nameOfIds !== null && <RawNames>{nameOfIds}</RawNames>}
     </ClosedPart>
   );
 }

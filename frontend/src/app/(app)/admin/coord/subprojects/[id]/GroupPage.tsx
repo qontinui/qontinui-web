@@ -34,6 +34,7 @@ import {
   onDayWords,
 } from "@/components/admin/coord/plan-progress/words";
 import { ContinueDialog } from "@/components/admin/coord/subprojects/ContinueDialog";
+import { nextStepsOf } from "@/components/admin/coord/subprojects/nextSteps";
 import type { GroupPart } from "@/components/admin/coord/subprojects/groupMembers";
 import {
   isOver,
@@ -142,16 +143,19 @@ function StateLine({
   line,
   read,
   plansAreLate,
+  plansReadAt,
   now,
 }: {
   line: GroupReading["line"];
   read: Pick<SubprojectDetailState, "readAt" | "failure" | "kept">;
   plansAreLate: boolean;
+  plansReadAt: number | null;
   now: number;
 }) {
   const readAt = msOf(read.readAt);
   const late = read.failure !== null;
-  const old = late && readAt !== null && now - readAt > TOO_OLD;
+  const isOld = (at: number | null) => at !== null && now - at > TOO_OLD;
+  const old = (late && isOld(readAt)) || (plansAreLate && isOld(plansReadAt));
   const says = [
     ...line.detail,
     read.kept.length > 0 &&
@@ -159,7 +163,11 @@ function StateLine({
         read.kept.map((part) => KEPT_WORDS[part])
       )}.`,
     plansAreLate &&
-      "How far some of its plans got may be out of date: the last refresh failed.",
+      `How far some of its plans got may be out of date: the last refresh failed.${
+        plansReadAt === null
+          ? ""
+          : ` They were last read ${onDayWords(plansReadAt, now)}.`
+      }`,
     !late && readAt !== null && `The group was read ${agoWords(readAt, now)}.`,
   ].filter(Boolean);
   return (
@@ -267,7 +275,7 @@ function Dialogs({
           subprojectId={subproject.id}
           groupName={name}
           suggestedRepos={defaultContinueRepos(detail.prs ?? [])}
-          nextSteps={detail.next_steps ?? null}
+          nextSteps={nextStepsOf(detail)}
           onContinued={onChanged}
         />
       );
@@ -327,11 +335,19 @@ export function GroupPage({ id }: { id: string }) {
   // With nothing open that a plan could tell, going on is the page's own act.
   const continueAtTheTop = group?.plans.every(isOver) ?? false;
   const isNext =
-    continueAtTheTop && group?.line.tone === "red" && group.asks.length === 0;
+    continueAtTheTop &&
+    group?.line.tone === "red" &&
+    group.asks.length === 0 &&
+    detail?.verdict?.headline !== "needs_you";
 
   const whatHappenedAndWhatToChange = (one: SubprojectDetailResponse) => (
     <>
-      <GroupHistory detail={one} wide={wide} now={now} />
+      <GroupHistory
+        detail={one}
+        nameOfIds={group?.nameOfIds ?? null}
+        wide={wide}
+        now={now}
+      />
       <ChangeThisGroup
         detail={one}
         wide={wide}
@@ -399,6 +415,7 @@ export function GroupPage({ id }: { id: string }) {
               line={group.line}
               read={state}
               plansAreLate={states.late}
+              plansReadAt={states.readAt}
               now={now}
             />
           )}

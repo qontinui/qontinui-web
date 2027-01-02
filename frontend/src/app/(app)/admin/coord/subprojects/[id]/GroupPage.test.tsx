@@ -184,7 +184,7 @@ const example = ({ subproject, ...more }: Parts = {}) =>
   group({
     subproject: {
       title: `${FIRST}: Phase 5, the scr…`,
-      sessions: { live: 0, total: 66 },
+      sessions: { live: 0, total: 64 },
       ...subproject,
     },
     sessions: [
@@ -223,7 +223,7 @@ describe("a group with plans", () => {
     await page(example());
     expect(part("title").textContent).toBe("“Follow-ups” and 6 more plans");
     expect(part("size").textContent).toBe(
-      `66 sessions since 26 November. Also called “${FIRST}: Phase 5, the scr…”.`
+      `64 sessions since 26 November. Also called “${FIRST}: Phase 5, the scr…”.`
     );
     const state = part("state");
     expect(state).toHaveAttribute("data-health-level", "red");
@@ -309,15 +309,15 @@ describe("a group with plans", () => {
         },
       })
     );
-    expect(part("sessions")).toHaveTextContent("66 sessions. All have ended.");
+    expect(part("sessions")).toHaveTextContent("64 sessions. All have ended.");
     expect(part("prs")).toHaveTextContent("2 pull requests: 1 open, 1 landed.");
     expect(part("gates")).toHaveTextContent(
-      "2 still wait. Only 25 of its 66 sessions were read, so there may be more."
+      "2 still wait. Only 25 of its 64 sessions were read, so there may be more."
     );
     expect(part("note")).toHaveTextContent("Written 4 days ago");
     expect(part("history")).toHaveTextContent("Last 2 days ago: It was made.");
     expect(part("actions")).toHaveTextContent(
-      "The automatic check calls this group stalled. It read the gates of 25 of its 66 sessions."
+      "The automatic check calls this group stalled. It read the gates of 25 of its 64 sessions."
     );
     expect(parts("session-row")).toHaveLength(0);
     expect(screen.queryByText("Repair #4099.")).toBeNull();
@@ -346,7 +346,7 @@ describe("a group with plans", () => {
       })
     );
     expect(part("title").textContent).toBe("One lifecycle");
-    expect(part("size").textContent).toBe("66 sessions since 26 November.");
+    expect(part("size").textContent).toBe("64 sessions since 26 November.");
     expect(part("goal")).toHaveTextContent(
       "Goal: Every session ends the same way."
     );
@@ -438,6 +438,23 @@ describe("the states of a group's plans", () => {
       )
     );
     expect(part("state")).toHaveTextContent("1 of its 7 plans needs you.");
+  });
+
+  it("are amber when nobody could read them for more than ten minutes", async () => {
+    const [shipped] = ROWS;
+    serve([shipped!]);
+    await page(group({ work_units: unitsOf([shipped!]) }));
+    expect(part("state")).toHaveAttribute("data-health-level", "green");
+    asked.mockRejectedValue(NO_ANSWER);
+    await minute();
+    await waitFor(() =>
+      expect(part("state")).toHaveTextContent(
+        "the last refresh failed. They were last read today at 12:00."
+      )
+    );
+    expect(part("state")).toHaveAttribute("data-health-level", "green");
+    for (let i = 0; i < 11; i++) await minute();
+    expect(part("state")).toHaveAttribute("data-health-level", "amber");
   });
 
   it("are asked for together, and again after a minute", async () => {
@@ -548,8 +565,8 @@ describe("a group without a plan", () => {
           reasons: [because("source_unreadable", '{"error": "deadline"}')],
         },
         members_read: 25,
-        members_total: 66,
-        subproject: { sessions: { live: 0, total: 66 } },
+        members_total: 64,
+        subproject: { sessions: { live: 0, total: 64 } },
       })
     );
     expect(part("state")).toHaveAttribute("data-health-level", "amber");
@@ -557,7 +574,7 @@ describe("a group without a plan", () => {
       "Whether anything moves it is not known."
     );
     expect(part("state")).toHaveTextContent(
-      "Only the gates of 25 of its 66 sessions were read."
+      "Only the gates of 25 of its 64 sessions were read."
     );
   });
 });
@@ -798,7 +815,7 @@ describe("what a group holds besides its plans", () => {
           {
             source: "gate",
             remedy_kind: "rearm_gate",
-            text: "Set the `gate` again",
+            text: "gate x is stuck",
             refs: [{ type: "gate", id: "g-9", label: "raw" }],
           },
         ],
@@ -808,8 +825,8 @@ describe("what a group holds besides its plans", () => {
       "1 step that a new session would be told."
     );
     openPart("next");
-    expect(part("step")).toHaveTextContent("When a gate clears");
     expect(part("step")).toHaveTextContent("Set the gate again");
+    expect(part("step")).toHaveTextContent("gate x is stuck");
     expect(within(part("step")).getByRole("link")).toHaveAttribute(
       "href",
       "/admin/coord/gates?gate=g-9"
@@ -954,7 +971,7 @@ describe("the texts of coord", () => {
     expect(gates).toHaveLength(2);
     for (const gate of gates) {
       fireEvent.click(within(gate).getAllByRole("button")[0]!);
-      expect(gate).toHaveTextContent(/Waits until|Waited until/);
+      expect(gate).toHaveTextContent(/Waits (or waited )?until|Waited until/);
       expect(outside()).not.toMatch(/[{}]/);
     }
   });
@@ -1130,6 +1147,7 @@ describe("what an administrator can change", () => {
       true
     );
     expect(await isMain({ headline: "working" })).toBe(false);
+    expect(await isMain({ headline: "needs_you" })).toBe(false);
     expect(await isMain({ headline: "needs_you", reasons: [question] })).toBe(
       false
     );
@@ -1138,17 +1156,27 @@ describe("what an administrator can change", () => {
   it("says what a new session would be told", async () => {
     mockAdmin = true;
     const step = { source: "gate", remedy_kind: null, text: "x", refs: [] };
-    const { unmount } = await page(example({ next_steps: [step, step] }));
+    const whole = { members_read: 64 };
+    const { unmount } = await page(
+      example({ ...whole, next_steps: [step, step] })
+    );
     openPart("actions");
     expect(part("next-steps")).toHaveTextContent(
       /^“Start a session anyway…” starts one with 2 next steps that coord takes from the note, the gates and the plans\. Its form shows them before anything starts\.$/
     );
     unmount();
-    await page(example());
+    const all = await page(example(whole));
     openPart("actions");
     expect(part("next-steps-empty")).toHaveTextContent(
       "“Start a session anyway…” starts one. Coord has no next step for it."
     );
+    all.unmount();
+    await page(example());
+    openPart("actions");
+    expect(part("next-steps-empty")).toHaveTextContent(
+      "No next step for it is known, and not everything they come from could be read."
+    );
+    expect(part("next")).toHaveTextContent("None is known.");
   });
 
   it("starts there as well when its only plan was closed", async () => {

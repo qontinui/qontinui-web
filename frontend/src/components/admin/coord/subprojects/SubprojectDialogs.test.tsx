@@ -273,7 +273,7 @@ describe("MoveDialog", () => {
       />
     );
     fireEvent.change(
-      await screen.findByTestId("subproject-move-target-input"),
+      await screen.findByRole("textbox", { name: "Which group" }),
       {
         target: { value: TARGET },
       }

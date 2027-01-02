@@ -22,13 +22,17 @@ const noneRead = (names: readonly string[]): NamedPlans => ({
   served: true,
 });
 
-const stillReading = (answer: NamedPlans) => answer.reading;
+type Answer = ReturnType<typeof withEarlier> & { readAt: number | null };
+
+const stillReading = (answer: Answer) => answer.reading;
 
 export interface GroupPlansState {
   plans: PlansReading;
   /** The last read failed for some of them, which keep what an earlier one
    *  said. */
   late: boolean;
+  /** When all of them were last read. */
+  readAt: number | null;
   refresh(): Promise<unknown>;
 }
 
@@ -39,21 +43,25 @@ export function useGroupPlans(
   // No name holds a line break. The group is read again every minute, and the
   // same names are the same question, in whatever order they come.
   const question = names === null ? null : [...names].sort().join("\n") || null;
-  const earlier = useRef<NamedPlans | null>(null);
+  const earlier = useRef<Answer | null>(null);
   const turn = useRef(0);
   const readOne = useMemo(
     () =>
       question === null
         ? null
-        : async () => {
+        : async (): Promise<Answer> => {
             const mine = ++turn.current;
-            const next = withEarlier(
+            const read = withEarlier(
               await readPlansByName(
                 question.split("\n"),
                 COORD_DASHBOARD_POLL_OPTIONS
               ),
               earlier.current
             );
+            const readAt = read.late
+              ? (earlier.current?.readAt ?? null)
+              : Date.now();
+            const next = { ...read, readAt };
             // A slow read that was overtaken knows less than the newer one.
             if (mine === turn.current) earlier.current = next;
             return next;
@@ -72,6 +80,7 @@ export function useGroupPlans(
         ? noneRead(question.split("\n"))
         : "reading"),
     late: value?.late ?? false,
+    readAt: value?.readAt ?? null,
     refresh,
   };
 }

@@ -19,6 +19,10 @@
  * here spells a red or an amber.
  */
 
+import {
+  askHref,
+  gateHref,
+} from "@/components/admin/coord/plan-progress/links";
 import type { Attention } from "@/components/console/attention";
 import { countText } from "@/components/console/FilterTabs";
 import { attentionOf } from "@/components/console/attention";
@@ -35,7 +39,6 @@ import { extractCoordRefusal } from "@/components/admin/coord/spawnPlacement";
 import type {
   SubprojectCountsFacet,
   SubprojectMemberPr,
-  SubprojectNextStep,
   SubprojectReason,
   SubprojectRef,
   SubprojectSummary,
@@ -245,10 +248,7 @@ export function refTarget(ref: SubprojectRef): RefTarget {
       // id or a name, so the id coord sends opens as it is.
       return { kind: "internal", href: `/sessions/${encodeURIComponent(id)}` };
     case "gate":
-      return {
-        kind: "internal",
-        href: `/admin/coord/gates?gate=${encodeURIComponent(id)}`,
-      };
+      return { kind: "internal", href: gateHref(id) };
     case "subproject":
       return {
         kind: "internal",
@@ -257,7 +257,7 @@ export function refTarget(ref: SubprojectRef): RefTarget {
     case "question":
       return {
         kind: "internal",
-        href: `/admin/coord/questions/${encodeURIComponent(id)}`,
+        href: askHref({ question_id: id, gate_id: null }),
       };
     case "work_unit": {
       // The work-unit page is keyed by SLUG (coord's door reads `WHERE slug`),
@@ -289,22 +289,6 @@ export function refTarget(ref: SubprojectRef): RefTarget {
   }
 }
 
-// ─────────────────────────────── next steps ───────────────────────────────
-
-const NEXT_STEP_SOURCE: Readonly<Record<string, string>> = {
-  note: "Note",
-  gate: "When a gate clears",
-  unit_phase: "Plan phases left",
-  remedy: "To restart it",
-};
-
-const REMEDY_LABEL: Readonly<Record<string, string>> = {
-  spawn_to_adopt_pr: "Spawn a session to adopt the pull request",
-  spawn_to_resume_unit: "Spawn a session to resume the work unit",
-  rearm_gate: "Re-arm the gate",
-  answer_question: "Answer the question",
-};
-
 function own(
   table: Readonly<Record<string, string>>,
   key: string
@@ -312,24 +296,6 @@ function own(
   return Object.prototype.hasOwnProperty.call(table, key)
     ? table[key]
     : undefined;
-}
-
-/** A next step's provenance (D7) and, for a remedy, what kind it is. */
-export function nextStepWords(
-  step: Pick<SubprojectNextStep, "source" | "remedy_kind">
-): {
-  source: string;
-  remedy: string | null;
-} {
-  return {
-    source:
-      own(NEXT_STEP_SOURCE, step.source) ?? step.source.replace(/_/g, " "),
-    remedy:
-      step.remedy_kind === null
-        ? null
-        : (own(REMEDY_LABEL, step.remedy_kind) ??
-          step.remedy_kind.replace(/_/g, " ")),
-  };
 }
 
 /** The phases a member unit has left (D7 c). `null` is UNKNOWN, never none. */

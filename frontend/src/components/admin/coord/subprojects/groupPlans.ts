@@ -90,6 +90,8 @@ export interface GroupReading {
   title: string;
   /** What other pages call it, when its title here is another one. */
   alsoCalled: string | null;
+  /** The name that coord made out of ids, for the last line. */
+  nameOfIds: string | null;
   /** "66 sessions since 26 November."; empty when nothing is known of it. */
   size: string;
   line: GroupLine;
@@ -185,20 +187,27 @@ function sayTheSame(one: string, other: string): boolean {
 
 function nameOf(
   detail: SubprojectDetailResponse
-): Pick<GroupReading, "title" | "alsoCalled"> {
+): Pick<GroupReading, "title" | "alsoCalled" | "nameOfIds"> {
   const { title, title_source } = detail.subproject;
   const main = mainPlan(detail);
-  if (title_source === "explicit" && title) return { title, alsoCalled: null };
+  if (title_source === "explicit" && title)
+    return { title, alsoCalled: null, nameOfIds: null };
   if (!main) {
     const stored = storedName(detail);
     const words = nameInWords(stored, detail) ?? "A group without a name";
-    return { title: words, alsoCalled: words === stored ? null : stored };
+    return {
+      title: words,
+      alsoCalled: null,
+      nameOfIds: words === stored ? null : stored,
+    };
   }
   const others = detail.work_units.length - 1;
   const plan = titleOf(main);
+  const other = nameInWords(title, detail);
   return {
     title: `“${plan}”${others > 0 ? ` and ${counted(others, "more plan")}` : ""}`,
-    alsoCalled: sayTheSame(plan, title) ? null : title,
+    alsoCalled: other === null || sayTheSame(plan, other) ? null : other,
+    nameOfIds: other === title ? null : title,
   };
 }
 
@@ -558,7 +567,9 @@ function closedByHand(
   const words = CLOSED_AS[status];
   if (words === undefined) return null;
   const at = msOf(closed_at);
-  const gates = (groupGates(detail) ?? []).filter((g) => g.open).length;
+  const gates = (groupGates(detail) ?? []).filter(
+    (g) => g.open === true
+  ).length;
   const sessions = (groupSessions(detail, now) ?? []).filter(
     (s) => s.over === false
   ).length;
@@ -614,7 +625,7 @@ function lineWithoutPlan(
   if (headline === "needs_you") return line("red", "It waits for you.");
   const closed = closedByHand(detail, now);
   if (closed !== null) return line(closed.tone, closed.headline);
-  const reason = detail.verdict?.reasons.find((r) => !failedCheck(r));
+  const reason = detail.verdict?.reasons?.find((r) => !failedCheck(r));
   if (headline === "stalled" && reason)
     return line("red", reasonSentence(reason, detail));
   if (headline === "done" || headline === "working" || headline === "waiting") {

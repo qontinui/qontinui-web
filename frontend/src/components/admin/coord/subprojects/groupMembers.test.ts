@@ -155,6 +155,11 @@ describe("the sessions of a group", () => {
       "claim:pr:qontinui/qontinui-coord#4071",
       "https://github.com/qontinui/qontinui-coord/pull/4071",
     ],
+    [
+      "work_evidence",
+      "qontinui/qontinui-coord#12",
+      "https://github.com/qontinui/qontinui-coord/pull/12",
+    ],
     ["anchor", "unit:7bd2:3", undefined],
     ["root", null, undefined],
   ])("links for %s (%s) what made it come", (joined_via, via_ref, href) => {
@@ -266,16 +271,22 @@ describe("the sessions of a group", () => {
     [[], 3, "3 sessions. None of them is listed."],
     [
       [start(daysAgo(9))],
-      0,
+      1,
       "No session has reported. It has 1 start that never reported.",
     ],
     [
       [member(), start(daysAgo(9)), start(daysAgo(1)), start(daysAgo(1))],
-      1,
+      4,
       "1 session. It has ended. Not counted: 1 start that never reported and 2 starts that have not reported yet.",
     ],
   ])("counts them: %#", (sessions, total, line) => {
     expect(words(sessions, total)).toBe(line);
+  });
+
+  it("does not say that a start without a day never reported", () => {
+    const [line] =
+      groupSessions(group({ sessions: [start("broken")] }), NOW) ?? [];
+    expect(line?.end).toBe("not reported yet");
   });
 
   it("does not count what was not sent", () => {
@@ -404,12 +415,40 @@ describe("the gates of a group", () => {
     ["cleared", "brand_new", "over, what followed is not known"],
     ["withdrawn", "cancelled", "taken back"],
     ["failed", null, "can no longer end"],
-    ["brand_new", null, "how it stands is not known"],
   ])("say when they are over how it went: %s, %s", (verdict, state, reason) => {
     expect(one({ verdict, continuation_state: state })).toMatchObject({
       open: false,
       reason,
     });
+  });
+
+  it("neither wait nor are over when nobody knows how they stand", () => {
+    const odd = gateOfGroup({ gate_id: "odd", verdict: "brand_new" });
+    const over = gateOfGroup({ gate_id: "over", verdict: "cleared" });
+    const waits = gateOfGroup({ gate_id: "waits" });
+    expect(one({ verdict: "brand_new" })).toMatchObject({
+      open: null,
+      stuck: false,
+      reason: "how it stands is not known",
+      says: [
+        "Waits or waited until a pull request lands.",
+        "How it stands is not known.",
+      ],
+    });
+    const line = (...gates: ReturnType<typeof gateOfGroup>[]) => {
+      const detail = group({ gates });
+      return gatesWords(detail, groupGates(detail));
+    };
+    expect(line(odd)).toBe("How it stands is not known.");
+    expect(line(over, odd)).toBe(
+      "None is known to wait. Of 1 it is not known how it stands."
+    );
+    expect(line(odd, waits)).toBe(
+      "1 still waits. Of 1 it is not known how it stands."
+    );
+    expect(
+      groupGates(group({ gates: [over, odd, waits] }))?.map((g) => g.id)
+    ).toEqual(["waits", "odd", "over"]);
   });
 
   // `ContinuationState` in coord's gates.rs, in its order.
@@ -497,7 +536,7 @@ describe("the gates of a group", () => {
         subproject: { sessions: { live: 0, total: 66 } },
       })
     ).toBe(
-      "2 still wait. Only 25 of its 66 sessions were read, so there may be more."
+      "2 still wait. Only 25 of its 64 sessions were read, so there may be more."
     );
     expect(
       words({

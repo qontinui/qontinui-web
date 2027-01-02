@@ -19,7 +19,7 @@ describe("what the automatic check says of a group", () => {
       )
     ).toEqual({
       sentence: "The automatic check calls this group stalled.",
-      unread: "It read the gates of 25 of its 66 sessions.",
+      unread: "It read the gates of 25 of its 64 sessions.",
       reasons: [
         {
           kind: "gate_should_have_fired",
@@ -66,7 +66,7 @@ describe("what the automatic check says of a group", () => {
       verdict: { sources: [unreadPart("gates"), unreadPart("questions")] },
     });
     expect(groupCheck(detail).unread).toBe(
-      "It read the gates of 25 of its 66 sessions, and could not read the questions for you."
+      "It read the gates of 25 of its 64 sessions, and could not read the questions for you."
     );
   });
 

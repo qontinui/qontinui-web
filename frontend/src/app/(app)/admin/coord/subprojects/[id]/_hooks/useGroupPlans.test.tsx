@@ -90,11 +90,14 @@ describe("how far the plans of a group got", () => {
     const { result } = open(["a"]);
     await pass(0);
     expect(result.current.late).toBe(false);
+    const first = result.current.readAt;
+    expect(first).toBe(Date.now());
     asked.mockImplementation(async (names) => answer(names, "not_read"));
     await pass(2 * SLOT_TICK_MS);
     expect(asked).toHaveBeenCalledTimes(2);
     expect(states(result)).toEqual(["a read"]);
     expect(result.current.late).toBe(true);
+    expect(result.current.readAt).toBe(first);
     asked.mockImplementation(async (names) => answer(names));
     await pass(2 * SLOT_TICK_MS);
     expect(result.current.late).toBe(false);

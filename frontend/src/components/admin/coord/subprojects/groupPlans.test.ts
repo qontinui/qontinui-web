@@ -173,14 +173,17 @@ describe("the name of a group", () => {
 
 describe("a name that coord made out of ids", () => {
   const called = (title: string, more: Parameters<typeof group>[0] = {}) => {
-    const { title: words, alsoCalled } = read(
-      group({ ...more, subproject: { title } })
-    );
-    return [words, alsoCalled];
+    const {
+      title: words,
+      alsoCalled,
+      nameOfIds,
+    } = read(group({ ...more, subproject: { title } }));
+    expect(alsoCalled).toBeNull();
+    return [words, nameOfIds];
   };
   const gate = "Continuation of gate 132fc978";
 
-  it("becomes words, with the stored one beside it", () => {
+  it("becomes words, and the stored one is kept for the last line", () => {
     expect(called(gate, { gates: [gateOfGroup()] })).toEqual([
       "Work after “Phase 5 resume”",
       gate,
@@ -190,6 +193,22 @@ describe("a name that coord made out of ids", () => {
     expect(called(gate)).toEqual(["A group without a name", gate]);
     const id = "132fc978-0000-4000-8000-000000000001";
     expect(called(id)).toEqual(["A group without a name", id]);
+  });
+});
+
+describe("the other name of a group with a plan", () => {
+  const named = (title: string) => {
+    const { alsoCalled, nameOfIds } = read(seven({ subproject: { title } }));
+    return [alsoCalled, nameOfIds];
+  };
+
+  it("holds no ids", () => {
+    const ids =
+      "gate-continuation:unit:13e31111-0000-4000-8000-000000000001:Phase 5";
+    expect(named(ids)).toEqual(["Session “Phase 5”", ids]);
+    const change = "gate-continuation:claim:pr:qontinui/qontinui-web#143";
+    expect(named(change)).toEqual(["Work on #143 in qontinui-web", change]);
+    expect(named("gallant-straw")).toEqual(["gallant-straw", null]);
   });
 });
 
@@ -892,6 +911,17 @@ describe("the line about a group without a plan", () => {
     });
   });
 
+  it("stands without a reason, where coord sends none", () => {
+    const bare = group();
+    Object.assign(bare.verdict ?? {}, {
+      headline: "stalled",
+      reasons: undefined,
+    });
+    expect(read(bare).line.headline).toBe(
+      "Whether anything moves it is not known."
+    );
+  });
+
   it("says how much of it was read", () => {
     const part = group({
       members_read: 25,
@@ -903,7 +933,7 @@ describe("the line about a group without a plan", () => {
     });
     expect(read(part).line.detail).toEqual([
       "It belongs to no plan.",
-      "Only the gates of 25 of its 66 sessions were read.",
+      "Only the gates of 25 of its 64 sessions were read.",
     ]);
     const all = group({ members_read: 12, members_total: 12 });
     expect(read(all).line.detail).toHaveLength(2);

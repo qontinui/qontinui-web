@@ -129,7 +129,7 @@ const CAME_BY: Readonly<Record<string, string | undefined>> = {
   work_evidence: "worked on the code of this group",
 };
 
-const PR_CLAIM = /^claim:pr:([\w.-]+\/[\w.-]+)#(\d+)$/;
+const PR_CLAIM = /^(?:claim:pr:)?([\w.-]+\/[\w.-]+)#(\d+)$/;
 
 function cameBy({
   joined_via,
@@ -180,8 +180,10 @@ function endOf(
   now: number
 ): Pick<SessionLine, "end" | "over" | "stands"> {
   if (s.pending) {
+    const added = msOf(s.added_at);
     const waiting =
-      s.liveness !== "closed" && now - (msOf(s.added_at) ?? 0) < REPORTS_WITHIN;
+      s.liveness !== "closed" &&
+      (added === null || now - added < REPORTS_WITHIN);
     return waiting
       ? {
           end: NOT_REPORTED_YET,
@@ -266,11 +268,19 @@ export function sessionLabel(
     .join(", ");
 }
 
+/** How many sessions reported; null when coord could not count them. Its own
+ *  total has the starts that never reported in it. */
+function reportedTotal(detail: SubprojectDetailResponse): number | null {
+  const total = detail.subproject.sessions?.total ?? null;
+  const pending = (detail.sessions ?? []).filter((s) => s.pending).length;
+  return total === null ? null : Math.max(0, total - pending);
+}
+
 /** "66 sessions", or "At least 66 sessions" when coord could not count them.
  *  Null when nothing at all is known of their number. Starts that have not
  *  reported are none of them. */
 export function manySessions(detail: SubprojectDetailResponse): string | null {
-  const total = detail.subproject.sessions?.total ?? null;
+  const total = reportedTotal(detail);
   if (total !== null) return counted(total, "session");
   const listed = (detail.sessions ?? []).filter((s) => !s.pending).length;
   return listed === 0 ? null : `At least ${counted(listed, "session")}`;
@@ -291,8 +301,7 @@ export function sessionsWords(
       `${counted(waiting, "start")} that ${isOrAre(waiting, "has", "have")} not reported yet`,
   ].filter((s): s is string => s !== false);
   if (reported === 0) {
-    if (detail.subproject.sessions?.total)
-      return `${many}. None of them is listed.`;
+    if (reportedTotal(detail)) return `${many}. None of them is listed.`;
     return starts.length === 0
       ? "No session belongs to it."
       : `No session has reported. It has ${listWords(starts)}.`;
@@ -342,7 +351,8 @@ export interface GroupGate {
   name: string;
   /** The word for what it waits for: "Pull request". */
   tag: string;
-  open: boolean;
+  /** Null when how it stands is not known. */
+  open: boolean | null;
   /** How it stands, beside its name. */
   reason: string;
   /** Whole sentences for the opened line. */
@@ -461,6 +471,15 @@ function gateWords(g: SubprojectMemberGate): GateWords {
   const verdict = gateVerdictGroupOf(g.verdict ?? "");
   if (verdict === "pending" || verdict === "evaluating") return openGate(g);
   const { line } = kindWords(g.predicate_kind);
+  if (verdict === null)
+    return {
+      open: null,
+      reason: "how it stands is not known",
+      says: [
+        `Waits or waited until ${afterWhen(line)}.`,
+        "How it stands is not known.",
+      ],
+    };
   const over = (reason: string, ...more: string[]): GateWords => ({
     open: false,
     reason,
@@ -469,8 +488,6 @@ function gateWords(g: SubprojectMemberGate): GateWords {
   if (verdict === "withdrawn") return over("taken back", "It was taken back.");
   if (verdict === "failed")
     return over("can no longer end", "That can no longer happen.");
-  if (verdict === null)
-    return over("how it stands is not known", "How it stands is not known.");
   const state = g.continuation_state;
   if (state === null) return over("over", "That happened.");
   const words = startWords(state)?.over ?? "what followed is not known";
@@ -494,8 +511,8 @@ export function groupGates(
   detail: SubprojectDetailResponse
 ): GroupGate[] | null {
   if (!Array.isArray(detail.gates)) return null;
-  const rank = (open: boolean, g: SubprojectMemberGate) =>
-    !open ? 2 : stuck(g) ? 0 : 1;
+  const rank = (open: boolean | null, g: SubprojectMemberGate) =>
+    open === null ? 2 : !open ? 3 : stuck(g) ? 0 : 1;
   return detail.gates
     .map((g) => {
       const words = gateWords(g);
@@ -506,7 +523,7 @@ export function groupGates(
         tag: kindWords(g.predicate_kind).label,
         ...words,
         says: guessed ? [...words.says, ONLY_A_GUESS] : words.says,
-        stuck: words.open && stuck(g),
+        stuck: words.open === true && stuck(g),
         guessed,
         note: g.mover?.summary?.trim() || null,
         setBy:
@@ -532,8 +549,8 @@ export function groupGates(
 /** Coord lists no more of them. */
 const MOST_GATES = 100;
 
-/** "25 of its 66 sessions" when coord read the gates of no more; else null.
- *  Its own total leaves out starts that never reported, so the page's does. */
+/** "25 of its 64 sessions" when coord read the gates of no more; else null.
+ *  Starts that never reported are in neither number. */
 export function partReadWords({
   members_read: read,
   members_total: total,
@@ -541,8 +558,8 @@ export function partReadWords({
 }: SubprojectDetailResponse): string | null {
   if (typeof read !== "number" || typeof total !== "number" || read >= total)
     return null;
-  const all = subproject.sessions?.total ?? null;
-  return `${read} of its ${all === null ? "" : `${all} `}sessions`;
+  const wasCounted = (subproject.sessions?.total ?? null) !== null;
+  return `${read} of its ${wasCounted ? `${total} ` : ""}sessions`;
 }
 
 export function gatesWords(
@@ -553,6 +570,9 @@ export function gatesWords(
   const waits = gates.filter((g) => g.open);
   const open = waits.length;
   const guessed = waits.filter((g) => g.guessed).length;
+  const unclear = gates.filter((g) => g.open === null).length;
+  const notKnown =
+    unclear > 0 ? ` Of ${unclear} it is not known how it stands.` : "";
   const part = partReadWords(detail);
   const full = gates.length >= MOST_GATES;
   const unread = !wasRead(detail, "gates");
@@ -568,7 +588,11 @@ export function gatesWords(
   if (open > 0)
     return `${open} still ${isOrAre(open, "waits", "wait")}${
       guessed > 0 ? `, ${guessed} of them may belong elsewhere` : ""
-    }.${more}`;
+    }.${notKnown}${more}`;
+  if (unclear > 0)
+    return unclear === gates.length
+      ? `How ${isOrAre(unclear, "it stands", "they stand")} is not known.${more}`
+      : `None is known to wait.${notKnown}${more}`;
   return `${full ? `None of the ${gates.length} listed waits` : "None waits"} any more.${more}`;
 }
 

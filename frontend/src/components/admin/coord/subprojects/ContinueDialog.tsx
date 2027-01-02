@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { RawTexts } from "@/components/admin/coord/plan-progress/planPageParts";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -60,7 +61,6 @@ import { withoutWebPage } from "@/lib/errors/web-page-body";
 import {
   continueSubproject,
   type SubprojectEffort,
-  type SubprojectNextStep,
   type SubprojectSpawnResponse,
 } from "@/lib/api/operations/coordSubprojects";
 import {
@@ -82,7 +82,7 @@ import {
   type ContinueRefusal,
   type EffortDefault,
 } from "./continueModel";
-import { nextStepWords } from "./subprojectStatus";
+import { noStepsWords, type NextSteps } from "./nextSteps";
 
 export interface ContinueDialogProps {
   open: boolean;
@@ -94,9 +94,8 @@ export interface ContinueDialogProps {
    *  subproject's PRs). The field itself opens EMPTY, so coord derives the
    *  repos from the members unless the operator names them (D8). */
   suggestedRepos: readonly string[];
-  /** The subproject's next steps — what coord builds the brief from (D7) —
-   *  or `null` when the detail read did not carry them. */
-  nextSteps: readonly SubprojectNextStep[] | null;
+  /** What coord builds the brief from. */
+  nextSteps: NextSteps;
   /** Called after coord accepted the spawn, so the page can re-read. */
   onContinued?: () => void;
 }
@@ -391,8 +390,7 @@ export function ContinueDialog({
                     <span className="font-medium text-foreground">
                       Next available runner
                     </span>{" "}
-                    — coord picks an online, undrained device of this tenant
-                    with room under its session cap.
+                    — coord picks a computer that is online and has room.
                   </span>
                 ) : (
                   <>
@@ -406,8 +404,8 @@ export function ContinueDialog({
                           ? roster.deviceLabel(device)
                           : device}
                       </span>
-                      . coord refuses — never moves the session — if it is
-                      offline, drained or at its cap.
+                      . If it is offline or has no room, nothing starts, and no
+                      other computer is taken instead.
                     </span>
                     <button
                       type="button"
@@ -434,8 +432,8 @@ export function ContinueDialog({
                     }}
                   >
                     {roster.manualDevice
-                      ? `Choose from the roster (${pickableDevices(roster.devices).shown.length})`
-                      : "Enter a device id instead"}
+                      ? `Choose from the list (${pickableDevices(roster.devices).shown.length})`
+                      : "Enter the id of a computer instead"}
                   </button>
                 )}
             </div>
@@ -487,29 +485,26 @@ export function ContinueDialog({
               <p className="m-0 text-sm font-medium">
                 The session will be told:
               </p>
-              {nextSteps === null ? (
+              {nextSteps.steps === null ? (
                 <p className="m-0 text-xs text-muted-foreground">
                   The next steps of this group could not be read, so what it
                   will be told is not known here.
                 </p>
-              ) : nextSteps.length === 0 ? (
+              ) : nextSteps.steps.length === 0 ? (
                 <p className="m-0 text-xs text-muted-foreground">
-                  Coord has no next steps for this group.
+                  {noStepsWords(nextSteps)}
                 </p>
               ) : (
                 <ol className="m-0 list-decimal space-y-0.5 pl-4 text-xs">
-                  {nextSteps.map((step, i) => {
-                    const words = nextStepWords(step);
-                    return (
-                      <li key={`${step.source}:${i}`}>
-                        <span className="text-muted-foreground">
-                          {words.source}:{" "}
-                        </span>
-                        {words.remedy ? `${words.remedy} — ` : ""}
-                        {step.text}
-                      </li>
-                    );
-                  })}
+                  {nextSteps.steps.map((step, i) => (
+                    <li key={i}>
+                      <span className="text-muted-foreground">
+                        {step.kind}:{" "}
+                      </span>
+                      {step.words}
+                      {step.raw !== null && <RawTexts texts={[step.raw]} />}
+                    </li>
+                  ))}
                 </ol>
               )}
             </div>
@@ -567,10 +562,10 @@ export function ContinueDialog({
                 data-testid="subproject-continue-submit"
               >
                 {submitting
-                  ? "Continuing…"
+                  ? "Starting…"
                   : effort !== null
-                    ? `Continue at ${effort}`
-                    : "Continue"}
+                    ? `Start the session at ${effort}`
+                    : "Start the session"}
               </Button>
             </>
           )}
@@ -595,18 +590,6 @@ function ContinueAcknowledgement({
       data-testid="subproject-continue-result"
     >
       <p className="m-0 font-medium">✓ The session was asked for.</p>
-      <p className="m-0" data-testid="subproject-continue-allocation">
-        Allocation{" "}
-        {result.allocation_agent_id ? (
-          <span className="font-mono text-xs">
-            {result.allocation_agent_id}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">
-            — coord returned no allocation id
-          </span>
-        )}
-      </p>
       <p className="m-0" data-testid="subproject-continue-placement-result">
         Placed {describeContinuePlacement(result, deviceLabel)}.
       </p>
@@ -621,9 +604,12 @@ function ContinueAcknowledgement({
         Repos:{" "}
         {result.repos && result.repos.length > 0
           ? result.repos.join(", ")
-          : "coord did not echo them"}
+          : "coord did not say which"}
         . The group counts the session once it has reported.
       </p>
+      {result.allocation_agent_id && (
+        <RawTexts texts={[`allocation ${result.allocation_agent_id}`]} />
+      )}
       {result.brief_preview && (
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">

@@ -50,7 +50,8 @@ export const failedCheck = (r: Pick<SubprojectReason, "kind">): boolean =>
   FAILED_CHECKS.has(r.kind);
 
 const SHOULD_GO_ON = "session that should have gone on with it";
-const LOST_START: Readonly<Record<string, string | undefined>> = {
+/** Coord's words for a start that will not come any more. */
+export const LOST_START: Readonly<Record<string, string | undefined>> = {
   cancelled: `a ${SHOULD_GO_ON} was called off`,
   spawn_failed: `a ${SHOULD_GO_ON} never started`,
   expired: `the start of a ${SHOULD_GO_ON} has expired`,

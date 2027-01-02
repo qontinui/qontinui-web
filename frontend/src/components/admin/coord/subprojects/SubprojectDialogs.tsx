@@ -163,7 +163,7 @@ export function SubprojectTextDialog({
       }}
     >
       <DialogContent
-        className="sm:max-w-lg"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
         data-testid={`subproject-${field}-dialog`}
       >
         <DialogHeader>
@@ -642,14 +642,17 @@ export function MoveDialog({
                 </SelectContent>
               </Select>
               {direction === "out" && (
-                <SubprojectPicker
-                  id="subproject-move-target"
-                  choices={choices}
-                  value={target}
-                  onChange={setTarget}
-                  disabled={write.busy}
-                  testId="subproject-move-target"
-                />
+                <>
+                  <Label htmlFor="subproject-move-target">Which group</Label>
+                  <SubprojectPicker
+                    id="subproject-move-target"
+                    choices={choices}
+                    value={target}
+                    onChange={setTarget}
+                    disabled={write.busy}
+                    testId="subproject-move-target"
+                  />
+                </>
               )}
               {direction === "remove" && (
                 <p className="m-0 text-xs text-muted-foreground">

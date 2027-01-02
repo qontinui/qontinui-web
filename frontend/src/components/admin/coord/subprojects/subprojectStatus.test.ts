@@ -27,7 +27,6 @@ import {
   isRouteMissing,
   memberList,
   mergeStreamRows,
-  nextStepWords,
   ofCountWords,
   openFromParts,
   phasesRemainingWords,
@@ -278,20 +277,7 @@ describe("refs open where they belong", () => {
   });
 });
 
-describe("next steps", () => {
-  it("names each step's source and remedy", () => {
-    expect(
-      nextStepWords({ source: "remedy", remedy_kind: "spawn_to_adopt_pr" })
-    ).toEqual({
-      source: "To restart it",
-      remedy: "Spawn a session to adopt the pull request",
-    });
-    expect(nextStepWords({ source: "note", remedy_kind: null })).toEqual({
-      source: "Note",
-      remedy: null,
-    });
-  });
-
+describe("the phases that are left", () => {
   it("says unknown, never none, for phases coord could not read", () => {
     expect(phasesRemainingWords(null)).toBe("phases left unknown");
     expect(phasesRemainingWords([])).toBe("no phases left");

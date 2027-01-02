@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { SubprojectNextStep } from "@/lib/api/operations/coordSubprojects";
+import type { NextSteps } from "./nextSteps";
 
 const continueSubproject = vi.fn();
 vi.mock("@/lib/api/operations/coordSubprojects", () => ({
@@ -66,19 +66,22 @@ function respond(status: number, body: unknown): Response {
   });
 }
 
-const NEXT_STEPS: SubprojectNextStep[] = [
-  {
-    source: "gate",
-    text: "Attest phase 3's evidence gate.",
-    refs: [],
-    remedy_kind: null,
-  },
-];
+const NEXT_STEPS: NextSteps = {
+  mayMiss: false,
+  steps: [
+    {
+      kind: "From a gate",
+      words: "Waits until somebody confirms phase 3.",
+      links: [],
+      raw: "when its condition holds → run /x",
+    },
+  ],
+};
 
 function renderDialog(
   onContinued = vi.fn(),
   over: {
-    nextSteps?: SubprojectNextStep[] | null;
+    nextSteps?: NextSteps;
     onClose?: () => void;
   } = {}
 ) {
@@ -89,7 +92,7 @@ function renderDialog(
       subprojectId={ID}
       groupName="dashboards-and-presentation"
       suggestedRepos={["qontinui-runner"]}
-      nextSteps={over.nextSteps === undefined ? NEXT_STEPS : over.nextSteps}
+      nextSteps={over.nextSteps ?? NEXT_STEPS}
       onContinued={onContinued}
     />
   );
@@ -118,7 +121,7 @@ describe("ContinueDialog", () => {
       "spawn-effort-profiles"
     );
     expect(screen.getByTestId("subproject-continue-submit")).toHaveTextContent(
-      "Continue at max"
+      "Start the session at max"
     );
   });
 
@@ -137,7 +140,7 @@ describe("ContinueDialog", () => {
       )
     );
     expect(screen.getByTestId("subproject-continue-submit")).toHaveTextContent(
-      "Continue at high"
+      "Start the session at high"
     );
   });
 
@@ -175,7 +178,9 @@ describe("ContinueDialog", () => {
       ultracode: false,
       repos: [{ repo: "qontinui-runner" }],
     });
-    expect(result).toHaveTextContent("01a1bbe4-53fb-7101-ac6b-57bc45151491");
+    expect(result.querySelector("details")).toHaveTextContent(
+      "01a1bbe4-53fb-7101-ac6b-57bc45151491"
+    );
     expect(
       screen.getByTestId("subproject-continue-placement-result")
     ).toHaveTextContent(
@@ -278,7 +283,7 @@ describe("ContinueDialog", () => {
       "Choose…"
     );
     expect(screen.getByTestId("subproject-continue-submit")).toHaveTextContent(
-      /^Continue$/
+      /^Start the session$/
     );
     // An explicit choice is an effort somebody chose — the fallback's own
     // "high" included, which a select pre-set to it could not register.
@@ -286,7 +291,7 @@ describe("ContinueDialog", () => {
     await user.click(await screen.findByRole("option", { name: "high" }));
     expect(screen.getByTestId("subproject-continue-submit")).toBeEnabled();
     expect(screen.getByTestId("subproject-continue-submit")).toHaveTextContent(
-      "Continue at high"
+      "Start the session at high"
     );
   });
 
@@ -295,17 +300,30 @@ describe("ContinueDialog", () => {
     renderDialog();
     const brief = await screen.findByTestId("subproject-continue-brief");
     expect(brief).toHaveTextContent("The session will be told:");
-    expect(brief).toHaveTextContent("Attest phase 3's evidence gate.");
+    expect(brief).toHaveTextContent(
+      "From a gate: Waits until somebody confirms phase 3."
+    );
+    expect(brief.querySelector("details")).toHaveTextContent(
+      "when its condition holds → run /x"
+    );
   });
 
   it("calls next steps coord did not send unknown, never none", async () => {
     fetchPromptDocument.mockResolvedValue(PLAYBOOK);
-    renderDialog(vi.fn(), { nextSteps: null });
+    renderDialog(vi.fn(), { nextSteps: { steps: null, mayMiss: false } });
     expect(
       await screen.findByTestId("subproject-continue-brief")
     ).toHaveTextContent(
       /next steps of this group could not be read, .* not known here/
     );
+  });
+
+  it("does not call the next steps none when a part was not read", async () => {
+    fetchPromptDocument.mockResolvedValue(PLAYBOOK);
+    renderDialog(vi.fn(), { nextSteps: { steps: [], mayMiss: true } });
+    expect(
+      await screen.findByTestId("subproject-continue-brief")
+    ).toHaveTextContent("Not everything they come from could be read.");
   });
 
   it("does not close on Escape while the request is out", async () => {
@@ -318,7 +336,7 @@ describe("ContinueDialog", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("subproject-continue-submit")
-      ).toHaveTextContent("Continuing…")
+      ).toHaveTextContent("Starting…")
     );
     fireEvent.keyDown(document.activeElement ?? document.body, {
       key: "Escape",
