@@ -30,7 +30,11 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDestructiveDialog } from "@/components/ui/confirm-destructive-dialog";
 import { Loader2, ShieldCheck, ShieldOff, KeyRound, Clock } from "lucide-react";
 import { StatusBadge } from "@/components/console/statusRow";
-import { absoluteTime, relativeTime } from "@/components/console/time";
+import {
+  absoluteTime,
+  relativeTime,
+  untilLabel,
+} from "@/components/console/time";
 import { COORD_CREDENTIAL_PALETTE } from "@/components/operations/coordCredentialStatus";
 import {
   authorizeDeviceRedeem,
@@ -58,21 +62,6 @@ export interface DeviceCredentialPanelProps {
   now: number;
   /** Called after a successful authorize or revoke so the list re-reads. */
   onChanged?: () => void;
-}
-
-/**
- * "in 12 days" / "in 5h", for a FUTURE timestamp. Callers branch on a past one
- * first: it needs its own sentence, not a different word in this one.
- */
-export function untilLabel(iso: string | null, now: number): string {
-  if (!iso) return "at an unknown time";
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return "at an unknown time";
-  const diff = ms - now;
-  const hours = Math.floor(diff / 3_600_000);
-  if (hours >= 48) return `in ${Math.floor(hours / 24)} days`;
-  if (hours >= 1) return `in ${hours}h`;
-  return `in ${Math.max(1, Math.floor(diff / 60_000))}m`;
 }
 
 function MachineKeyLine({

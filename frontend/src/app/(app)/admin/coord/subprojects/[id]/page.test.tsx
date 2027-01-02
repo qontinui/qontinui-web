@@ -731,6 +731,31 @@ describe("/admin/coord/subprojects/[id]", () => {
     expect(pendingGate).toHaveTextContent("verdict pending");
   });
 
+  it("says what a gate waits for, also when it has no name", async () => {
+    const base = detail();
+    const [named] = base.gates;
+    fetchSubproject.mockResolvedValue({
+      ...base,
+      gates: [
+        { ...named!, phase_name: null, predicate_kind: "time_elapsed" },
+        {
+          ...named!,
+          gate_id: "bbbbbbbb-0000-4000-8000-000000000001",
+          phase_name: null,
+          predicate_kind: "moon_phase",
+        },
+      ],
+    });
+    render(<SubprojectDetailPage />);
+    const rows = await screen.findAllByTestId("coord-subproject-gate-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("A date comes");
+    expect(rows[1]).toHaveTextContent(
+      "A condition is met that this page cannot put into words"
+    );
+    expect(rows[1]).not.toHaveTextContent("moon_phase");
+  });
+
   it("calls next steps coord did not send unknown, never none", async () => {
     const base = detail();
     const { next_steps: _omit, ...withoutSteps } = base;

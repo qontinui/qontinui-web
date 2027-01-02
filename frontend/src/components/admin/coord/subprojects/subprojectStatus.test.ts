@@ -51,7 +51,6 @@ import {
   otherSubprojectOf,
   openFromParts,
   phasesRemainingWords,
-  predicateKindWords,
   readCountsFacet,
   readFailureWords,
   reasonWords,
@@ -889,14 +888,11 @@ describe("the empty slot says what is true of THIS view", () => {
 });
 
 describe("words for coord's closed vocabularies (R8)", () => {
-  it("words a gate's predicate and a history event, and spaces one it does not know", () => {
-    expect(predicateKindWords("pr_merged")).toBe("PR merged");
-    expect(predicateKindWords("gate_cleared")).toBe("another gate cleared");
-    expect(predicateKindWords("new_predicate")).toBe("new predicate");
+  it("words a history event, and spaces one it does not know", () => {
     expect(historyEventWords("member_moved")).toBe("member moved");
     expect(historyEventWords("created")).toBe("founded");
     expect(historyEventWords("odd_event")).toBe("odd event");
-    expect(predicateKindWords("constructor")).toBe("constructor");
+    expect(historyEventWords("constructor")).toBe("constructor");
   });
 });
 

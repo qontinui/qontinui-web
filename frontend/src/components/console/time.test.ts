@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { absoluteTime, relativeTime } from "./time";
+import { absoluteTime, relativeTime, untilLabel } from "./time";
 
 /** A fixed clock, so every expectation below is exact rather than approximate. */
 const NOW = Date.parse("2026-08-29T12:00:00.000Z");
@@ -99,6 +99,26 @@ describe("relativeTime", () => {
         relativeTime(new Date(NOW + 999).toISOString(), { now: NOW })
       ).toBe("just now");
     });
+  });
+});
+
+describe("untilLabel", () => {
+  const until = (ms: number) =>
+    untilLabel(new Date(NOW + ms).toISOString(), NOW);
+
+  it("says how long it takes until then, in one unit", () => {
+    expect(until(27 * DAY)).toBe("in 27 days");
+    expect(until(47 * HOUR)).toBe("in 47h");
+    expect(until(5 * MINUTE)).toBe("in 5m");
+  });
+
+  it("never says that it takes no time", () => {
+    expect(until(10 * SECOND)).toBe("in 1m");
+  });
+
+  it("names the unknown", () => {
+    expect(untilLabel(null, NOW)).toBe("at an unknown time");
+    expect(untilLabel("soon", NOW)).toBe("at an unknown time");
   });
 });
 

@@ -110,6 +110,7 @@ export interface WorkUnitOverview {
 
 /** `get_coord_plan` — one coord work-unit row, as the detail envelope carries it. */
 export interface CoordWorkUnit {
+  id?: string;
   slug: string;
   title?: string | null;
   status?: string;
@@ -132,6 +133,9 @@ export interface CoordWorkUnit {
   authored_at?: string | null;
   /** coord `work_units.updated_at` — the scanner's last touch, not a plan event. */
   updated_at?: string | null;
+  /** When coord first recorded the plan. */
+  created_at?: string | null;
+  first_in_progress_at?: string | null;
   /** coord `work_units.first_shipped_at` — derived first `shipped` transition. */
   first_shipped_at?: string | null;
   /**
@@ -441,6 +445,12 @@ export interface DeliveryView {
   phases_remaining?: number[] | null;
   phase_attestations?: AttestationRow[];
   phases_attested_detail?: AttestationDetail[];
+  /** One landed pull request says that it delivers the whole plan. */
+  phases_complete_scope?: boolean;
+  /** The same lists for phases that have a letter and no number. */
+  phases_declared_labels?: string[];
+  phases_delivered_labels?: string[];
+  phases_attested_labels?: string[];
 }
 
 export interface CitationRow {
@@ -451,4 +461,8 @@ export interface CitationRow {
   observed?: boolean | null;
   sources?: string[] | string | null;
   cited_at?: string | null;
+  /** It changed only the plan's text, so it says nothing about the work. */
+  document_citation?: boolean | null;
+  /** Why coord does not know whether it landed. */
+  delivery_state_unknown_reason?: string | null;
 }

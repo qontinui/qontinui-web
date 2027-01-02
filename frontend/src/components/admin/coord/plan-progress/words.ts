@@ -1,0 +1,153 @@
+/**
+ * Dates, spans, counts and names in whole words, for sentences.
+ *
+ * Rows use the short forms of `components/console/time.ts`.
+ */
+
+const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Milliseconds of a timestamp, or null when it is absent or unreadable. */
+export function msOf(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** "29 January", in local time; with the year when it is far from now. */
+export function dayWords(ms: number, now: number): string {
+  const d = new Date(ms);
+  const day = `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  return Math.abs(ms - now) > 180 * DAY ? `${day} ${d.getFullYear()}` : day;
+}
+
+export function clockWords(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** "29 January 2027, 03:07", in local time. */
+export function dayAndTimeWords(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${clockWords(ms)}`;
+}
+
+/** "today at 03:07", "tomorrow at 03:07", "yesterday at 03:07", "on 29 January". */
+export function onDayWords(ms: number, now: number): string {
+  const day = new Date(ms).toDateString();
+  if (day === new Date(now).toDateString()) return `today at ${clockWords(ms)}`;
+  if (day === new Date(now + DAY).toDateString())
+    return `tomorrow at ${clockWords(ms)}`;
+  if (day === new Date(now - DAY).toDateString())
+    return `yesterday at ${clockWords(ms)}`;
+  return `on ${dayWords(ms, now)}`;
+}
+
+/** "since 03:07", "since yesterday at 18:02", "for 3 days". */
+export function sinceWords(ms: number, now: number): string {
+  const day = onDayWords(ms, now);
+  if (day.startsWith("today")) return `since ${clockWords(ms)}`;
+  return day.startsWith("yesterday")
+    ? `since ${day}`
+    : `for ${spanWords(now - ms)}`;
+}
+
+export function counted(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "4 days", "3 hours", "12 minutes"; never less than a minute. */
+export function spanWords(ms: number): string {
+  const minutes = Math.max(1, Math.floor(Math.abs(ms) / MINUTE));
+  if (minutes < 60) return counted(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  return hours < 24
+    ? counted(hours, "hour")
+    : counted(Math.floor(hours / 24), "day");
+}
+
+/** "12 minutes ago". A clock that runs a little ahead reads "just now". */
+export function agoWords(ms: number, now: number): string {
+  return now - ms < MINUTE ? "just now" : `${spanWords(now - ms)} ago`;
+}
+
+/** "qontinui-coord" of "qontinui/qontinui-coord". */
+export function repoName(repo: string): string {
+  return repo.slice(repo.lastIndexOf("/") + 1);
+}
+
+/** Without the marks of the plan's text: a name needs no stars or backticks. */
+export function withoutMarks(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`|~~/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** "a", "a and b", "a, b and c". */
+export function listWords(items: readonly string[]): string {
+  return items.length < 2
+    ? (items[0] ?? "")
+    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** The start of a long text, cut between words, with "…" when it was cut. */
+export function shortened(text: string, most: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= most) return flat;
+  const space = flat.lastIndexOf(" ", most);
+  const cut = flat.slice(0, space > most * 0.6 ? space : most);
+  return `${cut.replace(/[\s,;:.–—-]+$/, "")}…`;
+}
+
+/** The question itself when the text asks one early, else how it begins. */
+export function askedWords(text: string, most: number): string {
+  const flat = withoutMarks(text);
+  const end = flat.search(/\?(?=["”')\]]*(?:\s|$))/);
+  return end >= 20 && end < most
+    ? flat.slice(0, end + 1)
+    : shortened(flat, most);
+}
+
+const SESSION_OR_PLAN =
+  /(?<=[(,;])\s*(?:session|plan)\s+(?:[0-9a-f]{8}[\w-]*|\d{4}-\d{2}-\d{2}-[\w-]+)/g;
+const IDS = /\s*\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{22,}\b/g;
+const GATE_NAMES =
+  /[;,.]?\s*(?:\b(?:resume|recheck|sibling)\s+)?gates?\s+[0-9a-f]{8}.*$/i;
+
+/** A reason somebody recorded, without the names of sessions and gates. */
+export function reasonWords(text: string): string {
+  return withoutMarks(text)
+    .replace(GATE_NAMES, "")
+    .replace(SESSION_OR_PLAN, "")
+    .replace(IDS, "")
+    .replace(/[\s,;]+(?=\))/g, "")
+    .replace(/\s*\(\)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** "A change arrives" reads "a change arrives" after "when" and "until". */
+export function afterWhen(line: string): string {
+  return line.replace(/^(?:An?|The|Another|All|Something)\b/, (word) =>
+    word.toLowerCase()
+  );
+}

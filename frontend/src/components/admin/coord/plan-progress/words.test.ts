@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import { blockedWords } from "./blockedWords";
+import { numberInName, phaseName, phasesNamedBy } from "./phaseLabels";
+import { documentSays, statusKindOf } from "./statusWords";
+import { NOW } from "./testData";
+import {
+  afterWhen,
+  agoWords,
+  askedWords,
+  dayAndTimeWords,
+  dayWords,
+  DAY,
+  HOUR,
+  listWords,
+  msOf,
+  onDayWords,
+  reasonWords,
+  repoName,
+  shortened,
+  sinceWords,
+  spanWords,
+  withoutMarks,
+} from "./words";
+
+describe("dates and spans", () => {
+  const at = (...parts: [number, number, number, number, number]) =>
+    new Date(...parts).getTime();
+
+  it("names a day, with its year only when it is far away", () => {
+    expect(dayWords(at(2027, 0, 29, 3, 7), NOW)).toBe("29 January");
+    expect(dayWords(at(2026, 5, 29, 3, 7), NOW)).toBe("29 June 2026");
+    expect(dayAndTimeWords(at(2027, 0, 29, 3, 7))).toBe(
+      "29 January 2027, 03:07"
+    );
+  });
+
+  it("says today, tomorrow and yesterday", () => {
+    expect(onDayWords(at(2027, 0, 2, 3, 7), NOW)).toBe("today at 03:07");
+    expect(onDayWords(at(2027, 0, 3, 3, 7), NOW)).toBe("tomorrow at 03:07");
+    expect(onDayWords(at(2027, 0, 1, 18, 2), NOW)).toBe("yesterday at 18:02");
+    expect(onDayWords(at(2027, 0, 29, 3, 7), NOW)).toBe("on 29 January");
+  });
+
+  it("says since when, and for how long once that is days ago", () => {
+    expect(sinceWords(at(2027, 0, 2, 3, 7), NOW)).toBe("since 03:07");
+    expect(sinceWords(at(2027, 0, 1, 18, 2), NOW)).toBe(
+      "since yesterday at 18:02"
+    );
+    expect(sinceWords(NOW - 3 * DAY, NOW)).toBe("for 3 days");
+  });
+
+  it("counts one thing in the singular", () => {
+    expect(spanWords(HOUR)).toBe("1 hour");
+    expect(spanWords(5 * HOUR)).toBe("5 hours");
+    expect(spanWords(DAY)).toBe("1 day");
+    expect(spanWords(10)).toBe("1 minute");
+  });
+
+  it("never says that something happens in the future", () => {
+    expect(agoWords(NOW + 5_000, NOW)).toBe("just now");
+    expect(agoWords(NOW - 12 * 60_000, NOW)).toBe("12 minutes ago");
+  });
+
+  it("knows no time when there is none", () => {
+    expect(msOf(null)).toBeNull();
+    expect(msOf("soon")).toBeNull();
+  });
+});
+
+describe("texts", () => {
+  it("cuts a long text between words and shows that it was cut", () => {
+    expect(shortened("one two three four", 13)).toBe("one two three…");
+    expect(shortened("one two, three", 8)).toBe("one two…");
+    expect(shortened("one two", 20)).toBe("one two");
+  });
+
+  it("shows the question when the text asks one early", () => {
+    expect(
+      askedWords(
+        "May the old table be deleted? It has 4,000 rows and nobody reads it.",
+        40
+      )
+    ).toBe("May the old table be deleted?");
+  });
+
+  it("takes the marks of a plan's text away", () => {
+    expect(withoutMarks("**Read** `the` [list](https://example.test)")).toBe(
+      "Read the list"
+    );
+  });
+
+  it("takes the names of sessions and gates out of a reason", () => {
+    expect(
+      reasonWords(
+        "Phase 2 waits for a decision (session 5e5cd665-a4c2-4bdb-923c-31c8118f00b6); gate 556a577e watches"
+      )
+    ).toBe("Phase 2 waits for a decision");
+  });
+
+  it("joins a list, and goes on after when", () => {
+    expect(listWords(["a"])).toBe("a");
+    expect(listWords(["a", "b", "c"])).toBe("a, b and c");
+    expect(afterWhen("A change arrives")).toBe("a change arrives");
+    expect(afterWhen("#4760 lands")).toBe("#4760 lands");
+    expect(repoName("qontinui/qontinui-coord")).toBe("qontinui-coord");
+  });
+});
+
+describe("a plan's status word", () => {
+  it.each([
+    ["shipped", "shipped"],
+    ["done", "shipped"],
+    ["landed", "shipped"],
+    ["in-progress", "in_progress"],
+    ["partial", "in_progress"],
+    ["blocked", "blocked"],
+    ["draft", "draft"],
+    ["vetted", "vetted"],
+    ["vetted_unattested", "vetted"],
+    ["ready", "ready"],
+    ["superseded", "replaced"],
+    ["obsolete", "given_up"],
+    ["", "none"],
+    [null, "none"],
+    ["napping", "unknown"],
+  ])("%s means %s", (word, kind) => {
+    expect(statusKindOf(word)).toBe(kind);
+  });
+
+  it.each([
+    ["SHIPPED 2026-09-02", "finished"],
+    ["CODE COMPLETE", null],
+    ["complete", "finished"],
+    ["SUPERSEDED 2026-11-02 by another", "replaced"],
+    ["OBSOLETE", "given_up"],
+    ["IN PROGRESS 2026-12-01", null],
+    ["VETTED 2026-12-01, in progress", null],
+    ["", null],
+    [null, null],
+  ])("a text that states %s says %s", (stamp, says) => {
+    expect(documentSays(stamp)).toBe(says);
+  });
+});
+
+describe("the phases a label is for", () => {
+  it.each([
+    ["Phase 3", ["3"]],
+    ["Phase 4b cutover", ["4b"]],
+    ["Phase B", ["B"]],
+    ["Phase 10/12 worker reconciliation", ["10", "12"]],
+    ["phases 10, 11 and 12", ["10", "11", "12"]],
+    ["Phases 3-6", ["3", "4", "5", "6"]],
+    ["Phase 6 start — after Phase 5", ["6"]],
+    ["after Phase 5: start Phase 6", ["6"]],
+    ["Phase 1 schema live -> start Phase 2", ["2"]],
+    ["phase 3: phases 1 and 2 on main", ["3"]],
+    ["when Phase 2 has landed, Phase 3", ["3"]],
+    ["waits for phase 2", ["2"]],
+    ["vet→implement safety net", []],
+    ["phase", []],
+    [null, []],
+  ])("%s", (label, phases) => {
+    expect(phasesNamedBy(label)).toEqual(phases);
+  });
+
+  it("takes the number off a phase's name", () => {
+    expect(phaseName("Phase 10 — the spec-ci ingester")).toBe(
+      "The spec-ci ingester"
+    );
+    expect(phaseName("Phase 4b: `cutover`")).toBe("Cutover");
+    expect(phaseName("Phase 7")).toBe("Phase 7");
+    expect(numberInName("Phase 4b: cutover")).toBe("4b");
+    expect(numberInName("The cutover")).toBeNull();
+  });
+});
+
+describe("why a plan is blocked", () => {
+  it("uses the words of the page Work Units for the shapes it knows", () => {
+    expect(blockedWords("HELD behind qontinui/qontinui-coord#3901")).toBe(
+      "Waits for pull request qontinui-coord #3901."
+    );
+  });
+
+  it("shows any other note as a note, without the names of sessions", () => {
+    expect(
+      blockedWords(
+        "The vendor must sign first (session 5e5cd665-a4c2-4bdb-923c-31c8118f00b6)"
+      )
+    ).toBe("Coord's note: “The vendor must sign first”");
+  });
+
+  it.each([
+    [null],
+    [""],
+    ["plan file status edge: vetted -> blocked"],
+    ["derived: something"],
+  ])("says that none was recorded for %s", (note) => {
+    expect(blockedWords(note)).toBe("No reason was recorded.");
+  });
+});

@@ -50,6 +50,25 @@ export interface GateListEntry {
   created_at: string;
   evaluated_at: string | null;
   cleared_at: string | null;
+  /** Who may clear it: "operator" or "agent". */
+  clearance_audience?: string | null;
+  /** Coord does not check a muted gate. */
+  muted?: boolean;
+  snoozed_until?: string | null;
+  /** Put away by retention, some time after it ended. */
+  archived_at?: string | null;
+  work_unit_id?: string | null;
+  /** What follows when it clears, and how far that got. */
+  continuation_will_dispatch?: boolean | null;
+  continuation_action?: string | null;
+  continuation_spawn?: unknown;
+  continuation_state?: string | null;
+  continuation_dispatched_at?: string | null;
+  continuation_consumed_at?: string | null;
+  continuation_consumed_outcome?: string | null;
+  continuation_deferred_reason?: string | null;
+  /** The open gates a cleared one still waits for before its session starts. */
+  dispatch_held_by?: string[] | null;
 }
 
 /**
@@ -78,6 +97,11 @@ export interface GatesListQuery {
   claimKind?: string;
   resourceKey?: string;
   limit?: number;
+  offset?: number;
+  /** Only the gates of this plan, by its name. */
+  workUnitSlug?: string;
+  /** Also those that retention has put away. */
+  includeArchived?: boolean;
 }
 
 /**
@@ -134,6 +158,11 @@ export async function fetchGatesList(
   if (query.resourceKey !== undefined)
     params.set("resource_key", query.resourceKey);
   if (query.limit !== undefined) params.set("limit", String(query.limit));
+  if (query.offset !== undefined) params.set("offset", String(query.offset));
+  if (query.workUnitSlug !== undefined)
+    params.set("work_unit_slug", query.workUnitSlug);
+  if (query.includeArchived !== undefined)
+    params.set("include_archived", String(query.includeArchived));
   const qs = params.toString();
   const url = `${OPERATIONS_BASE}/gates/list${qs ? `?${qs}` : ""}`;
   const res = await httpClient.fetch(url, {

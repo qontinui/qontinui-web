@@ -1,5 +1,5 @@
 /**
- * time — the two timestamp formatters the console renders through.
+ * time — the timestamp formatters the console renders through.
  *
  * Supports **R2** (a record row's time slot) — see
  * `frontend/docs/console-ui-style-guide.md` §2 R2 and §3.1.
@@ -111,6 +111,21 @@ export function relativeTime(
 
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
+}
+
+/**
+ * "in 12 days" / "in 5h", for a FUTURE timestamp. Callers branch on a past one
+ * first: it needs its own sentence, not a different word in this one.
+ */
+export function untilLabel(iso: string | null, now: number): string {
+  if (!iso) return "at an unknown time";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "at an unknown time";
+  const diff = ms - now;
+  const hours = Math.floor(diff / 3_600_000);
+  if (hours >= 48) return `in ${Math.floor(hours / 24)} days`;
+  if (hours >= 1) return `in ${hours}h`;
+  return `in ${Math.max(1, Math.floor(diff / 60_000))}m`;
 }
 
 /** Absolute local timestamp for a `title` — "unknown" reads better than "". */

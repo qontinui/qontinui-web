@@ -144,7 +144,7 @@ export {
 } from "./statusRow";
 export type { RowStatus, RowTimeProps, StatusPalette } from "./statusRow";
 
-export { absoluteTime, relativeTime } from "./time";
+export { absoluteTime, relativeTime, untilLabel } from "./time";
 export type { RelativeTimeOptions } from "./time";
 
 export {

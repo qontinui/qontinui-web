@@ -84,7 +84,6 @@ import {
   nextStepWords,
   otherSubprojectOf,
   phasesRemainingWords,
-  predicateKindWords,
   prHref,
   prStateWords,
   projectStateWords,
@@ -99,6 +98,7 @@ import {
   unreadSources,
   type RefContext,
 } from "@/components/admin/coord/subprojects/subprojectStatus";
+import { kindWords } from "@/components/admin/coord/plan-progress/conditionWords";
 import { RefLink, RefList } from "@/components/admin/coord/subprojects/RefLink";
 import { ContinueDialog } from "@/components/admin/coord/subprojects/ContinueDialog";
 import {
@@ -933,13 +933,14 @@ function GateRow({
   rowKey: string;
 }) {
   const status = deriveMemberGateStatus(gate);
+  const waitsFor = kindWords(gate.predicate_kind);
   return (
     <RecordRow
       rowKey={rowKey}
-      identity={predicateKindWords(gate.predicate_kind)}
+      identity={waitsFor.label}
       label={
         <span title={gate.phase_name ?? undefined}>
-          {gate.phase_name ?? "Gate with no phase name"}
+          {gate.phase_name ?? waitsFor.line}
         </span>
       }
       status={<StatusBadge status={status} palette={SUBPROJECT_GATE_PALETTE} />}

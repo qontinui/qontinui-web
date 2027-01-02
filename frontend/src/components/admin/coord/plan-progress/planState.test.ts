@@ -1,0 +1,568 @@
+/** One test for each row of the plan's table of states, and for their order. */
+import { describe, expect, it } from "vitest";
+import type { DeliveryView } from "@/lib/api/operations/coordPlans";
+import { readPlanProgress } from "./readPlanProgress";
+import {
+  answer,
+  daysAgo,
+  DID_START,
+  gate,
+  gatesOf,
+  inDays,
+  input,
+  landing,
+  NOW,
+  record,
+  STARTS,
+} from "./testData";
+import {
+  NOT_READ,
+  read,
+  READING,
+  type GateRow,
+  type PlanProgressInput,
+  type PlanRecord,
+} from "./types";
+import { HOUR } from "./words";
+
+const stateOf = (more: Partial<PlanProgressInput> = {}) =>
+  readPlanProgress(input(more)).state;
+
+const gates = (...rows: GateRow[]) => read(gatesOf(rows));
+
+const allConfirmed = read<DeliveryView>({
+  phases_declared_indices: [1, 2, 3, 4],
+  phases_delivered: [1, 2, 3, 4],
+});
+
+/** The plan went from one status to another, so many days ago. */
+function moved(
+  from: string,
+  to: string,
+  days: number,
+  more: Partial<PlanRecord["unit"]> = {},
+  reason: string | null = null
+) {
+  return read(
+    record(
+      { status: to, ...more },
+      {
+        history: [
+          {
+            from_status: from,
+            to_status: to,
+            transitioned_at: daysAgo(days),
+            reason,
+          },
+        ],
+      }
+    )
+  );
+}
+
+const shipped = moved("in_progress", "shipped", 28);
+const saysShipped = read(record({}, { documentStatus: "shipped" }));
+const openPullRequest = read([
+  {
+    repo: "qontinui/qontinui-coord",
+    pr_number: 4784,
+    merged: false,
+    closed_unmerged: false,
+    observed: true,
+  },
+]);
+const question = gate({
+  predicate: { kind: "question_answered", question_id: "q" },
+});
+const hisQuestion = new Map([
+  ["q", read({ text: "Which table may go?", forOperator: true, open: true })],
+]);
+const failedStart = gate({
+  verdict: "cleared",
+  cleared_at: daysAgo(30),
+  continuation_action: "run_skill",
+  continuation_will_dispatch: false,
+  continuation_state: "expired",
+  continuation_dispatched_at: daysAgo(30),
+});
+const deadWait = gate({
+  ...STARTS,
+  verdict: "failed",
+  verdict_reason: "PR closed without merging",
+});
+
+describe("the state of a plan", () => {
+  it("1: needs you, whatever its status is", () => {
+    const asked = { gates: gates(question), questions: hisQuestion };
+    expect(stateOf(asked)).toMatchObject({
+      kind: "needs_you",
+      tone: "red",
+      badge: "Needs you",
+      sentence: "It waits for your answer: “Which table may go?”",
+      action: null,
+    });
+    expect(stateOf({ ...asked, record: shipped }).sentence).toBe(
+      "Marked shipped 28 days ago, but it still waits for your answer: “Which table may go?”"
+    );
+  });
+
+  it("2: not known, when a part it needs could not be read", () => {
+    const unread = stateOf({ gates: NOT_READ });
+    expect(unread).toMatchObject({
+      kind: "not_known",
+      tone: "amber",
+      sentence:
+        "Cannot tell how this plan stands. What it waits for could not be read.",
+    });
+    expect(unread.detail).toEqual([
+      "Known: Its status is “In progress”. 1 of 4 phases is confirmed.",
+    ]);
+    expect(stateOf({ proof: NOT_READ }).detail).toEqual([
+      "Known: Its status is “In progress”. Nothing is set to start it.",
+    ]);
+  });
+
+  it("is being read while a part it needs is on its way", () => {
+    expect(stateOf({ gates: READING })).toMatchObject({
+      kind: "reading",
+      tone: "grey",
+      sentence: "Reading the plan…",
+    });
+  });
+
+  it("3: shipped, when nothing speaks against it", () => {
+    expect(stateOf({ record: shipped, proof: allConfirmed })).toMatchObject({
+      kind: "shipped",
+      tone: "green",
+      badge: "Shipped",
+      sentence: "Shipped 28 days ago.",
+    });
+  });
+
+  it.each<[string, Partial<PlanProgressInput>, string]>([
+    ["a phase is open", {}, "3 of 4 phases are not confirmed"],
+    [
+      "a pull request is open",
+      { proof: allConfirmed, citations: openPullRequest },
+      "#4784 in qontinui-coord is still open",
+    ],
+    [
+      "a session is still to start",
+      { proof: allConfirmed, gates: gates(gate(STARTS)) },
+      "a session is still set to start for it",
+    ],
+    [
+      "it still waits",
+      { proof: allConfirmed, gates: gates(gate()) },
+      "it still waits for something",
+    ],
+    [
+      "it has no phases",
+      {
+        proof: read({}),
+        record: moved("in_progress", "shipped", 28, { metadata: {} }),
+      },
+      "it names no phases, so nothing confirms it",
+    ],
+  ])("4: only marked shipped, when %s", (_name, more, but) => {
+    expect(stateOf({ record: shipped, ...more })).toMatchObject({
+      kind: "marked_shipped",
+      tone: "amber",
+      badge: "Marked shipped",
+      sentence: `Marked shipped 28 days ago, but ${but}.`,
+      action: "check_and_close",
+    });
+  });
+
+  it("5: closed, with a word about a start that is left", () => {
+    const replaced = moved("in_progress", "superseded", 12);
+    expect(stateOf({ record: replaced })).toMatchObject({
+      kind: "closed",
+      tone: "grey",
+      sentence: "Closed 12 days ago: another plan replaced it.",
+    });
+    expect(
+      stateOf({ record: replaced, gates: gates(gate(STARTS)) }).detail[0]
+    ).toBe("But a session is still set to start for it.");
+  });
+
+  it("6: working, when a session reported within the last hour", () => {
+    expect(
+      stateOf({
+        gates: gates(gate(STARTS)),
+        workingNow: read([
+          {
+            session_id: "s",
+            name: "build the second part",
+            reported_at: new Date(NOW - HOUR / 5).toISOString(),
+          },
+        ]),
+      })
+    ).toMatchObject({
+      kind: "working",
+      tone: "grey",
+      sentence: "build the second part reported work on it 12 minutes ago.",
+    });
+  });
+
+  it("7: start is due, and amber after an hour", () => {
+    const due = (hours: number) =>
+      gates(
+        gate({
+          ...STARTS,
+          verdict: "cleared",
+          cleared_at: new Date(NOW - hours * HOUR).toISOString(),
+          continuation_deferred_reason: "at_cap:64",
+        })
+      );
+    expect(stateOf({ gates: due(0.5) })).toMatchObject({
+      kind: "start_due",
+      tone: "grey",
+      badge: "Start is due",
+      sentence:
+        "A session has been due since 11:30 and has not started yet: its computer had no free place.",
+    });
+    expect(stateOf({ gates: due(2) }).tone).toBe("amber");
+  });
+
+  it("8: waiting, when a session starts afterwards", () => {
+    expect(stateOf({ gates: gates(gate(STARTS)) })).toMatchObject({
+      kind: "waiting",
+      tone: "amber",
+      badge: "Waiting",
+      sentence:
+        "The next session is set to start when #4760 lands in qontinui-coord.",
+      action: null,
+    });
+  });
+
+  it("9: waits, then stops, when none does", () => {
+    expect(stateOf({ gates: gates(gate()) })).toMatchObject({
+      kind: "waits_then_stops",
+      tone: "amber",
+      badge: "Waits, then stops",
+      sentence:
+        "It waits until #4760 lands in qontinui-coord. After that, nothing is set to start.",
+      action: "go_on_anyway",
+    });
+  });
+
+  it("10: did not start, also when a pull request is open", () => {
+    expect(
+      stateOf({ gates: gates(failedStart), citations: openPullRequest })
+    ).toMatchObject({
+      kind: "did_not_start",
+      tone: "red",
+      badge: "Did not start",
+      sentence:
+        "A session was due on 3 December, but it did not start: no computer took it within 7 days.",
+      action: "go_on",
+    });
+  });
+
+  it("11: pull request open, unless coord counts it as stopped", () => {
+    expect(stateOf({ citations: openPullRequest })).toMatchObject({
+      kind: "pull_request_open",
+      tone: "amber",
+      sentence:
+        "#4784 in qontinui-coord has not landed. Nothing is set to start afterwards.",
+      action: "go_on_anyway",
+    });
+    const stalled = answer({
+      pull_requests: {
+        state: "read",
+        items: [
+          {
+            repo: "qontinui/qontinui-coord",
+            number: 4784,
+            title: null,
+            state: "open",
+            landed_at: null,
+            phases: null,
+            whole_plan: null,
+            cited: true,
+            replaced_by: null,
+          },
+        ],
+      },
+    });
+    expect(stateOf({ answer: read(stalled) }).kind).toBe("stopped");
+  });
+
+  it("12: cannot go on, when its wait can never end", () => {
+    expect(stateOf({ gates: gates(deadWait) })).toMatchObject({
+      kind: "cannot_go_on",
+      tone: "red",
+      badge: "Cannot go on",
+      sentence:
+        "It waits until #4760 lands in qontinui-coord, but it was closed without landing.",
+      action: "go_on",
+    });
+  });
+
+  it("13: blocked, with the reason", () => {
+    const blocked = moved("in_progress", "blocked", 9, {}, "No licence yet");
+    expect(stateOf({ record: blocked })).toMatchObject({
+      kind: "blocked",
+      tone: "red",
+      badge: "Blocked",
+      sentence: "Marked as blocked 9 days ago, and nothing is set to start it.",
+      detail: ["Coord's note: “No licence yet”", "1 of 4 phases is confirmed."],
+      action: "go_on",
+    });
+    expect(
+      stateOf({ record: blocked, gates: gates(gate(STARTS)) })
+    ).toMatchObject({
+      kind: "waiting",
+      detail: expect.arrayContaining(["It is marked as blocked."]),
+    });
+  });
+
+  it("14: only needs closing, when every phase is confirmed", () => {
+    expect(stateOf({ proof: allConfirmed })).toMatchObject({
+      kind: "needs_closing",
+      tone: "grey",
+      badge: "Only needs closing",
+      sentence:
+        "All 4 phases are confirmed, but nobody marked the plan as shipped.",
+      action: "check_and_close",
+    });
+  });
+
+  it("15: says it is finished, when its own text does", () => {
+    expect(stateOf({ record: saysShipped })).toMatchObject({
+      kind: "says_finished",
+      tone: "grey",
+      badge: "Says it is finished",
+      sentence:
+        "Its own text says it is finished, but 3 of 4 phases are not confirmed.",
+      action: "check_and_close",
+    });
+    expect(
+      stateOf({ record: read(record({}, { documentStatus: "superseded" })) })
+        .sentence
+    ).toBe(
+      "Its own text says another plan replaced it, but it is still open here."
+    );
+  });
+
+  it("15 takes the place of 10, 12, 16 and 17, and of no other", () => {
+    const says = (more: Partial<PlanProgressInput>) =>
+      stateOf({ record: saysShipped, ...more }).kind;
+    const recent = read(
+      record(
+        {},
+        {
+          documentStatus: "shipped",
+          history: [
+            {
+              from_status: "vetted",
+              to_status: "in_progress",
+              transitioned_at: daysAgo(4),
+            },
+          ],
+        }
+      )
+    );
+    expect(says({ gates: gates(failedStart) })).toBe("says_finished");
+    expect(says({ gates: gates(deadWait) })).toBe("says_finished");
+    expect(says({ record: recent })).toBe("says_finished");
+    expect(says({ gates: gates(gate(STARTS)) })).toBe("waiting");
+    expect(says({ gates: gates(gate()) })).toBe("waits_then_stops");
+    expect(says({ citations: openPullRequest, record: recent })).toBe(
+      "pull_request_open"
+    );
+    expect(says({ proof: allConfirmed })).toBe("needs_closing");
+  });
+
+  it("16: stopped, after 14 days without a change", () => {
+    expect(stateOf()).toMatchObject({
+      kind: "stopped",
+      tone: "red",
+      badge: "Stopped",
+      sentence:
+        "Nothing has changed for 50 days, and nothing is set to start it.",
+      detail: ["1 of 4 phases is confirmed."],
+      action: "go_on",
+    });
+  });
+
+  it("16: takes coord's word for it, and its time", () => {
+    const counted = answer({
+      last_change: { state: "read", at: daysAgo(3), kind: "phase_recorded" },
+    });
+    expect(stateOf({ answer: read(counted) })).toMatchObject({
+      kind: "stopped",
+      sentence:
+        "Nothing has changed for 3 days, and nothing is set to start it.",
+      detail: [
+        "1 of 4 phases is confirmed.",
+        "The last change was proof recorded for a phase.",
+      ],
+    });
+  });
+
+  it("16: is not decided while coord's answer is on its way", () => {
+    expect(stateOf({ answer: READING }).kind).toBe("reading");
+  });
+
+  it("17: in progress, before those 14 days are over", () => {
+    const recent = moved("vetted", "in_progress", 4, {
+      first_in_progress_at: daysAgo(4),
+    });
+    expect(stateOf({ record: recent })).toMatchObject({
+      kind: "in_progress",
+      tone: "amber",
+      badge: "In progress",
+      sentence: "It waits for nothing, and no session is set to start.",
+      action: "go_on",
+    });
+  });
+
+  it("17: names the last session once coord serves them", () => {
+    const withSession = (end: "open" | "finished") =>
+      answer({
+        class: { state: "read", class: "in_progress", rule: "" },
+        sessions: {
+          state: "read",
+          total: 1,
+          unresolved: 0,
+          items: [
+            {
+              session_id: "s",
+              name: "build the second part",
+              computer: "node3",
+              via: "gate",
+              gate_id: null,
+              phase_name: "Phase 2",
+              started_at: daysAgo(5),
+              last_report_at: daysAgo(4),
+              ended_at: null,
+              end,
+              closing_line: null,
+            },
+          ],
+        },
+      });
+    expect(stateOf({ answer: read(withSession("open")) }).sentence).toBe(
+      "build the second part last reported 4 days ago and has not said that it finished. No other session is set to start."
+    );
+    expect(stateOf({ answer: read(withSession("finished")) }).sentence).toBe(
+      "No session has reported work on it for 4 days, and none is set to start."
+    );
+  });
+
+  it("18: put back, when work on it is recorded", () => {
+    expect(
+      stateOf({ record: moved("in_progress", "draft", 23) })
+    ).toMatchObject({
+      kind: "put_back",
+      tone: "grey",
+      badge: "Put back",
+      sentence:
+        "Put back to draft 23 days ago, and nothing is set to start it.",
+    });
+    expect(
+      stateOf({
+        record: moved("draft", "vetted", 23, { first_in_progress_at: null }),
+      }).sentence
+    ).toBe(
+      "Work on it is recorded, but its status is still “checked and ready to build”. Nothing is set to start it."
+    );
+  });
+
+  it("19: not started, when nothing is recorded", () => {
+    expect(
+      stateOf({
+        record: moved("draft", "vetted", 27, { first_in_progress_at: null }),
+        proof: read({ phases_declared_indices: [1, 2, 3, 4] }),
+      })
+    ).toMatchObject({
+      kind: "not_started",
+      tone: "grey",
+      badge: "Not started",
+      sentence: "Nothing is set to start it.",
+      detail: ["It was checked and ready to build 27 days ago."],
+    });
+  });
+
+  it("20: status not known, for any other word and for none", () => {
+    expect(
+      stateOf({ record: read(record({ status: "napping" })) })
+    ).toMatchObject({
+      kind: "unknown_status",
+      tone: "amber",
+      badge: "Status not known",
+      sentence: "The status says “napping”. This page does not know this word.",
+    });
+    expect(stateOf({ record: read(record({ status: "" })) }).sentence).toBe(
+      "No status is recorded for this plan."
+    );
+  });
+});
+
+describe("what a red or a green mark needs", () => {
+  it("is never red while nobody knows whether a session works on it", () => {
+    for (const more of [
+      {},
+      { gates: gates(failedStart) },
+      { gates: gates(deadWait) },
+      { record: moved("in_progress", "blocked", 9) },
+    ])
+      expect(stateOf({ ...more, workingNow: NOT_READ })).toMatchObject({
+        kind: "not_known",
+        tone: "amber",
+      });
+  });
+
+  it("is never green while a part is missing", () => {
+    for (const more of [
+      { gates: NOT_READ },
+      { proof: NOT_READ },
+      { citations: NOT_READ },
+    ])
+      expect(
+        stateOf({ record: shipped, proof: allConfirmed, ...more }).kind
+      ).toBe("not_known");
+  });
+});
+
+describe("the sentences below it", () => {
+  it("say that sessions did not get it done, when several did not", () => {
+    const silent = (days: number) =>
+      gate({
+        ...DID_START,
+        continuation_state: "work_unreported",
+        continuation_consumed_at: daysAgo(days),
+      });
+    expect(stateOf({ gates: gates(silent(20), silent(30)) }).detail).toContain(
+      "The last 2 sessions did not report their work complete."
+    );
+    expect(stateOf({ gates: gates(silent(20)) }).detail).not.toContain(
+      "The last 1 sessions did not report their work complete."
+    );
+  });
+
+  it("are at most four", () => {
+    const much = stateOf({
+      gates: gates(
+        gate({ predicate: landing(1) }),
+        gate({
+          predicate: {
+            kind: "time_elapsed",
+            since: inDays(3),
+            duration_secs: 0,
+          },
+        })
+      ),
+      record: read(
+        record({
+          status: "blocked",
+          metadata: { depends_on: ["a"], phases: [{ index: 1, name: "One" }] },
+        })
+      ),
+      workingNow: NOT_READ,
+    });
+    expect(much.detail).toHaveLength(4);
+  });
+});

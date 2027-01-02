@@ -780,30 +780,6 @@ export function sortMemberGates<T extends SubprojectMemberGate>(
   );
 }
 
-const PREDICATE_WORDS: Readonly<Record<string, string>> = {
-  pr_merged: "PR merged",
-  gate_cleared: "another gate cleared",
-  unit_status: "work unit status",
-  claim_terminal: "claim ended",
-  operator_approval: "your approval",
-  time_elapsed: "time elapsed",
-  deploy_healthy: "deploy healthy",
-  commit_live: "commit live",
-  ci_green: "CI green",
-  ref_exists: "ref exists",
-  metric_threshold: "metric threshold",
-  plan_ready: "plan ready",
-  schema_object_exists: "schema object exists",
-};
-
-/** What a gate waits for, in words (R8). A predicate this build has no word
- *  for reads as coord's own token with its underscores spaced — a closed
- *  vocabulary that names no machine or person (style guide §3.11); the raw
- *  token itself stays on the raw-ids line. */
-export function predicateKindWords(kind: string): string {
-  return own(PREDICATE_WORDS, kind) ?? kind.replace(/_/g, " ");
-}
-
 /** Proven or uncertain attribution (D2), in words. */
 export function gateAttributionWords(attribution: string): string {
   if (attribution === "proven") return "registered by a member session";

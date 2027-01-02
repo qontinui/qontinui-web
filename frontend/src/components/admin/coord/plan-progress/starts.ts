@@ -1,0 +1,350 @@
+/**
+ * The sessions coord has promised for a plan: what each one waits for, which
+ * one is due, and which one failed to start.
+ */
+
+import { planWaitCondition } from "./conditionWords";
+import {
+  hasEnded,
+  isFailedGate,
+  isForSession,
+  isOpenGate,
+  promisesSession,
+  roleOf,
+  startedAt,
+  startIsDue,
+  startWasLost,
+} from "./gateRoles";
+import {
+  servedPart,
+  valueOf,
+  type GateRow,
+  type PlanProgressInput,
+  type ServedStart,
+} from "./types";
+import { later, WaitBook, type Wait } from "./waits";
+import { msOf } from "./words";
+
+export interface Start {
+  /** What must still happen before this session starts. */
+  waits: Wait[];
+  /** All of them, or one? Null when that is not known. */
+  together: boolean | null;
+  /** Can everything it needs still happen? */
+  possible: boolean;
+  /** When it starts; only when nothing but dates stands before it. */
+  dueAt: number | null;
+  /** Not before then, when other things must happen as well. */
+  notBefore: number | null;
+}
+
+/** A session whose turn has come and that has not started. */
+export interface DueStart {
+  since: number;
+  /** Why not yet; null when coord gives no reason. */
+  reason: string | null;
+}
+
+export interface FailedStart {
+  at: number;
+  reason: string;
+}
+
+export interface WaitReading {
+  waits: Wait[];
+  starts: Start[];
+  due: DueStart | null;
+  /** The newest start that failed, when none was made after it. */
+  failed: FailedStart | null;
+  /** What starts once the plan itself has moved on. Not waits. */
+  afterwards: string[];
+  /** Plans named as coming first whose state is not known. */
+  unreadDependencies: number;
+  /** False when coord holds more gates than it returned. */
+  complete: boolean;
+}
+
+function startOf(waits: readonly Wait[], together: boolean | null): Start {
+  const distinct = [...new Set(waits)];
+  const all = together !== null || distinct.length < 2;
+  const dates = distinct
+    .map((w) => (w.dueAt === null ? null : later(w.dueAt, w.wakesAt)))
+    .filter((d): d is number => d !== null);
+  const last = dates.length > 0 ? Math.max(...dates) : null;
+  const onlyDates = dates.length === distinct.length;
+  return {
+    waits: distinct,
+    together: distinct.length < 2 ? true : together,
+    possible: all
+      ? distinct.every((w) => w.impossible === null)
+      : distinct.some((w) => w.impossible === null),
+    dueAt: all && onlyDates ? last : null,
+    notBefore: all && !onlyDates ? last : null,
+  };
+}
+
+interface PromisedStarts {
+  starts: Start[];
+  due: DueStart | null;
+}
+
+/** A start whose turn has come; the one that waits longest counts. */
+function dueOf(
+  known: DueStart | null,
+  g: GateRow | undefined,
+  endedAt: number
+): DueStart {
+  const since = msOf(g?.continuation_dispatched_at) ?? endedAt;
+  return known !== null && known.since <= since
+    ? known
+    : { since, reason: g ? notYet(g) : null };
+}
+
+/** As coord itself lists them, with the gates that must end together. */
+function startsOfAnswer(
+  served: readonly ServedStart[],
+  book: WaitBook,
+  now: number
+): PromisedStarts {
+  const found: PromisedStarts = { starts: [], due: null };
+  for (const s of served) {
+    const needs =
+      s.ended_at === null ? [s.gate_id, ...s.needs_gate_ids] : s.needs_gate_ids;
+    if (needs.length === 0)
+      found.due = dueOf(
+        found.due,
+        book.byId.get(s.gate_id),
+        msOf(s.ended_at) ?? now
+      );
+    else
+      found.starts.push(
+        startOf(
+          needs.flatMap((id) => book.ofId(id)),
+          true
+        )
+      );
+  }
+  return found;
+}
+
+/**
+ * As the gates alone let us see them. Coord lets some gates with the same
+ * label start one session together, and only its own answer says which.
+ */
+function startsOfGates(
+  waiting: readonly GateRow[],
+  rows: readonly GateRow[],
+  book: WaitBook,
+  now: number
+): PromisedStarts {
+  const found: PromisedStarts = { starts: [], due: null };
+  const counted = new Set<GateRow>();
+  for (const g of waiting.filter(promisesSession)) {
+    if (counted.has(g)) continue;
+    const sameLabel = g.phase_name
+      ? waiting.filter((o) => o !== g && o.phase_name === g.phase_name)
+      : [];
+    for (const o of sameLabel) counted.add(o);
+    found.starts.push(
+      startOf(
+        [g, ...sameLabel].flatMap((o) => book.of(o) ?? []),
+        sameLabel.length === 0 ? true : null
+      )
+    );
+  }
+  addEnded(rows, book, found, now);
+  return found;
+}
+
+/** Why a session whose turn has come has not started. */
+const NOT_YET: readonly (readonly [RegExp, string])[] = [
+  [/unit_plan_held/, "another session holds this plan"],
+  [/duplicate_anchor/, "a session for the same work is still there"],
+  [
+    /^coord_hold\.paced/,
+    "its computer takes only a few new sessions at a time",
+  ],
+  [/^at_cap/, "its computer had no free place"],
+  [/_pressure/, "its computer was overloaded"],
+  [/no_device_online|no runner online/, "no computer is online"],
+  [/no_capable_device/, "no computer that is online can do this work"],
+  [
+    /no_eligible_device|role_closed/,
+    "no computer takes new work at the moment",
+  ],
+  [
+    /device_state_unreadable/,
+    "coord could not read which computers are online",
+  ],
+  [
+    /pin_|lane_|device_drain/,
+    "the computer it needs takes no work at the moment",
+  ],
+  [/registry_veto|spawn_authorization/, "this kind of agent is switched off"],
+];
+
+function notYet(g: GateRow): string | null {
+  if (/^spawn_failed/.test(g.continuation_state ?? ""))
+    return "the last try failed, and coord tries again";
+  const reason = g.continuation_deferred_reason ?? "";
+  return NOT_YET.find(([pattern]) => pattern.test(reason))?.[1] ?? null;
+}
+
+/** Why a start failed for good; null when it did not. */
+function whyItDidNotStart(g: GateRow, now: number): string | null {
+  if (!isForSession(g)) return null;
+  if (startWasLost(g, now)) return "coord stopped trying";
+  if (promisesSession(g) && (isOpenGate(g) || hasEnded(g))) return null;
+  switch (g.continuation_state) {
+    case "expired":
+    case "expired_pending_sweep":
+      return "no computer took it within 7 days";
+    case "spawn_failed":
+      return /no authenticated Claude account/.test(
+        g.continuation_consumed_outcome ?? ""
+      )
+        ? "nobody was signed in on that computer"
+        : "the computer could not start it";
+    default:
+      return null;
+  }
+}
+
+function failedStart(
+  rows: readonly GateRow[],
+  lastStart: number | null,
+  now: number
+): FailedStart | null {
+  let newest: FailedStart | null = null;
+  for (const g of rows) {
+    const reason = whyItDidNotStart(g, now);
+    if (reason === null) continue;
+    const at = msOf(g.continuation_dispatched_at) ?? msOf(g.cleared_at);
+    if (at !== null && (newest === null || at > newest.at))
+      newest = { at, reason };
+  }
+  return newest !== null && (lastStart === null || lastStart < newest.at)
+    ? newest
+    : null;
+}
+
+/** "When this plan ships, one more session starts." */
+function afterwardsLine(gates: readonly GateRow[]): string[] {
+  const starting = gates.filter(promisesSession);
+  if (starting.length === 0) return [];
+  const ships = starting.every(
+    (g) => (g.predicate.status ?? "shipped") === "shipped"
+  );
+  return [
+    `When this plan ${ships ? "ships" : "has moved on"}, ${
+      starting.length === 1
+        ? "one more session starts"
+        : `${starting.length} more sessions start`
+    }.`,
+  ];
+}
+
+/** Adds the plans that must ship first. Returns how many were not read. No
+ *  session follows them: coord starts one only for a plan that carries a
+ *  start of its own, and no plan does. */
+function addDependencies(input: PlanProgressInput, book: WaitBook): number {
+  const served = servedPart(input.answer, "waits_for_plans");
+  if (!served) {
+    const named = valueOf(input.record)?.unit.metadata?.depends_on;
+    return Array.isArray(named) ? named.length : 0;
+  }
+  for (const p of served.items.filter((x) => x.gate_id === null))
+    book.add(planWaitCondition(p, p.title ?? "gone", p.wanted));
+  return 0;
+}
+
+/** Gates that ended, and whose session is still to start. */
+function addEnded(
+  rows: readonly GateRow[],
+  book: WaitBook,
+  found: PromisedStarts,
+  now: number
+): void {
+  const { starts } = found;
+  for (const g of rows.filter((r) => startIsDue(r, now))) {
+    const heldBy = g.dispatch_held_by ?? [];
+    const holders = heldBy.flatMap((id) => {
+      const holder = book.byId.get(id);
+      return holder && isOpenGate(holder) ? [holder] : [];
+    });
+    if (holders.length > 0) {
+      const waits = holders.flatMap((h) => book.of(h) ?? []);
+      // The held gate proves that these need each other.
+      const same = starts.findIndex(
+        (s) => s.together === null && s.waits.every((w) => waits.includes(w))
+      );
+      if (same >= 0) starts.splice(same, 1);
+      starts.push(startOf(waits, true));
+    } else if (heldBy.length === 0) {
+      found.due = dueOf(found.due, g, msOf(g.cleared_at) ?? now);
+    }
+  }
+}
+
+/** Tells each wait what follows it. */
+function linkStarts(starts: readonly Start[]): void {
+  for (const s of starts)
+    for (const w of s.waits) {
+      const next =
+        s.together === null
+          ? "not_known"
+          : s.waits.length > 1
+            ? "session_with_others"
+            : "session";
+      if (w.follows === "nothing" || next === "session") w.follows = next;
+    }
+}
+
+/** Everything the plan waits for, or null when its gates were not read. */
+export function readWaits(input: PlanProgressInput): WaitReading | null {
+  const gates = valueOf(input.gates);
+  if (!gates) return null;
+  const { rows } = gates;
+  const book = new WaitBook(rows, input);
+  const role = new Map(rows.map((g) => [g, roleOf(g, book.byId)]));
+  const open = rows.filter(isOpenGate);
+  const waiting = open.filter((g) => role.get(g) === "wait");
+  for (const g of waiting) book.of(g);
+
+  const lastStart = rows.reduce<number | null>(
+    (last, g) => later(last, startedAt(g)),
+    null
+  );
+  // A gate that failed is only worth a line when a session was to follow it,
+  // none has started since, and no open gate waits for the same thing.
+  const failed = rows.filter(
+    (g) =>
+      isFailedGate(g) &&
+      promisesSession(g) &&
+      role.get(g) === "wait" &&
+      (lastStart === null || (msOf(g.evaluated_at) ?? 0) > lastStart) &&
+      !book.hasThingOf(g)
+  );
+
+  const served = servedPart(input.answer, "starts");
+  const { starts, due } = served
+    ? startsOfAnswer(served.items, book, input.now)
+    : startsOfGates(waiting, rows, book, input.now);
+  for (const g of failed) {
+    const wait = book.of(g);
+    if (wait) starts.push(startOf([wait], true));
+  }
+  const unreadDependencies = addDependencies(input, book);
+  linkStarts(starts);
+  return {
+    waits: book.sorted(),
+    starts,
+    due,
+    failed: failedStart(rows, lastStart, input.now),
+    afterwards: afterwardsLine(
+      open.filter((g) => role.get(g) === "own_status")
+    ),
+    unreadDependencies,
+    complete: gates.complete,
+  };
+}
