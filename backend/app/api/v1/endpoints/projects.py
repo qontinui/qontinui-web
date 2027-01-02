@@ -21,6 +21,7 @@ from app.models.user import User
 from app.schemas.project import Project, ProjectCreate, ProjectUpdate
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
+from app.services.storage.project_keys import is_project_key
 from app.services.storage_service import StorageService
 from app.utils.delete_conflicts import blocking_constraint, delete_blocked_error
 from app.utils.lock_utils import check_resource_lock, get_lock_info
@@ -475,16 +476,6 @@ async def update_existing_project(
         )
 
 
-def _is_project_key(key: object, project_id: UUID) -> bool:
-    """Whether ``key`` names a file uploaded to this project.
-
-    Uploads are stored at ``<kind>/<user id>/<project id>/...``. The key comes from
-    ``configuration``, which clients write, so without this check a project could
-    name, and its delete remove, another project's files.
-    """
-    return isinstance(key, str) and key.split("/")[2:3] == [str(project_id)]
-
-
 @router.delete(
     "/{project_id}",
     status_code=status.HTTP_200_OK,
@@ -584,7 +575,7 @@ async def delete_existing_project(
     s3_keys = [
         image["s3_key"]
         for image in (images if isinstance(images, list) else [])
-        if isinstance(image, dict) and _is_project_key(image.get("s3_key"), project_id)
+        if isinstance(image, dict) and is_project_key(image.get("s3_key"), project_id)
     ]
 
     user_id = current_user.id

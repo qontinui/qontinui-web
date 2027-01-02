@@ -687,6 +687,7 @@ async def test_a_project_delete_leaves_the_files_of_other_projects(
         stored.configuration = {
             "images": [
                 {"s3_key": _key(other, "theirs")},
+                {"s3_key": _key(project, f"../{other.id}/theirs")},
                 {"s3_key": _key(project, "mine")},
             ]
         }

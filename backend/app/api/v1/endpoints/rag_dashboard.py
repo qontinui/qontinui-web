@@ -36,6 +36,7 @@ from app.schemas.rag_dashboard import (
 from app.services.embedding_service import EmbeddingService
 from app.services.object_storage import object_storage
 from app.services.permission_service import permission_service
+from app.services.storage.project_keys import own_project_key
 
 # Presigned URL expiration: 7 days
 PRESIGNED_URL_EXPIRATION = 7 * 24 * 60 * 60  # 604800 seconds
@@ -87,27 +88,38 @@ def embedding_to_item(
             if image_lookup and inline_image_id in image_lookup:
                 # Get the actual data URL from project config
                 image_data = image_lookup[inline_image_id]
-                url = image_data.get("url", "")
-                if url.startswith("data:"):
+                url = image_data.get("url")
+                if isinstance(url, str) and url.startswith("data:"):
                     image_url = url
             # Fallback: try using emb.image_id if inline extraction failed
             elif image_lookup and emb.image_id and emb.image_id in image_lookup:
                 image_data = image_lookup[emb.image_id]
-                url = image_data.get("url", "")
-                if url.startswith("data:"):
+                url = image_data.get("url")
+                if isinstance(url, str) and url.startswith("data:"):
                     image_url = url
         else:
-            # S3/MinIO path - generate presigned URL
-            try:
-                image_url = object_storage.generate_presigned_url(
-                    emb.image_storage_path, expiration=PRESIGNED_URL_EXPIRATION
-                )
-            except Exception as e:
+            # A storage key or object URL. It came from the project's configuration,
+            # which clients write, so sign only the project's own files.
+            key = own_project_key(
+                emb.image_storage_path, emb.project_id, object_storage.backend
+            )
+            if key is None:
                 logger.warning(
-                    "failed_to_generate_presigned_url",
-                    image_storage_path=emb.image_storage_path,
-                    error=str(e),
+                    "embedding_image_not_in_project",
+                    project_id=str(emb.project_id),
+                    embedding_id=str(emb.id),
                 )
+            else:
+                try:
+                    image_url = object_storage.generate_presigned_url(
+                        key, expiration=PRESIGNED_URL_EXPIRATION
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "failed_to_generate_presigned_url",
+                        image_storage_path=key,
+                        error=str(e),
+                    )
 
     # Convert UUID to string for JSON serialization
     return EmbeddingItem(

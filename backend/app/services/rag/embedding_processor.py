@@ -18,6 +18,8 @@ from app.models.embedding_generation_job import EmbeddingGenerationJob
 from app.models.project_embedding import ProjectEmbedding
 from app.schemas.project import ProjectUpdate
 from app.services.embedding_service import apply_embedding_results_to_config
+from app.services.object_storage import object_storage
+from app.services.storage.project_keys import own_project_key
 
 logger = structlog.get_logger(__name__)
 
@@ -215,7 +217,7 @@ class EmbeddingProcessor:
 
             # Get image storage path - prefer S3 keys
             image_storage_path = self._get_image_storage_path(
-                image_data, image_id, extract_dimensions_fn
+                project_id, image_data, image_id, extract_dimensions_fn
             )
             if image_storage_path.get("width"):
                 image_width = image_width or image_storage_path["width"]
@@ -268,6 +270,7 @@ class EmbeddingProcessor:
 
     def _get_image_storage_path(
         self,
+        project_id: UUID,
         image_data: dict[str, Any],
         image_id: str,
         extract_dimensions_fn: Callable[[str], tuple[int, int] | None] | None = None,
@@ -275,7 +278,12 @@ class EmbeddingProcessor:
         """
         Get the storage path for an image.
 
+        Clients write ``image_data``, so only a key of this project's own files is
+        returned. An image with any other address gets an ``inline:`` reference,
+        which keeps its embedding.
+
         Args:
+            project_id: Project the image belongs to
             image_data: Image data from config
             image_id: Image ID
             extract_dimensions_fn: Function to extract dimensions from data URLs
@@ -286,24 +294,29 @@ class EmbeddingProcessor:
         result: dict[str, Any] = {"path": None}
 
         # Prefer S3 keys
-        image_storage_path = image_data.get("s3_key") or image_data.get("s3Key")
+        url = image_data.get("url")
+        addresses = [image_data.get("s3_key"), image_data.get("s3Key"), url]
+        for address in addresses:
+            key = own_project_key(address, project_id, object_storage.backend)
+            if key:
+                result["path"] = key
+                return result
 
-        if not image_storage_path:
-            url = image_data.get("url", "")
-            if url and not url.startswith("data:"):
-                # It's a file path or regular URL
-                image_storage_path = url
-            elif url.startswith("data:"):
-                # Data URL - store a reference instead of the full base64
-                image_storage_path = f"inline:{image_id}"
+        if any(addresses):
+            result["path"] = f"inline:{image_id}"
 
-                # Extract dimensions if function provided
-                if extract_dimensions_fn:
-                    dimensions = extract_dimensions_fn(url)
-                    if dimensions:
-                        result["width"], result["height"] = dimensions
+        if isinstance(url, str) and url.startswith("data:"):
+            # Extract dimensions if function provided
+            dimensions = extract_dimensions_fn(url) if extract_dimensions_fn else None
+            if dimensions:
+                result["width"], result["height"] = dimensions
+        elif result["path"]:
+            logger.warning(
+                "embedding_image_not_in_project",
+                project_id=str(project_id),
+                image_id=image_id,
+            )
 
-        result["path"] = image_storage_path
         return result
 
     def _build_text_description(
