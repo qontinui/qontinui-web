@@ -47,7 +47,7 @@ from tests.test_deletes_on_migrated_schema import (
     _no_project_directories,
 )
 
-URL = "https://objects.example/"
+STORAGE = "https://objects.example/"
 NOW = datetime(2027, 1, 2, tzinfo=UTC)
 
 
@@ -60,7 +60,7 @@ class _Storage:
 
     @staticmethod
     def _key(url: str) -> str | None:
-        return url.removeprefix(URL) if url.startswith(URL) else None
+        return url.removeprefix(STORAGE) if url.startswith(STORAGE) else None
 
     def delete_file(self, key: str) -> bool:
         if key not in self.files:
@@ -126,8 +126,8 @@ async def _capture(
         CaptureScreenshot(
             session_id=session.id,
             sequence_number=1,
-            image_url=URL + (stray or image),
-            thumbnail_url=URL + thumbnail,
+            image_url=STORAGE + (stray or image),
+            thumbnail_url=STORAGE + thumbnail,
             width=1,
             height=1,
         ),
@@ -148,8 +148,8 @@ async def _execution(
             sequence_number=1,
             screenshot_type=list(ExecutionScreenshotType)[0],
             storage_path=stray or image,
-            image_url=URL + image,
-            thumbnail_url=URL + thumbnail,
+            image_url=STORAGE + image,
+            thumbnail_url=STORAGE + thumbnail,
             width=1,
             height=1,
             file_size_bytes=1,
@@ -614,10 +614,10 @@ async def test_a_file_the_remaining_projects_saved_version_lists_stays(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("url", "also_admins", "removed"),
+    ("avatar", "also_admins", "removed"),
     [
-        (URL + "avatars/{name}.jpg", False, True),
-        (URL + "avatars/{name}.jpg", True, False),
+        (STORAGE + "avatars/{name}.jpg", False, True),
+        (STORAGE + "avatars/{name}.jpg", True, False),
         ("https://pictures.example/photos/{name}.jpg", False, False),
     ],
     ids=["theirs", "shared", "provider"],
@@ -626,18 +626,18 @@ async def test_a_deleted_users_avatar_goes_when_it_is_only_theirs(
     session_factory: SessionFactory,
     storage: _Storage,
     monkeypatch: pytest.MonkeyPatch,
-    url: str,
+    avatar: str,
     also_admins: bool,
     removed: bool,
 ) -> None:
     monkeypatch.setattr(avatar_module.settings, "STORAGE_BACKEND", "s3")
     admin = await _add_user(session_factory)
     target = await _add_user(session_factory)
-    url = url.format(name=uuid.uuid4())
-    await _set_avatar(session_factory, target, url)
+    avatar = avatar.format(name=uuid.uuid4())
+    await _set_avatar(session_factory, target, avatar)
     if also_admins:
-        await _set_avatar(session_factory, admin, url)
-    key = "/".join(url.split("/")[-2:])
+        await _set_avatar(session_factory, admin, avatar)
+    key = "/".join(avatar.split("/")[-2:])
     storage.files = {key}
 
     response = await _delete_over_http(

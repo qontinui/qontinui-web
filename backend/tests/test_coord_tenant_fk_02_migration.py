@@ -490,7 +490,7 @@ def _lock_timeout(conn: Connection) -> str:
 
 
 def _run_step_recording_lock_timeout(
-    engine: Engine, step: str, *, refuses: str | None = None
+    engine: Engine, step: str, refuses: str | None = None
 ) -> tuple[list[tuple[str, str]], str, str]:
     """Run the revision's ``step`` directly, on one connection.
 
